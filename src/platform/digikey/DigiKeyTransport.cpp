@@ -126,7 +126,15 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
 
   // No redirects: the bearer token and client secret must not reach another host.
   DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-  WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+  if (!WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy))) {
+    if (error != nullptr) {
+      *error = httpErrorMessage("Unable to set up a safe connection to " + service);
+    }
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    return false;
+  }
 
   if (!headers.empty() &&
       !WinHttpAddRequestHeaders(request, headers.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD)) {

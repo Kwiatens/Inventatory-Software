@@ -12476,6 +12476,16 @@ void testBomConfirmationLifecycle() {
   assert(bomItemFingerprint(loose) == bomItemFingerprint(loose));
   assert(bomItemFingerprint(loose) != bomItemFingerprint(edited.front()));
   assert(bomItemFingerprint(loose).size() == 16);
+  // A TME record kept beside the source is matched, so changing it invalidates the confirmation.
+  auto withTme = loose;
+  VendorProductMetadata tmeRecord;
+  tmeRecord.provider = "tme";
+  tmeRecord.providerProductNumber = "LM358D";
+  withTme.vendorSources.push_back(tmeRecord);
+  auto changedTme = withTme;
+  changedTme.vendorSources.front().providerProductNumber = "LM358DT";
+  assert(bomItemFingerprint(withTme) != bomItemFingerprint(loose));
+  assert(bomItemFingerprint(withTme) != bomItemFingerprint(changedTme));
 }
 
 // Reads a synthetic Altium fixture; its SYNTHETIC notice line is dropped before parsing.
