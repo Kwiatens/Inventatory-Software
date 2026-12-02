@@ -32,6 +32,20 @@ string shortParameterLabel(const string& label) {
     return {};
   }
 
+  // Specific names first: each contains a general word (capacitance, power, temperature,
+  // frequency) whose rule below would otherwise claim it.
+  if (key.find("peakpulsepower") != string::npos) {
+    return "Ppp";
+  }
+  if (key.find("loadcapacitance") != string::npos) {
+    return "CL";
+  }
+  if (key.find("temperaturecoefficient") != string::npos || key.find("tempco") != string::npos) {
+    return "Tempco";
+  }
+  if (key.find("clockspeed") != string::npos || key.find("clockfrequency") != string::npos || key == "speed") {
+    return "Clk";
+  }
   if (key.find("capacitance") != string::npos || key == "value") {
     return "C";
   }
@@ -90,9 +104,6 @@ string shortParameterLabel(const string& label) {
   if (key.find("currentpeakpulse") != string::npos || key.find("peakpulsecurrent") != string::npos) {
     return "Ipp";
   }
-  if (key.find("peakpulsepower") != string::npos) {
-    return "Ppp";
-  }
   if (key.find("saturationcurrent") != string::npos || key.find("isat") != string::npos) {
     return "Isat";
   }
@@ -122,9 +133,6 @@ string shortParameterLabel(const string& label) {
   }
   if (key.find("frequency") != string::npos) {
     return "F";
-  }
-  if (key.find("loadcapacitance") != string::npos) {
-    return "CL";
   }
   if (key.find("operatingmode") != string::npos) {
     return "Mode";
@@ -165,14 +173,8 @@ string shortParameterLabel(const string& label) {
   if (key.find("composition") != string::npos) {
     return "Comp";
   }
-  if (key.find("temperaturecoefficient") != string::npos || key.find("tempco") != string::npos) {
-    return "Tempco";
-  }
   if (key.find("coreprocessor") != string::npos || key == "core") {
     return "Core";
-  }
-  if (key.find("clockspeed") != string::npos || key.find("clockfrequency") != string::npos || key == "speed") {
-    return "Clk";
   }
   if (key == "flash" || key.find("programmemorysize") != string::npos) {
     return "Flash";
