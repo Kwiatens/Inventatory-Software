@@ -94,14 +94,21 @@ bool LocalHttpServer::serveFirmwareRequest(NativeSocket clientSocket, const stri
   int status = 200;
   string responseBody;
   string contentType = kJsonContentType;
-  if (route == "offer") {
-    status = firmwareCourier_->offer(offerRequest, responseBody);
-  } else if (route == "chunk") {
-    status = firmwareCourier_->chunk(chunkRequest, responseBody);
-    if (status == 200) contentType = kBinaryContentType;
-  } else {
-    firmwareCourier_->recordStatus(statusReport);
-    responseBody = "{}";
+  try {
+    if (route == "offer") {
+      status = firmwareCourier_->offer(offerRequest, responseBody);
+    } else if (route == "chunk") {
+      status = firmwareCourier_->chunk(chunkRequest, responseBody);
+      if (status == 200) contentType = kBinaryContentType;
+    } else {
+      firmwareCourier_->recordStatus(statusReport);
+      responseBody = "{}";
+    }
+  } catch (...) {
+    // As on the sync route: a throwing handler is a retryable failure, not the end of the service.
+    status = 503;
+    responseBody = statusResultJson(false, "Firmware service failed");
+    contentType = kJsonContentType;
   }
   if (!advanceReplayCounter(*counter, credentialEpoch)) {
     return reject(409, "Request completed but its replay marker could not be saved");

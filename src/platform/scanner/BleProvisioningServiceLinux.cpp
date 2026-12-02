@@ -826,8 +826,8 @@ void BleProvisioningService::discoveryLoop() {
             g_variant_lookup(device, "RSSI", "n", &rssi);
             rememberDevice(address, name, rssi);
           }
-          g_variant_unref(device);
         }
+        if (device != nullptr) g_variant_unref(device);
         g_variant_unref(interfaces);
       }
       g_variant_unref(objects);
