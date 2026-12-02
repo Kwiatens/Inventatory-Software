@@ -163,6 +163,8 @@ void App::beginBomProject(const string& bomText, const string& name, const files
     bomProjects_.insert(bomProjects_.begin(), project);
   }
 
+  // Line keys come from the line's content, so another project can share them: its marks start empty.
+  if (activeBomProjectId_ != project.id) bomOrderOpened_.clear();
   activeBomProjectId_ = project.id;
   bomProjectSelection_ = 0;
   bomSplitSelection_ = 0;
@@ -239,6 +241,7 @@ void App::openSelectedBomProject() {
   bomFile_ = std::move(parsed);
 
   project.lastOpened = time(nullptr);
+  if (activeBomProjectId_ != project.id) bomOrderOpened_.clear();
   activeBomProjectId_ = project.id;
   bomSplitSelection_ = 0;
   bomBuildStep_ = 0;
