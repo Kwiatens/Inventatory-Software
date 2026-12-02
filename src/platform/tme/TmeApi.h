@@ -89,6 +89,9 @@ bool parseTmeStockAndPriceResponse(const std::string& body, const std::string& s
 std::string tmeProductPageUrl(const std::string& symbol);
 // True for the TME statuses that mean the token or the credentials were rejected.
 bool isTmeAuthorizationStatus(const std::string& status);
+// False for an HTTP status outside 2xx, unless the body is a TME envelope with its own status
+// (TME reports some request errors that way; the caller's envelope check then names them).
+bool tmeHttpResponseUsable(std::uint32_t statusCode, const std::string& body, std::string* error);
 // True when a manufacturer part number of the product matches, ignoring case and punctuation.
 bool tmePartNumberMatches(const std::string& partNumber, const TmeProductDetails& product);
 // Picks the product for a part number TME lists several times. The manufacturer, when given,

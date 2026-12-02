@@ -6312,6 +6312,17 @@ void testTmeEncodingPrimitives() {
   assert(tme_encoding::percentEncode("symbols[]") == "symbols%5B%5D");
 }
 
+void testTmeHttpErrorIsNotAnAnswer() {
+  string error;
+  assert(tmeHttpResponseUsable(200, "{}", &error));
+  // A server error without a TME envelope is a failure, not an empty answer.
+  assert(!tmeHttpResponseUsable(503, R"({"detail":"down"})", &error));
+  assert(error == "TME returned an error (HTTP 503)");
+  assert(!tmeHttpResponseUsable(502, "<html>Bad gateway</html>", &error));
+  // TME names some request errors in its envelope; the envelope check reports those.
+  assert(tmeHttpResponseUsable(400, R"({"status":"E_INPUT_PARAMS_VALIDATION_ERROR"})", &error));
+}
+
 void testTmeResponseParsing() {
   // The v2 envelope is { status, message, error_data, data }, with products in data.elements.
   // The field names follow the v2 sample; a live response confirms them.
@@ -18330,6 +18341,7 @@ const vector<TestCase>& registeredTests() {
     {"import", "DigiKeyMergeKeepsAnotherProviderIdentity", testDigiKeyMergeKeepsAnotherProviderIdentity},
     {"tme", "TmeEncodingPrimitives", testTmeEncodingPrimitives},
     {"tme", "TmeResponseParsing", testTmeResponseParsing},
+    {"tme", "TmeHttpErrorIsNotAnAnswer", testTmeHttpErrorIsNotAnAnswer},
     {"tme", "TmeLookupIdentityRules", testTmeLookupIdentityRules},
     {"tme", "TmeMergeKeepsSelectedIdentity", testTmeMergeKeepsSelectedIdentity},
     {"tme", "TmeLabelScan", testTmeLabelScan},
