@@ -14270,8 +14270,104 @@ void testOpenDatabaseCreatesParentDirectories() {
   filesystem::remove_all(tempDir, cleanupError);
 }
 
+void testInstanceStopSteps() {
+  // The shared ask-wait-force sequence, driven by fakes so it runs on every platform.
+  {
+    int asks = 0;
+    const InstanceStopSteps none{[] { return false; }, [&asks] { return ++asks > 0; }, [] { return false; }};
+    assert(stopInstance(none, 100, 100) == BackgroundStopResult::NotRunning);
+    assert(asks == 0);
+  }
+  {
+    bool running = true;
+    bool forced = false;
+    const InstanceStopSteps polite{[&running] { return running; }, [&running] { running = false; return true; },
+                                   [&forced] { forced = true; return true; }};
+    assert(stopInstance(polite, 1000, 100) == BackgroundStopResult::Stopped);
+    assert(!forced);
+  }
+  {
+    bool running = true;
+    const InstanceStopSteps stubborn{[&running] { return running; }, [] { return true; },
+                                     [&running] { running = false; return true; }};
+    assert(stopInstance(stubborn, 50, 100) == BackgroundStopResult::Forced);
+  }
+  {
+    const InstanceStopSteps stuck{[] { return true; }, [] { return true; }, [] { return true; }};
+    assert(stopInstance(stuck, 20, 20) == BackgroundStopResult::Failed);
+    const InstanceStopSteps unkillable{[] { return true; }, [] { return true; }, [] { return false; }};
+    assert(stopInstance(unkillable, 20, 20) == BackgroundStopResult::Failed);
+  }
+}
+
 #ifndef _WIN32
-void testSignalExistingInstanceOpensWindow() {
+void testOtherWindowTakeover() {
+  // A second launch takes the workspace from a window that answers, and from one that does not.
+  const auto runtimeRoot = testTempRoot() / ("inventatory-window-takeover-test-" + to_string(getpid()));
+  filesystem::create_directories(runtimeRoot);
+  filesystem::permissions(runtimeRoot, filesystem::perms::owner_all, filesystem::perm_options::replace);
+  const ScopedEnvironment runtimeDirectory("XDG_RUNTIME_DIR", runtimeRoot.string());
+
+  // A child owns the window lock. It exits 0 only when it quit because of a handover request.
+  const auto spawnWindow = [](bool stubborn) {
+    int ready[2]{};
+    assert(pipe(ready) == 0);
+    const pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+      close(ready[0]);
+      BackgroundController window;
+      if (!window.acquireSingleInstance(false)) _exit(2);
+      atomic<bool> quit{false};
+      if (!window.start(false, false, [&quit] { quit.store(true); })) _exit(3);
+      if (stubborn) signal(SIGUSR1, SIG_IGN);
+      const char go = 1;
+      if (write(ready[1], &go, 1) != 1) _exit(4);
+      close(ready[1]);
+      for (int tick = 0; tick < 3000 && (stubborn || !quit.load()); ++tick) {
+        this_thread::sleep_for(chrono::milliseconds(10));
+      }
+      const bool handedOver = window.handoverRequested();
+      window.stop();
+      _exit(handedOver ? 0 : 6);
+    }
+    close(ready[1]);
+    char go = 0;
+    assert(read(ready[0], &go, 1) == 1);
+    close(ready[0]);
+    return child;
+  };
+
+  {
+    BackgroundController launcher;
+    assert(launcher.stopInteractiveInstance(200, 200) == BackgroundStopResult::NotRunning);
+  }
+  {
+    const pid_t child = spawnWindow(false);
+    BackgroundController launcher;
+    assert(!launcher.acquireSingleInstance(false));
+    assert(launcher.stopInteractiveInstance(5000, 1000) == BackgroundStopResult::Stopped);
+    int status = 0;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    assert(launcher.acquireSingleInstance(false));
+    launcher.stop();
+  }
+  {
+    const pid_t child = spawnWindow(true);
+    BackgroundController launcher;
+    assert(launcher.stopInteractiveInstance(500, 2000) == BackgroundStopResult::Forced);
+    int status = 0;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+    assert(launcher.acquireSingleInstance(false));
+    launcher.stop();
+  }
+  error_code cleanupError;
+  filesystem::remove_all(runtimeRoot, cleanupError);
+}
+
+void testHandoverRequestClosesWindow() {
   // Private runtime directory, so an open UI or service cannot hold these locks.
   const auto runtimeRoot = testTempRoot() / ("inventatory-signal-test-" + to_string(getpid()));
   filesystem::create_directories(runtimeRoot);
@@ -14279,11 +14375,13 @@ void testSignalExistingInstanceOpensWindow() {
   const ScopedEnvironment runtimeDirectory("XDG_RUNTIME_DIR", runtimeRoot.string());
   BackgroundController controller;
   assert(controller.acquireSingleInstance(false));
-  atomic<bool> opened{false};  // Set by the controller's own thread.
-  assert(controller.start(false, false, [] {}, [&opened] { opened.store(true); }));
-  assert(controller.signalExistingInstance());
-  for (int tick = 0; tick < 500 && !opened.load(); ++tick) this_thread::sleep_for(chrono::milliseconds(10));
-  assert(opened.load());
+  atomic<bool> quit{false};  // Set by the controller's own thread.
+  assert(controller.start(false, false, [&quit] { quit.store(true); }));
+  assert(!controller.handoverRequested());
+  assert(controller.requestInteractiveHandover());
+  for (int tick = 0; tick < 500 && !quit.load(); ++tick) this_thread::sleep_for(chrono::milliseconds(10));
+  assert(quit.load());
+  assert(controller.handoverRequested());
   controller.stop();
   error_code signalCleanupError;
   filesystem::remove_all(runtimeRoot, signalCleanupError);
@@ -14447,8 +14545,7 @@ void testBackgroundServiceTakeover() {
     BackgroundController controller;
     assert(controller.acquireSingleInstance(false));
     atomic<int> quits{0};
-    atomic<int> opens{0};
-    assert(controller.start(true, false, [&quits] { ++quits; }, [&opens] { ++opens; }));
+    assert(controller.start(true, false, [&quits] { ++quits; }));
     assert(controller.enabled());
 
     controller.disableBackgroundMode();
@@ -14458,27 +14555,27 @@ void testBackgroundServiceTakeover() {
     assert(handlerOf(SIGHUP) != hangupBefore);
     assert(handlerOf(SIGTERM) != terminateBefore);
     assert(handlerOf(SIGINT) != interruptBefore);
-    // The bring-forward signal and terminal-close/kill still reach the original callbacks.
-    assert(controller.signalExistingInstance());
-    for (int tick = 0; tick < 100 && opens.load() == 0; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
-    assert(opens.load() == 1);
-    assert(raise(SIGHUP) == 0);
+    // The handover request and terminal-close/kill still reach the original callback.
+    assert(controller.requestInteractiveHandover());
     for (int tick = 0; tick < 100 && quits.load() == 0; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
     assert(quits.load() == 1);
-    assert(raise(SIGTERM) == 0);
+    assert(raise(SIGHUP) == 0);
     for (int tick = 0; tick < 100 && quits.load() == 1; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
     assert(quits.load() == 2);
+    assert(raise(SIGTERM) == 0);
+    for (int tick = 0; tick < 100 && quits.load() == 2; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
+    assert(quits.load() == 3);
 
-    // Re-enabling in the same session keeps the open callback, the lock, and one signal thread.
+    // Re-enabling in the same session keeps the lock and one signal thread.
     atomic<int> laterQuits{0};
     assert(controller.start(true, false, [&laterQuits] { ++laterQuits; }));
     assert(controller.enabled());
-    assert(controller.signalExistingInstance());
-    for (int tick = 0; tick < 100 && opens.load() == 1; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
-    assert(opens.load() == 2);
-    assert(raise(SIGHUP) == 0);
+    assert(controller.requestInteractiveHandover());
     for (int tick = 0; tick < 100 && laterQuits.load() == 0; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
     assert(laterQuits.load() == 1);
+    assert(raise(SIGHUP) == 0);
+    for (int tick = 0; tick < 100 && laterQuits.load() == 1; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
+    assert(laterQuits.load() == 2);
     assert(secondLaunchBlocked());
 
     // Process shutdown still releases everything exactly once.
@@ -18385,9 +18482,11 @@ const vector<TestCase>& registeredTests() {
     {"storage", "WriteFileAtomicallyFailureKeepsPriorFile", testWriteFileAtomicallyFailureKeepsPriorFile},
     {"storage", "DeviceEventInboxRecovery", testDeviceEventInboxRecovery},
     {"storage", "OpenDatabaseCreatesParentDirectories", testOpenDatabaseCreatesParentDirectories},
+    {"platform", "InstanceStopSteps", testInstanceStopSteps},
 #ifndef _WIN32
-    {"platform", "SignalExistingInstanceOpensWindow", testSignalExistingInstanceOpensWindow},
+    {"platform", "HandoverRequestClosesWindow", testHandoverRequestClosesWindow},
     {"platform", "BackgroundServiceTakeover", testBackgroundServiceTakeover},
+    {"platform", "OtherWindowTakeover", testOtherWindowTakeover},
     {"platform", "BackgroundServiceWaitsForWorkspace", testBackgroundServiceWaitsForWorkspace},
     {"platform", "SystemdUnitRegistration", testSystemdUnitRegistration},
 #endif

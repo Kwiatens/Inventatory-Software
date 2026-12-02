@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "platform/system/InstanceStop.h"
+
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -20,13 +22,6 @@ using HWND = HWND__*;
 #endif
 
 namespace inventatory {
-
-enum class BackgroundStopResult {
-  NotRunning,  // no background service held its lock
-  Stopped,     // it quit after the polite request
-  Forced,      // it ignored the request and was terminated
-  Failed,      // it is still running
-};
 
 #ifndef _WIN32
 // Directory for the single-instance locks: absolute XDG_RUNTIME_DIR, else <userRunRoot>/<uid>, else
@@ -44,7 +39,11 @@ class BackgroundController {
   ~BackgroundController();
 
   bool acquireSingleInstance(bool backgroundMode);
-  bool signalExistingInstance() const;
+  // Asks the window that holds the workspace to save and close, so this launch can open it.
+  bool requestInteractiveHandover() const;
+  // Takes the workspace from another window: asks it to hand over, then terminates it if it does not.
+  BackgroundStopResult stopInteractiveInstance(int gracefulTimeoutMs, int forcedTimeoutMs,
+                                               const std::function<void(int)>& onWaiting = {}) const;
   bool backgroundServiceRunning() const;
   bool interactiveInstanceRunning() const;
 #ifndef _WIN32
@@ -53,7 +52,6 @@ class BackgroundController {
   void waitForWorkspaceRelease() const;
 #endif
   bool requestBackgroundServiceQuit() const;
-  bool waitForBackgroundServiceToStop(int timeoutMs) const;
   // Terminates a background service that ignored the quit request. Only a process verified to be
   // this application is signalled.
   bool forceStopBackgroundService() const;
@@ -75,6 +73,11 @@ class BackgroundController {
   void showConsole();
   void requestQuitFromTray();
   void requestOpenFromTray();
+  // Called when another launch asked this window to hand over: records it, then quits.
+  void acceptHandover();
+  // True once this window was asked to hand over. Its shutdown must then not restart the background
+  // service, because the new window owns the workspace.
+  bool handoverRequested() const;
 
   BackgroundController(const BackgroundController&) = delete;
   BackgroundController& operator=(const BackgroundController&) = delete;
@@ -83,6 +86,7 @@ class BackgroundController {
   void trayThreadMain();
   std::atomic<bool> enabled_{false};
   std::atomic<bool> trayStartupCancelled_{false};
+  std::atomic<bool> handoverRequested_{false};
 #ifdef _WIN32
   std::atomic<HWND> trayWindow_{nullptr};
 #else
