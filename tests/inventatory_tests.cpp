@@ -16241,6 +16241,28 @@ BomLine syntheticBomLine(const string& designation, const string& footprint, int
   return line;
 }
 
+void testLabelSpecificParameterNamesWin() {
+  using inventatory::label_printer_detail::shortParameterLabel;
+  // Each name contains a general word whose rule must not claim it first.
+  assert(shortParameterLabel("Load Capacitance") == "CL");
+  assert(shortParameterLabel("Peak Pulse Power") == "Ppp");
+  assert(shortParameterLabel("Temperature Coefficient") == "Tempco");
+  assert(shortParameterLabel("Clock Frequency") == "Clk");
+  assert(shortParameterLabel("Capacitance") == "C");
+  assert(shortParameterLabel("Power (Watts)") == "Pwr");
+  assert(shortParameterLabel("Operating Temperature") == "Temp");
+  assert(shortParameterLabel("Frequency") == "F");
+}
+
+void testBomFootprintHugeCountsDoNotThrow() {
+  // A footprint name with an absurd pin or position count must not throw out of the matcher.
+  for (const string footprint : {"Package_SO:SOIC-99999999999_3.9x4.9mm", "SOP65P640X120-99999999999N",
+                                 "PinHeader_1x99999999999_P2.54mm_Vertical"}) {
+    (void)bomPartSpec(syntheticBomLine("LM358", footprint));
+    (void)bomPickerQuery(syntheticBomLine("LM358", footprint));
+  }
+}
+
 void testBomPartSpecReading() {
   auto spec = bomPartSpec(syntheticBomLine("10K", "R_0603_1608Metric"));
   assert(spec.kind == BomPartKind::Resistor && spec.chipCode == "0603" && spec.value && fabs(*spec.value - 10000) < 1e-9);
@@ -18329,6 +18351,7 @@ const vector<TestCase>& registeredTests() {
     {"ui", "Utf8TextInputEditing", testUtf8TextInputEditing},
     {"printer", "CupsQueueLineParsing", testCupsQueueLineParsing},
     {"label", "ParameterLabelMatchingIgnoresNonAscii", testParameterLabelMatchingIgnoresNonAscii},
+    {"label", "LabelSpecificParameterNamesWin", testLabelSpecificParameterNamesWin},
     {"update", "VersionComparison", testVersionComparison},
     {"update", "ReleaseMetadataParsing", testReleaseMetadataParsing},
     {"import", "CsvDelimiterSniffing", testCsvDelimiterSniffing},
