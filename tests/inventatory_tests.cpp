@@ -11618,6 +11618,22 @@ void testCsvFormatDetection() {
   assert(detectCsvFormat("") == CsvFormat::Unknown);
 }
 
+void testKicadBomQuantityAndDuplicateDesignators() {
+  // Quantity 1 for two designators: plan both and ask for confirmation, as Altium and EasyEDA do.
+  const auto conflict = parseKicadBomText("Reference,Value,Footprint,Quantity\nR1 R2,10k,R_0603,1\n", "q");
+  assert(conflict.ok);
+  assert(conflict.lines.size() == 1);
+  assert(conflict.lines.front().quantityPerBoard == 2);
+  assert(conflict.lines.front().quantityConflict);
+  assert(conflict.warnings.size() == 1);
+
+  // A designator on two rows would be bought twice: the file is refused.
+  const auto duplicate =
+      parseKicadBomText("Reference,Value,Footprint,Quantity\nR1,10k,R_0603,1\nR1,1k,R_0603,1\n", "d");
+  assert(!duplicate.ok);
+  assert(duplicate.error.find("R1") != string::npos);
+}
+
 void testKicadBomParsing() {
   const auto bom = parseKicadBomText(kicadBom, "Astro Arrow");
   assert(bom.ok);
@@ -18446,6 +18462,7 @@ const vector<TestCase>& registeredTests() {
     {"import", "CsvEncodingValidation", testCsvEncodingValidation},
     {"import", "CsvFormatDetection", testCsvFormatDetection},
     {"bom", "KicadBomParsing", testKicadBomParsing},
+    {"bom", "KicadBomQuantityAndDuplicateDesignators", testKicadBomQuantityAndDuplicateDesignators},
     {"bom", "KicadBomAnyLanguage", testKicadBomAnyLanguage},
     {"import", "DroppedPathParsing", testDroppedPathParsing},
     {"bom", "ElectricalValueParsing", testElectricalValueParsing},

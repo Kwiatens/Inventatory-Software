@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <unordered_map>
 
 namespace inventatory {
 
@@ -108,6 +109,7 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
     columns.quantity = layout.quantity;
   }
 
+  unordered_map<string, size_t> designatorRows;
   for (size_t rowIndex = 1; rowIndex < rows.size(); ++rowIndex) {
     const auto& row = rows[rowIndex];
     const auto sourceRow = rowLines[rowIndex];
@@ -155,6 +157,10 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
       continue;
     }
 
+    // Same rules as the Altium and EasyEDA importers: a quantity that disagrees with the designators is
+    // flagged, and a designator on two rows refuses the file.
+    if (!applyBomQuantity(quantityText, "Row " + to_string(sourceRow) + ": ", line, bom)) return bom;
+    if (!claimBomDesignators(line, designatorRows, bom)) return bom;
     bom.lines.push_back(move(line));
   }
   finishBom(bom);
