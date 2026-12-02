@@ -140,8 +140,11 @@ int App::run() {
     cerr << "Inventatory shutdown save failed: "
          << (persistenceError_.empty() ? "unknown persistence error" : persistenceError_) << '\n';
   }
+  // A window that handed over to a new launch leaves the background service to that window.
+  const bool handedOver = backgroundController_.handoverRequested();
   backgroundController_.stop();
-  if (finalSaveSucceeded && !updateInstallerLaunched_ && !startInBackground_ && settings_.backgroundServiceEnabled) {
+  if (finalSaveSucceeded && !updateInstallerLaunched_ && !startInBackground_ && !handedOver &&
+      settings_.backgroundServiceEnabled) {
     if (!backgroundController_.restartAsBackgroundService()) {
       settings_.backgroundServiceEnabled = false;
       settingsDraft_.backgroundServiceEnabled = false;
