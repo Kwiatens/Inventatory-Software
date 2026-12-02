@@ -18490,6 +18490,7 @@ const vector<TestCase>& registeredTests() {
     {"bom", "BomMouserLineMatching", testBomMouserLineMatching},
     {"bom", "BomMouserSuggestionChoice", testBomMouserSuggestionChoice},
     {"bom", "BomPartSpecReading", testBomPartSpecReading},
+    {"bom", "BomFootprintHugeCountsDoNotThrow", testBomFootprintHugeCountsDoNotThrow},
     {"bom", "VendorQuantityAndStandardValues", testVendorQuantityAndStandardValues},
     {"bom", "BomVendorMatchByValue", testBomVendorMatchByValue},
     {"bom", "BomVendorMatchByPartNumber", testBomVendorMatchByPartNumber},
