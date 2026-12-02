@@ -247,6 +247,14 @@ bool isTmeAuthorizationStatus(const string& status) {
          upper.find("FORBIDDEN") != string::npos;
 }
 
+bool tmeHttpResponseUsable(uint32_t statusCode, const string& body, string* error) {
+  if (statusCode >= 200 && statusCode < 300) return true;
+  string parseError;
+  const auto root = parseJson(body, &parseError);
+  if (root.has_value() && asObject(*root) != nullptr && !envelopeStatus(*root).empty()) return true;
+  return setError(error, "TME returned an error (HTTP " + to_string(statusCode) + ")");
+}
+
 // Part number without case or punctuation: the form TME and distributors agree on.
 string partNumberKey(const string& partNumber) {
   string key;
@@ -637,6 +645,7 @@ bool TmeApiClient::getEndpoint(const string& path, const vector<pair<string, str
       accessToken_.clear();
       continue;
     }
+    if (!tmeHttpResponseUsable(response.statusCode, response.body, error)) return false;
     body = move(response.body);
     return true;
   }
