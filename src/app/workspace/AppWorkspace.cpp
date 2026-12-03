@@ -153,6 +153,7 @@ bool App::chooseInventatoryFolder() {
   bomProjects_.clear();
   bomProjectsDirty_ = false;
   activeBomProjectId_.clear();
+  bomOrderOpened_.clear();
   bomAnalysisValid_ = false;
   bomAnalysis_ = {};
   bomFile_ = {};

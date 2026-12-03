@@ -32,7 +32,7 @@ namespace filesystem = std::filesystem;
 namespace {
 
 volatile sig_atomic_t gQuitSignal = 0;
-volatile sig_atomic_t gOpenSignal = 0;
+volatile sig_atomic_t gHandoverSignal = 0;
 // Self-pipe: the handler writes a byte so the signal thread sleeps in poll(). Both ends stay open
 // so a late signal never writes to a closed or reused descriptor.
 int gWakeRead = -1;
@@ -53,7 +53,7 @@ void wakeSignalThread() {
 }
 
 void controllerSignalHandler(int signalNumber) {
-  if (signalNumber == SIGUSR1) gOpenSignal = 1;
+  if (signalNumber == SIGUSR1) gHandoverSignal = 1;
   else gQuitSignal = 1;
   wakeSignalThread();
 }
@@ -241,8 +241,16 @@ bool BackgroundController::acquireSingleInstance(bool backgroundMode) {
   return true;
 }
 
-bool BackgroundController::signalExistingInstance() const {
+bool BackgroundController::requestInteractiveHandover() const {
   return sendProcessSignal(lockedProcessId(false), SIGUSR1);
+}
+
+BackgroundStopResult BackgroundController::stopInteractiveInstance(int gracefulTimeoutMs, int forcedTimeoutMs,
+                                                                   const std::function<void(int)>& onWaiting) const {
+  const InstanceStopSteps steps{[this] { return interactiveInstanceRunning(); },
+                                [this] { return requestInteractiveHandover(); },
+                                [] { return sendProcessSignal(lockedProcessId(false), SIGKILL); }};
+  return stopInstance(steps, gracefulTimeoutMs, forcedTimeoutMs, onWaiting);
 }
 
 bool BackgroundController::backgroundServiceRunning() const {
@@ -275,44 +283,16 @@ bool BackgroundController::requestBackgroundServiceQuit() const {
   return sendProcessSignal(lockedProcessId(true), SIGTERM);
 }
 
-bool BackgroundController::waitForBackgroundServiceToStop(int timeoutMs) const {
-  const auto timeout = std::chrono::milliseconds(std::max(0, timeoutMs));
-  const auto deadline = std::chrono::steady_clock::now() + timeout;
-  while (backgroundServiceRunning()) {
-    if (std::chrono::steady_clock::now() >= deadline) return false;
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  return true;
-}
-
 bool BackgroundController::forceStopBackgroundService() const {
   return sendProcessSignal(lockedProcessId(true), SIGKILL);
 }
 
 BackgroundStopResult BackgroundController::stopBackgroundService(int gracefulTimeoutMs, int forcedTimeoutMs,
                                                                  const std::function<void(int)>& onWaiting) const {
-  if (!backgroundServiceRunning()) return BackgroundStopResult::NotRunning;
-  const auto begin = std::chrono::steady_clock::now();
-  const auto elapsed = [&] { return std::chrono::steady_clock::now() - begin; };
-  const auto graceful = std::chrono::milliseconds(std::max(0, gracefulTimeoutMs));
-  bool requested = false;
-  int reportedSeconds = 0;
-  while (backgroundServiceRunning()) {
-    // The PID is written just after the lock is taken, so the request is retried until it lands.
-    if (!requested) requested = requestBackgroundServiceQuit();
-    // Without a deliverable request, waiting will not help.
-    if (elapsed() >= graceful || (!requested && elapsed() >= std::chrono::seconds(3))) break;
-    const int seconds = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(elapsed()).count());
-    if (seconds > reportedSeconds) {
-      reportedSeconds = seconds;
-      if (onWaiting) onWaiting(seconds);
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  if (!backgroundServiceRunning()) return BackgroundStopResult::Stopped;
-  if (!forceStopBackgroundService()) return BackgroundStopResult::Failed;
-  return waitForBackgroundServiceToStop(forcedTimeoutMs) ? BackgroundStopResult::Forced
-                                                          : BackgroundStopResult::Failed;
+  const InstanceStopSteps steps{[this] { return backgroundServiceRunning(); },
+                                [this] { return requestBackgroundServiceQuit(); },
+                                [this] { return forceStopBackgroundService(); }};
+  return stopInstance(steps, gracefulTimeoutMs, forcedTimeoutMs, onWaiting);
 }
 
 bool BackgroundController::restartAsBackgroundService() {
@@ -383,9 +363,9 @@ bool BackgroundController::start(bool enabled, bool hideInitially, Callback onQu
         gQuitSignal = 0;
         requestQuitFromTray();
       }
-      if (gOpenSignal != 0) {
-        gOpenSignal = 0;
-        requestOpenFromTray();
+      if (gHandoverSignal != 0) {
+        gHandoverSignal = 0;
+        acceptHandover();
       }
     }
   });
@@ -423,6 +403,13 @@ void BackgroundController::requestQuitFromTray() {
   }
   if (callback) callback();
 }
+
+void BackgroundController::acceptHandover() {
+  handoverRequested_.store(true);
+  requestQuitFromTray();
+}
+
+bool BackgroundController::handoverRequested() const { return handoverRequested_.load(); }
 
 void BackgroundController::requestOpenFromTray() {
   Callback callback;

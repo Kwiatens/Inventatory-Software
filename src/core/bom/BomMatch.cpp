@@ -363,6 +363,12 @@ string bomItemFingerprint(const InventoryItem& item) {
     add(parameter.name);
     add(parameter.value);
   }
+  // The TME and Mouser numbers kept beside the selected source are matched too. Added last, so items
+  // without them keep their stored fingerprint.
+  for (const auto& source : item.vendorSources) {
+    add(source.provider);
+    add(source.providerProductNumber);
+  }
   // FNV-1a: unlike std::hash, the same in every build, so stored fingerprints stay valid.
   uint64_t hash = 14695981039346656037ULL;
   for (const unsigned char ch : text) {

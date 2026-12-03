@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <iostream>
 #ifndef _WIN32
@@ -24,6 +25,17 @@ void reportLaunchProblem(const std::string& message, int holdMs) {
   inventatory::waitForAcknowledgement(holdMs);
 }
 
+// Announces the wait with a dot per second, so a slow handover does not look like a hang.
+std::function<void(int)> waitingDots(const char* announcement, bool& announced) {
+  return [announcement, &announced](int) {
+    if (!announced) {
+      std::cout << announcement << std::flush;
+      announced = true;
+    }
+    std::cout << '.' << std::flush;
+  };
+}
+
 // Takes the workspace from a running background service. Returns false if it still runs afterwards.
 bool takeOverFromBackgroundService(inventatory::BackgroundController& controller) {
   // The long grace period matters only when busy. A service that never answers is terminated,
@@ -31,14 +43,8 @@ bool takeOverFromBackgroundService(inventatory::BackgroundController& controller
   constexpr int kGracefulMs = 12000;
   constexpr int kForcedMs = 3000;
   bool announced = false;
-  const auto result = controller.stopBackgroundService(kGracefulMs, kForcedMs, [&announced](int seconds) {
-    if (!announced) {
-      std::cout << "Stopping the Inventatory background service" << std::flush;
-      announced = true;
-    }
-    std::cout << '.' << std::flush;
-    (void)seconds;
-  });
+  const auto result = controller.stopBackgroundService(
+      kGracefulMs, kForcedMs, waitingDots("Stopping the Inventatory background service", announced));
   if (announced) std::cout << '\n';
   switch (result) {
     case inventatory::BackgroundStopResult::NotRunning:
@@ -58,6 +64,33 @@ bool takeOverFromBackgroundService(inventatory::BackgroundController& controller
   return false;
 }
 
+// Takes the workspace from Inventatory open in another window, which saves and closes. A window that
+// is lost, hidden or stuck is terminated, so starting Inventatory always opens it.
+bool takeOverFromOtherWindow(inventatory::BackgroundController& controller) {
+  // Closing saves and stops network work within a few seconds; the rest is margin.
+  constexpr int kGracefulMs = 8000;
+  constexpr int kForcedMs = 3000;
+  bool announced = false;
+  const auto result = controller.stopInteractiveInstance(
+      kGracefulMs, kForcedMs, waitingDots("Closing Inventatory in your other window", announced));
+  if (announced) std::cout << '\n';
+  switch (result) {
+    case inventatory::BackgroundStopResult::NotRunning:
+    case inventatory::BackgroundStopResult::Stopped:
+      return true;
+    case inventatory::BackgroundStopResult::Forced:
+      std::cerr << "Your other Inventatory window didn't respond, so it was closed.\n";
+      return true;
+    case inventatory::BackgroundStopResult::Failed:
+      break;
+  }
+  reportLaunchProblem(
+      "Inventatory is still open in another window and couldn't be closed.\nClose the 'inventatory' process "
+      "yourself (for example in the system monitor, or with `pkill -x inventatory`) and start Inventatory again.",
+      60000);
+  return false;
+}
+
 int runInventatory(bool startInBackground, std::filesystem::path& updateMarkerPath) {
   inventatory::BackgroundController backgroundController;
 #ifndef _WIN32
@@ -68,16 +101,11 @@ int runInventatory(bool startInBackground, std::filesystem::path& updateMarkerPa
 #endif
   if (!backgroundController.acquireSingleInstance(startInBackground)) {
     if (startInBackground) return 0;
-    const bool existingWindowNotified = backgroundController.signalExistingInstance();
-#ifdef _WIN32
-    // Windows restores the existing console window, so this one has nothing left to say.
-    if (existingWindowNotified) return 0;
-#endif
-    reportLaunchProblem(existingWindowNotified
-                            ? "Inventatory is already open in another window; it was asked to come forward."
-                            : "Inventatory is already running but could not be reached.",
-                        existingWindowNotified ? 4000 : 15000);
-    return 0;
+    if (!takeOverFromOtherWindow(backgroundController)) return 1;
+    if (!backgroundController.acquireSingleInstance(false)) {
+      reportLaunchProblem("Inventatory was just opened somewhere else, so this window will close.", 15000);
+      return 0;
+    }
   }
   if (!startInBackground && !takeOverFromBackgroundService(backgroundController)) return 1;
   inventatory::App app(startInBackground, backgroundController);

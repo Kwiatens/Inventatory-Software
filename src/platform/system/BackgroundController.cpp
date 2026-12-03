@@ -28,7 +28,7 @@ constexpr wchar_t kBackgroundMutexName[] = L"Local\\InventatorySoftware.Backgrou
 constexpr UINT kTrayMessage = WM_APP + 41;
 constexpr UINT kHideMessage = WM_APP + 42;
 constexpr UINT kStopMessage = WM_APP + 43;
-constexpr UINT kRestoreMessage = WM_APP + 44;
+constexpr UINT kHandoverMessage = WM_APP + 44;
 constexpr UINT_PTR kTrayIconId = 1;
 constexpr UINT kOpenCommand = 1001;
 constexpr UINT kQuitCommand = 1002;
@@ -137,8 +137,8 @@ LRESULT CALLBACK controllerWindowProc(HWND window, UINT message, WPARAM wParam, 
     case kHideMessage:
       if (controller != nullptr) controller->hideConsole(true);
       return 0;
-    case kRestoreMessage:
-      if (controller != nullptr) controller->requestOpenFromTray();
+    case kHandoverMessage:
+      if (controller != nullptr) controller->acceptHandover();
       return 0;
     case kStopMessage:
       if (controller != nullptr) controller->requestQuitFromTray();
@@ -180,14 +180,29 @@ bool BackgroundController::acquireSingleInstance(bool backgroundMode) {
   const auto* mutexName = backgroundMode ? kBackgroundMutexName : kInteractiveMutexName;
   const HANDLE mutex = CreateMutexW(nullptr, TRUE, mutexName);
   if (mutex == nullptr) return false;
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    // Holding a handle would keep the mutex alive, so the owner's exit could never be seen.
+    CloseHandle(mutex);
+    return false;
+  }
   backgroundMode_ = backgroundMode;
   instanceMutex_ = mutex;
-  return GetLastError() != ERROR_ALREADY_EXISTS;
+  return true;
 }
 
-bool BackgroundController::signalExistingInstance() const {
+bool BackgroundController::requestInteractiveHandover() const {
   const HWND window = FindWindowW(kWindowClass, kWindowTitle);
-  return window != nullptr && PostMessageW(window, kRestoreMessage, 0, 0) != 0;
+  return window != nullptr && PostMessageW(window, kHandoverMessage, 0, 0) != 0;
+}
+
+BackgroundStopResult BackgroundController::stopInteractiveInstance(int gracefulTimeoutMs, int forcedTimeoutMs,
+                                                                   const std::function<void(int)>& onWaiting) const {
+  // Without the background service there is no controller window to ask; the window is then
+  // terminated after the short wait for an undeliverable request.
+  const InstanceStopSteps steps{[this] { return interactiveInstanceRunning(); },
+                                [this] { return requestInteractiveHandover(); },
+                                [this] { return forceStopBackgroundService(); }};
+  return stopInstance(steps, gracefulTimeoutMs, forcedTimeoutMs, onWaiting);
 }
 
 bool BackgroundController::backgroundServiceRunning() const {
@@ -201,16 +216,6 @@ bool BackgroundController::interactiveInstanceRunning() const {
 bool BackgroundController::requestBackgroundServiceQuit() const {
   const HWND window = FindWindowW(kWindowClass, kWindowTitle);
   return window != nullptr && PostMessageW(window, kStopMessage, 0, 0) != 0;
-}
-
-bool BackgroundController::waitForBackgroundServiceToStop(int timeoutMs) const {
-  const auto start = GetTickCount64();
-  const auto timeout = timeoutMs < 0 ? 0ULL : static_cast<ULONGLONG>(timeoutMs);
-  while (backgroundServiceRunning()) {
-    if (GetTickCount64() - start >= timeout) return false;
-    Sleep(10);
-  }
-  return true;
 }
 
 bool BackgroundController::forceStopBackgroundService() const {
@@ -253,27 +258,10 @@ bool BackgroundController::forceStopBackgroundService() const {
 
 BackgroundStopResult BackgroundController::stopBackgroundService(
     int gracefulTimeoutMs, int forcedTimeoutMs, const std::function<void(int)>& onWaiting) const {
-  if (!backgroundServiceRunning()) return BackgroundStopResult::NotRunning;
-  const auto begin = GetTickCount64();
-  const ULONGLONG graceful = static_cast<ULONGLONG>((std::max)(0, gracefulTimeoutMs));
-  bool requested = false;
-  int reportedSeconds = 0;
-  while (backgroundServiceRunning()) {
-    if (!requested) requested = requestBackgroundServiceQuit();
-    const ULONGLONG elapsed = GetTickCount64() - begin;
-    // A service without a controller window can never be asked politely; do not wait for it.
-    if (elapsed >= graceful || (!requested && elapsed >= 3000ULL)) break;
-    const int seconds = static_cast<int>(elapsed / 1000ULL);
-    if (seconds > reportedSeconds) {
-      reportedSeconds = seconds;
-      if (onWaiting) onWaiting(seconds);
-    }
-    Sleep(10);
-  }
-  if (!backgroundServiceRunning()) return BackgroundStopResult::Stopped;
-  if (!forceStopBackgroundService()) return BackgroundStopResult::Failed;
-  return waitForBackgroundServiceToStop(forcedTimeoutMs) ? BackgroundStopResult::Forced
-                                                          : BackgroundStopResult::Failed;
+  const InstanceStopSteps steps{[this] { return backgroundServiceRunning(); },
+                                [this] { return requestBackgroundServiceQuit(); },
+                                [this] { return forceStopBackgroundService(); }};
+  return stopInstance(steps, gracefulTimeoutMs, forcedTimeoutMs, onWaiting);
 }
 
 bool BackgroundController::restartAsBackgroundService() {
@@ -398,6 +386,13 @@ void BackgroundController::requestQuitFromTray() {
   }
   if (callback) callback();
 }
+
+void BackgroundController::acceptHandover() {
+  handoverRequested_.store(true);
+  requestQuitFromTray();
+}
+
+bool BackgroundController::handoverRequested() const { return handoverRequested_.load(); }
 
 void BackgroundController::requestOpenFromTray() {
   Callback callback;

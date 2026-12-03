@@ -94,6 +94,7 @@ optional<string> workspaceDigest(const filesystem::path& workspaceDirectory) {
 }  // namespace
 
 CredentialLookup CredentialStore::lookup(const string& key) {
+  if (key.empty()) return {CredentialReadStatus::NotFound, nullopt};
   PCREDENTIALW credential = nullptr;
   const auto target = targetName(key);
   if (!CredReadW(target.c_str(), CRED_TYPE_GENERIC, 0, &credential)) {
@@ -112,6 +113,8 @@ optional<string> CredentialStore::read(const string& key) {
 }
 
 bool CredentialStore::write(const string& key, const string& secret) {
+  // As on Linux: an empty key would address the bare "Inventatory/" target.
+  if (key.empty()) return false;
   if (secret.empty()) return erase(key);
   auto target = targetName(key);
   auto wideSecret = utf8ToWide(secret);
@@ -126,6 +129,7 @@ bool CredentialStore::write(const string& key, const string& secret) {
 }
 
 bool CredentialStore::erase(const string& key) {
+  if (key.empty()) return false;
   const auto target = targetName(key);
   if (CredDeleteW(target.c_str(), CRED_TYPE_GENERIC, 0)) return true;
   return GetLastError() == ERROR_NOT_FOUND;

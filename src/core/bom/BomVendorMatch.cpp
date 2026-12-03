@@ -109,10 +109,11 @@ IcPackage icPackageOf(const string& footprint) {
     if (family == "SOD-123F") family = "SOD-123";
     return {family, 0};
   }
-  static const regex pinned(R"(^(HTSSOP|TSSOP|SSOP|SOIC|SOP|TQFP|LQFP|QFN|VQFN|WQFN|VSSOP|MSOP|VSON|WSON|DFN|SON)-(\d+))");
+  // Pin and position counts are capped at four digits, so stoi cannot overflow on a malformed name.
+  static const regex pinned(R"(^(HTSSOP|TSSOP|SSOP|SOIC|SOP|TQFP|LQFP|QFN|VQFN|WQFN|VSSOP|MSOP|VSON|WSON|DFN|SON)-(\d{1,4}))");
   if (regex_search(fp, m, pinned)) return {m[1], stoi(m[2])};
   // IPC names: SOP65P640X120-29N is a 28-pin TSSOP with a thermal pad counted as pin 29.
-  static const regex ipc(R"(^SOP65P\d+X\d+-(\d+)N)");
+  static const regex ipc(R"(^SOP65P\d+X\d+-(\d{1,4})N)");
   if (regex_search(fp, m, ipc)) {
     const int pins = stoi(m[1]);
     return {"TSSOP", pins % 2 == 1 ? pins - 1 : pins};
@@ -887,7 +888,7 @@ BomPartSpec bomPartSpec(const BomLine& line) {
   smatch m;
   static const regex diameter(R"(_D(\d+(?:\.\d+)?)mm)");
   if (regex_search(fp, m, diameter)) spec.diameterMm = decimalOf(m[1]);
-  static const regex positions(R"((?:^|_)[12]x(\d+)(?:_|$))");
+  static const regex positions(R"((?:^|_)[12]x(\d{1,4})(?:_|$))");
   if (regex_search(fp, m, positions)) spec.positions = stoi(m[1]);
   static const regex pitch(R"(_P(\d+(?:\.\d+)?)mm)");
   if (regex_search(fp, m, pitch)) spec.pitchMm = decimalOf(m[1]);
