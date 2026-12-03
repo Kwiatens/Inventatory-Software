@@ -172,24 +172,6 @@ App::SettingsPageModel App::settingsPageModel() const {
     }
     return infoRow("", "Usage", VendorRateLimits::usageSummary(snapshot), tone);
   };
-  // A supplier's "Last refresh" row. counts describes a finished run; warn marks it as a warning.
-  const auto refreshRow = [&](const auto& run, const string& id, bool enabled, function<void()> begin,
-                              const string& counts, bool warn) {
-    string refresh = "Not run yet";
-    auto tone = VoiceTone::Muted;
-    if (run.running()) {
-      refresh = to_string(run.completed) + " of " + to_string(run.total) + " done";
-      tone = VoiceTone::Plain;
-    } else if (run.total > 0) {
-      refresh = counts;
-      tone = warn ? VoiceTone::Warning : VoiceTone::Plain;
-    }
-    auto row = infoRow("Inventory", "Last refresh", refresh, tone);
-    row.targetId = "settings." + id + ".refresh.row";
-    if (enabled) row.activate = begin;
-    row.buttons = {button("Refresh", "r", "settings." + id + ".refresh", begin, false, false, enabled)};
-    return row;
-  };
 
   switch (settingsCategory_) {
     case SettingsCategory::General: {
