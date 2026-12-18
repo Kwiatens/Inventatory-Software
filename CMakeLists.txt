@@ -136,6 +136,7 @@ add_executable(inventatory
   src/app/racks/AppRackPrintingActions.cpp
   src/app/racks/AppRackPlacementActions.cpp
   src/app/scanner/AppDeviceActions.cpp
+  src/app/scanner/ScannerEventStep.cpp
   src/app/labels/AppQuickLabelActions.cpp
   src/app/scanner/AppScanEnrichment.cpp
   src/app/tme/AppTmeActions.cpp
@@ -321,6 +322,7 @@ target_link_libraries(inventatory PRIVATE sqlite3_amalgamation ftxui::screen ftx
 
 add_executable(inventatory_tests
   tests/inventatory_tests.cpp
+  src/app/scanner/ScannerEventStep.cpp
   src/app/shell/AppBootstrap.cpp
   src/core/settings/AppSettings.cpp
   src/core/settings/AppSettingsAppearance.cpp

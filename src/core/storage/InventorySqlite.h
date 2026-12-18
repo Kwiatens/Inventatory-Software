@@ -43,14 +43,22 @@ struct SqliteApi {
 
 SqliteApi& sqliteApi();
 
+// Each wrapper owns one handle and closes it in its destructor, so it must not be copied: a copy
+// would close the same handle twice. Moving is also off; no caller hands a handle on.
 struct SqliteConnection {
   sqlite3* db = nullptr;
+  SqliteConnection() = default;
   ~SqliteConnection();
+  SqliteConnection(const SqliteConnection&) = delete;
+  SqliteConnection& operator=(const SqliteConnection&) = delete;
 };
 
 struct SqliteStatement {
   sqlite3_stmt* stmt = nullptr;
+  SqliteStatement() = default;
   ~SqliteStatement();
+  SqliteStatement(const SqliteStatement&) = delete;
+  SqliteStatement& operator=(const SqliteStatement&) = delete;
 };
 
 string sqliteText(sqlite3_stmt* stmt, int column);

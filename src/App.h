@@ -23,6 +23,7 @@
 #include "app/shell/AppBootstrap.h"
 #include "app/shell/AppNavigation.h"
 #include "app/common/SupplierRefresh.h"
+#include "app/scanner/ScannerEventStep.h"
 #include "import/digikey/DigiKeyCsvImport.h"
 #include "import/kicad/KicadBom.h"
 #include "platform/digikey/DigiKeyApi.h"
@@ -1173,9 +1174,7 @@ class App {
   std::atomic<bool> deviceSyncEventsHint_{true};
   std::chrono::steady_clock::time_point lastDeviceSyncEventPoll_{};
   // UI thread only: back-off after the oldest device event could not be committed.
-  int deviceSyncCommitFailures_ = 0;
-  std::chrono::steady_clock::time_point deviceSyncRetryAfter_{};
-  WorkspaceGeneration deviceSyncRetryGeneration_ = 0;
+  ScannerRetryState deviceSyncRetry_;
   bool dirty_ = true;
   WorkingCopy workingCopy_;
   UndoSnapshot undoSnapshot_;

@@ -126,23 +126,8 @@ bool InventoryStore::saveWithCommit(const filesystem::path& path, const Inventor
   InventoryCommitDraft enriched = draft;
   countChangedEntities(changes, enriched.changedItemCount, enriched.changedRackCount);
   if (trim(enriched.message).empty()) {
-    string operation = "Updated inventory";
-    if (enriched.source == "import") operation = "Imported inventory";
-    else if (enriched.source == "stocktake") operation = "Completed stocktake";
-    else if (enriched.source == "bom_build") operation = "Built project inventory";
-    else if (enriched.source == "scanner") operation = "Recorded scanner event";
-    else if (enriched.source == "digikey") operation = "Applied DigiKey enrichment";
-    else if (enriched.source == "tme") operation = "Applied TME enrichment";
-    else if (enriched.source == "mouser") operation = "Applied Mouser enrichment";
-    else if (enriched.source == "undo") operation = "Undid inventory commit";
-    else if (enriched.source == "revert") operation = "Corrected inventory history";
-    else if (enriched.source == "checkpoint") operation = "Inventory checkpoint";
-    enriched.message = operation;
-    if (!enriched.reference.empty()) enriched.message += " [" + enriched.reference + "]";
-    enriched.message += " · " + to_string(enriched.changedItemCount) +
-                        (enriched.changedItemCount == 1 ? " part, " : " parts, ") +
-                        to_string(enriched.changedRackCount) +
-                        (enriched.changedRackCount == 1 ? " rack" : " racks");
+    enriched.message = defaultInventoryCommitMessage(enriched.source, enriched.reference, enriched.changedItemCount,
+                                                     enriched.changedRackCount);
   }
 
   const bool shouldCommit = !changes.empty() || draft.checkpoint;

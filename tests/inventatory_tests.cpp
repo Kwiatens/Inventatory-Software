@@ -14,6 +14,7 @@
 #include "app/shell/AppBootstrap.h"
 #include "app/settings/AppSettings.h"
 #include "app/common/AppActionSupport.h"
+#include "app/scanner/ScannerEventStep.h"
 #include "platform/tme/TmeApi.h"
 #include "platform/tme/TmeEncoding.h"
 #include "platform/tme/TmeVocabulary.h"
@@ -89,6 +90,7 @@
 #include <ftxui/screen/screen.hpp>
 
 #include <algorithm>
+#include <type_traits>
 #include <array>
 #include <atomic>
 #include <clocale>
@@ -4446,9 +4448,11 @@ bool anyNoticeContains(const vector<string>& notices, const string& needle) {
 
 }  // namespace
 
-void testScannerCommitIgnoresUnsavedMemoryEdits() {
-  // A failed save keeps the edit in memory. A scanner event must not use that unsaved store as
-  // its diff baseline, or history validation fails on every later save and load.
+void testScannerCommitCountsChangesFromStoredParent() {
+  // Calls completeDeviceSyncEvent() directly with an unsaved edit in the baseline, which the app
+  // never does: runScannerEventStep() waits for the save first (ScannerEventWaitsForFailedSave).
+  // This checks the storage layer on its own: a commit's change counts come from the stored
+  // parent snapshot, not from the caller's in-memory baseline, so history keeps validating.
   const auto path = testTempRoot() / "inventatory-scanner-unsaved-edit-test.db";
   error_code cleanupError;
   filesystem::remove(path, cleanupError);
@@ -4529,6 +4533,415 @@ void testScannerCommitIgnoresUnsavedMemoryEdits() {
   assert(loadInventoryCommits(path, commits));
   assert(commits.size() == 3);
 
+  filesystem::remove(path, cleanupError);
+}
+
+// The SQLite wrappers close their handle in the destructor, so a copy would close it twice.
+static_assert(!std::is_copy_constructible_v<SqliteConnection> && !std::is_copy_assignable_v<SqliteConnection>);
+static_assert(!std::is_copy_constructible_v<SqliteStatement> && !std::is_copy_assignable_v<SqliteStatement>);
+static_assert(std::is_default_constructible_v<SqliteConnection> && std::is_default_constructible_v<SqliteStatement>);
+
+namespace {
+
+// Makes every SQLite COMMIT fail while it is alive, so a write transaction rolls back as it would
+// on a full disk or a lost lock. Works for root too, unlike a read-only file.
+// It swaps the process-wide sqliteApi() table and a global flag, so it assumes the tests run one
+// at a time in one process, as the runner does today. If the suite ever runs tests on parallel
+// threads, every COMMIT in the process would fail while one of these is alive: the injection then
+// needs to be per connection or per thread, or these tests must keep running alone.
+bool failSqliteCommits = false;
+
+int execWithFailingCommit(sqlite3* db, const char* sql, int (*callback)(void*, int, char**, char**), void* argument,
+                          char** error) {
+  if (failSqliteCommits && sql != nullptr && string(sql) == "COMMIT") return SQLITE_BUSY;
+  return ::sqlite3_exec(db, sql, callback, argument, error);
+}
+
+class FailingSqliteCommits final {
+ public:
+  FailingSqliteCommits() : previous_(sqliteApi().exec) {
+    sqliteApi().exec = &execWithFailingCommit;
+    failSqliteCommits = true;
+  }
+  ~FailingSqliteCommits() {
+    failSqliteCommits = false;
+    sqliteApi().exec = previous_;
+  }
+  FailingSqliteCommits(const FailingSqliteCommits&) = delete;
+  FailingSqliteCommits& operator=(const FailingSqliteCommits&) = delete;
+
+ private:
+  decltype(&::sqlite3_exec) previous_;
+};
+
+// Two parts at 5 each, saved with history, and a scanner event "+1 for B" in the inbox.
+struct FailedSaveScanFixture {
+  filesystem::path path;
+  InventoryStore saved;  // what App::persistedStore_ holds
+  InventoryStore live;   // what App::store_ holds
+  DeviceSyncRequest request;
+};
+
+FailedSaveScanFixture makeFailedSaveScanFixture(const string& name) {
+  FailedSaveScanFixture fixture;
+  fixture.path = testTempRoot() / (name + ".db");
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+  fixture.saved.items().push_back(mergeTestItem("part-a", "Part A", 5));
+  fixture.saved.items().push_back(mergeTestItem("part-b", "Part B", 5));
+  ensureInventoryIdentifiers(fixture.saved.items());
+  assert(fixture.saved.save(fixture.path));
+  assert(ensureInventoryCommitHistory(fixture.path, fixture.saved));
+  fixture.live = fixture.saved;
+
+  // The user sets A to 9 and the save fails; App::saveInventoryState() then keeps the edit in
+  // store_ and leaves persistedStore_ alone. The same storage call fails here.
+  fixture.live.findById("part-a")->quantity = 9;
+  {
+    FailingSqliteCommits failing;
+    InventoryCommitDraft draft;
+    draft.source = "manual";
+    const auto movements = inventoryMovementDiff(fixture.saved, fixture.live, draft.source, draft.reference);
+    assert(!fixture.live.saveWithCommit(fixture.path, fixture.saved, draft, movements));
+  }
+
+  // The scanner then sends +1 for B; the background service puts it in the inbox.
+  fixture.request.protocolVersion = 1;
+  fixture.request.requestId = name + "-sync";
+  fixture.request.deviceId = "device-a";
+  fixture.request.events = {{name + "-event", "inventory.adjust", fixture.saved.findById("part-b")->machineCode, 1, ""}};
+  DeviceSyncResponse response;
+  string error;
+  assert(acceptDeviceSyncEvents(fixture.path, fixture.request, response, error));
+  assert(response.acceptedEventIds.size() == 1);
+  return fixture;
+}
+
+int diskQuantity(const filesystem::path& path, const string& itemId) {
+  InventoryStore reopened;
+  assert(reopened.load(path));
+  const auto* item = reopened.findById(itemId);
+  assert(item != nullptr);
+  return item->quantity;
+}
+
+size_t commitCount(const filesystem::path& path) {
+  vector<InventoryCommit> commits;
+  assert(loadInventoryCommits(path, commits));  // also validates every stored count
+  return commits.size();
+}
+
+const DeviceSyncEventRecord* findEventRecord(const vector<DeviceSyncEventRecord>& records, const string& eventId) {
+  for (const auto& record : records) {
+    if (record.event.eventId == eventId) return &record;
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+void testScannerEventWaitsForFailedSave() {
+  auto fixture = makeFailedSaveScanFixture("inventatory-scan-after-failed-save");
+  const auto& path = fixture.path;
+  const string eventId = fixture.request.events.front().eventId;
+  const auto t0 = chrono::steady_clock::time_point{} + chrono::hours(1);
+  ScannerRetryState retry;
+
+  // 1. The edit is unsaved, so the step waits: nothing applied, nothing written, no follow-up.
+  auto step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0, 1);
+  assert(step.outcome == ScannerEventOutcome::WaitingForSave);
+  assert(step.committed.items().empty());
+  assert(step.followUp.itemId.empty() && !step.followUp.created && step.followUp.digiKeyProductNumber.empty() &&
+         step.followUp.tmeSymbol.empty() && step.followUp.mouserPartNumber.empty());
+  assert(retry.consecutiveFailures == 0 && !scannerRetryWaiting(retry, t0));
+  assert(diskQuantity(path, "part-a") == 5 && diskQuantity(path, "part-b") == 5);
+  assert(fixture.live.findById("part-a")->quantity == 9 && fixture.live.findById("part-b")->quantity == 5);
+  assert(loadPendingDeviceSyncEvents(path, 8).size() == 1);
+  assert(loadInventoryMovements(path).empty());
+  assert(commitCount(path) == 1);
+  // Unknown saved state (a failed load) waits the same way.
+  assert(runScannerEventStep(path, fixture.live, nullptr, retry, t0, 1).outcome == ScannerEventOutcome::WaitingForSave);
+
+  // 2. The retried save succeeds (App::saveInventoryState(): persistedStore_ = store_).
+  {
+    InventoryCommitDraft draft;
+    draft.source = "manual";
+    const auto movements = inventoryMovementDiff(fixture.saved, fixture.live, draft.source, draft.reference);
+    assert(fixture.live.saveWithCommit(path, fixture.saved, draft, movements));
+    fixture.saved = fixture.live;
+  }
+  assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 5);
+  assert(commitCount(path) == 2);
+
+  // 3. The scanner commit fails once: all of it rolls back, the event stays pending and the
+  //    step backs off for 2 s.
+  {
+    FailingSqliteCommits failing;
+    step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0, 1);
+  }
+  assert(step.outcome == ScannerEventOutcome::CommitFailed);
+  assert(step.committed.items().empty() && step.followUp.itemId.empty());
+  assert(retry.consecutiveFailures == 1 && retry.workspaceGeneration == 1);
+  assert(scannerRetryWaiting(retry, t0 + chrono::milliseconds(1999)));
+  assert(!scannerRetryWaiting(retry, t0 + chrono::seconds(2)));
+  assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 5);
+  assert(loadPendingDeviceSyncEvents(path, 8).size() == 1);
+  assert(commitCount(path) == 2);
+  {
+    const auto movements = loadInventoryMovements(path);
+    assert(movements.size() == 1 && movements.front().source == "manual");
+  }
+
+  // 4. The retry after the back-off commits: 9/6 on disk, in memory and in every record.
+  step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0 + chrono::seconds(2), 1);
+  assert(step.outcome == ScannerEventOutcome::Committed);
+  assert(retry.consecutiveFailures == 0 && !scannerRetryWaiting(retry, t0 + chrono::seconds(2)));
+  assert(step.result.status == "completed" && step.result.eventId == eventId);
+  assert(step.result.requestedDelta == 1 && step.result.appliedDelta == 1 && step.result.quantity == 6);
+  assert(step.followUp.itemId == "part-b" && !step.followUp.created);
+  assert(step.followUp.digiKeyProductNumber.empty() && step.followUp.tmeSymbol.empty() &&
+         step.followUp.mouserPartNumber.empty());
+  fixture.live = step.committed;
+  fixture.saved = fixture.live;
+  assert(fixture.live.findById("part-a")->quantity == 9 && fixture.live.findById("part-b")->quantity == 6);
+  assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 6);
+  assert(loadPendingDeviceSyncEvents(path, 8).empty());
+  {
+    const auto records = loadDeviceSyncEventRecords(path);
+    const auto* record = findEventRecord(records, eventId);
+    assert(record != nullptr && record->state == "completed" && record->resultStatus == "completed");
+  }
+  {
+    const auto movements = loadInventoryMovements(path);  // newest first
+    assert(movements.size() == 2);
+    assert(movements[0].itemId == "part-b" && movements[0].source == "scanner" &&
+           movements[0].reference == eventId && movements[0].quantityBefore == 5 && movements[0].delta == 1 &&
+           movements[0].quantityAfter == 6);
+    assert(movements[1].itemId == "part-a" && movements[1].source == "manual" && movements[1].quantityBefore == 5 &&
+           movements[1].delta == 4 && movements[1].quantityAfter == 9);
+  }
+  {
+    vector<InventoryCommit> commits;  // newest first
+    assert(loadInventoryCommits(path, commits));
+    assert(commits.size() == 3);
+    assert(commits[0].source == "scanner" && commits[0].reference == eventId);
+    assert(commits[0].changedItemCount == 1 && commits[0].changedRackCount == 0);  // only B
+    assert(commits[1].source == "manual" && commits[1].changedItemCount == 1);    // only A
+    InventoryCommitDetail detail;
+    assert(loadInventoryCommit(path, commits[0].id, detail));
+    assert(inventoryCommitDiff(detail.snapshot, fixture.live).empty());
+    SqliteConnection connection;
+    assert(openDatabaseReadOnly(path, connection));
+    string validationError;
+    assert(validateInventoryDatabase(connection, &validationError));
+  }
+
+  // 5. The scanner sends the same event again (its acknowledgement was lost): B stays at 6.
+  {
+    DeviceSyncResponse response;
+    string error;
+    assert(acceptDeviceSyncEvents(path, fixture.request, response, error));
+    step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0 + chrono::seconds(3), 1);
+    assert(step.outcome == ScannerEventOutcome::NothingPending);
+    assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 6);
+    assert(loadInventoryMovements(path).size() == 2);
+    assert(commitCount(path) == 3);
+  }
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+}
+
+void testScannerEventDiscardedEditKeepsScan() {
+  auto fixture = makeFailedSaveScanFixture("inventatory-scan-after-discarded-edit");
+  const auto& path = fixture.path;
+  const auto t0 = chrono::steady_clock::time_point{} + chrono::hours(1);
+  ScannerRetryState retry;
+  assert(runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0, 1).outcome ==
+         ScannerEventOutcome::WaitingForSave);
+
+  // The user exits with D (discard). The next start loads the inventory from disk.
+  InventoryStore reopened;
+  assert(reopened.load(path));
+  fixture.live = reopened;
+  fixture.saved = reopened;
+  const auto step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0, 1);
+  assert(step.outcome == ScannerEventOutcome::Committed);
+  assert(diskQuantity(path, "part-a") == 5 && diskQuantity(path, "part-b") == 6);
+  assert(step.committed.findById("part-a")->quantity == 5 && step.committed.findById("part-b")->quantity == 6);
+  const auto movements = loadInventoryMovements(path);
+  assert(movements.size() == 1 && movements.front().itemId == "part-b" && movements.front().source == "scanner");
+  assert(commitCount(path) == 2);
+  assert(loadPendingDeviceSyncEvents(path, 8).empty());
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+}
+
+// The foreground's timing around a failed commit: the retry runs when the 2 s back-off ends, not
+// at the next 5 s poll, and the 5 s poll still catches events nobody announced.
+void testScannerRetryRunsWhenBackOffEnds() {
+  auto fixture = makeFailedSaveScanFixture("inventatory-scan-retry-timing");
+  const auto& path = fixture.path;
+  fixture.live = fixture.saved;  // no unsaved edit, so the event may be applied
+  const auto t0 = chrono::steady_clock::time_point{} + chrono::hours(1);
+  ScannerRetryState retry;
+  atomic<bool> hint{true};  // App starts with the hint set
+  chrono::steady_clock::time_point lastPoll{};
+
+  assert(scannerStepDue(retry, true, hint, lastPoll, t0));
+  assert(!hint.load() && lastPoll == t0);
+  ScannerEventStep step;
+  {
+    FailingSqliteCommits failing;
+    step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0, 1);
+  }
+  assert(step.outcome == ScannerEventOutcome::CommitFailed);
+  scannerStepFinished(step.outcome, hint);
+  assert(hint.load());
+
+  // During the back-off nothing runs and the hint is kept for the retry.
+  assert(!scannerStepDue(retry, true, hint, lastPoll, t0 + chrono::milliseconds(1999)));
+  assert(hint.load() && lastPoll == t0);
+  // A back-off left over from another workspace does not hold this one.
+  {
+    atomic<bool> otherHint{true};
+    auto otherPoll = t0;
+    assert(scannerStepDue(retry, false, otherHint, otherPoll, t0 + chrono::milliseconds(1)));
+  }
+  // At 2 s the retry runs, 3 s before the safety poll would, and commits.
+  assert(scannerStepDue(retry, true, hint, lastPoll, t0 + chrono::seconds(2)));
+  step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0 + chrono::seconds(2), 1);
+  assert(step.outcome == ScannerEventOutcome::Committed);
+  assert(diskQuantity(path, "part-b") == 6);
+  fixture.live = step.committed;
+  fixture.saved = fixture.live;
+  scannerStepFinished(step.outcome, hint);
+  assert(hint.load());  // keep draining until the inbox is empty
+
+  const auto t1 = t0 + chrono::seconds(2);
+  assert(scannerStepDue(retry, true, hint, lastPoll, t1));
+  step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t1, 1);
+  assert(step.outcome == ScannerEventOutcome::NothingPending);
+  scannerStepFinished(step.outcome, hint);
+  assert(!hint.load());
+  // With no hint, the next look is the 5 s safety poll.
+  assert(!scannerStepDue(retry, true, hint, lastPoll, t1 + chrono::milliseconds(4999)));
+  assert(scannerStepDue(retry, true, hint, lastPoll, t1 + chrono::seconds(5)));
+  // The outcomes that leave nothing to retry soon do not set the hint.
+  scannerStepFinished(ScannerEventOutcome::WaitingForSave, hint);
+  scannerStepFinished(ScannerEventOutcome::MissingDevice, hint);
+  assert(!hint.load());
+}
+
+// Failures in one workspace must not lengthen the first retry in the next one.
+void testScannerRetryDelayRestartsInNewWorkspace() {
+  auto fixture = makeFailedSaveScanFixture("inventatory-scan-retry-workspace");
+  fixture.live = fixture.saved;
+  const auto t0 = chrono::steady_clock::time_point{} + chrono::hours(1);
+  ScannerRetryState retry;
+  FailingSqliteCommits failing;
+
+  auto step = runScannerEventStep(fixture.path, fixture.live, &fixture.saved, retry, t0, 1);
+  assert(step.outcome == ScannerEventOutcome::CommitFailed);
+  assert(retry.consecutiveFailures == 1 && retry.retryAfter == t0 + chrono::seconds(2));
+  step = runScannerEventStep(fixture.path, fixture.live, &fixture.saved, retry, t0 + chrono::seconds(2), 1);
+  assert(step.outcome == ScannerEventOutcome::CommitFailed);
+  assert(retry.consecutiveFailures == 2 && retry.retryAfter == t0 + chrono::seconds(6));
+
+  // The user switches workspace; the first failure there waits 2 s, not 8 s.
+  const auto t1 = t0 + chrono::seconds(3);
+  step = runScannerEventStep(fixture.path, fixture.live, &fixture.saved, retry, t1, 2);
+  assert(step.outcome == ScannerEventOutcome::CommitFailed);
+  assert(retry.workspaceGeneration == 2 && retry.consecutiveFailures == 1);
+  assert(retry.retryAfter == t1 + chrono::seconds(2));
+  // Further failures in the new workspace still grow.
+  step = runScannerEventStep(fixture.path, fixture.live, &fixture.saved, retry, t1 + chrono::seconds(2), 2);
+  assert(retry.consecutiveFailures == 2 && retry.retryAfter == t1 + chrono::seconds(6));
+}
+
+void testScannerReceiveResultsAndLookups() {
+  const auto path = testTempRoot() / "inventatory-scan-receive-results.db";
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+  InventoryStore saved;
+  saved.items().push_back(mergeTestItem("known-part", "Known part", 3));
+  ensureInventoryIdentifiers(saved.items());
+  assert(saved.save(path));
+  assert(ensureInventoryCommitHistory(path, saved));
+  auto live = saved;
+
+  DeviceSyncRequest request;
+  request.protocolVersion = 1;
+  request.requestId = "receive-sync";
+  request.deviceId = "device-a";
+  request.events = {{"receive-new", "inventory.receive", digiKeyBagCode("445-15749-1-ND", "MLZ2012M3R3HT000"), 2, ""},
+                    {"receive-known", "inventory.receive", saved.items()[0].machineCode, 4, ""}};
+  DeviceSyncResponse response;
+  string error;
+  assert(acceptDeviceSyncEvents(path, request, response, error));
+  const auto t0 = chrono::steady_clock::time_point{} + chrono::hours(1);
+  ScannerRetryState retry;
+
+  // A new part from a DigiKey bag: created, complete, and the DigiKey lookup is named for after
+  // the commit (the App queues it and prints the label once it settles).
+  auto step = runScannerEventStep(path, live, &saved, retry, t0, 1);
+  assert(step.outcome == ScannerEventOutcome::Committed);
+  assert(step.result.status == "completed" && step.result.code.empty());
+  assert(step.result.message == "New item received" && !step.result.existing);
+  assert(step.result.quantity == 2 && step.result.appliedDelta == 2);
+  assert(step.followUp.created && !step.followUp.itemId.empty());
+  assert(step.followUp.digiKeyProductNumber == "445-15749-1-ND");
+  assert(step.followUp.tmeSymbol.empty() && step.followUp.mouserPartNumber.empty());
+  live = step.committed;
+  saved = live;
+  assert(live.findById(step.followUp.itemId) != nullptr);
+
+  // A known part: updated, no lookup.
+  step = runScannerEventStep(path, live, &saved, retry, t0, 1);
+  assert(step.outcome == ScannerEventOutcome::Committed);
+  assert(step.result.status == "completed" && step.result.code.empty());
+  assert(step.result.message == "Existing item updated" && step.result.existing);
+  assert(step.result.quantity == 7 && step.followUp.itemId == "known-part" && !step.followUp.created);
+  assert(step.followUp.digiKeyProductNumber.empty());
+  assert(diskQuantity(path, "known-part") == 7);
+  filesystem::remove(path, cleanupError);
+}
+
+void testDefaultInventoryCommitMessage() {
+  const string dot = " \xC2\xB7 ";  // the middle dot the history list shows
+  const pair<const char*, const char*> sources[] = {
+      {"import", "Imported inventory"},         {"stocktake", "Completed stocktake"},
+      {"bom_build", "Built project inventory"}, {"scanner", "Recorded scanner event"},
+      {"digikey", "Applied DigiKey enrichment"}, {"tme", "Applied TME enrichment"},
+      {"mouser", "Applied Mouser enrichment"},   {"undo", "Undid inventory commit"},
+      {"revert", "Corrected inventory history"}, {"checkpoint", "Inventory checkpoint"},
+      {"manual", "Updated inventory"},           {"", "Updated inventory"},
+      {"something-new", "Updated inventory"}};
+  for (const auto& [source, operation] : sources) {
+    assert(defaultInventoryCommitMessage(source, "", 2, 3) == string(operation) + dot + "2 parts, 3 racks");
+  }
+  assert(defaultInventoryCommitMessage("scanner", "r1-7", 1, 0) == "Recorded scanner event [r1-7]" + dot + "1 part, 0 racks");
+  assert(defaultInventoryCommitMessage("import", "bom.csv", 0, 1) == "Imported inventory [bom.csv]" + dot + "0 parts, 1 rack");
+  assert(defaultInventoryCommitMessage("checkpoint", "", 0, 0) == "Inventory checkpoint" + dot + "0 parts, 0 racks");
+
+  // A save without a message gets this text, with counts against the caller's baseline. The stored
+  // counts come from the stored parent (InventoryVersion.cpp) and win if the two differ.
+  const auto path = testTempRoot() / "inventatory-default-commit-message.db";
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+  InventoryStore first;
+  first.items().push_back(mergeTestItem("message-a", "Part A", 1));
+  ensureInventoryIdentifiers(first.items());
+  assert(first.save(path));
+  assert(ensureInventoryCommitHistory(path, first));
+  auto second = first;
+  second.items()[0].quantity = 2;
+  InventoryCommitDraft draft;
+  draft.source = "stocktake";
+  draft.reference = "count-1";
+  InventoryCommit committed;
+  assert(second.saveWithCommit(path, first, draft, {}, nullptr, &committed));
+  assert(committed.message == "Completed stocktake [count-1]" + dot + "1 part, 0 racks");
+  assert(committed.changedItemCount == 1 && committed.changedRackCount == 0);
   filesystem::remove(path, cleanupError);
 }
 
@@ -18595,7 +19008,13 @@ const vector<TestCase>& registeredTests() {
     {"storage", "SqliteRejectsIncompleteLegacyDatabase", testSqliteRejectsIncompleteLegacyDatabase},
     {"storage", "InventoryItemVendorSourcesRoundTrip", testInventoryItemVendorSourcesRoundTrip},
     {"import", "PackageGHardening", testPackageGHardening},
-    {"scanner", "ScannerCommitIgnoresUnsavedMemoryEdits", testScannerCommitIgnoresUnsavedMemoryEdits},
+    {"scanner", "ScannerCommitCountsChangesFromStoredParent", testScannerCommitCountsChangesFromStoredParent},
+    {"scanner", "ScannerEventWaitsForFailedSave", testScannerEventWaitsForFailedSave},
+    {"scanner", "ScannerEventDiscardedEditKeepsScan", testScannerEventDiscardedEditKeepsScan},
+    {"scanner", "ScannerRetryRunsWhenBackOffEnds", testScannerRetryRunsWhenBackOffEnds},
+    {"scanner", "ScannerRetryDelayRestartsInNewWorkspace", testScannerRetryDelayRestartsInNewWorkspace},
+    {"scanner", "ScannerReceiveResultsAndLookups", testScannerReceiveResultsAndLookups},
+    {"history", "DefaultInventoryCommitMessage", testDefaultInventoryCommitMessage},
     {"inventory", "InventoryMerge", testInventoryMerge},
     {"platform", "EnvironmentValueLookup", testEnvironmentValueLookup},
     {"transfer", "PathComparisonHelpers", testPathComparisonHelpers},

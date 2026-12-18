@@ -291,6 +291,11 @@ struct InventoryCommitDetail {
 vector<InventoryFieldChange> inventoryCommitDiff(const InventoryStore& before, const InventoryStore& after);
 // Counts distinct items and racks in `changes`. False if a change names another entity type.
 bool countChangedEntities(const vector<InventoryFieldChange>& changes, size_t& itemCount, size_t& rackCount);
+// The history message a save writes when the caller gives none, for example
+// "Recorded scanner event [r1-7] · 1 part, 0 racks". The counts are only for the message: the
+// stored commit counts are taken again from the stored parent snapshot.
+string defaultInventoryCommitMessage(const string& source, const string& reference, size_t changedItems,
+                                     size_t changedRacks);
 bool inventoryHasChanges(const InventoryStore& before, const InventoryStore& after);
 bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const InventoryStore& current,
                                    InventoryStore& reversed, string& conflict);

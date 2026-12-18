@@ -16,7 +16,6 @@
 #include <ctime>
 #include <memory>
 #include <system_error>
-#include <unordered_set>
 
 namespace inventatory {
 
@@ -251,29 +250,12 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
                                                      effectiveDraft.reference)
                              : vector<InventoryMovement>();
   const auto changes = persistedStoreValid_ ? inventoryCommitDiff(persistedStore_, store_) : vector<InventoryFieldChange>();
-  unordered_set<string> changedItems;
-  unordered_set<string> changedRacks;
-  for (const auto& change : changes) {
-    if (change.entityType == "item") changedItems.insert(change.entityId);
-    if (change.entityType == "rack") changedRacks.insert(change.entityId);
-  }
   if (trim(effectiveDraft.message).empty()) {
-    string operation = "Updated inventory";
-    if (effectiveDraft.source == "import") operation = "Imported inventory";
-    else if (effectiveDraft.source == "stocktake") operation = "Completed stocktake";
-    else if (effectiveDraft.source == "bom_build") operation = "Built project inventory";
-    else if (effectiveDraft.source == "scanner") operation = "Recorded scanner event";
-    else if (effectiveDraft.source == "digikey") operation = "Applied DigiKey enrichment";
-    else if (effectiveDraft.source == "tme") operation = "Applied TME enrichment";
-    else if (effectiveDraft.source == "mouser") operation = "Applied Mouser enrichment";
-    else if (effectiveDraft.source == "undo") operation = "Undid inventory commit";
-    else if (effectiveDraft.source == "revert") operation = "Corrected inventory history";
-    else if (effectiveDraft.source == "checkpoint") operation = "Inventory checkpoint";
-    effectiveDraft.message = operation;
-    if (!effectiveDraft.reference.empty()) effectiveDraft.message += " [" + effectiveDraft.reference + "]";
-    effectiveDraft.message += " · " + to_string(changedItems.size()) +
-                              (changedItems.size() == 1 ? " part, " : " parts, ") +
-                              to_string(changedRacks.size()) + (changedRacks.size() == 1 ? " rack" : " racks");
+    size_t changedItems = 0;
+    size_t changedRacks = 0;
+    countChangedEntities(changes, changedItems, changedRacks);
+    effectiveDraft.message =
+        defaultInventoryCommitMessage(effectiveDraft.source, effectiveDraft.reference, changedItems, changedRacks);
   }
   vector<string> saveFailures;
   InventoryCommit committed;
