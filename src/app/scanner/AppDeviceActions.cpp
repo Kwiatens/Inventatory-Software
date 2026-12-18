@@ -110,14 +110,14 @@ void App::discardFailedDeviceEvents() {
 void App::processDeviceSyncEvents() {
   // New events set deviceSyncEventsHint_; the 5 s poll is only a safety net.
   const auto now = chrono::steady_clock::now();
+  // The workspace only changes on this thread, so it is still current for the whole step.
+  const auto context = currentWorkspaceContext();
   // After a failed commit, wait out the back-off; the hint stays set so the retry runs then.
-  if (!scannerStepDue(deviceSyncRetry_, workspaceIsCurrent(deviceSyncRetry_.workspaceGeneration),
-                      deviceSyncEventsHint_, lastDeviceSyncEventPoll_, now)) {
+  if (!scannerStepDue(deviceSyncRetry_, context == nullptr ? 0 : context->generation, deviceSyncEventsHint_,
+                      lastDeviceSyncEventPoll_, now)) {
     return;
   }
-  const auto context = currentWorkspaceContext();
   if (context == nullptr) return;
-  // The workspace only changes on this thread, so it is still current for the whole step.
   const InventoryStore* saved = persistedStoreValid_ ? &persistedStore_ : nullptr;
   auto step = runScannerEventStep(context->paths.inventory, store_, saved, deviceSyncRetry_, now, context->generation);
   scannerStepFinished(step.outcome, deviceSyncEventsHint_);

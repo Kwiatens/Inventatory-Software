@@ -21,9 +21,13 @@ bool scannerRetryWaiting(const ScannerRetryState& retry, chrono::steady_clock::t
   return now < retry.retryAfter;
 }
 
-bool scannerStepDue(const ScannerRetryState& retry, bool retryInCurrentWorkspace, atomic<bool>& hint,
+bool scannerRetryInWorkspace(const ScannerRetryState& retry, uint64_t workspaceGeneration) {
+  return workspaceGeneration != 0 && retry.workspaceGeneration == workspaceGeneration;
+}
+
+bool scannerStepDue(const ScannerRetryState& retry, uint64_t workspaceGeneration, atomic<bool>& hint,
                     chrono::steady_clock::time_point& lastPoll, chrono::steady_clock::time_point now) {
-  if (retryInCurrentWorkspace && scannerRetryWaiting(retry, now)) return false;
+  if (scannerRetryInWorkspace(retry, workspaceGeneration) && scannerRetryWaiting(retry, now)) return false;
   if (!hint.exchange(false) && now - lastPoll < chrono::seconds(5)) return false;
   lastPoll = now;
   return true;
@@ -33,26 +37,11 @@ void scannerStepFinished(ScannerEventOutcome outcome, atomic<bool>& hint) {
   if (outcome == ScannerEventOutcome::Committed || outcome == ScannerEventOutcome::CommitFailed) hint.store(true);
 }
 
-ScannerEventStep runScannerEventStep(const filesystem::path& inventoryPath, const InventoryStore& live,
-                                     const InventoryStore* saved, ScannerRetryState& retry,
-                                     chrono::steady_clock::time_point now, uint64_t workspaceGeneration) {
-  ScannerEventStep step;
-  const auto pending = loadPendingDeviceSyncEvents(inventoryPath, 1);
-  if (pending.empty()) return step;
-  // Do not apply events over unsaved edits: they would commit under a baseline lacking them and
-  // lose the pending draft. They stay queued until the save succeeds or the change is discarded.
-  if (saved == nullptr || inventoryHasChanges(*saved, live)) {
-    step.outcome = ScannerEventOutcome::WaitingForSave;
-    return step;
-  }
-
-  const auto& event = pending.front();
-  if (event.deviceId.empty()) {
-    step.outcome = ScannerEventOutcome::MissingDevice;
-    return step;
-  }
-  auto candidate = live;
-  DeviceSyncResult& result = step.result;
+ScannerEventPlan planScannerEvent(const DeviceSyncEvent& event, const InventoryStore& live) {
+  ScannerEventPlan plan;
+  plan.candidate = live;
+  auto& candidate = plan.candidate;
+  DeviceSyncResult& result = plan.result;
   result.resultId = event.eventId + "-result";
   result.eventId = event.eventId;
   result.deviceId = event.deviceId;
@@ -60,7 +49,7 @@ ScannerEventStep runScannerEventStep(const filesystem::path& inventoryPath, cons
   result.code = "invalid_event";
   result.message = "Invalid inventory event";
 
-  ScannerEventFollowUp followUp;
+  ScannerEventFollowUp& followUp = plan.followUp;
   if (event.type == "inventory.adjust") {
     DeviceQuantityRequest request{{}, event.eventId, event.code, event.value};
     const auto quantityResult = applyDeviceQuantity(candidate, request);
@@ -131,9 +120,33 @@ ScannerEventStep runScannerEventStep(const filesystem::path& inventoryPath, cons
     result.message = "Unsupported inventory event type";
   }
 
+  return plan;
+}
+
+ScannerEventStep runScannerEventStep(const filesystem::path& inventoryPath, const InventoryStore& live,
+                                     const InventoryStore* saved, ScannerRetryState& retry,
+                                     chrono::steady_clock::time_point now, uint64_t workspaceGeneration) {
+  ScannerEventStep step;
+  const auto pending = loadPendingDeviceSyncEvents(inventoryPath, 1);
+  if (pending.empty()) return step;
+  // Do not apply events over unsaved edits: they would commit under a baseline lacking them and
+  // lose the pending draft. They stay queued until the save succeeds or the change is discarded.
+  if (saved == nullptr || inventoryHasChanges(*saved, live)) {
+    step.outcome = ScannerEventOutcome::WaitingForSave;
+    return step;
+  }
+
+  const auto& event = pending.front();
+  if (event.deviceId.empty()) {
+    step.outcome = ScannerEventOutcome::MissingDevice;
+    return step;
+  }
+  auto plan = planScannerEvent(event, live);
+  step.result = std::move(plan.result);
+
   // One transaction: the inventory rows, stock movement, history commit and the event result.
   // If it fails nothing is written and the event is still pending for the next try.
-  if (!completeDeviceSyncEvent(candidate, inventoryPath, result, saved)) {
+  if (!completeDeviceSyncEvent(plan.candidate, inventoryPath, step.result, saved)) {
     // A failure in another workspace says nothing about this one: start from the first delay.
     if (retry.workspaceGeneration != workspaceGeneration) retry.consecutiveFailures = 0;
     ++retry.consecutiveFailures;
@@ -145,8 +158,8 @@ ScannerEventStep runScannerEventStep(const filesystem::path& inventoryPath, cons
   retry.consecutiveFailures = 0;
   retry.retryAfter = {};
   step.outcome = ScannerEventOutcome::Committed;
-  step.committed = move(candidate);
-  step.followUp = move(followUp);
+  step.committed = std::move(plan.candidate);
+  step.followUp = std::move(plan.followUp);
   return step;
 }
 

@@ -564,6 +564,10 @@ class App {
   };
 
   void loadState();
+  // Saves inventory.db (saveInventoryChanges()), then printer, scanner and application settings
+  // and activity history. True only when all of them were saved. False does not by itself mean
+  // the stock change is unsaved: when only a later file failed, inventory.db already holds it
+  // (persistedStore_ == store_), and R writes it again without recording a second movement.
   bool saveState(const std::string& movementSource = "manual",
                  const std::string& movementReference = {}, const std::string& commitMessage = {});
   bool reloadInventoryState();

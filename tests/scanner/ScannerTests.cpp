@@ -11,6 +11,7 @@
 
 #include "core/inventory/Inventory.h"
 #include "app/common/AppActionSupport.h"
+#include "app/persistence/InventorySaveStep.h"
 #include "app/scanner/ScannerEventStep.h"
 #include "platform/system/Console.h"
 #include "core/inventory/InventoryInternals.h"
@@ -608,6 +609,7 @@ struct FailedSaveScanFixture {
   filesystem::path path;
   InventoryStore saved;  // what App::persistedStore_ holds
   InventoryStore live;   // what App::store_ holds
+  InventoryCommitDraft retryDraft;  // what App::pendingCommitDraft_ holds after the failed save
   DeviceSyncRequest request;
 };
 
@@ -618,20 +620,24 @@ FailedSaveScanFixture makeFailedSaveScanFixture(const string& name) {
   filesystem::remove(fixture.path, cleanupError);
   fixture.saved.items().push_back(mergeTestItem("part-a", "Part A", 5));
   fixture.saved.items().push_back(mergeTestItem("part-b", "Part B", 5));
+  // Placed in racks as InventoryStore::load() and every App save leave it, so a diff against it
+  // shows only the user's change.
   ensureInventoryIdentifiers(fixture.saved.items());
+  reconcileRackAssignments(fixture.saved);
   assert(fixture.saved.save(fixture.path));
   assert(ensureInventoryCommitHistory(fixture.path, fixture.saved));
   fixture.live = fixture.saved;
 
-  // The user sets A to 9 and the save fails; App::saveInventoryState() then keeps the edit in
-  // store_ and leaves persistedStore_ alone. The same storage call fails here.
+  // The user sets A to 9 and the save fails. App::saveInventoryState() runs this same step, then
+  // keeps the edit in store_, leaves persistedStore_ alone and keeps the draft for the retry.
   fixture.live.findById("part-a")->quantity = 9;
   {
     FailingSqliteCommits failing;
     InventoryCommitDraft draft;
     draft.source = "manual";
-    const auto movements = inventoryMovementDiff(fixture.saved, fixture.live, draft.source, draft.reference);
-    assert(!fixture.live.saveWithCommit(fixture.path, fixture.saved, draft, movements));
+    const auto save = saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, draft);
+    assert(!save.inventorySaved && save.needsCommit);
+    fixture.retryDraft = save.draft;
   }
 
   // The scanner then sends +1 for B; the background service puts it in the inbox.
@@ -689,12 +695,11 @@ void testScannerEventWaitsForFailedSave() {
   // Unknown saved state (a failed load) waits the same way.
   assert(runScannerEventStep(path, fixture.live, nullptr, retry, t0, 1).outcome == ScannerEventOutcome::WaitingForSave);
 
-  // 2. The retried save succeeds (App::saveInventoryState(): persistedStore_ = store_).
+  // 2. R retries the save with the kept draft and it succeeds; the App then sets
+  //    persistedStore_ = store_.
   {
-    InventoryCommitDraft draft;
-    draft.source = "manual";
-    const auto movements = inventoryMovementDiff(fixture.saved, fixture.live, draft.source, draft.reference);
-    assert(fixture.live.saveWithCommit(path, fixture.saved, draft, movements));
+    const auto save = saveInventoryChanges(path, fixture.live, fixture.saved, true, fixture.retryDraft);
+    assert(save.inventorySaved && save.needsCommit);
     fixture.saved = fixture.live;
   }
   assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 5);
@@ -814,7 +819,7 @@ void testScannerRetryRunsWhenBackOffEnds() {
   atomic<bool> hint{true};  // App starts with the hint set
   chrono::steady_clock::time_point lastPoll{};
 
-  assert(scannerStepDue(retry, true, hint, lastPoll, t0));
+  assert(scannerStepDue(retry, 1, hint, lastPoll, t0));
   assert(!hint.load() && lastPoll == t0);
   ScannerEventStep step;
   {
@@ -826,16 +831,20 @@ void testScannerRetryRunsWhenBackOffEnds() {
   assert(hint.load());
 
   // During the back-off nothing runs and the hint is kept for the retry.
-  assert(!scannerStepDue(retry, true, hint, lastPoll, t0 + chrono::milliseconds(1999)));
+  assert(!scannerStepDue(retry, 1, hint, lastPoll, t0 + chrono::milliseconds(1999)));
   assert(hint.load() && lastPoll == t0);
   // A back-off left over from another workspace does not hold this one.
   {
     atomic<bool> otherHint{true};
     auto otherPoll = t0;
-    assert(scannerStepDue(retry, false, otherHint, otherPoll, t0 + chrono::milliseconds(1)));
+    assert(scannerStepDue(retry, 2, otherHint, otherPoll, t0 + chrono::milliseconds(1)));
+    // Nor does it hold while no workspace is open (generation 0 never matches).
+    otherHint.store(true);
+    assert(scannerStepDue(retry, 0, otherHint, otherPoll, t0 + chrono::milliseconds(2)));
+    assert(!scannerRetryInWorkspace(retry, 0) && scannerRetryInWorkspace(retry, 1));
   }
   // At 2 s the retry runs, 3 s before the safety poll would, and commits.
-  assert(scannerStepDue(retry, true, hint, lastPoll, t0 + chrono::seconds(2)));
+  assert(scannerStepDue(retry, 1, hint, lastPoll, t0 + chrono::seconds(2)));
   step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0 + chrono::seconds(2), 1);
   assert(step.outcome == ScannerEventOutcome::Committed);
   assert(diskQuantity(path, "part-b") == 6);
@@ -845,14 +854,14 @@ void testScannerRetryRunsWhenBackOffEnds() {
   assert(hint.load());  // keep draining until the inbox is empty
 
   const auto t1 = t0 + chrono::seconds(2);
-  assert(scannerStepDue(retry, true, hint, lastPoll, t1));
+  assert(scannerStepDue(retry, 1, hint, lastPoll, t1));
   step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t1, 1);
   assert(step.outcome == ScannerEventOutcome::NothingPending);
   scannerStepFinished(step.outcome, hint);
   assert(!hint.load());
   // With no hint, the next look is the 5 s safety poll.
-  assert(!scannerStepDue(retry, true, hint, lastPoll, t1 + chrono::milliseconds(4999)));
-  assert(scannerStepDue(retry, true, hint, lastPoll, t1 + chrono::seconds(5)));
+  assert(!scannerStepDue(retry, 1, hint, lastPoll, t1 + chrono::milliseconds(4999)));
+  assert(scannerStepDue(retry, 1, hint, lastPoll, t1 + chrono::seconds(5)));
   // The outcomes that leave nothing to retry soon do not set the hint.
   scannerStepFinished(ScannerEventOutcome::WaitingForSave, hint);
   scannerStepFinished(ScannerEventOutcome::MissingDevice, hint);
@@ -885,6 +894,93 @@ void testScannerRetryDelayRestartsInNewWorkspace() {
   assert(retry.consecutiveFailures == 2 && retry.retryAfter == t1 + chrono::seconds(6));
 }
 
+// Planning leaves the live inventory unchanged. A refused event also leaves the candidate
+// unchanged and gives the scanner a reason for the failure.
+void testScannerEventPlanWritesNothing() {
+  InventoryStore live;
+  live.items().push_back(mergeTestItem("part-a", "Part A", 5));
+  ensureInventoryIdentifiers(live.items());
+  const auto before = live;
+  const auto code = live.findById("part-a")->machineCode;
+
+  const DeviceSyncEvent adjust{"plan-adjust", "inventory.adjust", code, -2, "device-a"};
+  auto plan = planScannerEvent(adjust, live);
+  assert(inventoryCommitDiff(before, live).empty());
+  assert(plan.candidate.findById("part-a")->quantity == 3);
+  assert(plan.result.status == "completed" && plan.result.eventId == "plan-adjust" &&
+         plan.result.resultId == "plan-adjust-result" && plan.result.deviceId == "device-a");
+  assert(plan.result.requestedDelta == -2 && plan.result.appliedDelta == -2 && plan.result.quantity == 3);
+  assert(plan.followUp.itemId == "part-a" && !plan.followUp.created);
+
+  const DeviceSyncEvent receive{"plan-receive", "inventory.receive", code, 4, "device-a"};
+  plan = planScannerEvent(receive, live);
+  assert(inventoryCommitDiff(before, live).empty());
+  assert(plan.candidate.findById("part-a")->quantity == 9);
+  assert(plan.result.status == "completed" && plan.result.existing && plan.result.appliedDelta == 4);
+
+  // Refused events: the candidate is `live` and the scanner gets a reason.
+  // A numeric machine code no part carries.
+  const string unusedCode = code == "999999999999" ? "999999999998" : "999999999999";
+  const DeviceSyncEvent unknown{"plan-unknown", "inventory.adjust", unusedCode, 1, "device-a"};
+  const DeviceSyncEvent zeroReceive{"plan-zero", "inventory.receive", code, 0, "device-a"};
+  const DeviceSyncEvent unsupported{"plan-other", "inventory.delete", code, 1, "device-a"};
+  for (const auto* event : {&unknown, &zeroReceive, &unsupported}) {
+    plan = planScannerEvent(*event, live);
+    assert(plan.result.status == "failed" && !plan.result.code.empty() && !plan.result.message.empty());
+    assert(inventoryCommitDiff(live, plan.candidate).empty());
+    assert(plan.followUp.itemId.empty());
+  }
+  assert(planScannerEvent(unknown, live).result.code == "unknown_item");
+  assert(planScannerEvent(zeroReceive, live).result.code == "invalid_quantity");
+  assert(planScannerEvent(unsupported, live).result.code == "unsupported_event");
+  assert(inventoryCommitDiff(before, live).empty());
+}
+
+// A failed inventory write followed by R records the change once, and pressing R again after the
+// inventory is on disk (say, only printer settings failed) records nothing more.
+void testInventorySaveRetryRecordsChangeOnce() {
+  auto fixture = makeFailedSaveScanFixture("inventatory-save-retry-once");
+  const auto& path = fixture.path;
+  // The failed save wrote nothing and kept a draft with its message filled in.
+  assert(diskQuantity(path, "part-a") == 5);
+  assert(loadInventoryMovements(path).empty() && commitCount(path) == 1);
+  assert(fixture.retryDraft.source == "manual" && !fixture.retryDraft.message.empty());
+
+  // A second failure changes nothing either.
+  {
+    FailingSqliteCommits failing;
+    const auto save = saveInventoryChanges(path, fixture.live, fixture.saved, true, fixture.retryDraft);
+    assert(!save.inventorySaved && save.needsCommit && save.draft.message == fixture.retryDraft.message);
+  }
+  assert(diskQuantity(path, "part-a") == 5 && loadInventoryMovements(path).empty() && commitCount(path) == 1);
+
+  // The retry succeeds: one movement and one commit for A, 5 -> 9.
+  auto save = saveInventoryChanges(path, fixture.live, fixture.saved, true, fixture.retryDraft);
+  assert(save.inventorySaved && save.needsCommit);
+  fixture.saved = fixture.live;
+  assert(diskQuantity(path, "part-a") == 9 && commitCount(path) == 2);
+  {
+    const auto movements = loadInventoryMovements(path);
+    assert(movements.size() == 1 && movements.front().itemId == "part-a" && movements.front().delta == 4 &&
+           movements.front().source == "manual");
+  }
+
+  // R again, as after a later settings failure: the App has cleared the draft and saves "manual".
+  InventoryCommitDraft manual;
+  manual.source = "manual";
+  save = saveInventoryChanges(path, fixture.live, fixture.saved, true, manual);
+  assert(save.inventorySaved && !save.needsCommit);
+  assert(diskQuantity(path, "part-a") == 9 && loadInventoryMovements(path).size() == 1 && commitCount(path) == 2);
+
+  // With the previous state unknown nothing is diffed: no movement, and no commit without a
+  // checkpoint.
+  save = saveInventoryChanges(path, fixture.live, InventoryStore{}, false, manual);
+  assert(save.inventorySaved && !save.needsCommit);
+  assert(loadInventoryMovements(path).size() == 1 && commitCount(path) == 2);
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+}
+
 void testScannerReceiveResultsAndLookups() {
   const auto path = testTempRoot() / "inventatory-scan-receive-results.db";
   error_code cleanupError;
@@ -908,9 +1004,22 @@ void testScannerReceiveResultsAndLookups() {
   const auto t0 = chrono::steady_clock::time_point{} + chrono::hours(1);
   ScannerRetryState retry;
 
-  // A new part from a DigiKey bag: created, complete, and the DigiKey lookup is named for after
-  // the commit (the App queues it and prints the label once it settles).
-  auto step = runScannerEventStep(path, live, &saved, retry, t0, 1);
+  // A new bag creates a provisional item and a lookup. Neither may escape a failed commit.
+  {
+    FailingSqliteCommits failing;
+    const auto failed = runScannerEventStep(path, live, &saved, retry, t0, 1);
+    assert(failed.outcome == ScannerEventOutcome::CommitFailed);
+    assert(failed.committed.items().empty());
+    assert(!failed.followUp.created && failed.followUp.itemId.empty());
+    assert(failed.followUp.digiKeyProductNumber.empty() && failed.followUp.tmeSymbol.empty() &&
+           failed.followUp.mouserPartNumber.empty());
+  }
+  assert(loadPendingDeviceSyncEvents(path, 2).size() == 2);
+  assert(loadInventoryMovements(path).empty() && commitCount(path) == 1);
+
+  // Only the successful retry supplies an item ID for the lookup and automatic label.
+  const auto retryAt = retry.retryAfter;
+  auto step = runScannerEventStep(path, live, &saved, retry, retryAt, 1);
   assert(step.outcome == ScannerEventOutcome::Committed);
   assert(step.result.status == "completed" && step.result.code.empty());
   assert(step.result.message == "New item received" && !step.result.existing);
@@ -923,7 +1032,7 @@ void testScannerReceiveResultsAndLookups() {
   assert(live.findById(step.followUp.itemId) != nullptr);
 
   // A known part: updated, no lookup.
-  step = runScannerEventStep(path, live, &saved, retry, t0, 1);
+  step = runScannerEventStep(path, live, &saved, retry, retryAt, 1);
   assert(step.outcome == ScannerEventOutcome::Committed);
   assert(step.result.status == "completed" && step.result.code.empty());
   assert(step.result.message == "Existing item updated" && step.result.existing);
@@ -2178,6 +2287,8 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerEventDiscardedEditKeepsScan", testScannerEventDiscardedEditKeepsScan);
   tests.add("scanner", "ScannerRetryRunsWhenBackOffEnds", testScannerRetryRunsWhenBackOffEnds);
   tests.add("scanner", "ScannerRetryDelayRestartsInNewWorkspace", testScannerRetryDelayRestartsInNewWorkspace);
+  tests.add("scanner", "ScannerEventPlanWritesNothing", testScannerEventPlanWritesNothing);
+  tests.add("scanner", "InventorySaveRetryRecordsChangeOnce", testInventorySaveRetryRecordsChangeOnce);
   tests.add("scanner", "ScannerReceiveResultsAndLookups", testScannerReceiveResultsAndLookups);
   tests.add("scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping);
   tests.add("scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad);

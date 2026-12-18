@@ -5,6 +5,7 @@
 
 #include "App.h"
 #include "app/common/AppActionSupport.h"
+#include "app/persistence/InventorySaveStep.h"
 
 #include "import/csv/CsvFormat.h"
 #include "core/storage/InventorySqlite.h"
@@ -242,32 +243,15 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
     persistenceError_ = inventoryRecoveryDetail_ + ". Recovery is required before Inventatory can save.";
     return false;
   }
-  ensureInventoryIdentifiers(store_.items());
-  reconcileRackAssignments(store_);
-  InventoryCommitDraft effectiveDraft = draft;
-  const auto movements = persistedStoreValid_
-                             ? inventoryMovementDiff(persistedStore_, store_, effectiveDraft.source,
-                                                     effectiveDraft.reference)
-                             : vector<InventoryMovement>();
-  const auto changes = persistedStoreValid_ ? inventoryCommitDiff(persistedStore_, store_) : vector<InventoryFieldChange>();
-  if (trim(effectiveDraft.message).empty()) {
-    size_t changedItems = 0;
-    size_t changedRacks = 0;
-    countChangedEntities(changes, changedItems, changedRacks);
-    effectiveDraft.message =
-        defaultInventoryCommitMessage(effectiveDraft.source, effectiveDraft.reference, changedItems, changedRacks);
-  }
+  // If a later file fails, R saves inventory.db again. Updating the saved baseline on
+  // inventory success below prevents that retry from recording the same movement twice.
+  const auto inventoryStep = saveInventoryChanges(inventoryPath_, store_, persistedStore_, persistedStoreValid_, draft);
+  const bool inventorySaved = inventoryStep.inventorySaved;
+  const bool needsCommit = inventoryStep.needsCommit;
   vector<string> saveFailures;
-  InventoryCommit committed;
-  const bool needsCommit = effectiveDraft.checkpoint || !changes.empty();
-  const bool inventorySaved = needsCommit
-                                  ? store_.saveWithCommit(inventoryPath_, persistedStore_, effectiveDraft, movements, nullptr,
-                                                          &committed)
-                                  : (movements.empty() ? store_.save(inventoryPath_)
-                                                       : store_.saveWithMovements(inventoryPath_, movements));
   if (!inventorySaved) {
     saveFailures.push_back("inventory");
-    pendingCommitDraft_ = effectiveDraft;
+    pendingCommitDraft_ = inventoryStep.draft;
     pendingCommitDraftValid_ = needsCommit;
     pendingMovementSource_ = draft.source;
     pendingMovementReference_ = draft.reference;
