@@ -107,11 +107,14 @@ ctest --test-dir build-linux-release --output-on-failure
 ```
 
 For a focused core test iteration, build and run the `inventatory_tests` target;
-`inventatory_tests --list` shows its named tests and `--filter <text>` runs only
-the matching ones. Register a new test in the table at the end of
-`tests/inventatory_tests.cpp` under the area it covers, and keep it independent
-of the other tests. Use `--output-on-failure` so a failing test retains its
-assertion output. The same Release build and CTest sequence is used by
+`inventatory_tests --list` shows its named tests, `--area <area>` runs one area
+and `--filter <text>` runs only the matching ones. Tests live in the file of their
+area (`tests/scanner/`, and `tests/inventatory_tests.cpp` for areas not yet moved
+out); each file registers its tests in the `register...Tests()` function at its
+end, described in `tests/support/TestRegistry.h`. Keep a new test independent of
+the other tests. CTest runs every area as its own case (`inventatory_core.<area>`)
+plus the full run (`inventatory_core`). Use `--output-on-failure` so a failing test
+retains its assertion output. The same Release build and CTest sequence is used by
 `.github/workflows/release.yml`.
 
 `run.ps1` is the supported convenience launcher for local use. Do not assume

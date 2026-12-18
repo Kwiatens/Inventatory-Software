@@ -123,7 +123,6 @@ add_executable(inventatory
   src/app/shell/AppRuntime.cpp
   src/app/shell/AppShell.cpp
   src/app/shell/AppShellRender.cpp
-  src/app/shell/AppBootstrap.cpp
   src/app/persistence/AppPersistence.cpp
   src/app/persistence/AppHistoryPersistence.cpp
   src/app/persistence/AppBackupRestore.cpp
@@ -136,7 +135,6 @@ add_executable(inventatory
   src/app/racks/AppRackPrintingActions.cpp
   src/app/racks/AppRackPlacementActions.cpp
   src/app/scanner/AppDeviceActions.cpp
-  src/app/scanner/ScannerEventStep.cpp
   src/app/labels/AppQuickLabelActions.cpp
   src/app/scanner/AppScanEnrichment.cpp
   src/app/tme/AppTmeActions.cpp
@@ -148,110 +146,8 @@ add_executable(inventatory
   src/app/bom/AppBomActions.cpp
   src/app/bom/AppBomProjectActions.cpp
   src/app/bom/AppBomBuildActions.cpp
-  src/core/settings/AppSettings.cpp
-  src/core/settings/AppSettingsAppearance.cpp
-  ${INVENTATORY_STARTUP_SOURCE}
-  src/core/inventory/Inventory.cpp
-  src/core/inventory/InventoryHelpers.cpp
-  src/core/inventory/InventoryIdentifiers.cpp
-  src/core/inventory/ParameterLookup.cpp
-  src/core/parts/PartDescriptor.cpp
-  src/core/parts/PartDescriptorContext.cpp
-  src/core/parts/PartDescriptorRules.cpp
-  src/core/query/InventoryQuery.cpp
-  src/core/query/InventoryQueryMatching.cpp
-  src/core/parts/PhysicalValue.cpp
-  src/core/racks/RackAllocation.cpp
-  src/core/racks/StorageLocation.cpp
-  src/core/racks/StorageGridLayout.cpp
-  src/core/inventory/InventorySerialization.cpp
-  src/core/history/InventoryHistory.cpp
-  src/core/history/InventoryVersion.cpp
-  src/core/history/InventoryVersionHistory.cpp
-  src/core/history/InventoryVersionDiff.cpp
-  src/core/inventory/InventoryMovements.cpp
-  src/core/inventory/InventoryMerge.cpp
-  src/core/storage/AtomicFile.cpp
-  src/core/storage/InventoryStorage.cpp
-  src/core/storage/InventoryStorageSqlite.cpp
-  src/core/transfer/InventoryTransfer.cpp
-  src/core/transfer/InventoryBackup.cpp
-  src/core/transfer/InventoryRestore.cpp
-  src/core/transfer/InventoryTransferManifest.cpp
-  src/core/transfer/InventoryTransferOps.cpp
-  src/core/transfer/InventoryTransferRecovery.cpp
-  src/core/transfer/InventoryTransferValidation.cpp
-  src/core/inventory/InventoryScan.cpp
-  src/core/inventory/VendorBagCode.cpp
-  src/core/inventory/VendorProvider.cpp
-  src/core/storage/InventorySqlite.cpp
-  src/core/storage/InventorySqliteSchema.cpp
-  src/core/scanner/InventatoryScanProtocol.cpp
-  src/core/scanner/InventatoryScanProtocolConfig.cpp
-  src/core/scanner/InventatoryScanProtocolJson.cpp
-  src/core/scanner/InventatoryScanProtocolJsonParser.cpp
-  src/core/scanner/InventatoryScanProtocolSecurity.cpp
-  src/core/scanner/InventatoryScanFirmware.cpp
-  src/core/scanner/InventatoryScanFirmwareCrypto.cpp
-  src/core/scanner/DeviceSyncStore.cpp
-  src/core/bom/BomMatch.cpp
-  src/core/bom/BomPickPlan.cpp
-  src/core/bom/BomProjectProgress.cpp
-  src/core/bom/BomMatchHelpers.cpp
-  src/core/bom/BomProjectStore.cpp
-  src/core/bom/BomMouserSuggestion.cpp
-  src/core/bom/BomVendorMatch.cpp
-  src/import/csv/CsvReader.cpp
-  src/import/csv/CsvFormat.cpp
-  src/import/kicad/KicadBom.cpp
-  src/import/bom/BomRows.cpp
-  src/import/bom/BomImport.cpp
-  src/import/easyeda/EasyEdaBom.cpp
-  src/import/altium/AltiumBom.cpp
-  src/import/digikey/DigiKeyCsvImport.cpp
-  src/label_printer/core/LabelPrinter.cpp
-  src/label_printer/core/LabelPrinterContext.cpp
-  src/label_printer/core/LabelPrinterDetails.cpp
-  src/label_printer/platform/LabelPrinterPlatform.cpp
-  ${INVENTATORY_PRINTER_SOURCE}
-  src/label_printer/platform/LabelPrinterRack.cpp
-  src/label_printer/symbols/RackSymbols.cpp
-  src/label_printer/symbols/RackSymbolsData.generated.cpp
-  src/label_printer/layout/LabelPrinterText.cpp
-  src/label_printer/layout/LabelPrinterTextLayout.cpp
-  src/platform/scanner/HttpServer.cpp
-  src/platform/scanner/HttpServerConnection.cpp
-  src/platform/scanner/HttpServerProtocol.cpp
-  src/platform/scanner/HttpServerLifecycle.cpp
-  src/platform/scanner/HttpServerFirmware.cpp
-  src/platform/scanner/ScanFirmwareCourier.cpp
   src/platform/scanner/MdnsService.cpp
-  src/platform/digikey/DigiKeyApi.cpp
-  src/platform/digikey/DigiKeyJson.cpp
-  src/platform/digikey/DigiKeyJsonParser.cpp
-  src/platform/digikey/DigiKeyProduct.cpp
-  src/platform/digikey/DigiKeyProductDetails.cpp
-  src/platform/digikey/DigiKeyTransportCommon.cpp
-  ${INVENTATORY_DIGIKEY_TRANSPORT_SOURCE}
-  src/platform/tme/TmeApi.cpp
-  src/platform/tme/TmeEncoding.cpp
-  src/platform/tme/TmeVocabulary.cpp
-  src/platform/mouser/MouserApi.cpp
-  src/platform/mouser/MouserDescription.cpp
-  src/core/vendor/VendorOffer.cpp
-  src/core/vendor/VendorPurchase.cpp
-  src/core/vendor/VendorOfferStore.cpp
-  src/core/vendor/VendorRateLimits.cpp
-  ${INVENTATORY_CONSOLE_SOURCE}
-  src/platform/system/Environment.cpp
-  ${INVENTATORY_CHILD_PROCESS_SOURCE}
-  ${INVENTATORY_WINDOWS_TEXT_SOURCE}
-  ${INVENTATORY_BACKGROUND_SOURCE}
-  ${INVENTATORY_CREDENTIAL_SOURCE}
   ${INVENTATORY_BLE_SOURCE}
-  ${INVENTATORY_UPDATE_SOURCE}
-  src/ui/shared/AppUiShared.cpp
-  src/ui/shared/AppUiItemDetails.cpp
   src/ui/ActionRegistry.cpp
   src/ui/pages/stock/StockPage.cpp
   src/ui/pages/stock/StockPageList.cpp
@@ -269,7 +165,6 @@ add_executable(inventatory
   src/ui/pages/bom/BomProjectPageRender.cpp
   src/ui/pages/bom/BomProjectStepsRender.cpp
   src/ui/pages/history/HistoryPage.cpp
-  src/ui/pages/history/HistoryPagePrivate.cpp
   src/ui/pages/history/HistoryPageRender.cpp
   src/ui/pages/settings/SettingsPage.cpp
   src/ui/pages/settings/SettingsPageAppearance.cpp
@@ -304,24 +199,11 @@ if(NOT WIN32)
                  "${INVENTATORY_GENERATED_DIR}/platform/system/AppIconsLinux.h" @ONLY)
 endif()
 
-target_include_directories(inventatory PRIVATE src "${INVENTATORY_GENERATED_DIR}")
-target_compile_definitions(inventatory PRIVATE
-  Inventatory_VERSION_STRING="${INVENTATORY_VERSION}"
-  Inventatory_RELEASE_REPOSITORY="${INVENTATORY_RELEASE_REPOSITORY}"
-  Inventatory_SCAN_FIRMWARE_REPOSITORY="${INVENTATORY_SCAN_FIRMWARE_REPOSITORY}"
-  # GitHub's current MSVC toolset still needs WinRT's legacy coroutine header.
-  _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
-)
-if(WIN32)
-  target_link_libraries(inventatory PRIVATE ws2_32 shell32 ole32 propsys winhttp comdlg32 winspool bcrypt dnsapi advapi32 runtimeobject windowsapp)
-else()
-  target_link_libraries(inventatory PRIVATE OpenSSL::Crypto PkgConfig::LIBSECRET PkgConfig::CURL PkgConfig::GIO Threads::Threads)
-endif()
-
-target_link_libraries(inventatory PRIVATE sqlite3_amalgamation ftxui::screen ftxui::dom ftxui::component)
-
-add_executable(inventatory_tests
-  tests/inventatory_tests.cpp
+# Sources compiled once and linked into both the application and the core tests, so the tests
+# exercise the same object files the application ships. An object library keeps the link exactly
+# as it was with the sources listed per executable. Entry points, the app-only workflows and UI
+# pages stay on the application target; the test files stay on the test target.
+add_library(inventatory_shared OBJECT
   src/app/scanner/ScannerEventStep.cpp
   src/app/shell/AppBootstrap.cpp
   src/core/settings/AppSettings.cpp
@@ -428,25 +310,52 @@ add_executable(inventatory_tests
   src/label_printer/layout/LabelPrinterText.cpp
   src/label_printer/layout/LabelPrinterTextLayout.cpp
 )
+target_include_directories(inventatory_shared PUBLIC src "${INVENTATORY_GENERATED_DIR}")
+target_compile_definitions(inventatory_shared PUBLIC
+  Inventatory_RELEASE_REPOSITORY="${INVENTATORY_RELEASE_REPOSITORY}"
+  Inventatory_SCAN_FIRMWARE_REPOSITORY="${INVENTATORY_SCAN_FIRMWARE_REPOSITORY}"
+)
+if(WIN32)
+  target_link_libraries(inventatory_shared PUBLIC ws2_32 shell32 ole32 propsys winspool winhttp bcrypt advapi32)
+else()
+  target_link_libraries(inventatory_shared PUBLIC OpenSSL::Crypto PkgConfig::LIBSECRET PkgConfig::CURL PkgConfig::GIO Threads::Threads)
+endif()
+target_link_libraries(inventatory_shared PUBLIC sqlite3_amalgamation ftxui::screen ftxui::dom ftxui::component)
+
+target_include_directories(inventatory PRIVATE src "${INVENTATORY_GENERATED_DIR}")
+target_link_libraries(inventatory PRIVATE inventatory_shared)
+target_compile_definitions(inventatory PRIVATE
+  Inventatory_VERSION_STRING="${INVENTATORY_VERSION}"
+  # GitHub's current MSVC toolset still needs WinRT's legacy coroutine header.
+  _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+)
+if(WIN32)
+  target_link_libraries(inventatory PRIVATE ws2_32 shell32 ole32 propsys winhttp comdlg32 winspool bcrypt dnsapi advapi32 runtimeobject windowsapp)
+else()
+  target_link_libraries(inventatory PRIVATE OpenSSL::Crypto PkgConfig::LIBSECRET PkgConfig::CURL PkgConfig::GIO Threads::Threads)
+endif()
+
+target_link_libraries(inventatory PRIVATE sqlite3_amalgamation ftxui::screen ftxui::dom ftxui::component)
+
+# The core test program. tests/TestMain.cpp is the runner; each other file holds the tests of one
+# or more areas and registers them (see tests/support/TestRegistry.h).
+add_executable(inventatory_tests
+  tests/TestMain.cpp
+  tests/support/TestSupport.cpp
+  tests/inventatory_tests.cpp
+  tests/scanner/ScannerTests.cpp
+)
+target_include_directories(inventatory_tests PRIVATE tests)
+target_link_libraries(inventatory_tests PRIVATE inventatory_shared)
 
 if(NOT WIN32)
   # Linux publishes through avahi-daemon over D-Bus (GIO).
   target_sources(inventatory_tests PRIVATE src/platform/scanner/MdnsService.cpp)
 endif()
 
-target_include_directories(inventatory_tests PRIVATE src "${INVENTATORY_GENERATED_DIR}")
 target_compile_definitions(inventatory_tests PRIVATE
-  Inventatory_RELEASE_REPOSITORY="${INVENTATORY_RELEASE_REPOSITORY}"
-  Inventatory_SCAN_FIRMWARE_REPOSITORY="${INVENTATORY_SCAN_FIRMWARE_REPOSITORY}"
   Inventatory_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
 )
-if(WIN32)
-  target_link_libraries(inventatory_tests PRIVATE ws2_32 shell32 ole32 propsys winspool winhttp bcrypt advapi32)
-else()
-  target_link_libraries(inventatory_tests PRIVATE OpenSSL::Crypto PkgConfig::LIBSECRET PkgConfig::CURL PkgConfig::GIO Threads::Threads)
-endif()
-
-target_link_libraries(inventatory_tests PRIVATE sqlite3_amalgamation ftxui::screen ftxui::dom ftxui::component)
 
 add_executable(inventatory_input_tests
   tests/terminal_input_parser_tests.cpp
@@ -457,9 +366,38 @@ target_link_libraries(inventatory_input_tests PRIVATE ftxui::screen ftxui::dom f
 target_link_libraries(inventatory_input_tests PRIVATE Threads::Threads)
 
 if(BUILD_TESTING)
+  # Exit code 77 means tests were skipped: no comma-decimal locale, no Secret Service, or an area
+  # with no tests on this platform.
+  #
+  # One CTest case per area, so a failed assert in one area does not hide the others. The areas are
+  # read from the tests.add("area", ...) lines of the test files; inventatory_core.areas fails if
+  # the runner knows an area this scan missed.
+  file(GLOB_RECURSE INVENTATORY_TEST_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
+  set(INVENTATORY_TEST_AREAS "")
+  foreach(test_file IN LISTS INVENTATORY_TEST_FILES)
+    file(STRINGS "${test_file}" registrations REGEX "tests\\.add\\(\"[a-z]+\"")
+    foreach(registration IN LISTS registrations)
+      string(REGEX REPLACE ".*tests\\.add\\(\"([a-z]+)\".*" "\\1" test_area "${registration}")
+      list(APPEND INVENTATORY_TEST_AREAS "${test_area}")
+    endforeach()
+  endforeach()
+  list(REMOVE_DUPLICATES INVENTATORY_TEST_AREAS)
+  list(SORT INVENTATORY_TEST_AREAS)
+  foreach(test_area IN LISTS INVENTATORY_TEST_AREAS)
+    add_test(NAME inventatory_core.${test_area} COMMAND inventatory_tests --area ${test_area})
+    set_tests_properties(inventatory_core.${test_area} PROPERTIES SKIP_RETURN_CODE 77 LABELS core)
+  endforeach()
+  # These areas use the user's Secret Service, so they never run at the same time.
+  foreach(test_area IN ITEMS credentials scanner)
+    if(test_area IN_LIST INVENTATORY_TEST_AREAS)
+      set_tests_properties(inventatory_core.${test_area} PROPERTIES RESOURCE_LOCK secret-service)
+    endif()
+  endforeach()
+  string(REPLACE ";" "," INVENTATORY_TEST_AREA_LIST "${INVENTATORY_TEST_AREAS}")
+  add_test(NAME inventatory_core.areas COMMAND inventatory_tests --check-areas "${INVENTATORY_TEST_AREA_LIST}")
+  # The full run in one process keeps catching order dependence between areas.
   add_test(NAME inventatory_core COMMAND inventatory_tests)
-  # Exit code 77 means the credential tests were skipped (no Secret Service).
-  set_tests_properties(inventatory_core PROPERTIES SKIP_RETURN_CODE 77)
+  set_tests_properties(inventatory_core PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE LABELS core)
   add_test(NAME inventatory_input COMMAND inventatory_input_tests)
   # Labels and vendor values must read the same in every language: no locale-dependent calls in src/.
   find_package(Python3 COMPONENTS Interpreter)
