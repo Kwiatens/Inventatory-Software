@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 
 #include "platform/system/StartupRegistration.h"
 #include "ui/shared/AppUiShared.h"
@@ -301,7 +302,7 @@ void App::updateWizardTransition() {
 }
 
 void App::handleOnboardingKey(const KeyEvent& key) {
-  const char ch = key.type == KeyType::Character ? static_cast<char>(tolower(static_cast<unsigned char>(key.ch))) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
   if (key.type == KeyType::Escape) {
     finishOnboarding();
     return;

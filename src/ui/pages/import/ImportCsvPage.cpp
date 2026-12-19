@@ -4,6 +4,7 @@
 // CSV import review page rendering and keyboard handling.
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 
 #include "ui/shared/AppUiShared.h"
 #include "ui/shared/ConfirmGuard.h"
@@ -302,7 +303,7 @@ ftxui::Element App::renderImportCsvUi() const {
 void App::handleImportCsvKey(const KeyEvent& key) {
   if (importSyncRunning_) {
     if (key.type == KeyType::Escape ||
-        (key.type == KeyType::Character && tolower(static_cast<unsigned char>(key.ch)) == 'c')) {
+        (key.type == KeyType::Character && asciiToLower(static_cast<unsigned char>(key.ch)) == 'c')) {
       if (importSyncCancelFlag_) importSyncCancelFlag_->store(true);
       importSyncCancelRequested_ = true;
       setMessage("Cancelling after the current DigiKey request", 4);
@@ -326,7 +327,7 @@ void App::handleImportCsvKey(const KeyEvent& key) {
       return;
     }
     if (key.type == KeyType::Character) {
-      const auto ch = tolower(static_cast<unsigned char>(key.ch));
+      const auto ch = asciiToLower(static_cast<unsigned char>(key.ch));
       if (ch == 'y') {
         finishCsvImport(true);
       } else if (ch == 'n') {
@@ -348,7 +349,7 @@ void App::handleImportCsvKey(const KeyEvent& key) {
   }
 
   if (key.type == KeyType::Character) {
-    const auto ch = tolower(static_cast<unsigned char>(key.ch));
+    const auto ch = asciiToLower(static_cast<unsigned char>(key.ch));
     switch (ch) {
       case 'j':
         moveImportSelection(1);

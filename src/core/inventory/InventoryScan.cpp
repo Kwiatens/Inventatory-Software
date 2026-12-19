@@ -4,6 +4,7 @@
 // Scan code resolution for vendor bags (DigiKey and TME), machine codes and TME label payloads.
 
 #include "core/inventory/InventoryInternals.h"
+#include "core/text/AsciiText.h"
 #include "core/inventory/VendorBagCode.h"
 
 #include <algorithm>
@@ -123,7 +124,7 @@ string partNumberKey(const string& value) {
   string key;
   for (const char character : value) {
     if (isalnum(static_cast<unsigned char>(character))) {
-      key.push_back(static_cast<char>(tolower(static_cast<unsigned char>(character))));
+      key.push_back(static_cast<char>(asciiToLower(static_cast<unsigned char>(character))));
     }
   }
   return key;

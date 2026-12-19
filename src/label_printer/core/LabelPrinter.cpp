@@ -21,6 +21,7 @@ using namespace label_printer_detail;
 InventatoryLabelPlan LabelPrinterService::buildLabelPlan(const InventoryItem& item, string rackLocation) const {
   InventatoryLabelPlan plan;
   plan.categoryHeader = partContextHeader(item);
+  plan.categoryHeaderFull = partContextHeaderFull(item);
   plan.mainValue = mainLabelValue(item);
   plan.mainIsMeasuredValue = isMeasuredValueItem(item);
   plan.mainTolerance = mainLabelTolerance(item);
@@ -248,7 +249,11 @@ string LabelPrinterService::buildZpl(const InventoryItem& item, string rackLocat
   out << "\r\n";
 
   out << "^FX --- Header: logo and category ---\r\n";
-  writeBrandHeader(out, toUpper(plan.categoryHeader));
+  if (plan.categoryHeaderFull.empty()) {
+    writeBrandHeader(out, {toUpper(plan.categoryHeader)});
+  } else {
+    writeBrandHeader(out, {toUpper(plan.categoryHeaderFull), toUpper(plan.categoryHeader)});
+  }
   out << "\r\n";
 
   out << "^FX --- Main value ---\r\n";

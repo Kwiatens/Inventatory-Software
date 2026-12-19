@@ -10,6 +10,7 @@
 #define NOMINMAX
 
 #include "platform/tme/TmeApi.h"
+#include "core/text/AsciiText.h"
 
 #include "app/settings/AppSettings.h"
 #include "platform/digikey/DigiKeyApiPrivate.h"
@@ -69,7 +70,7 @@ bool setError(string* error, string message) {
 
 string upperCase(string value) {
   for (auto& character : value) {
-    character = static_cast<char>(toupper(static_cast<unsigned char>(character)));
+    character = static_cast<char>(asciiToUpper(static_cast<unsigned char>(character)));
   }
   return value;
 }
@@ -259,7 +260,7 @@ bool tmeHttpResponseUsable(uint32_t statusCode, const string& body, string* erro
 string partNumberKey(const string& partNumber) {
   string key;
   for (const unsigned char character : partNumber) {
-    if (isalnum(character)) key += static_cast<char>(toupper(character));
+    if (isalnum(character)) key += static_cast<char>(asciiToUpper(character));
   }
   return key;
 }
@@ -277,7 +278,7 @@ string manufacturerKey(const string& manufacturer) {
   };
   for (const unsigned char character : manufacturer) {
     if (isalnum(character)) {
-      word += static_cast<char>(tolower(character));
+      word += static_cast<char>(asciiToLower(character));
     } else {
       flush();
     }

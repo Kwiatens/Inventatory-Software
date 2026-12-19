@@ -459,6 +459,12 @@ if(BUILD_TESTING)
   # Exit code 77 means the credential tests were skipped (no Secret Service).
   set_tests_properties(inventatory_core PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME inventatory_input COMMAND inventatory_input_tests)
+  # Labels and vendor values must read the same in every language: no locale-dependent calls in src/.
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME locale_safety COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_locale_safety.py
+                                        ${CMAKE_CURRENT_SOURCE_DIR})
+  endif()
 endif()
 
 if(NOT WIN32)

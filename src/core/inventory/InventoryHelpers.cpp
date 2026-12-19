@@ -4,6 +4,7 @@
 // Core inventory string, identifier, and item helpers.
 
 #include "core/inventory/InventoryInternals.h"
+#include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -61,7 +62,7 @@ string sanitizeIdPart(const string& value) {
   output.reserve(value.size());
   for (char ch : value) {
     if (isalnum(static_cast<unsigned char>(ch))) {
-      output.push_back(static_cast<char>(tolower(static_cast<unsigned char>(ch))));
+      output.push_back(static_cast<char>(asciiToLower(static_cast<unsigned char>(ch))));
     } else if (!output.empty() && output.back() != '-') {
       output.push_back('-');
     }
@@ -146,14 +147,14 @@ string trim(const string& value) {
 
 string toLower(string value) {
   transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-    return static_cast<char>(tolower(ch));
+    return static_cast<char>(asciiToLower(ch));
   });
   return value;
 }
 
 string toUpper(string value) {
   transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-    return static_cast<char>(toupper(ch));
+    return static_cast<char>(asciiToUpper(ch));
   });
   return value;
 }

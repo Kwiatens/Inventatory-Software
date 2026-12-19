@@ -4,6 +4,7 @@
 // EasyEDA BOM export parsing (Standard and Pro CSV exports).
 
 #include "import/easyeda/EasyEdaBom.h"
+#include "core/text/AsciiText.h"
 
 #include "core/inventory/Inventory.h"
 #include "import/bom/BomRows.h"
@@ -51,7 +52,7 @@ EasyEdaColumns mapEasyEdaColumns(const vector<string>& headers) {
 bool isNonElectricalFootprint(const string& footprint) {
   string compact;
   for (const unsigned char ch : footprint) {
-    if (isalnum(ch)) compact.push_back(static_cast<char>(tolower(ch)));
+    if (isalnum(ch)) compact.push_back(static_cast<char>(asciiToLower(ch)));
   }
   static const initializer_list<const char*> kNeedles = {"castellated", "fiducial", "mountinghole", "testpoint",
                                                          "logo", "netie", "solderjumper"};

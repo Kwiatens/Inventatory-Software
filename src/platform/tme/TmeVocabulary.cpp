@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "platform/tme/TmeVocabulary.h"
+#include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -17,7 +18,7 @@ namespace {
 string vocabularyKey(const string& text) {
   string key;
   for (const unsigned char character : text) {
-    if (isalnum(character)) key += static_cast<char>(tolower(character));
+    if (isalnum(character)) key += static_cast<char>(asciiToLower(character));
   }
   return key;
 }
@@ -28,7 +29,7 @@ vector<string> categoryWords(const string& categoryName) {
   string current;
   for (const unsigned char character : categoryName) {
     if (isalnum(character)) {
-      current += static_cast<char>(tolower(character));
+      current += static_cast<char>(asciiToLower(character));
     } else if (!current.empty()) {
       words.push_back(current);
       current.clear();
@@ -175,7 +176,7 @@ vector<Parameter> tmeParameters(const string& name, const string& value, const s
   const auto key = vocabularyKey(name);
   const auto text = tmeParameterValue(value);
   string lowered = text;
-  for (auto& character : lowered) character = static_cast<char>(tolower(static_cast<unsigned char>(character)));
+  for (auto& character : lowered) character = static_cast<char>(asciiToLower(static_cast<unsigned char>(character)));
   if (key == "typeoftransistor") {
     // The value names the device: a MOSFET's channel, or a bipolar transistor's polarity.
     if (lowered.find("mosfet") != string::npos) {
@@ -198,7 +199,7 @@ vector<Parameter> tmeParameters(const string& name, const string& value, const s
       const auto space = entry.find(' ');
       if (space != string::npos) {
         string kind = entry.substr(space + 1);
-        for (auto& character : kind) character = static_cast<char>(tolower(static_cast<unsigned char>(character)));
+        for (auto& character : kind) character = static_cast<char>(asciiToLower(static_cast<unsigned char>(character)));
         const auto size = entry.substr(0, space);
         if (kind == "flash") parameters.push_back({"Program Memory Size", size});
         if (kind == "sram") parameters.push_back({"RAM Size", size});
@@ -239,7 +240,7 @@ string tmeListName(const string& description) {
     if (pendingSpace) name += ' ';
     pendingSpace = false;
     // Only ASCII is changed, so "Ø5x11mm" and "±10%" keep their UTF-8 bytes.
-    name += character < 0x80 ? static_cast<char>(toupper(character)) : static_cast<char>(character);
+    name += character < 0x80 ? static_cast<char>(asciiToUpper(character)) : static_cast<char>(character);
   }
   return name;
 }
@@ -252,7 +253,7 @@ string lowerTrimmed(const string& text) {
   while (begin < end && isspace(static_cast<unsigned char>(text[begin]))) ++begin;
   while (end > begin && isspace(static_cast<unsigned char>(text[end - 1]))) --end;
   string result = text.substr(begin, end - begin);
-  for (char& character : result) character = static_cast<char>(tolower(static_cast<unsigned char>(character)));
+  for (char& character : result) character = static_cast<char>(asciiToLower(static_cast<unsigned char>(character)));
   return result;
 }
 

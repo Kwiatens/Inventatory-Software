@@ -66,8 +66,13 @@ inline void writeGraphic(std::ostringstream& out, int x, int y, const RackSymbol
   out << std::dec << std::nouppercase << std::setfill(' ') << "^FS\r\n";
 }
 
-// Header bar: title at the left, brand mark at the right. Returns the title's width budget.
-inline int writeBrandHeader(std::ostringstream& out, const string& title) {
+// Space kept between the header title and the brand mark: one character of the title's size.
+inline int headerLogoGap(int size) { return estimateFont0Width("0", size, size); }
+
+// Header bar: title at the left, brand mark at the right. Titles are tried in order, each at
+// every size, and the first that fits whole prints: the full part name before its short form.
+// If none fits, the last is cut to fit. Returns the width the printed title had to fit.
+inline int writeBrandHeader(std::ostringstream& out, std::initializer_list<string> titles) {
   writeBox(out, kLabelLeft, 0, kLabelWidth, kHeaderHeight, kHeaderHeight, 4);
   const auto logoX = kLabelLeft + kLabelWidth - kLogoInset - kLogoSize;
   for (int row = 0; row < 5; ++row) {
@@ -76,13 +81,21 @@ inline int writeBrandHeader(std::ostringstream& out, const string& title) {
     }
   }
   const auto titleX = kLabelLeft + kTitleInset;
-  const auto budget = logoX - 7 - titleX;
-  const auto fitted = fitFont0Text(title, budget, {16, 15, 14, 13, 12});
-  if (!fitted.text.empty()) {
-    writeText(out, titleX, centeredTop(kHeaderHeight / 2.0, fitted.size), fitted.size, fitted.size, fitted.text,
-              "^FR");
+  const auto budgetAt = [&](int size) { return logoX - headerLogoGap(size) - titleX; };
+  for (const auto& title : titles) {
+    for (const int size : {16, 15, 14, 13, 12}) {
+      const auto fitted = fitFont0Text(title, budgetAt(size), {size});
+      if (fitted.text.empty() || fitted.text != sanitiseZplFragment(title)) continue;
+      writeText(out, titleX, centeredTop(kHeaderHeight / 2.0, size), size, size, fitted.text, "^FR");
+      return budgetAt(size);
+    }
   }
-  return budget;
+  if (titles.size() == 0) return budgetAt(12);
+  const auto fitted = fitFont0Text(*(titles.end() - 1), budgetAt(12), {12});
+  if (!fitted.text.empty()) {
+    writeText(out, titleX, centeredTop(kHeaderHeight / 2.0, 12), 12, 12, fitted.text, "^FR");
+  }
+  return budgetAt(12);
 }
 
 }  // namespace label_printer_detail

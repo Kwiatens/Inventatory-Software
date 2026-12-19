@@ -4,6 +4,7 @@
 // KiCad BOM project input: pinned list, BOM comparison, Find in racks workflow.
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 
 #include "ui/shared/AppUiShared.h"
 
@@ -63,7 +64,7 @@ void App::handleBomProjectKey(const KeyEvent& key) {
   // Accelerator keys dispatch from the action registry first; only navigation is handled here.
   if (bomView_ == BomView::List || !bomAnalysisValid_) {
     if (key.type == KeyType::Character) {
-      const auto ch = tolower(static_cast<unsigned char>(key.ch));
+      const auto ch = asciiToLower(static_cast<unsigned char>(key.ch));
       if (ch == 'j') {
         moveBomSelection(1);
       } else if (ch == 'k') {

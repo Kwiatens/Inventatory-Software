@@ -4,6 +4,7 @@
 // Inventatory - Linux desktop and terminal integration.
 
 #include "platform/system/Console.h"
+#include "core/text/AsciiText.h"
 
 #include "platform/system/ChildProcess.h"
 #include "platform/system/Environment.h"
@@ -235,7 +236,7 @@ bool ensureTerminalAttached(int argc, char* argv[]) {
 
   const char* desktopEnv = getenv("XDG_CURRENT_DESKTOP");
   string desktopLower = desktopEnv ? desktopEnv : "";
-  for (auto& ch : desktopLower) ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+  for (auto& ch : desktopLower) ch = static_cast<char>(asciiToLower(static_cast<unsigned char>(ch)));
   const bool prefersKde = desktopLower.find("kde") != string::npos || desktopLower.find("plasma") != string::npos;
   const bool prefersGnome = desktopLower.find("gnome") != string::npos || desktopLower.find("unity") != string::npos;
 

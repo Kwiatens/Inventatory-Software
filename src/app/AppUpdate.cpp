@@ -4,6 +4,7 @@
 // Inventatory - in-app GitHub release update workflow.
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 
 #include "app/UpdateWizardPresentation.h"
 #include "core/storage/AtomicFile.h"
@@ -499,7 +500,7 @@ void App::dismissUpdateResult() {
 }
 
 void App::handleUpdateKey(const KeyEvent& key) {
-  const char ch = key.type == KeyType::Character ? static_cast<char>(tolower(static_cast<unsigned char>(key.ch))) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
   if (key.type == KeyType::Tab) {
     moveUiFocus(1);
     return;

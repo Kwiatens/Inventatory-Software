@@ -4,6 +4,7 @@
 // Inventatory - Stock page-local input routing.
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 
 #include "core/parts/PartDescriptor.h"
 #include "ui/shared/AppUiShared.h"
@@ -133,7 +134,7 @@ void App::handleStockKey(const KeyEvent& key) {
     return;
   }
   if (key.type == KeyType::Character) {
-    const auto ch = tolower(static_cast<unsigned char>(key.ch));
+    const auto ch = asciiToLower(static_cast<unsigned char>(key.ch));
     if (ch == 'u') {
       undoLastInventoryChange();
       return;
@@ -160,7 +161,7 @@ void App::handleStockKey(const KeyEvent& key) {
   }
 
   if (key.type == KeyType::Character) {
-    const auto ch = tolower(static_cast<unsigned char>(key.ch));
+    const auto ch = asciiToLower(static_cast<unsigned char>(key.ch));
     switch (ch) {
       case 'j':
         moveSelection(1);

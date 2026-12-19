@@ -4,6 +4,7 @@
 // Inventatory - Shared part descriptor context and matching helpers.
 
 #include "PartDescriptorPrivate.h"
+#include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -20,7 +21,7 @@ string normalizedKey(const string& value) {
   key.reserve(value.size());
   for (const auto ch : value) {
     if (isalnum(static_cast<unsigned char>(ch))) {
-      key.push_back(static_cast<char>(tolower(static_cast<unsigned char>(ch))));
+      key.push_back(static_cast<char>(asciiToLower(static_cast<unsigned char>(ch))));
     }
   }
   return key;

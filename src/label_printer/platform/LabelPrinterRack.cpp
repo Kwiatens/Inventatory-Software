@@ -6,6 +6,7 @@
 #include "label_printer/core/LabelPrinterPrivate.h"
 
 #include "core/parts/PartDescriptor.h"
+#include "core/text/AsciiText.h"
 #include "label_printer/layout/LabelPrinterZpl.h"
 #include "ui/shared/AppUiShared.h"
 
@@ -70,6 +71,44 @@ string makeRackJobName(const InventatoryRack& rack) {
 
 string partContextHeader(const InventoryItem& item) {
   return partShortDescription(item);
+}
+
+// Whether a short name cuts a word of the full name short: "Conv." for "Converter", "Cap" for
+// "Capacitor", "Temp" for "Temperature". Acronyms are names of their own and are kept: "LED",
+// "RTC", "OP-AMP" and "SMD Resistor" never make the full name preferred.
+bool shortNameCutsWords(const string& shortName, const string& fullName) {
+  const auto words = [](const string& text) {
+    vector<string> found;
+    string word;
+    for (const char ch : text + " ") {
+      if (isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '.') {
+        word.push_back(ch);
+      } else if (!word.empty()) {
+        found.push_back(word);
+        word.clear();
+      }
+    }
+    return found;
+  };
+  const auto fullWords = words(fullName);
+  for (auto word : words(shortName)) {
+    if (word.back() == '.') return true;  // marked as cut: "Conv.", "Ref."
+    const bool acronym = none_of(word.begin(), word.end(), [](char ch) { return ch >= 'a' && ch <= 'z'; });
+    if (acronym) continue;
+    const auto lowered = asciiLower(word);
+    for (const auto& full : fullWords) {
+      const auto fullLowered = asciiLower(full);
+      if (fullLowered.size() > lowered.size() && fullLowered.compare(0, lowered.size(), lowered) == 0) return true;
+    }
+  }
+  return false;
+}
+
+string partContextHeaderFull(const InventoryItem& item) {
+  const auto descriptor = describePart(item);
+  const auto full = trim(descriptor.purposeLabel);
+  if (full.empty() || full == descriptor.printLabel || !shortNameCutsWords(descriptor.printLabel, full)) return {};
+  return full;
 }
 
 }  // namespace label_printer_detail
@@ -162,7 +201,7 @@ string LabelPrinterService::buildRackLabelZpl(const InventatoryRack& rack, Symbo
   out << "\r\n";
 
   out << "^FX --- Header: logo and title ---\r\n";
-  writeBrandHeader(out, "INVENTATORY RACK");
+  writeBrandHeader(out, {"INVENTATORY RACK"});
   out << "\r\n";
 
   out << "^FX --- Rack number block ---\r\n";

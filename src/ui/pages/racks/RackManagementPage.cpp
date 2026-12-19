@@ -4,6 +4,7 @@
 // Rack management page rendering and keyboard handling.
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 
 #include "core/racks/StorageGridLayout.h"
 #include "ui/pages/racks/RackManagementPagePrivate.h"
@@ -70,7 +71,7 @@ ftxui::Color rackMovingBannerBg() {
 
 string toTitleCase(string s) {
   if (s.empty()) return s;
-  s[0] = static_cast<char>(toupper(static_cast<unsigned char>(s[0])));
+  s[0] = static_cast<char>(asciiToUpper(static_cast<unsigned char>(s[0])));
   return s;
 }
 
@@ -716,7 +717,7 @@ void App::handleRackManagementKey(const KeyEvent& key) {
     jumpToRackSlot(numeric_limits<int>::max(), numeric_limits<int>::max());
   } else if (key.type == KeyType::Character) {
     // Other commands are registered actions dispatched first; only slot movement is here.
-    switch (tolower(static_cast<unsigned char>(key.ch))) {
+    switch (asciiToLower(static_cast<unsigned char>(key.ch))) {
       case 'h':
         moveRackSlot(-1, 0);
         break;

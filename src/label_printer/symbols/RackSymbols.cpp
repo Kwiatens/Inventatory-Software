@@ -4,6 +4,7 @@
 // Inventatory - Rack type to electrical symbol lookup.
 
 #include "label_printer/symbols/RackSymbols.h"
+#include "core/text/AsciiText.h"
 
 #include <cctype>
 #include <cstring>
@@ -18,7 +19,7 @@ string normalizedType(const string& value) {
   string normalized;
   for (const auto character : value) {
     const auto ch = static_cast<unsigned char>(character);
-    if (isalnum(ch)) normalized.push_back(static_cast<char>(tolower(ch)));
+    if (isalnum(ch)) normalized.push_back(static_cast<char>(asciiToLower(ch)));
   }
   return normalized;
 }

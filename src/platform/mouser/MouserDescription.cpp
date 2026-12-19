@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "platform/mouser/MouserDescription.h"
+#include "core/text/AsciiText.h"
 
 #include "core/inventory/Inventory.h"
+#include "core/parts/DecimalParse.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
@@ -28,11 +31,8 @@ bool categoryHasAny(const string& category, initializer_list<const char*> words)
   return any_of(words.begin(), words.end(), [&](const char* word) { return categoryHas(category, word); });
 }
 
-string numberText(double value) {
-  char buffer[32];
-  snprintf(buffer, sizeof buffer, "%.9g", value);
-  return buffer;
-}
+// Dot-decimal in every locale; snprintf would print "3,3" under Polish or German.
+string numberText(double value) { return formatClassicDecimal(value, 9); }
 
 // A value seen more than once must agree; two different values mean the text is about something else too.
 class UniqueValue {
@@ -51,16 +51,12 @@ class UniqueValue {
   bool conflict_ = false;
 };
 
+// Dot-decimal in every locale; stod stops at the '.' under a comma-decimal locale.
 optional<double> parseNumber(const string& text) {
-  if (text.empty() || text == ".") return nullopt;
-  try {
-    size_t used = 0;
-    const double value = stod(text, &used);
-    if (used != text.size() || !isfinite(value) || value < 0) return nullopt;
-    return value;
-  } catch (const exception&) {
-    return nullopt;
-  }
+  if (text.empty() || text == "." || isspace(static_cast<unsigned char>(text.front())) != 0) return nullopt;
+  double value = 0.0;
+  if (!parseClassicDecimal(text, value) || !isfinite(value) || value < 0) return nullopt;
+  return value;
 }
 
 string withPrefix(double value, const char* unit, bool micro) {
@@ -206,9 +202,7 @@ optional<string> crystalSize(const string& description) {
   if (found.size() != 1) return nullopt;
   const auto& text = *found.begin();
   const auto side = [](const string& tenths) {
-    char buffer[16];
-    snprintf(buffer, sizeof buffer, "%.2f", stoi(tenths) / 10.0);
-    return string(buffer) + "mm";
+    return formatClassicFixed(stoi(tenths) / 10.0, 2) + "mm";
   };
   return side(text.substr(0, 2)) + " x " + side(text.substr(2, 2));
 }
@@ -221,7 +215,7 @@ optional<string> ledColour(const string& description) {
   }
   if (found.size() != 1) return nullopt;
   auto name = *found.begin();
-  name[0] = static_cast<char>(toupper(static_cast<unsigned char>(name[0])));
+  name[0] = static_cast<char>(asciiToUpper(static_cast<unsigned char>(name[0])));
   return name;
 }
 

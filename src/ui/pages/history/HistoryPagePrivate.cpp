@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "HistoryPagePrivate.h"
+#include "core/text/AsciiText.h"
 
 #include "core/inventory/VendorProvider.h"
 #include "ui/shared/AppUiShared.h"
@@ -122,7 +123,7 @@ string displayValue(const string& field, const string& value) {
 string fieldLabel(const string& value) {
   auto label = prettyLabel(value);
   if (!label.empty()) {
-    label[0] = static_cast<char>(toupper(static_cast<unsigned char>(label[0])));
+    label[0] = static_cast<char>(asciiToUpper(static_cast<unsigned char>(label[0])));
   }
   return label;
 }

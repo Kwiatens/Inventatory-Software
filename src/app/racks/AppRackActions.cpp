@@ -4,6 +4,7 @@
 // Inventatory - rack navigation, editing, movement, and printing actions.
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 #include "app/common/AppActionSupport.h"
 
 #include "core/storage/InventorySqlite.h"
@@ -228,7 +229,7 @@ void App::renameSelectedRack(const string& value) {
     return;
   }
   auto code = trim(value);
-  transform(code.begin(), code.end(), code.begin(), [](unsigned char ch) { return static_cast<char>(toupper(ch)); });
+  transform(code.begin(), code.end(), code.begin(), [](unsigned char ch) { return static_cast<char>(asciiToUpper(ch)); });
   if (rackNumberFromCode(code) <= 0 || code != "R" + to_string(rackNumberFromCode(code))) {
     setMessage("Rack code must look like R12", 3);
     return;

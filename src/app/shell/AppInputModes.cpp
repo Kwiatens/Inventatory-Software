@@ -4,6 +4,7 @@
 // Inventatory - Modal input handlers.
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/security/CredentialStore.h"
@@ -153,7 +154,7 @@ void App::handleExitConfirmationKey(const KeyEvent& key) {
     return;
   }
   if (key.type != KeyType::Character) return;
-  const auto ch = static_cast<char>(tolower(static_cast<unsigned char>(key.ch)));
+  const auto ch = static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)));
   if (exitSavePending_) {
     if (ch == 's') {
       if (saveState()) {

@@ -4,6 +4,7 @@
 // Scan R1 BLE discovery and authenticated provisioning through BlueZ.
 
 #include "platform/scanner/BleProvisioningService.h"
+#include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <array>
@@ -59,7 +60,7 @@ bool validPairingCode(const std::string& value) {
 
 std::string lowercase(std::string value) {
   std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-    return static_cast<char>(std::tolower(ch));
+    return static_cast<char>(asciiToLower(ch));
   });
   return value;
 }
@@ -71,7 +72,7 @@ bool parseBluetoothAddress(const std::string& value, uint64_t& address) {
     if (ch == ':') continue;
     if (!std::isxdigit(ch)) return false;
     const unsigned nibble = ch >= '0' && ch <= '9' ? ch - '0' :
-                            static_cast<unsigned>(std::tolower(ch) - 'a' + 10);
+                            static_cast<unsigned>(asciiToLower(ch) - 'a' + 10);
     if (++digits > 12U) return false;
     address = (address << 4U) | nibble;
   }

@@ -4,6 +4,7 @@
 // Inventatory - DigiKey product extraction and search matching.
 
 #include "platform/digikey/DigiKeyApiPrivate.h"
+#include "core/text/AsciiText.h"
 
 #include "core/parts/PartDescriptor.h"
 #include "platform/system/Environment.h"
@@ -21,7 +22,7 @@ string normalizeParameterKey(const string& value) {
   normalized.reserve(value.size());
   for (unsigned char ch : value) {
     if (isalnum(ch)) {
-      normalized.push_back(static_cast<char>(tolower(ch)));
+      normalized.push_back(static_cast<char>(asciiToLower(ch)));
     }
   }
   return normalized;
@@ -79,7 +80,7 @@ bool looksLikePackagingType(const string& value) {
   normalized.reserve(value.size());
   for (unsigned char ch : value) {
     if (isalnum(ch)) {
-      normalized.push_back(static_cast<char>(tolower(ch)));
+      normalized.push_back(static_cast<char>(asciiToLower(ch)));
     }
   }
   if (normalized.empty()) {
@@ -106,7 +107,7 @@ optional<string> readParameterValue(const JsonPtr& product, initializer_list<con
     normalized.reserve(value.size());
     for (unsigned char ch : value) {
       if (isalnum(ch)) {
-        normalized.push_back(static_cast<char>(tolower(ch)));
+        normalized.push_back(static_cast<char>(asciiToLower(ch)));
       }
     }
     return normalized;
@@ -147,7 +148,7 @@ string normalizeSearchKey(string value) {
   normalized.reserve(value.size());
   for (unsigned char ch : value) {
     if (isalnum(ch)) {
-      normalized.push_back(static_cast<char>(tolower(ch)));
+      normalized.push_back(static_cast<char>(asciiToLower(ch)));
     }
   }
   return normalized;
@@ -158,7 +159,7 @@ vector<string> tokenizeSearchKey(const string& value) {
   string current;
   for (unsigned char ch : value) {
     if (isalnum(ch)) {
-      current.push_back(static_cast<char>(tolower(ch)));
+      current.push_back(static_cast<char>(asciiToLower(ch)));
     } else if (!current.empty()) {
       tokens.push_back(current);
       current.clear();

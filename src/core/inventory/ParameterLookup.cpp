@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "core/inventory/ParameterLookup.h"
+#include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -15,7 +16,7 @@ string normalizeKey(string value) {
   normalized.reserve(value.size());
   for (unsigned char ch : value) {
     if (isalnum(ch)) {
-      normalized.push_back(static_cast<char>(tolower(ch)));
+      normalized.push_back(static_cast<char>(asciiToLower(ch)));
     }
   }
   return normalized;
@@ -27,7 +28,7 @@ vector<string> parameterNameWords(const string& name) {
   string word;
   for (const unsigned char ch : name) {
     if (isalnum(ch)) {
-      word.push_back(static_cast<char>(tolower(ch)));
+      word.push_back(static_cast<char>(asciiToLower(ch)));
     } else if (!word.empty()) {
       words.push_back(word);
       word.clear();
