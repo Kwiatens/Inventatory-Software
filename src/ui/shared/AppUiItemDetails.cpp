@@ -101,6 +101,13 @@ vector<DetailField> electricalFieldsForItem(const InventoryItem& item) {
   const auto hasParameter = [&](initializer_list<const char*> names) {
     return findParameter(item.parameters, names) != nullptr;
   };
+  const auto exactValue = [&](const char* name) -> optional<string> {
+    const auto* parameter = findParameter(item.parameters, {name});
+    if (parameter && normalizeKey(parameter->name) == normalizeKey(name)) {
+      return trim(parameter->value);
+    }
+    return nullopt;
+  };
 
   const auto package = parameterValue(item, {"Package / Case", "Package Case", "Case / Package", "Case Package",
                                              "Supplier Device Package", "Device Package", "Package"});
@@ -142,10 +149,33 @@ vector<DetailField> electricalFieldsForItem(const InventoryItem& item) {
     return fields;
   }
 
-  if (categoryContains(item, {"integrated circuit", "integrated circuits"})) {
+  // Broad vendor categories can contain several types with different electrical fields.
+  const auto descriptor = describePart(item);
+  const auto partType = descriptor.source == PartLabelSource::ManualOverride ? string() : descriptor.purposeLabel;
+  const bool integratedCircuit = categoryContains(item, {"integrated circuit", "integrated circuits"});
+  if (categoryContains(item, {"mcu", "microcontroller"}) || partType == "Microcontroller" ||
+      (integratedCircuit && hasParameter({"Program Memory Size"}) &&
+       hasParameter({"Core Processor", "Core Size", "Number of I/O", "Number of inputs/outputs"}))) {
+    addValueAndPackage("Flash", parameterValue(item, {"Program Memory Size", "Flash Size", "Flash"}), package);
+    addField("Core", parameterValue(item, {"Core Processor", "Core", "Core Size"}));
+    addField("Operating Voltage", parameterValue(item, {"Operating Voltage", "Voltage - Supply", "Voltage"}));
+    addField("RAM", parameterValue(item, {"RAM Size", "RAM", "Memory"}));
+    addField("Clock", parameterValue(item, {"Clock Speed", "Clock Frequency", "Speed"}));
+    addField("I/O", parameterValue(item, {"Number of I/O", "Number of inputs/outputs"}));
+    addField("Program Memory", parameterValue(item, {"Program Memory Type"}));
+    addField("EEPROM", parameterValue(item, {"EEPROM Size"}));
+    addField("Connectivity", parameterValue(item, {"Connectivity", "Interface"}));
+    addField("Peripherals", parameterValue(item, {"Peripherals", "Integrated circuit features"}));
+    addField("Operating Temperature", parameterValue(item, {"Operating Temperature"}));
+    addField("Mounting Type", parameterValue(item, {"Mounting Type"}));
+    addField("DigiKey Programmable", parameterValue(item, {"DigiKey Programmable"}));
+    return fields;
+  }
+
+  if (integratedCircuit) {
     if (hasParameter({"Memory Type", "Memory Format", "Memory Size"}) ||
         hasParameter({"Program Memory Size", "Program Memory Type"})) {
-      addValueAndPackage("Memory", parameterValue(item, {"Memory Size", "Program Memory Size", "Memory"}), package);
+      addValueAndPackage("Memory", parameterValue(item, {"Memory Size", "Program Memory Size", "EEPROM Size", "Memory"}), package);
       addField("Memory Type", parameterValue(item, {"Memory Type", "Memory Format"}));
       addField("Memory Interface", parameterValue(item, {"Memory Interface", "Interface"}));
       addField("Technology", parameterValue(item, {"Technology"}));
@@ -191,18 +221,52 @@ vector<DetailField> electricalFieldsForItem(const InventoryItem& item) {
     return fields;
   }
 
-  if (categoryContains(item, {"diode", "rectifier", "schottky"})) {
+  const bool discrete = categoryContains(item, {"discrete semiconductor"});
+  const bool protection = categoryContains(item, {"circuit protection", "fuse", "tvs", "transient voltage suppressor"}) ||
+                          partType == "TVS Diode" ||
+                          (discrete && hasParameter({"Voltage - Reverse Standoff (Typ)", "Voltage - Clamping (Max) @ Ipp"}));
+  const auto zenerVoltage = parameterValue(item, {"Voltage - Zener (Nom) (Vz)", "Zener Voltage"});
+  const bool diode = categoryContains(item, {"diode", "rectifier", "schottky", "zener"}) ||
+                     (partType != "Light-Emitting Diode" && partType.find("Diode") != string::npos) ||
+                     (discrete && (zenerVoltage || hasParameter({"Diode Type", "Voltage - DC Reverse (Vr) (Max)"})));
+  if (diode && !protection) {
+    const auto current = parameterValue(item, {"Current - Average Rectified (Io)", "If", "Forward Current"});
+    addField("Zener Voltage", zenerVoltage);
     addValueAndPackage("Forward Voltage", parameterValue(item, {"Forward Voltage", "Voltage - Forward (Vf) (Max) @ If", "Vf"}), package);
     addField("Reverse Voltage", parameterValue(item, {"Reverse Voltage", "Voltage - DC Reverse (Vr) (Max)", "Peak Reverse Voltage", "Vr"}));
-    addField("Current", parameterValue(item, {"Current", "Current - Average Rectified (Io)", "If", "Forward Current"}));
-    addField("Technology", parameterValue(item, {"Technology"}));
+    addField("Current", current ? current : exactValue("Current"));
+    addField("Technology", parameterValue(item, {"Technology", "Diode Type"}));
+    addField("Tolerance", parameterValue(item, {"Tolerance"}));
+    addField("Power Dissipation", parameterValue(item, {"Power Dissipation", "Power - Max"}));
     addField("Speed", parameterValue(item, {"Speed"}));
+    addField("Reverse Recovery Time", parameterValue(item, {"Reverse Recovery Time"}));
     addField("Reverse Leakage", parameterValue(item, {"Current - Reverse Leakage @ Vr"}));
+    addField("Surge Current", parameterValue(item, {"Current - Non Rep. Surge 50, 60Hz (Ifsm)", "Ifsm"}));
+    addField("Capacitance", parameterValue(item, {"Capacitance @ Vr, F", "Capacitance"}));
     addField("Operating Temperature", parameterValue(item, {"Operating Temperature - Junction", "Operating Temperature"}));
     return fields;
   }
 
-  if (categoryContains(item, {"transistor", "mosfet", "fet", "discrete semiconductor"})) {
+  const bool bipolar = partType.find("BJT") != string::npos || categoryContains(item, {"bipolar", "bjt"}) ||
+                       ((discrete || categoryContains(item, {"transistor"})) &&
+                        hasParameter({"Voltage - Collector Emitter Breakdown (Max)", "Collector-Emitter Voltage",
+                                      "Current - Collector (Ic) (Max)", "Collector Current"}));
+  if (bipolar && !protection) {
+    addValueAndPackage("Collector-Emitter Voltage", parameterValue(item, {"Voltage - Collector Emitter Breakdown (Max)",
+                                                                          "Collector-Emitter Voltage", "Vceo"}), package);
+    addField("Collector Current", parameterValue(item, {"Current - Collector (Ic) (Max)", "Collector Current"}));
+    addField("Type", parameterValue(item, {"Transistor Type"}));
+    addField("DC Current Gain", parameterValue(item, {"DC Current Gain (hFE) (Min) @ Ic, Vce", "Current Gain", "hFE"}));
+    addField("Power Dissipation", parameterValue(item, {"Power Dissipation", "Power - Max"}));
+    addField("Transition Frequency", parameterValue(item, {"Frequency - Transition", "Frequency"}));
+    addField("Operating Temperature", parameterValue(item, {"Operating Temperature"}));
+    return fields;
+  }
+
+  const bool fet = categoryContains(item, {"mosfet", "fet"}) || partType.find("FET") != string::npos ||
+                   ((discrete || categoryContains(item, {"transistor"})) &&
+                    hasParameter({"FET Type", "Drain to Source Voltage (Vdss)", "Drain-Source Voltage", "Vdss", "Vds", "Rds On"}));
+  if (fet && !protection) {
     addValueAndPackage("Drain-Source Voltage",
                        parameterValue(item, {"Drain-Source Voltage", "Drain to Source Voltage (Vdss)", "Vds", "Vdss"}), package);
     addField("Current", parameterValue(item, {"Continuous Drain Current", "Current - Continuous Drain (Id) @ 25Â°C", "Current", "Id"}));
@@ -226,20 +290,6 @@ vector<DetailField> electricalFieldsForItem(const InventoryItem& item) {
     addField("Termination", parameterValue(item, {"Termination"}));
     addField("Fastening Type", parameterValue(item, {"Fastening Type"}));
     addField("Shrouding", parameterValue(item, {"Shrouding"}));
-    return fields;
-  }
-
-  if (categoryContains(item, {"mcu", "microcontroller"})) {
-    addValueAndPackage("Flash", parameterValue(item, {"Flash"}), package);
-    addField("Core", parameterValue(item, {"Core", "Core Processor"}));
-    addField("Operating Voltage", parameterValue(item, {"Operating Voltage", "Voltage - Supply", "Voltage"}));
-    addField("RAM", parameterValue(item, {"RAM", "Memory"}));
-    addField("Clock", parameterValue(item, {"Clock Speed", "Speed"}));
-    addField("I/O", parameterValue(item, {"Number of I/O"}));
-    addField("Program Memory", parameterValue(item, {"Program Memory Size", "Program Memory Type"}));
-    addField("EEPROM", parameterValue(item, {"EEPROM Size"}));
-    addField("Connectivity", parameterValue(item, {"Connectivity"}));
-    addField("Peripherals", parameterValue(item, {"Peripherals"}));
     return fields;
   }
 
@@ -273,15 +323,15 @@ vector<DetailField> electricalFieldsForItem(const InventoryItem& item) {
     return fields;
   }
 
-  if (categoryContains(item, {"circuit protection", "fuse", "tvs", "transient voltage suppressor"})) {
+  if (protection) {
     addValueAndPackage("Current Rating", parameterValue(item, {"Current Rating (Amps)", "Current Rating", "Current"}), package);
     addField("Voltage AC", parameterValue(item, {"Voltage Rating - AC"}));
     addField("Voltage DC", parameterValue(item, {"Voltage Rating - DC"}));
     addField("Reverse Standoff", parameterValue(item, {"Voltage - Reverse Standoff (Typ)"}));
     addField("Breakdown", parameterValue(item, {"Voltage - Breakdown (Min)"}));
     addField("Clamping", parameterValue(item, {"Voltage - Clamping (Max) @ Ipp"}));
-    addField("Peak Pulse Current", parameterValue(item, {"Current - Peak Pulse (10/1000Âµs)"}));
-    addField("Peak Pulse Power", parameterValue(item, {"Power - Peak Pulse"}));
+    addField("Peak Pulse Current", parameterValue(item, {"Current - Peak Pulse", "Peak Pulse Current"}));
+    addField("Peak Pulse Power", parameterValue(item, {"Power - Peak Pulse", "Peak Pulse Power"}));
     addField("Response Time", parameterValue(item, {"Response Time"}));
     addField("Operating Temperature", parameterValue(item, {"Operating Temperature"}));
     return fields;
