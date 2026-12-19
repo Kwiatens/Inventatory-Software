@@ -7402,6 +7402,52 @@ InventoryItem parityPlaceholder(const std::string& partName, const std::string& 
   return item;
 }
 
+void testStockElectricalFieldsForVendorParts() {
+  std::vector<TmeDigiKeyParityExemption> exemptions;
+  const auto parts = readTmeDigiKeyParityFixture(exemptions);
+  const auto checkPart = [&](const char* mpn, std::initializer_list<const char*> expected,
+                             std::initializer_list<const char*> absent) {
+    const auto part = std::find_if(parts.begin(), parts.end(), [&](const auto& entry) { return entry.mpn == mpn; });
+    assert(part != parts.end());
+    for (const bool isTme : {true, false}) {
+      auto item = parityPlaceholder(isTme ? "Scanned TME Item" : "Scanned DigiKey Item", mpn);
+      if (isTme) {
+        app_actions::mergeTmeMetadata(item, part->tme);
+      } else {
+        app_actions::mergeDigiKeyMetadata(item, part->digikey);
+      }
+      const auto fields = electricalFieldsForItem(item);
+      const auto fieldNamed = [&](const char* label) {
+        return std::find_if(fields.begin(), fields.end(), [&](const auto& field) { return field.label == label; });
+      };
+      for (const auto* label : expected) assert(fieldNamed(label) != fields.end());
+      for (const auto* label : absent) assert(fieldNamed(label) == fields.end());
+      if (part->mpn == "MMBT4403") {
+        assert(fieldNamed("Collector Current: ")->value == (isTme ? "0.6A" : "600 mA"));
+      }
+    }
+  };
+  for (const auto* mpn : {"1N5819", "SS34", "SS14-E3/61T", "BAT54S-7-F", "1N4148W-7-F", "1N4007-E3/54", "ES1D-13-F"}) {
+    checkPart(mpn, {"Forward Voltage: ", "Reverse Voltage: ", "Current: ", "Package: "}, {"Drain-Source Voltage: "});
+  }
+  checkPart("BZX84C5V1-7-F", {"Zener Voltage: ", "Tolerance: ", "Power Dissipation: "}, {"Current: "});
+  checkPart("MMBT4403", {"Collector-Emitter Voltage: ", "Collector Current: ", "DC Current Gain: "}, {"Current: "});
+  checkPart("2N7002", {"Drain-Source Voltage: ", "RDS On: "}, {"Collector Current: "});
+  checkPart("SMBJ16A", {"Reverse Standoff: ", "Breakdown: "}, {"Zener Voltage: "});
+  checkPart("ATMEGA328P-AU", {"Flash: ", "RAM: ", "I/O: ", "Connectivity: ", "Peripherals: "}, {"Memory: "});
+  checkPart("STM32F103C8T6", {"Flash: ", "RAM: ", "Core: "}, {"Memory: "});
+  checkPart("24LC256-I/SM", {"Memory: ", "Memory Type: "}, {"Flash: ", "RAM: "});
+
+  InventoryItem legacy;
+  legacy.category = "Discrete Semiconductor Products";
+  legacy.labelOverride = "Stockroom label";
+  legacy.parameters = {{"Voltage - DC Reverse (Vr) (Max)", "40 V"}, {"Voltage - Forward (Vf) (Max) @ If", "0.6 V"}};
+  const auto fields = electricalFieldsForItem(legacy);
+  assert(fields.size() == 2);
+  assert(fields[0].label == "Forward Voltage: " && fields[0].value == "0.6 V");
+  assert(fields[1].label == "Reverse Voltage: " && fields[1].value == "40 V");
+}
+
 // One rack per part type the rack rules place, so each part's rack type matches its class.
 InventoryStore parityRacks() {
   InventoryStore store;
@@ -18672,6 +18718,7 @@ const vector<TestCase>& registeredTests() {
     {"tme", "TmeItemsAutoPlaceInRacks", testTmeItemsAutoPlaceInRacks},
     {"tme", "TmeScannedPartLabelPlan", testTmeScannedPartLabelPlan},
     {"tme", "TmeDigiKeyLabelParity", testTmeDigiKeyLabelParity},
+    {"ui", "StockElectricalFieldsForVendorParts", testStockElectricalFieldsForVendorParts},
     {"tme", "TmeVocabularyMapsKinds", testTmeVocabularyMapsKinds},
     {"tme", "TmeRecordConflictGuard", testTmeRecordConflictGuard},
     {"tme", "TmeRackAndHeaderIgnoreSpecifications", testTmeRackAndHeaderIgnoreSpecifications},
