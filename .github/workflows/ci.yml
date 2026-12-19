@@ -30,7 +30,10 @@ jobs:
           dnf install -y --setopt=install_weak_deps=False \
             gcc-c++ make cmake pkgconf-pkg-config binutils git tar \
             libsecret-devel libcurl-devel openssl-devel glib2-devel \
-            dbus-daemon gnome-keyring glibc-langpack-pl glibc-langpack-de
+            dbus-daemon gnome-keyring python3 \
+            glibc-langpack-pl glibc-langpack-de glibc-langpack-fr glibc-langpack-ru glibc-langpack-fa \
+            glibc-langpack-ps glibc-langpack-tr glibc-langpack-az glibc-langpack-ar glibc-langpack-hi \
+            glibc-langpack-ja glibc-langpack-zh
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -139,7 +142,9 @@ jobs:
             build-essential clang cmake pkg-config \
             libsecret-1-dev libcurl4-openssl-dev libssl-dev libglib2.0-dev \
             dbus-x11 gnome-keyring locales
-          sudo locale-gen pl_PL.UTF-8 de_DE.UTF-8
+          # One locale per way a language can break number or case handling; the tests require them all.
+          sudo locale-gen pl_PL.UTF-8 de_DE.UTF-8 fr_FR.UTF-8 ru_RU.UTF-8 fa_IR.UTF-8 ps_AF.UTF-8 \
+            tr_TR.UTF-8 az_AZ.UTF-8 ar_SA.UTF-8 hi_IN.UTF-8 ja_JP.UTF-8 zh_CN.UTF-8
       - name: Build with Clang
         env:
           CC: clang
@@ -173,7 +178,9 @@ jobs:
             build-essential cmake pkg-config \
             libsecret-1-dev libcurl4-openssl-dev libssl-dev libglib2.0-dev \
             dbus-x11 gnome-keyring locales
-          sudo locale-gen pl_PL.UTF-8 de_DE.UTF-8
+          # One locale per way a language can break number or case handling; the tests require them all.
+          sudo locale-gen pl_PL.UTF-8 de_DE.UTF-8 fr_FR.UTF-8 ru_RU.UTF-8 fa_IR.UTF-8 ps_AF.UTF-8 \
+            tr_TR.UTF-8 az_AZ.UTF-8 ar_SA.UTF-8 hi_IN.UTF-8 ja_JP.UTF-8 zh_CN.UTF-8
       - name: Build with AddressSanitizer and UndefinedBehaviorSanitizer
         run: |
           flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"

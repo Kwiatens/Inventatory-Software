@@ -9,6 +9,7 @@
 #define NOMINMAX
 
 #include "platform/mouser/MouserApi.h"
+#include "core/text/AsciiText.h"
 
 #include "core/inventory/VendorProvider.h"
 #include "core/vendor/VendorOffer.h"
@@ -129,7 +130,7 @@ bool memberIsTrue(const JsonPtr& node, const char* key) {
 string partNumberKey(const string& partNumber) {
   string key;
   for (const unsigned char character : partNumber) {
-    if (isalnum(character)) key += static_cast<char>(toupper(character));
+    if (isalnum(character)) key += static_cast<char>(asciiToUpper(character));
   }
   return key;
 }

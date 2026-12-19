@@ -4,6 +4,7 @@
 // Physical value parsing and comparison for component parameters.
 
 #include "core/parts/PhysicalValue.h"
+#include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <array>
@@ -147,7 +148,7 @@ PhysicalValueType unitType(const string& unit) {
   while (length < unit.size() && isalpha(static_cast<unsigned char>(unit[length])) != 0) ++length;
   string word = unit.substr(0, length);
   std::transform(word.begin(), word.end(), word.begin(),
-                 [](unsigned char character) { return static_cast<char>(tolower(character)); });
+                 [](unsigned char character) { return static_cast<char>(asciiToLower(character)); });
   if (word == "ohm" || word == "ohms" || word == "r") return PhysicalValueType::Resistance;
   if (word == "hz" || word == "hertz") return PhysicalValueType::Frequency;
   if (word == "f" || word == "farad" || word == "farads") return PhysicalValueType::Capacitance;
@@ -352,7 +353,7 @@ const char* physicalValueMatchBandName(PhysicalValueMatchBand band) {
 PhysicalValueType parameterNameToType(const std::string& name) {
   string lower = trimValue(name);
   std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char character) {
-    return static_cast<char>(tolower(character));
+    return static_cast<char>(asciiToLower(character));
   });
 
   const auto paren = lower.find('(');
@@ -387,14 +388,14 @@ string lowercaseAlphanumerics(const string& value) {
   string normalized;
   normalized.reserve(value.size());
   for (const unsigned char ch : value) {
-    if (isalnum(ch)) normalized.push_back(static_cast<char>(tolower(ch)));
+    if (isalnum(ch)) normalized.push_back(static_cast<char>(asciiToLower(ch)));
   }
   return normalized;
 }
 
 string canonicalInductanceUnit(string unit) {
   std::transform(unit.begin(), unit.end(), unit.begin(), [](unsigned char ch) {
-    return static_cast<char>(tolower(ch));
+    return static_cast<char>(asciiToLower(ch));
   });
   if (unit == "uh") return "uH";
   if (unit == "nh") return "nH";

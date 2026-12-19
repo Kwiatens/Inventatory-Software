@@ -4,6 +4,7 @@
 // Rack classification, allocation, and manual placement validation.
 
 #include "core/inventory/Inventory.h"
+#include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -148,7 +149,7 @@ optional<string> componentTypeFor(const InventoryItem& item) {
 }
 
 int rackNumber(const string& code) {
-  if (code.size() < 2 || toupper(static_cast<unsigned char>(code.front())) != 'R') return 0;
+  if (code.size() < 2 || asciiToUpper(static_cast<unsigned char>(code.front())) != 'R') return 0;
   int result = 0;
   for (size_t index = 1; index < code.size(); ++index) {
     const auto character = static_cast<unsigned char>(code[index]);
@@ -399,7 +400,7 @@ bool setManualRackLocation(InventoryStore& store, InventoryItem& item, const str
   }
   const auto code = toLower(trim(requested.substr(0, dash)));
   auto slot = toLower(trim(requested.substr(dash + 1)));
-  transform(slot.begin(), slot.end(), slot.begin(), [](unsigned char ch) { return static_cast<char>(toupper(ch)); });
+  transform(slot.begin(), slot.end(), slot.begin(), [](unsigned char ch) { return static_cast<char>(asciiToUpper(ch)); });
   if (!isValidRackSlot(slot)) {
     error = "A slot is a letter and a number, such as B4";
     return false;

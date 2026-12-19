@@ -4,6 +4,7 @@
 // Inventatory - Inventory identifier and scan-code helpers.
 
 #include "core/inventory/InventoryInternals.h"
+#include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -64,7 +65,7 @@ string inventatoryCategoryPrefix(const string& category) {
 
   for (char ch : lowered) {
     if (isalpha(static_cast<unsigned char>(ch))) {
-      return string(1, static_cast<char>(toupper(static_cast<unsigned char>(ch))));
+      return string(1, static_cast<char>(asciiToUpper(static_cast<unsigned char>(ch))));
     }
   }
 

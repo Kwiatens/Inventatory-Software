@@ -6,7 +6,9 @@
 #include "label_printer/core/LabelPrinterPrivate.h"
 
 #include "core/inventory/InventoryInternals.h"
+#include "core/parts/DecimalParse.h"
 #include "core/parts/PartDescriptor.h"
+#include "core/text/AsciiText.h"
 #include "platform/tme/TmeVocabulary.h"
 #include "ui/shared/AppUiShared.h"
 
@@ -94,9 +96,12 @@ bool parseUnitFigure(const string& text, UnitFigure& figure) {
   return true;
 }
 
-// Value of a figure in base units. long double keeps the prefix choice exact.
-long double baseValue(const UnitFigure& figure, int exponent) {
-  return strtold(figure.number.c_str(), nullptr) * powl(10.0L, static_cast<long double>(exponent));
+// Value of a figure in base units, or nothing when its digits do not read as one number.
+// The digits are always dot-decimal: strtold would read "3.3" as 3 under a comma-decimal locale.
+optional<long double> baseValue(const UnitFigure& figure, int exponent) {
+  double mantissa = 0.0;
+  if (!parseClassicDecimal(figure.number, mantissa) || !isfinite(mantissa)) return nullopt;
+  return static_cast<long double>(mantissa) * powl(10.0L, static_cast<long double>(exponent));
 }
 
 // Power of ten a base value prints with: mantissa 1 to 999, except for capacitance.
@@ -116,38 +121,74 @@ int exponentFor(const string& unit, long double base) {
   return -12;
 }
 
+// A figure read in base units: "600 mV" is 0.6 V, "100 to 600mV" is 0.1 to 0.6 V.
+struct FigureValue {
+  bool range = false;
+  long double low = 0.0L;
+  long double high = 0.0L;
+  string unit;
+};
+
+// Reads one figure or a range with a unit. Nothing for any other text, which then prints as sent.
+optional<FigureValue> readFigureValue(const string& body) {
+  FigureValue result;
+  UnitFigure high;
+  const auto to = body.find(" to ");
+  if (to == string::npos) {
+    if (!parseUnitFigure(body, high) || !high.hasUnit) return nullopt;
+    const auto value = baseValue(high, high.exponent);
+    if (!value) return nullopt;
+    result.high = *value;
+    result.unit = high.unit;
+    return result;
+  }
+  UnitFigure low;
+  if (!parseUnitFigure(trim(body.substr(to + 4)), high) || !high.hasUnit) return nullopt;
+  if (!parseUnitFigure(trim(body.substr(0, to)), low)) return nullopt;
+  if (low.hasUnit && low.unit != high.unit) return nullopt;
+  if (!low.hasUnit && low.exponent != 0) return nullopt;
+  // A low end without its own unit takes the high end's prefix: "100 to 600mV" is 0.1 to 0.6 V.
+  const auto lowValue = baseValue(low, low.hasUnit ? low.exponent : high.exponent);
+  const auto highValue = baseValue(high, high.exponent);
+  if (!lowValue || !highValue) return nullopt;
+  result.range = true;
+  result.low = *lowValue;
+  result.high = *highValue;
+  result.unit = high.unit;
+  return result;
+}
+
+// Mantissa printed with six significant digits and a dot decimal, in every locale.
+string mantissaText(long double base, int exponent) {
+  return formatClassicDecimal(static_cast<double>(base / powl(10.0L, static_cast<long double>(exponent))), 6);
+}
+
+// Equal to the six significant digits a mantissa prints with.
+bool sameFigure(long double printed, long double original) {
+  return fabsl(printed - original) <= 1e-5L * fabsl(original);
+}
+
 // One printed form per quantity, whichever vendor sent it: "0.6V" and "600 mV" both print "600mV".
 // A range takes one prefix for both ends, and a ± before a figure is kept.
+// The printed form must read back as the same figure; if it does not, the vendor's text prints
+// unchanged. A label may look untidy, but it must never show another number.
 string normalizedUnitValue(const string& value) {
   const auto text = trim(value);
   const auto first = text.find_first_of("0123456789");
   if (first == string::npos) return value;
   const auto leading = text.substr(0, first);
   if (!leading.empty() && leading != u8"±" && leading != u8"± ") return value;
-  const auto body = trim(text.substr(first));
-  const auto to = body.find(" to ");
-  UnitFigure high;
-  if (to == string::npos) {
-    if (!parseUnitFigure(body, high) || !high.hasUnit) return value;
-    const auto exponent = exponentFor(high.unit, baseValue(high, high.exponent));
-    char mantissa[32];
-    snprintf(mantissa, sizeof mantissa, "%.6Lg", baseValue(high, high.exponent) / powl(10.0L, exponent));
-    return leading + mantissa + prefixText(exponent) + high.unit;
+  const auto figure = readFigureValue(trim(text.substr(first)));
+  if (!figure) return value;
+  const auto exponent = exponentFor(figure->unit, figure->high);
+  auto printed = mantissaText(figure->high, exponent) + prefixText(exponent) + figure->unit;
+  if (figure->range) printed = mantissaText(figure->low, exponent) + " to " + printed;
+  const auto check = readFigureValue(printed);
+  if (!check || check->range != figure->range || check->unit != figure->unit || !sameFigure(check->high, figure->high) ||
+      (figure->range && !sameFigure(check->low, figure->low))) {
+    return value;
   }
-  UnitFigure low;
-  if (!parseUnitFigure(trim(body.substr(to + 4)), high) || !high.hasUnit) return value;
-  if (!parseUnitFigure(trim(body.substr(0, to)), low)) return value;
-  if (low.hasUnit && low.unit != high.unit) return value;
-  if (!low.hasUnit && low.exponent != 0) return value;
-  // A low end without its own unit takes the high end's prefix: "100 to 600mV" is 0.1 to 0.6 V.
-  const auto lowBase = baseValue(low, low.hasUnit ? low.exponent : high.exponent);
-  const auto highBase = baseValue(high, high.exponent);
-  const auto exponent = exponentFor(high.unit, highBase);
-  char lowText[32];
-  char highText[32];
-  snprintf(lowText, sizeof lowText, "%.6Lg", lowBase / powl(10.0L, exponent));
-  snprintf(highText, sizeof highText, "%.6Lg", highBase / powl(10.0L, exponent));
-  return leading + lowText + " to " + highText + prefixText(exponent) + high.unit;
+  return leading + printed;
 }
 
 // Main text of a passive part, without its tolerance. Empty for other parts or a missing value.
@@ -309,6 +350,18 @@ bool isPlaceholderValue(const string& value) {
          trimmed == "\xE2\x80\x94" || normalizeKey(trimmed) == "na";
 }
 
+// A rating whose every digit is 0 ("0A", "0 to 0V") is a lost figure, not a real part's rating,
+// and a blank tile is better than a wrong one. Only for tiles with a unit: "C0G" is a dielectric.
+bool everyFigureIsZero(const string& value) {
+  bool digit = false;
+  for (const char ch : value) {
+    if (ch < '0' || ch > '9') continue;
+    if (ch != '0') return false;
+    digit = true;
+  }
+  return digit;
+}
+
 // Exact-name lookup for names the substring matcher confuses: "RAM" in "Program Memory Size".
 optional<string> exactParameter(const InventoryItem& item, initializer_list<const char*> names) {
   for (const auto* name : names) {
@@ -442,7 +495,7 @@ bool extendsByQualifier(const string& parameterName, const string& wanted) {
   string word;
   for (const unsigned char ch : tail) {
     if (!isalnum(ch)) break;
-    word.push_back(static_cast<char>(tolower(ch)));
+    word.push_back(static_cast<char>(asciiToLower(ch)));
   }
   return find_if(kOtherQuantities.begin(), kOtherQuantities.end(), [&](const char* other) { return word == other; }) ==
          kOtherQuantities.end();
@@ -532,7 +585,8 @@ class TileCollector {
 
  private:
   static bool acceptable(const string& value, Unit unit) {
-    return !isPlaceholderValue(value) && !looksLikeMountingValue(value) && fitsTile(value) && hasUnit(value, unit);
+    return !isPlaceholderValue(value) && !(unit != Unit::Any && everyFigureIsZero(value)) && !looksLikeMountingValue(value) &&
+           fitsTile(value) && hasUnit(value, unit);
   }
 
   static constexpr size_t kMaxTiles = 4;
@@ -583,7 +637,7 @@ string mainLabelValue(const InventoryItem& item) {
   const auto letters = [](const string& text) {
     string key;
     for (const unsigned char character : text) {
-      if (isalnum(character)) key += static_cast<char>(tolower(character));
+      if (isalnum(character)) key += static_cast<char>(asciiToLower(character));
     }
     return key;
   };
@@ -925,11 +979,12 @@ vector<LabelParameterTile> fallbackParameterTiles(const InventoryItem& item, siz
     const auto meaning = fieldConcept(field.label);
     if (meaning.rank < 0) continue;
     auto value = labelTileValue(field.value);
-    if (isPlaceholderValue(value) || value == main || looksLikeMountingValue(value) || !fitsTile(value) ||
+    if (isPlaceholderValue(value) || (meaning.unit != Unit::Any && everyFigureIsZero(value)) || value == main ||
+        looksLikeMountingValue(value) || !fitsTile(value) ||
         !hasUnit(value, meaning.unit)) {
       continue;
     }
-    if (meaning.colour) value[0] = static_cast<char>(toupper(static_cast<unsigned char>(value[0])));
+    if (meaning.colour) value[0] = static_cast<char>(asciiToUpper(static_cast<unsigned char>(value[0])));
     auto caption = standardParameterCaption(toUpper(shortParameterLabel(field.label)));
     while (!caption.empty() && (caption.back() == ':' || caption.back() == ' ')) caption.pop_back();
     if (caption.empty() || !captionIsWhole(caption)) continue;

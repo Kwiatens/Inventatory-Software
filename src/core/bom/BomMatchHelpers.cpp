@@ -4,6 +4,7 @@
 // Inventatory - BOM matching helpers.
 
 #include "BomMatchPrivate.h"
+#include "core/text/AsciiText.h"
 #include "core/parts/DecimalParse.h"
 
 #include "core/inventory/ParameterLookup.h"
@@ -106,7 +107,7 @@ optional<double> parseNumberWithMultiplier(const string& body, NumberNotation no
   double multiplier = 1.0;
 
   if (alpha != string::npos) {
-    const auto letter = static_cast<char>(tolower(static_cast<unsigned char>(body[alpha])));
+    const auto letter = static_cast<char>(asciiToLower(static_cast<unsigned char>(body[alpha])));
     const auto head = body.substr(0, alpha);
     const auto tail = body.substr(alpha + 1);
 
@@ -176,7 +177,7 @@ string compactKey(const string& value) {
   compact.reserve(value.size());
   for (unsigned char ch : value) {
     if (isalnum(ch)) {
-      compact.push_back(static_cast<char>(tolower(ch)));
+      compact.push_back(static_cast<char>(asciiToLower(ch)));
     }
   }
   return compact;

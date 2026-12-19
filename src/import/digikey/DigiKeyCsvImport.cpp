@@ -4,6 +4,7 @@
 // DigiKey order CSV parsing and import candidate preparation.
 
 #include "import/digikey/DigiKeyCsvImport.h"
+#include "core/text/AsciiText.h"
 
 #include "core/vendor/VendorPurchase.h"
 #include "import/csv/CsvReader.h"
@@ -93,7 +94,7 @@ vector<string> descriptionWords(const string& description) {
   string current;
   for (const unsigned char ch : description) {
     if (isalnum(ch) != 0) {
-      current.push_back(static_cast<char>(tolower(ch)));
+      current.push_back(static_cast<char>(asciiToLower(ch)));
     } else if (!current.empty()) {
       words.push_back(move(current));
       current.clear();
@@ -190,7 +191,7 @@ string makeImportedId(const string& digikeyPart, const string& manufacturerPart)
   cleaned.reserve(source.size());
   for (unsigned char ch : source) {
     if (isalnum(ch)) {
-      cleaned.push_back(static_cast<char>(tolower(ch)));
+      cleaned.push_back(static_cast<char>(asciiToLower(ch)));
     } else if (!cleaned.empty() && cleaned.back() != '-') {
       cleaned.push_back('-');
     }

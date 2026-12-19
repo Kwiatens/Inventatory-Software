@@ -4,6 +4,7 @@
 // Inventatory - Inventory query token matching and evaluation.
 
 #include "core/query/InventoryQueryPrivate.h"
+#include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -167,7 +168,7 @@ optional<PhysicalValueType> declaredValueType(const InventoryItem& item) {
       if (!word.empty()) break;
       continue;
     }
-    word.push_back(static_cast<char>(tolower(static_cast<unsigned char>(character))));
+    word.push_back(static_cast<char>(asciiToLower(static_cast<unsigned char>(character))));
   }
   if (word == "cap") return PhysicalValueType::Capacitance;
   if (word == "res") return PhysicalValueType::Resistance;

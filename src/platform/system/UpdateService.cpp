@@ -6,6 +6,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "platform/system/UpdateService.h"
+#include "core/text/AsciiText.h"
 
 #include "core/transfer/InventoryTransferPrivate.h"
 #include "platform/system/Environment.h"
@@ -87,7 +88,7 @@ bool isHexDigest(const std::string& value) {
 
 std::string lowercaseAscii(std::string value) {
   std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-    return static_cast<char>(std::tolower(ch));
+    return static_cast<char>(asciiToLower(ch));
   });
   return value;
 }

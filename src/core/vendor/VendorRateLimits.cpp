@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "core/vendor/VendorRateLimits.h"
+#include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -44,7 +45,7 @@ int64_t clockNow() {
 size_t indexOf(Vendor vendor) { return static_cast<size_t>(vendor); }
 
 string lower(string text) {
-  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(asciiToLower(c)); });
   return text;
 }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "core/bom/BomVendorMatch.h"
+#include "core/text/AsciiText.h"
 
 #include "BomMatchPrivate.h"
 #include "core/inventory/VendorProvider.h"
@@ -58,7 +59,7 @@ double decimalOf(const string& text) {
 string normPart(const string& value) {
   string out;
   for (const unsigned char ch : value) {
-    if (isalnum(ch) != 0) out.push_back(static_cast<char>(toupper(ch)));
+    if (isalnum(ch) != 0) out.push_back(static_cast<char>(asciiToUpper(ch)));
   }
   return out;
 }

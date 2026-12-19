@@ -4,6 +4,7 @@
 // Inventory store persistence and database-backed item loading.
 
 #include "core/inventory/InventoryInternals.h"
+#include "core/text/AsciiText.h"
 #include "core/storage/InventoryStorageInternal.h"
 #include "core/storage/InventorySqlite.h"
 #include "core/history/InventoryVersionInternal.h"
@@ -208,7 +209,7 @@ namespace {
 bool equalsInsensitiveAscii(const string& value, const string& loweredNeedle) {
   if (value.size() != loweredNeedle.size()) return false;
   for (size_t index = 0; index < value.size(); ++index) {
-    if (tolower(static_cast<unsigned char>(value[index])) != static_cast<unsigned char>(loweredNeedle[index])) {
+    if (asciiToLower(static_cast<unsigned char>(value[index])) != static_cast<unsigned char>(loweredNeedle[index])) {
       return false;
     }
   }

@@ -23,6 +23,8 @@
 #include "core/vendor/VendorRateLimits.h"
 #include "platform/mouser/MouserApi.h"
 #include "platform/mouser/MouserDescription.h"
+#include "platform/system/ProcessLocale.h"
+#include "core/text/AsciiText.h"
 #include "platform/system/UpdateService.h"
 #include "platform/system/Console.h"
 #include "platform/system/StartupRegistration.h"
@@ -1192,6 +1194,10 @@ void testPhysicalValueSearchIntegration();
 void testPhysicalValueCommaDecimalLocale();
 void testClosestValueSearchStaysWithinFamilyAndBand();
 void testDecimalParsingCommaLocale();
+#ifndef _WIN32
+void testLabelValuesIdenticalInEveryLocale();
+void testProcessLocaleIsMachineFormatForEveryLanguage();
+#endif
 void testStockFilterState();
 
 void testStockFilterState() {
@@ -1582,7 +1588,7 @@ void skipMissingCredentialStore(const char* testName) {
   ++skippedCredentialTests;
 }
 
-// The app calls setlocale(LC_ALL, ""), so parsing and search must accept a comma decimal.
+// Parsing and search must not depend on the locale: users run every language.
 void testClosestValueSearchStaysWithinFamilyAndBand() {
   const auto make = [](const char* id, const char* name, const char* category, vector<Parameter> parameters) {
     InventoryItem item;
@@ -1770,6 +1776,189 @@ void testDecimalParsingCommaLocale() {
   skipOrFailMissingLocale("testDecimalParsingCommaLocale");
   cout << "No comma-decimal locale installed; skipping decimal locale regression test\n";
 }
+
+#ifndef _WIN32
+// Every UTF-8 locale this machine has installed, from `locale -a`.
+vector<string> installedUtf8Locales() {
+  vector<string> names;
+  FILE* pipe = popen("locale -a 2>/dev/null", "r");
+  if (pipe == nullptr) return names;
+  char line[256];
+  while (fgets(line, sizeof line, pipe) != nullptr) {
+    const string name = trim(line);
+    const auto lowered = asciiLower(name);
+    if (lowered.find("utf8") != string::npos || lowered.find("utf-8") != string::npos) names.push_back(name);
+  }
+  pclose(pipe);
+  return names;
+}
+
+// Locales that break naive code, one per failure kind. CI installs all of them
+// (INVENTATORY_REQUIRE_LOCALE_TESTS=1): comma decimal (pl, de, fr, ru), Arabic decimal
+// separator U+066B (fa, ps), dotless i (tr, az), and other scripts (ar, hi, ja, zh).
+const vector<const char*>& requiredTestLocales() {
+  static const vector<const char*> names = {"pl_PL.UTF-8", "de_DE.UTF-8", "fr_FR.UTF-8", "ru_RU.UTF-8",
+                                            "fa_IR.UTF-8", "ps_AF.UTF-8", "tr_TR.UTF-8", "az_AZ.UTF-8",
+                                            "ar_SA.UTF-8", "hi_IN.UTF-8", "ja_JP.UTF-8", "zh_CN.UTF-8"};
+  return names;
+}
+
+// The labelled part from the website video (TME record): it printed VOUT 3V, VIN 1 to 5V and
+// IOUT 0A under Polish.
+InventoryItem buckBoostLabelFixture() {
+  InventoryItem item;
+  item.id = "tps63031";
+  item.partName = "PMIC DC/DC CONVERTER UIN 1.8\xC3\xB7" "5.5VDC UOUT 3.3VDC 0.5A WSON10";
+  item.manufacturer = "TEXAS INSTRUMENTS";
+  item.quantity = 1;
+  item.parameters = {{"Function", "PMIC"},
+                     {"Type", "DC/DC converter"},
+                     {"Voltage - Input", "1.8 to 5.5V"},
+                     {"Output Voltage", "3.3V"},
+                     {"Output Current", "0.5A"},
+                     {"Mounting Type", "SMD"},
+                     {"Frequency", "2.2 to 2.6MHz"},
+                     {"Topology", "buck-boost"},
+                     {"Number of channels", "1"},
+                     {"Operating Temperature", "-40 to 125\xC2\xB0" "C"},
+                     {"Package / Case", "WSON10"}};
+  return item;
+}
+
+// Everything that turns vendor text into label, search or matcher text, as one string per check.
+vector<string> localeSensitiveOutputs() {
+  vector<string> out;
+  for (const auto& tile : label_printer_detail::parameterTilesForItem(buckBoostLabelFixture())) {
+    out.push_back(tile.caption + "=" + tile.value);
+  }
+  for (const char* value : {"0.5A", "3.3V", "1.8 to 5.5V", "0.6V", "600 mV", "4.7 kOhms", "0.1 \xC2\xB5" "F",
+                            "2.2 to 2.6MHz", "1.25W", "0.033 Ohms", "\xC2\xB1" "0.5%", "12.5pF", "0.0001F",
+                            "-40 to 125\xC2\xB0" "C"}) {
+    out.push_back(labelTileValue(value));
+  }
+  const auto passive = [](const char* category, const char* name, const char* value) {
+    InventoryItem item;
+    item.partName = name;
+    item.category = category;
+    item.quantity = 1;
+    item.parameters = {{category == string("Resistors") ? "Resistance" : "Capacitance", value}};
+    return label_printer_detail::mainLabelValue(item);
+  };
+  out.push_back(passive("Resistors", "RES 4.7K OHM 1% 0603", "4.7 kOhms"));
+  out.push_back(passive("Capacitors", "CAP CER 0.1UF 16V X7R 0603", "0.1 \xC2\xB5" "F"));
+  const string resistors = "Thick Film Resistors - SMD";
+  for (const char* description : {"Resistor 4R7 5% 0805", "Resistor 4K7 5% 0805", "Current Sense Resistors 5 mOhm 1% 2512",
+                                  "Thin Film Resistors - SMD MCT 0603-25 0.1% PW 10K"}) {
+    for (const auto& parameter : mouserDescriptionParameters(resistors, description)) {
+      out.push_back(parameter.name + "=" + parameter.value);
+    }
+  }
+  for (const char* name : {"Output Current", "Voltage - Input (Max)", "IOUT", "Vin", "INDUCTANCE"}) {
+    out.push_back(normalizeKey(name) + "|" + toLower(name) + "|" + toUpper(name));
+  }
+  out.push_back(containsInsensitive("INPUT VOLTAGE", "input") ? "contains" : "missing");
+  // The bytes the printer receives.
+  LabelPrinterService service(make_unique<MockPrinterBackend>());
+  service.setConfiguredPrinter("ZDesigner LP 2824 Plus (ZPL)");
+  out.push_back(service.buildZpl(buckBoostLabelFixture(), "R5-A4"));
+  return out;
+}
+
+// Labels and vendor text must come out byte for byte the same in every language. This runs
+// with the raw locale switched under the code, without the app's own locale setup, so the code
+// itself is proven locale-independent.
+void testLabelValuesIdenticalInEveryLocale() {
+  const string previous = setlocale(LC_ALL, nullptr);
+  setlocale(LC_ALL, "C");
+  const auto baseline = localeSensitiveOutputs();
+
+  // The baseline itself is right: the label from the video.
+  const auto tiles = label_printer_detail::parameterTilesForItem(buckBoostLabelFixture());
+  assert(tiles.size() >= 3);
+  assert(tiles[0].caption == "OUTPUT VOLTAGE" && tiles[0].value == "3.3V");
+  assert(tiles[1].caption == "INPUT VOLTAGE" && tiles[1].value == "1.8 to 5.5V");
+  assert(tiles[2].caption == "OUTPUT CURRENT" && tiles[2].value == "500mA");
+  assert(labelTileValue("0.6V") == "600mV" && labelTileValue("600 mV") == "600mV");
+  const auto& zpl = baseline.back();
+  assert(zpl.find("3.3V") != string::npos && zpl.find("1.8 to 5.5V") != string::npos && zpl.find("500mA") != string::npos);
+  assert(normalizeKey("IOUT") == "iout");
+
+  size_t tested = 0;
+  for (const auto& name : installedUtf8Locales()) {
+    if (setlocale(LC_ALL, name.c_str()) == nullptr) continue;
+    ++tested;
+    const auto outputs = localeSensitiveOutputs();
+    for (size_t index = 0; index < max(outputs.size(), baseline.size()); ++index) {
+      const auto got = index < outputs.size() ? outputs[index] : string("<missing>");
+      const auto want = index < baseline.size() ? baseline[index] : string("<missing>");
+      if (got != want) {
+        cerr << "Locale " << name << " changed output " << index << ": got \"" << got << "\", want \"" << want << "\"\n";
+        assert(false);
+      }
+    }
+  }
+  setlocale(LC_ALL, previous.c_str());
+
+  const char* require = getenv("INVENTATORY_REQUIRE_LOCALE_TESTS");
+  const bool required = require != nullptr && string(require) == "1";
+  for (const char* name : requiredTestLocales()) {
+    const bool present = setlocale(LC_ALL, name) != nullptr;
+    setlocale(LC_ALL, previous.c_str());
+    if (!present && required) {
+      cerr << "INVENTATORY_REQUIRE_LOCALE_TESTS=1 but locale " << name << " is not installed\n";
+      std::exit(1);
+    }
+  }
+  if (tested == 0) {
+    skipOrFailMissingLocale("testLabelValuesIdenticalInEveryLocale");
+    cout << "No UTF-8 locale installed; skipping label locale test\n";
+  }
+}
+
+// Whatever language the user runs, the app's own setup leaves numbers, case rules and dates in
+// machine format, and keeps the terminal in UTF-8.
+void testProcessLocaleIsMachineFormatForEveryLanguage() {
+  const string previous = setlocale(LC_ALL, nullptr);
+  const bool cUtf8 = setlocale(LC_CTYPE, "C.UTF-8") != nullptr;
+  setlocale(LC_ALL, previous.c_str());
+  const auto baseline = [&] {
+    setlocale(LC_ALL, "C");
+    auto outputs = localeSensitiveOutputs();
+    setlocale(LC_ALL, previous.c_str());
+    return outputs;
+  }();
+
+  size_t tested = 0;
+  for (const auto& name : installedUtf8Locales()) {
+    ScopedEnvironment all("LC_ALL", name);
+    ScopedEnvironment lang("LANG", name);
+    assert(applyProcessLocale());
+    ++tested;
+    const auto* conventions = localeconv();
+    if (string(conventions->decimal_point) != "." || string(conventions->thousands_sep) != "" || !characterSetIsUtf8() ||
+        (cUtf8 && std::tolower('I') != 'i') || localeSensitiveOutputs() != baseline) {
+      cerr << "Process locale for " << name << " is not machine format: decimal \"" << conventions->decimal_point
+           << "\", UTF-8 " << characterSetIsUtf8() << '\n';
+      assert(false);
+    }
+    // Dates are numeric everywhere.
+    tm when{};
+    when.tm_year = 126;
+    when.tm_mon = 11;
+    when.tm_mday = 19;
+    when.tm_hour = 13;
+    when.tm_min = 44;
+    char buffer[32];
+    strftime(buffer, sizeof buffer, "%Y-%m-%d %H:%M", &when);
+    assert(string(buffer) == "2026-12-19 13:44");
+  }
+  setlocale(LC_ALL, previous.c_str());
+  if (tested == 0) {
+    skipOrFailMissingLocale("testProcessLocaleIsMachineFormatForEveryLanguage");
+    cout << "No UTF-8 locale installed; skipping process locale test\n";
+  }
+}
+#endif
 
 #ifndef _WIN32
 void testLinuxChildProcessIsBounded() {
@@ -18269,6 +18458,10 @@ const vector<TestCase>& registeredTests() {
     {"inventory", "ClosestValueSearchStaysWithinFamilyAndBand", testClosestValueSearchStaysWithinFamilyAndBand},
     {"inventory", "PhysicalValueCommaDecimalLocale", testPhysicalValueCommaDecimalLocale},
     {"inventory", "DecimalParsingCommaLocale", testDecimalParsingCommaLocale},
+#ifndef _WIN32
+    {"inventory", "LabelValuesIdenticalInEveryLocale", testLabelValuesIdenticalInEveryLocale},
+    {"inventory", "ProcessLocaleIsMachineFormatForEveryLanguage", testProcessLocaleIsMachineFormatForEveryLanguage},
+#endif
     {"ui", "StockFilterState", testStockFilterState},
     {"history", "InventoryCommitHistory", testInventoryCommitHistory},
     {"history", "InventoryHistoryValidation", testInventoryHistoryValidation},

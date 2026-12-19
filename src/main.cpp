@@ -4,16 +4,13 @@
 #include "App.h"
 #include "platform/system/UpdateService.h"
 #include "platform/system/Console.h"
+#include "platform/system/ProcessLocale.h"
 
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <string>
 #include <iostream>
-#ifndef _WIN32
-#include <clocale>
-#include <langinfo.h>
-#endif
 
 namespace {
 
@@ -138,18 +135,14 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 #endif
-#ifndef _WIN32
-  if (std::setlocale(LC_ALL, "") == nullptr || std::string(nl_langinfo(CODESET)) != "UTF-8") {
-    if (std::setlocale(LC_ALL, "C.UTF-8") == nullptr || std::string(nl_langinfo(CODESET)) != "UTF-8") {
-      // The background service draws no UI, so a missing UTF-8 locale must not stop it.
-      // A restart loop would silently disable Scan R1 bridging.
-      if (!startInBackground) {
-        std::cerr << "Inventatory requires a UTF-8 terminal locale. Set LANG to an installed UTF-8 locale and retry.\n";
-        return 1;
-      }
+  if (!inventatory::applyProcessLocale()) {
+    // The background service draws no UI, so a missing UTF-8 locale must not stop it.
+    // A restart loop would silently disable Scan R1 bridging.
+    if (!startInBackground) {
+      std::cerr << "Inventatory requires a UTF-8 terminal locale. Set LANG to an installed UTF-8 locale and retry.\n";
+      return 1;
     }
   }
-#endif
   std::filesystem::path updateMarkerPath;
   const int exitCode = runInventatory(startInBackground, updateMarkerPath);
   // Relaunch only after the app and single-instance lock are fully torn down.

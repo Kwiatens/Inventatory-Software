@@ -4,6 +4,7 @@
 // Simple pairing and status page for one Inventatory Scanner R1 device.
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 
 #include "platform/security/CredentialStore.h"
 #include "platform/system/UpdateService.h"
@@ -470,7 +471,7 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
       dirty_ = true;
       return;
     }
-    if (key.type == KeyType::Character && tolower(static_cast<unsigned char>(key.ch)) == 'r') {
+    if (key.type == KeyType::Character && asciiToLower(static_cast<unsigned char>(key.ch)) == 'r') {
       bleProvisioning_.stopDiscovery();
       refreshBleSetupDiscovery();
       return;

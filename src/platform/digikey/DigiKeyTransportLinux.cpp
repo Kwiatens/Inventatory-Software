@@ -4,6 +4,7 @@
 // Linux DigiKey HTTPS transport and shared request helpers.
 
 #include "platform/digikey/DigiKeyApiPrivate.h"
+#include "core/text/AsciiText.h"
 #include "core/parts/DecimalParse.h"
 #include "core/text/Utf8.h"
 
@@ -60,7 +61,7 @@ size_t receiveHeader(char* data, size_t size, size_t count, void* context) {
   if (colon == std::string::npos) return bytes;
   std::string name = line.substr(0, colon);
   std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) {
-    return static_cast<char>(std::tolower(ch));
+    return static_cast<char>(asciiToLower(ch));
   });
   readRateLimitHeader(name, line.substr(colon + 1U), response->rate);
   if (name != "retry-after") return bytes;

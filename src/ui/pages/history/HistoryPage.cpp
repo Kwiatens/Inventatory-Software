@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 
 #include "HistoryPagePrivate.h"
 
@@ -256,7 +257,7 @@ void App::handleHistoryKey(const KeyEvent& key) {
   }
   if (key.type != KeyType::Character) return;
 
-  const auto ch = static_cast<char>(tolower(static_cast<unsigned char>(key.ch)));
+  const auto ch = static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)));
   if (ch == '/') {
     startHistorySearch();
   } else if (ch == 'f') {

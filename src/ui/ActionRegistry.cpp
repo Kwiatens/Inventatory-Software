@@ -5,6 +5,7 @@
 // currentActions().
 
 #include "App.h"
+#include "core/text/AsciiText.h"
 #include "ui/pages/settings/SettingsPagePrivate.h"
 
 #include "core/inventory/VendorProvider.h"
@@ -36,7 +37,7 @@ vector<App::Action> App::currentActions() const {
   auto add = [&](string label, string group, string keyHint, KeyEvent trigger, function<void()> run) {
     string id = pageName() + "." + group + "." + keyHint;
     transform(id.begin(), id.end(), id.begin(), [](unsigned char ch) {
-      return isalnum(ch) ? static_cast<char>(tolower(ch)) : '.';
+      return isalnum(ch) ? static_cast<char>(asciiToLower(ch)) : '.';
     });
     id.erase(unique(id.begin(), id.end(), [](char lhs, char rhs) { return lhs == '.' && rhs == '.'; }), id.end());
     // Symbol-only hints can collide; number later duplicates so each row keeps its own id.
