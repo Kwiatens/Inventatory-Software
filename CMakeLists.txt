@@ -366,6 +366,14 @@ target_include_directories(inventatory_input_tests PRIVATE ${ftxui_SOURCE_DIR}/s
 target_link_libraries(inventatory_input_tests PRIVATE ftxui::screen ftxui::dom ftxui::component)
 target_link_libraries(inventatory_input_tests PRIVATE Threads::Threads)
 
+# Storage benchmark (plan section 6). Off by default: it is a measuring tool, not a test, and
+# it is never part of CI or a release. See tools/bench/README.md.
+option(INVENTATORY_BUILD_BENCHMARKS "Build the inventory storage benchmark" OFF)
+if(INVENTATORY_BUILD_BENCHMARKS AND NOT WIN32)
+  add_executable(inventatory_bench tools/bench/InventoryBench.cpp src/platform/scanner/MdnsService.cpp)
+  target_link_libraries(inventatory_bench PRIVATE inventatory_shared)
+endif()
+
 if(BUILD_TESTING)
   # Exit code 77 means tests were skipped: no comma-decimal locale, no Secret Service, or an area
   # with no tests on this platform.
