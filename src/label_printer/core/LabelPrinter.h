@@ -44,6 +44,9 @@ struct LabelParameterTile {
 
 struct InventatoryLabelPlan {
   string categoryHeader;
+  // The full part name ("Buck-Boost Converter") when the header name cuts words short
+  // ("Buck-Boost Conv."). The header prints it when it fits whole. Empty otherwise.
+  string categoryHeaderFull;
   // Passive parts print a measured value (10kΩ, 100nF) with its tolerance
   // beside it; every other part prints its part number or name.
   string mainValue;

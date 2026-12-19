@@ -72,6 +72,7 @@
 #include "core/bom/BomVendorMatch.h"
 #include "label_printer/core/LabelPrinter.h"
 #include "label_printer/core/LabelPrinterPrivate.h"
+#include "label_printer/layout/LabelPrinterZpl.h"
 #include "label_printer/platform/CupsStatus.h"
 #include "app/shell/AppNavigation.h"
 #include "ui/pages/history/HistoryPagePrivate.h"
@@ -91,6 +92,7 @@
 #include <array>
 #include <atomic>
 #include <clocale>
+#include <regex>
 #include <cmath>
 #include <cstdlib>
 #include <cassert>
@@ -1810,6 +1812,7 @@ InventoryItem buckBoostLabelFixture() {
   item.id = "tps63031";
   item.partName = "PMIC DC/DC CONVERTER UIN 1.8\xC3\xB7" "5.5VDC UOUT 3.3VDC 0.5A WSON10";
   item.manufacturer = "TEXAS INSTRUMENTS";
+  item.category = "Integrated Circuits (ICs)";
   item.quantity = 1;
   item.parameters = {{"Function", "PMIC"},
                      {"Type", "DC/DC converter"},
@@ -7712,6 +7715,74 @@ void testTmeRecordConflictGuard() {
   assert(app_actions::tmeRecordConflict(blank, other).empty());
 }
 
+// The header prints the full part name when the short one cuts words and the full one fits,
+// and its title always ends at least one character before the brand mark.
+struct HeaderTitle {
+  int x = 0;
+  int size = 0;
+  string text;
+};
+
+HeaderTitle labelHeaderTitle(const string& zpl) {
+  // The title is the first reversed text field: ^FO<x>,<y>^A0N,<h>,<w>^FR^FD<text>^FS
+  static const regex field(R"(\^FO(\d+),\d+\^A0N,(\d+),\d+\^FR\^FD([^\^]*)\^FS)");
+  smatch match;
+  if (!regex_search(zpl, match, field)) return {};
+  return {stoi(match[1]), stoi(match[2]), match[3]};
+}
+
+void testLabelHeaderUsesFullNameAndKeepsLogoGap() {
+  using label_printer_detail::shortNameCutsWords;
+  assert(shortNameCutsWords("Buck-Boost Conv.", "Buck-Boost Converter"));
+  assert(shortNameCutsWords("Ceramic Cap", "Ceramic Capacitor"));
+  assert(shortNameCutsWords("Temp Sensor", "Temperature Sensor"));
+  assert(shortNameCutsWords("Switch Regulator", "Switching Regulator"));
+  assert(shortNameCutsWords("Hot-Swap Ctrl.", "Hot-Swap Controller"));
+  // Acronyms are the names people use.
+  assert(!shortNameCutsWords("LED", "Light-Emitting Diode"));
+  assert(!shortNameCutsWords("RTC", "Real-Time Clock"));
+  assert(!shortNameCutsWords("OP-AMP", "Operational Amplifier"));
+  assert(!shortNameCutsWords("SMD Resistor", "Surface-Mount Resistor"));
+  assert(!shortNameCutsWords("BJT NPN", "NPN BJT Transistor"));
+  assert(!shortNameCutsWords("Pushbutton", "Pushbutton Switch"));
+
+  LabelPrinterService service(make_unique<MockPrinterBackend>());
+  service.setConfiguredPrinter("ZDesigner LP 2824 Plus (ZPL)");
+  InventoryItem converter;
+  converter.id = "tps63031";
+  converter.partName = "PMIC DC/DC CONVERTER UIN 1.8\xC3\xB7" "5.5VDC UOUT 3.3VDC 0.5A WSON10";
+  converter.manufacturer = "TEXAS INSTRUMENTS";
+  converter.category = "Integrated Circuits (ICs)";
+  converter.quantity = 1;
+  converter.parameters = {{"Function", "PMIC"}, {"Type", "DC/DC converter"}, {"Voltage - Input", "1.8 to 5.5V"}, {"Output Voltage", "3.3V"},
+                          {"Output Current", "0.5A"}, {"Topology", "buck-boost"}, {"Package / Case", "WSON10"}};
+  const auto plan = service.buildLabelPlan(converter);
+  assert(plan.categoryHeader == "Buck-Boost Conv." && plan.categoryHeaderFull == "Buck-Boost Converter");
+  const auto title = labelHeaderTitle(service.buildZpl(converter));
+  assert(title.text == "BUCK-BOOST CONVERTER");
+
+  // Every header, whatever its length, ends one character of its own size before the mark.
+  const int logoX = label_printer_detail::kLabelLeft + label_printer_detail::kLabelWidth -
+                    label_printer_detail::kLogoInset - label_printer_detail::kLogoSize;
+  for (const char* text : {"BUCK-BOOST CONVERTER", "ALUMINUM ELECTROLYTIC CAPACITOR", "INVENTATORY RACK", "IC",
+                           "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"}) {
+    ostringstream out;
+    label_printer_detail::writeBrandHeader(out, {text});
+    const auto printed = labelHeaderTitle(out.str());
+    assert(!printed.text.empty() && printed.size >= 12 && printed.size <= 16);
+    const auto end = printed.x + estimateFont0Width(printed.text, printed.size, printed.size);
+    const auto gap = logoX - end;
+    if (gap < label_printer_detail::headerLogoGap(printed.size)) {
+      cerr << "Header \"" << printed.text << "\" at " << printed.size << " leaves " << gap << " dots to the mark\n";
+      assert(false);
+    }
+  }
+  // A long full name falls back to the short one rather than shrinking past readable or being cut.
+  ostringstream fallback;
+  label_printer_detail::writeBrandHeader(fallback, {"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "FILM CAP"});
+  assert(labelHeaderTitle(fallback.str()).text == "FILM CAP");
+}
+
 void testLabelsReadTmeValues() {
   auto backend = make_unique<MockPrinterBackend>();
   LabelPrinterService service(std::move(backend));
@@ -8214,10 +8285,11 @@ void testCategoryHeadersAndPartDescriptors() {
            << candidate.id << '\n';
     }
     assert(plan.categoryHeader == expected);
-    string printedHeader = expected;
-    transform(printedHeader.begin(), printedHeader.end(), printedHeader.begin(),
-              [](unsigned char ch) { return static_cast<char>(toupper(ch)); });
-    assert(service.buildZpl(candidate).find("^FR^FD" + printedHeader + "^FS") != string::npos);
+    // The full name prints when the short one cuts words and the full one fits; otherwise the short one.
+    const auto zpl = service.buildZpl(candidate);
+    const bool printsFull = !plan.categoryHeaderFull.empty() &&
+                            zpl.find("^FR^FD" + asciiUpper(plan.categoryHeaderFull) + "^FS") != string::npos;
+    assert(printsFull || zpl.find("^FR^FD" + asciiUpper(expected) + "^FS") != string::npos);
     return plan;
   };
 
@@ -18604,6 +18676,7 @@ const vector<TestCase>& registeredTests() {
     {"tme", "TmeRecordConflictGuard", testTmeRecordConflictGuard},
     {"tme", "TmeRackAndHeaderIgnoreSpecifications", testTmeRackAndHeaderIgnoreSpecifications},
     {"label", "LabelsReadTmeValues", testLabelsReadTmeValues},
+    {"label", "LabelHeaderUsesFullNameAndKeepsLogoGap", testLabelHeaderUsesFullNameAndKeepsLogoGap},
     {"label", "LabelTilesIgnoreRecordOrder", testLabelTilesIgnoreRecordOrder},
     {"label", "LabelTilesFollowConcepts", testLabelTilesFollowConcepts},
     {"label", "ParameterNamesStayApart", testParameterNamesStayApart},

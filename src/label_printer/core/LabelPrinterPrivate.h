@@ -79,6 +79,8 @@ string rackNumberText(const string& code);
 string rackShortCategory(const string& componentType);
 string makeRackJobName(const InventatoryRack& rack);
 string partContextHeader(const InventoryItem& item);
+string partContextHeaderFull(const InventoryItem& item);
+bool shortNameCutsWords(const string& shortName, const string& fullName);
 
 }  // namespace label_printer_detail
 
