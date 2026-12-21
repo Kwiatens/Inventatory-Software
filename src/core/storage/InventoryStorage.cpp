@@ -56,7 +56,8 @@ bool InventoryStore::load(const filesystem::path& path, bool* normalized) {
     return false;
   }
 
-  if (!ensureInventatoryTableSchema(connection) || !validateInventoryDataValues(connection)) {
+  if (!ensureInventatoryTableSchema(connection) || !execSql(connection, "BEGIN") ||
+      !validateInventoryDataValues(connection)) {
     return false;
   }
   if (!validateInventoryCommitHistory(connection, nullptr)) {
@@ -82,6 +83,9 @@ bool InventoryStore::load(const filesystem::path& path, bool* normalized) {
   if (normalized != nullptr) {
     *normalized = storeContentChanged(storedItems, storedRacks, loadedStore.items(), loadedStore.racks());
   }
+  InventoryRevision head;
+  if (!readInventoryRevision(connection, head) || !execSql(connection, "COMMIT")) return false;
+  revision = move(head);
   items_ = move(loadedStore.items());
   racks_ = move(loadedStore.racks());
   return true;
@@ -112,7 +116,9 @@ bool InventoryStore::saveWithMovements(const filesystem::path& path,
 
 bool InventoryStore::saveWithCommit(const filesystem::path& path, const InventoryStore& previous,
                                     const InventoryCommitDraft& draft, const vector<InventoryMovement>& movements,
-                                    const DeviceEventCommit* deviceEvent, InventoryCommit* committed) const {
+                                    const DeviceEventCommit* deviceEvent, InventoryCommit* committed,
+                                    InventoryWriteFailure* failure) const {
+  if (failure) *failure = InventoryWriteFailure::Storage;
   auto items = items_;
   ensureInventoryIdentifiers(items);
   InventoryStore normalized;
@@ -126,31 +132,21 @@ bool InventoryStore::saveWithCommit(const filesystem::path& path, const Inventor
   InventoryCommitDraft enriched = draft;
   countChangedEntities(changes, enriched.changedItemCount, enriched.changedRackCount);
   if (trim(enriched.message).empty()) {
-    string operation = "Updated inventory";
-    if (enriched.source == "import") operation = "Imported inventory";
-    else if (enriched.source == "stocktake") operation = "Completed stocktake";
-    else if (enriched.source == "bom_build") operation = "Built project inventory";
-    else if (enriched.source == "scanner") operation = "Recorded scanner event";
-    else if (enriched.source == "digikey") operation = "Applied DigiKey enrichment";
-    else if (enriched.source == "tme") operation = "Applied TME enrichment";
-    else if (enriched.source == "mouser") operation = "Applied Mouser enrichment";
-    else if (enriched.source == "undo") operation = "Undid inventory commit";
-    else if (enriched.source == "revert") operation = "Corrected inventory history";
-    else if (enriched.source == "checkpoint") operation = "Inventory checkpoint";
-    enriched.message = operation;
-    if (!enriched.reference.empty()) enriched.message += " [" + enriched.reference + "]";
-    enriched.message += " · " + to_string(enriched.changedItemCount) +
-                        (enriched.changedItemCount == 1 ? " part, " : " parts, ") +
-                        to_string(enriched.changedRackCount) +
-                        (enriched.changedRackCount == 1 ? " rack" : " racks");
+    enriched.message = defaultInventoryCommitMessage(enriched.source, enriched.reference, enriched.changedItemCount,
+                                                     enriched.changedRackCount);
   }
 
   const bool shouldCommit = !changes.empty() || draft.checkpoint;
   SqliteConnection connection;
-  if (!openDatabase(path, connection)) return false;
-  return writeItemsToInventatoryTable(connection, items, racks_, deviceEvent, &movements,
-                                      shouldCommit ? &enriched : nullptr, committed, true,
-                                      &normalizedPrevious.items(), &normalizedPrevious.racks());
+  const bool guarded = !previous.revision.id.empty();
+  if (!openDatabase(path, connection, !guarded)) return false;
+  if (guarded) sqliteApi().busy_timeout(connection.db, 50);
+  const bool ok = writeItemsToInventatoryTable(connection, items, racks_, deviceEvent, &movements,
+                                               shouldCommit ? &enriched : nullptr, committed, true,
+                                               &normalizedPrevious.items(), &normalizedPrevious.racks(),
+                                               guarded ? &previous : nullptr, failure);
+  if (ok && failure) *failure = InventoryWriteFailure::None;
+  return ok;
 }
 
 vector<InventoryMovement> loadInventoryMovements(const filesystem::path& path, size_t limit) {

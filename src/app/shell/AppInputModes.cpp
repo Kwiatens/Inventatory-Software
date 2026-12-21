@@ -157,7 +157,8 @@ void App::handleExitConfirmationKey(const KeyEvent& key) {
   const auto ch = static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)));
   if (exitSavePending_) {
     if (ch == 's') {
-      if (saveState()) {
+      retrySaveState();
+      if (!hasPendingPersistence()) {
         exitSavePending_ = false;
         inputMode_ = InputMode::None;
         requestUserExit();
@@ -165,7 +166,7 @@ void App::handleExitConfirmationKey(const KeyEvent& key) {
     } else if (ch == 'd') {
       exitSavePending_ = false;
       inputMode_ = InputMode::None;
-      setMessage("Exiting with unsaved data; retry persistence from the previous session", 8);
+      discardOnExit_ = true;
       running_ = false;
     }
     return;

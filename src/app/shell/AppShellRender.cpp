@@ -449,6 +449,19 @@ ftxui::Element App::renderSearchBarUi() const {
 }
 
 ftxui::Element App::renderMessageUi() const {
+  if (exitSavePending_ && inputMode_ == InputMode::ExitConfirmation) {
+    return semanticMessageRow("Unsaved changes. S retry  D exit and lose edits  Esc stay",
+                              UiMessageSeverity::Warning, false);
+  }
+  if (inventoryRetry_.active() || inventoryWriteBlocked_) {
+    string status = inventoryWriteBlocked_ ? "Database changed or unreadable. Check workspace."
+                  : inventoryRetry_.exhausted() ? "Save failed. Edits only in memory."
+                  : inventoryRetry_.next == 0 ? "Unsaved edits." : "Save delayed. Retrying.";
+    if (scannerWaitingForSave_) status += " Scans waiting.";
+    status += " R retry";
+    return semanticMessageRow(status, inventoryWriteBlocked_ || inventoryRetry_.exhausted()
+                                          ? UiMessageSeverity::Error : UiMessageSeverity::Warning, false);
+  }
   // Scanner firmware, in order: the GitHub download, the chunks the scanner takes, then its install.
   const auto firmwareProgress = [this]() -> optional<ftxui::Element> {
     using namespace chrono;

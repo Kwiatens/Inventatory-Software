@@ -8,7 +8,6 @@
 
 #include "import/csv/CsvFormat.h"
 #include "core/storage/InventorySqlite.h"
-#include "core/inventory/VendorBagCode.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/security/CredentialStore.h"
 #include "ui/shared/AppUiShared.h"
@@ -16,7 +15,6 @@
 #include <algorithm>
 #include <chrono>
 #include <ctime>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -112,137 +110,56 @@ void App::discardFailedDeviceEvents() {
 void App::processDeviceSyncEvents() {
   // New events set deviceSyncEventsHint_; the 5 s poll is only a safety net.
   const auto now = chrono::steady_clock::now();
-  // After a failed commit, wait out the back-off; the hint stays set so the retry runs then.
-  if (now < deviceSyncRetryAfter_ && workspaceIsCurrent(deviceSyncRetryGeneration_)) return;
-  if (!deviceSyncEventsHint_.exchange(false) && now - lastDeviceSyncEventPoll_ < chrono::seconds(5)) return;
-  lastDeviceSyncEventPoll_ = now;
+  // The workspace only changes on this thread, so it is still current for the whole step.
   const auto context = currentWorkspaceContext();
+  // After a failed commit, wait out the back-off; the hint stays set so the retry runs then.
+  if (!scannerStepDue(deviceSyncRetry_, context == nullptr ? 0 : context->generation, deviceSyncEventsHint_,
+                      lastDeviceSyncEventPoll_, now)) {
+    return;
+  }
   if (context == nullptr) return;
-  const auto pending = loadPendingDeviceSyncEvents(context->paths.inventory, 1);
-  if (pending.empty()) return;
-  // Do not apply events over unsaved edits: they would commit under a baseline lacking them and
-  // lose the pending draft. They stay queued until the save succeeds or the change is discarded.
-  if (!persistedStoreValid_ || inventoryHasChanges(persistedStore_, store_)) {
-    setMessage("Scanner events are waiting for unsaved inventory changes; press R to retry saving", 4,
-               UiMessageSeverity::Warning);
-    return;
+  const InventoryStore* saved = persistedStoreValid_ ? &persistedStore_ : nullptr;
+  auto step = runScannerEventStep(context->paths.inventory, store_, saved, deviceSyncRetry_, now, context->generation);
+  scannerStepFinished(step.outcome, deviceSyncEventsHint_);
+  switch (step.outcome) {
+    case ScannerEventOutcome::NothingPending:
+      return;
+    case ScannerEventOutcome::WaitingForSave:
+      scannerWaitingForSave_ = true;
+      setMessage("Scanner events are waiting for unsaved inventory changes; press R to retry saving", 4,
+                 UiMessageSeverity::Warning);
+      return;
+    case ScannerEventOutcome::MissingDevice:
+      setMessage("Inventatory Scan event has no durable device identity; it was left pending", 5);
+      return;
+    case ScannerEventOutcome::CommitFailed:
+      // The event stays in the inbox and is retried with a growing delay.
+      setMessage("Inventatory Scan event could not be committed; it stays queued and will be retried", 5,
+                 UiMessageSeverity::Warning);
+      dirty_ = true;
+      return;
+    case ScannerEventOutcome::Committed:
+      break;
   }
-
-  const auto& event = pending.front();
-  if (event.deviceId.empty()) {
-    setMessage("Inventatory Scan event has no durable device identity; it was left pending", 5);
-    return;
-  }
-  auto candidate = store_;
-  DeviceSyncResult result;
-  result.resultId = event.eventId + "-result";
-  result.eventId = event.eventId;
-  result.deviceId = event.deviceId;
-  result.status = "failed";
-  result.code = "invalid_event";
-  result.message = "Invalid inventory event";
-
-  string affectedItemId;
-  string enrichmentLookup;  // queued for DigiKey after the commit is durable
-  string tmeLookupSymbol;   // queued for TME after the commit is durable
-  string mouserLookupPartNumber;  // queued for Mouser after the commit is durable
-  string mouserLookupManufacturer;
-  bool created = false;
-  if (event.type == "inventory.adjust") {
-    DeviceQuantityRequest request{{}, event.eventId, event.code, event.value};
-    const auto quantityResult = applyDeviceQuantity(candidate, request);
-    result.requestedDelta = event.value;
-    result.appliedDelta = quantityResult.appliedDelta;
-    result.quantity = quantityResult.quantity;
-    result.itemName = quantityResult.item;
-    if (quantityResult.ok) {
-      result.status = "completed";
-      result.code.clear();
-      result.message = "Quantity updated";
-      if (const auto* item = candidate.findByMachineCode(event.code)) {
-        affectedItemId = item->id;
-        result.existing = true;
-        result.location = rackLocation(*item, candidate.racks());
-        if (result.location.empty()) result.location = item->location;
-      }
-    } else {
-      result.code = quantityResult.httpStatus == 404 ? "unknown_item" : "invalid_quantity";
-      result.message = quantityResult.error;
-    }
-  } else if (event.type == "inventory.receive" && event.value > 0) {
-    const auto resolution = resolveScanCode(candidate, event.code);
-    if (!resolution.matched) {
-      result.code = "scan_unresolved";
-      result.message = resolution.message;
-    } else if (auto* item = candidate.findById(resolution.itemId)) {
-      affectedItemId = item->id;
-      created = resolution.created;
-      result.existing = !created;
-      const int oldQuantity = item->quantity;
-      const long long requested = static_cast<long long>(oldQuantity) + event.value;
-      item->quantity = static_cast<int>(min<long long>(requested, numeric_limits<int>::max()));
-      item->lastUpdated = time(nullptr);
-      result.requestedDelta = event.value;
-      result.appliedDelta = item->quantity - oldQuantity;
-      result.quantity = item->quantity;
-
-      string warning;
-      const bool shouldEnrich = created || trim(item->syncStatus) != "synced" ||
-                                app_actions::isScanPlaceholderName(item->partName);
-      // Look up only at the vendor the part came from, by the part number the bag code names.
-      if (const auto identity = recognizeVendorBagCode(event.code);
-          identity.has_value() && shouldEnrich && originProvider(*item) == identity->provider) {
-        if (identity->provider == "tme") {
-          tmeLookupSymbol = identity->providerProductNumber;
-        } else if (identity->provider == "mouser") {
-          mouserLookupPartNumber = identity->manufacturerPartNumber;
-          mouserLookupManufacturer = identity->manufacturer;
-        } else {
-          enrichmentLookup = identity->providerProductNumber;
-        }
-      }
-      reconcileRackAssignment(candidate, *item);
-      result.itemName = deviceItemName(*item);
-      result.location = rackLocation(*item, candidate.racks());
-      if (result.location.empty()) result.location = item->location.empty() ? "UNASSIGNED" : item->location;
-      result.status = warning.empty() ? "completed" : "completed_with_warning";
-      result.code = warning.empty() ? string() : "metadata_sync_failed";
-      result.message = warning.empty() ? (created ? "New item received" : "Existing item updated") : warning;
-    }
-  } else if (event.type == "inventory.receive") {
-    result.code = "invalid_quantity";
-    result.message = "Received quantity must be positive";
-  } else {
-    result.code = "unsupported_event";
-    result.message = "Unsupported inventory event type";
-  }
-
-  if (!workspaceIsCurrent(context->generation)) return;
-  if (!completeDeviceSyncEvent(candidate, context->paths.inventory, result, &persistedStore_)) {
-    // The event stays in the inbox and is retried with a growing delay.
-    ++deviceSyncCommitFailures_;
-    deviceSyncRetryAfter_ = now + app_actions::deviceSyncRetryDelay(deviceSyncCommitFailures_);
-    deviceSyncRetryGeneration_ = context->generation;
-    setMessage("Inventatory Scan event could not be committed; it stays queued and will be retried", 5,
-               UiMessageSeverity::Warning);
-    dirty_ = true;
-    return;
-  }
-  deviceSyncCommitFailures_ = 0;
-  deviceSyncRetryAfter_ = {};
-  deviceSyncEventsHint_.store(true);  // keep draining until the inbox is empty
+  const auto& result = step.result;
+  auto& followUp = step.followUp;
+  const auto& affectedItemId = followUp.itemId;
+  const bool created = followUp.created;
   // A vendor that is off is not asked, and a new part's label must not wait for it.
-  if (!settings_.digiKeyEnabled) enrichmentLookup.clear();
-  if (!enrichmentLookup.empty()) scanDigiKeyEnrichmentQueue_.emplace_back(affectedItemId, enrichmentLookup);
-  const bool tmeLookupQueued = !tmeLookupSymbol.empty() && enqueueTmeScanLookup(affectedItemId, tmeLookupSymbol);
+  if (!settings_.digiKeyEnabled) followUp.digiKeyProductNumber.clear();
+  if (!followUp.digiKeyProductNumber.empty()) {
+    scanDigiKeyEnrichmentQueue_.emplace_back(affectedItemId, followUp.digiKeyProductNumber);
+  }
+  const bool tmeLookupQueued =
+      !followUp.tmeSymbol.empty() && enqueueTmeScanLookup(affectedItemId, followUp.tmeSymbol);
   // A created part prints after its lookup settles, so the label has the merged details.
-  const bool mouserLookupQueued = !mouserLookupPartNumber.empty() &&
-                                  enqueueMouserScanLookup(affectedItemId, mouserLookupPartNumber,
-                                                          mouserLookupManufacturer);
-  if (created && (!enrichmentLookup.empty() || tmeLookupQueued || mouserLookupQueued)) {
+  const bool mouserLookupQueued = !followUp.mouserPartNumber.empty() &&
+                                  enqueueMouserScanLookup(affectedItemId, followUp.mouserPartNumber,
+                                                          followUp.mouserManufacturer);
+  if (created && (!followUp.digiKeyProductNumber.empty() || tmeLookupQueued || mouserLookupQueued)) {
     queueScanAutoPrint(affectedItemId);
   }
-  store_ = move(candidate);
+  store_ = move(step.committed);
   persistedStore_ = store_;
   persistedStoreValid_ = true;
   refreshInventoryMovements();

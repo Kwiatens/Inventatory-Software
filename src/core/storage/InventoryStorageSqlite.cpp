@@ -135,29 +135,70 @@ bool writeInventoryMovements(SqliteConnection& connection, const vector<Inventor
   return true;
 }
 
+bool readInventoryRevision(SqliteConnection& connection, InventoryRevision& revision) {
+  SqliteStatement statement;
+  const char* sql = "SELECT commit_id, sequence FROM inventatory_inventory_commits ORDER BY sequence DESC LIMIT 1";
+  if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
+  const auto status = sqliteApi().step(statement.stmt);
+  if (status == SQLITE_DONE) {
+    revision = {};
+    return true;
+  }
+  if (status != SQLITE_ROW || !sqliteUInt64(statement.stmt, 1, revision.sequence)) return false;
+  revision.id = sqliteText(statement.stmt, 0);
+  return !revision.id.empty();
+}
+
+static void classifyWriteFailure(SqliteConnection& connection, InventoryWriteFailure* failure) {
+  const int code = sqlite3_errcode(connection.db);
+  if (!failure) return;
+  if (code == SQLITE_BUSY || code == SQLITE_LOCKED) *failure = InventoryWriteFailure::Busy;
+  if (code == SQLITE_FULL) *failure = InventoryWriteFailure::Full;
+}
+
 bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<InventoryItem>& items,
                            const vector<InventatoryRack>& racks, const DeviceEventCommit* deviceEvent,
                            const vector<InventoryMovement>* movements,
                            const InventoryCommitDraft* commitDraft,
                            InventoryCommit* committed, bool ensureInitialHistory,
                            const vector<InventoryItem>* initialItems,
-                           const vector<InventatoryRack>* initialRacks) {
-  if (!ensureInventatoryTableSchema(connection)) {
+                           const vector<InventatoryRack>* initialRacks,
+                           const InventoryStore* expected, InventoryWriteFailure* failure) {
+  if (!expected && !ensureInventatoryTableSchema(connection)) {
     return false;
   }
   if (!execSql(connection, "BEGIN IMMEDIATE TRANSACTION")) {
+    classifyWriteFailure(connection, failure);
     return false;
   }
-  if (!execSql(connection, "DELETE FROM inventatory_racks")) {
+  const auto rollback = [&]() {
+    // ROLLBACK changes the connection's error code. Preserve the reason first.
+    classifyWriteFailure(connection, failure);
     execSql(connection, "ROLLBACK");
     return false;
+  };
+  if (expected) {
+    // The unique commit ID distinguishes two workspaces at the same sequence. Also check
+    // current rows in case another writer bypassed history. No schema creation on this path.
+    InventoryRevision head;
+    InventoryStore disk;
+    if (!readInventoryRevision(connection, head) || head.id != expected->revision.id ||
+        !ensureInventatoryTableSchema(connection) ||
+        head.sequence != expected->revision.sequence || !loadRacks(connection, disk.racks()) ||
+        !loadItemsFromInventatoryTable(connection, disk.items()) || inventoryHasChanges(*expected, disk)) {
+      if (failure) *failure = InventoryWriteFailure::Conflict;
+      execSql(connection, "ROLLBACK");
+      return false;
+    }
+  }
+  if (!execSql(connection, "DELETE FROM inventatory_racks")) {
+    return rollback();
   }
   {
     SqliteStatement rackStatement;
     const char* rackSql = "INSERT INTO inventatory_racks (id, code, component_type, rows_count, columns_count, created_at) VALUES (?, ?, ?, ?, ?, ?)";
     if (sqliteApi().prepare_v2(connection.db, rackSql, -1, &rackStatement.stmt, nullptr) != SQLITE_OK) {
-      execSql(connection, "ROLLBACK");
-      return false;
+      return rollback();
     }
     for (const auto& rack : racks) {
       sqliteApi().bind_text(rackStatement.stmt, 1, rack.id.c_str(), -1, SQLITE_TRANSIENT);
@@ -167,16 +208,14 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
       sqliteApi().bind_int(rackStatement.stmt, 5, rack.columns);
       sqliteApi().bind_int64(rackStatement.stmt, 6, static_cast<sqlite3_int64>(rack.createdAt));
       if (sqliteApi().step(rackStatement.stmt) != SQLITE_DONE) {
-        execSql(connection, "ROLLBACK");
-        return false;
+        return rollback();
       }
       sqliteApi().reset(rackStatement.stmt);
       sqliteApi().clear_bindings(rackStatement.stmt);
     }
   }
   if (!execSql(connection, "DELETE FROM inventatory_items")) {
-    execSql(connection, "ROLLBACK");
-    return false;
+    return rollback();
   }
 
   SqliteStatement statement;
@@ -193,8 +232,7 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
   )SQL";
 
   if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) {
-    execSql(connection, "ROLLBACK");
-    return false;
+    return rollback();
   }
 
   for (const auto& item : items) {
@@ -240,8 +278,7 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
     sqliteApi().bind_text(statement.stmt, 34, vendorSources.c_str(), static_cast<int>(vendorSources.size()), SQLITE_TRANSIENT);
 
     if (sqliteApi().step(statement.stmt) != SQLITE_DONE) {
-      execSql(connection, "ROLLBACK");
-      return false;
+      return rollback();
     }
 
     sqliteApi().reset(statement.stmt);
@@ -249,8 +286,7 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
   }
 
   if (movements != nullptr && !writeInventoryMovements(connection, *movements)) {
-    execSql(connection, "ROLLBACK");
-    return false;
+    return rollback();
   }
 
   if (deviceEvent != nullptr) {
@@ -263,8 +299,7 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
       WHERE event_id=? AND device_id=? AND state='received'
     )SQL";
     if (sqliteApi().prepare_v2(connection.db, eventSql, -1, &eventStatement.stmt, nullptr) != SQLITE_OK) {
-      execSql(connection, "ROLLBACK");
-      return false;
+      return rollback();
     }
     sqliteApi().bind_text(eventStatement.stmt, 1, deviceEvent->resultId.c_str(), -1, SQLITE_TRANSIENT);
     sqliteApi().bind_text(eventStatement.stmt, 2, deviceEvent->status.c_str(), -1, SQLITE_TRANSIENT);
@@ -280,8 +315,7 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
     sqliteApi().bind_text(eventStatement.stmt, 12, deviceEvent->eventId.c_str(), -1, SQLITE_TRANSIENT);
     sqliteApi().bind_text(eventStatement.stmt, 13, deviceEvent->deviceId.c_str(), -1, SQLITE_TRANSIENT);
     if (sqliteApi().step(eventStatement.stmt) != SQLITE_DONE || sqliteApi().changes(connection.db) != 1) {
-      execSql(connection, "ROLLBACK");
-      return false;
+      return rollback();
     }
   }
 
@@ -291,8 +325,7 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
                                &countStatement.stmt, nullptr) != SQLITE_OK ||
         sqliteApi().step(countStatement.stmt) != SQLITE_ROW ||
         sqliteApi().column_type(countStatement.stmt, 0) != SQLITE_INTEGER) {
-      execSql(connection, "ROLLBACK");
-      return false;
+      return rollback();
     }
     if (sqliteApi().column_int64(countStatement.stmt, 0) == 0) {
       InventoryCommitDraft initialDraft;
@@ -302,8 +335,7 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
       const auto& baselineItems = initialItems == nullptr ? items : *initialItems;
       const auto& baselineRacks = initialRacks == nullptr ? racks : *initialRacks;
       if (!writeInventoryCommit(connection, baselineItems, baselineRacks, initialDraft, initialCommit)) {
-        execSql(connection, "ROLLBACK");
-        return false;
+        return rollback();
       }
     }
   }
@@ -311,15 +343,13 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
   if (commitDraft != nullptr) {
     InventoryCommit created;
     if (!writeInventoryCommit(connection, items, racks, *commitDraft, created)) {
-      execSql(connection, "ROLLBACK");
-      return false;
+      return rollback();
     }
     if (committed != nullptr) *committed = move(created);
   }
 
   if (!execSql(connection, "COMMIT")) {
-    execSql(connection, "ROLLBACK");
-    return false;
+    return rollback();
   }
 
   return true;

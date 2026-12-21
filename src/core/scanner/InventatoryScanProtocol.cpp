@@ -186,7 +186,8 @@ string deviceSyncResponseJson(const DeviceSyncResponse& response) {
     if (index != 0) out << ',';
     out << '"' << jsonEscape(response.acceptedEventIds[index]) << '"';
   }
-  out << "],\"results\":[";
+  out << "],\"pendingCount\":" << response.pendingCount
+      << ",\"pendingSeconds\":" << response.pendingSeconds << ",\"results\":[";
   for (size_t index = 0; index < response.results.size(); ++index) {
     if (index != 0) out << ',';
     const auto& result = response.results[index];

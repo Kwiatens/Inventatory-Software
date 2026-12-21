@@ -134,7 +134,7 @@ int App::run() {
   const auto shutdownDeadline = chrono::steady_clock::now() + chrono::seconds(3);
   stopUpdateWorkUntil(shutdownDeadline);
   stopWorkspaceBoundWorkUntil(shutdownDeadline);
-  const bool finalSaveSucceeded = saveState();
+  const bool finalSaveSucceeded = discardOnExit_ || saveState();
   if (!finalSaveSucceeded) {
     // No frame is left to show this, so report on stderr and keep the state until App destruction.
     cerr << "Inventatory shutdown save failed: "
@@ -167,6 +167,13 @@ void App::processBackgroundWork() {
     return;
   }
   processDeviceRequests();
+  if (!discardOnExit_ && inventoryRetry_.due(chrono::steady_clock::now())) {
+    retrySaveState();
+    if (exitSavePending_ && !hasPendingPersistence()) {
+      exitSavePending_ = false;
+      inputMode_ = InputMode::None;
+    }
+  }
   processDeviceSyncEvents();
   clearMessageIfExpired();
   clearDeleteConfirmationIfExpired();

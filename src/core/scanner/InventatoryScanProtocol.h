@@ -176,6 +176,9 @@ struct DeviceSyncResponse {
   DeviceQuickLabelPrintResult quickLabelPrintResult;
   // A hint that a firmware update is waiting. The scanner still asks the firmware offer route first.
   bool firmwareOffer = false;
+  // Per-device inbox plus outcomes still waiting to be shown on the R1.
+  int pendingCount = 0;
+  int pendingSeconds = 0;
 };
 
 bool loadInventatoryScanConfig(const std::filesystem::path& path, InventatoryScanConfig& config);

@@ -210,6 +210,25 @@ bool countChangedEntities(const vector<InventoryFieldChange>& changes, size_t& i
   return known;
 }
 
+string defaultInventoryCommitMessage(const string& source, const string& reference, size_t changedItems,
+                                     size_t changedRacks) {
+  string message = "Updated inventory";
+  if (source == "import") message = "Imported inventory";
+  else if (source == "stocktake") message = "Completed stocktake";
+  else if (source == "bom_build") message = "Built project inventory";
+  else if (source == "scanner") message = "Recorded scanner event";
+  else if (source == "digikey") message = "Applied DigiKey enrichment";
+  else if (source == "tme") message = "Applied TME enrichment";
+  else if (source == "mouser") message = "Applied Mouser enrichment";
+  else if (source == "undo") message = "Undid inventory commit";
+  else if (source == "revert") message = "Corrected inventory history";
+  else if (source == "checkpoint") message = "Inventory checkpoint";
+  if (!reference.empty()) message += " [" + reference + "]";
+  message += " · " + to_string(changedItems) + (changedItems == 1 ? " part, " : " parts, ") + to_string(changedRacks) +
+             (changedRacks == 1 ? " rack" : " racks");
+  return message;
+}
+
 bool inventoryHasChanges(const InventoryStore& before, const InventoryStore& after) {
   return !inventoryCommitDiff(before, after).empty();
 }

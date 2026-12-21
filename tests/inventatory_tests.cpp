@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// CMake's Release config defines NDEBUG, which would compile every assert() out. Keep the checks
-// enabled in all build types, and keep this before the first standard header.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
+// TestSupport.h comes first: it keeps assert() active in Release builds.
+#include "support/TestSupport.h"
+#include "support/TestRegistry.h"
+#include "support/InventoryFixtures.h"
 
 #include "core/inventory/Inventory.h"
 #include "core/racks/StorageGridLayout.h"
@@ -14,6 +13,7 @@
 #include "app/shell/AppBootstrap.h"
 #include "app/settings/AppSettings.h"
 #include "app/common/AppActionSupport.h"
+#include "app/scanner/ScannerEventStep.h"
 #include "platform/tme/TmeApi.h"
 #include "platform/tme/TmeEncoding.h"
 #include "platform/tme/TmeVocabulary.h"
@@ -88,61 +88,14 @@
 #include <ftxui/dom/node.hpp>
 #include <ftxui/screen/screen.hpp>
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <clocale>
 #include <regex>
-#include <cmath>
-#include <cstdlib>
-#include <cassert>
-#include <cctype>
-#include <chrono>
-#include <deque>
-#include <filesystem>
-#include <fstream>
-#include <functional>
-#include <iomanip>
-#include <iostream>
-#include <iterator>
-#include <limits>
-#include <map>
-#include <set>
-#include <mutex>
-#include <random>
-#include <sstream>
-#include <stdexcept>
-#include <thread>
-#include <tuple>
-#include <unordered_map>
-#include <unordered_set>
-#include <cstring>
 
-#ifndef _WIN32
-#include <arpa/inet.h>
-#include <cerrno>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#include <sys/file.h>
-#include <fcntl.h>
-#include <signal.h>
-#include <unistd.h>
-#include <sys/time.h>
-#include <sys/syscall.h>
-#include <stdlib.h>
-#else
+#ifdef _WIN32
 #include <ws2tcpip.h>
 #endif
 
-// Always-on assert. It exits rather than throws: code under test catches exceptions from hooks
-// and callbacks and would swallow the failure. Registered cleanups run first.
-#undef assert
-#define assert(expr)                                                                                                 \
-  do {                                                                                                                \
-    if (!(expr)) testAssertionFailed(#expr, __FILE__, __LINE__);                                                      \
-  } while (false)
-
 using namespace inventatory;
+using namespace inventatory_test;
 using namespace std;
 using inventatory::label_printer_detail::estimateFont0Width;
 using inventatory::label_printer_detail::fitFont0Text;
@@ -159,117 +112,6 @@ constexpr const char* kTestApplicationArchive = "Inventatory-linux-x64.tar.gz";
 constexpr const char* kTestApplicationChecksums = "SHA256SUMS-linux.txt";
 constexpr const char* kTestApplicationInstaller = "Install-Inventatory.sh";
 #endif
-
-// Runs an action on scope exit, or before a failing assert exits the process. Use it for
-// state outside the temp root (for example credential-store entries) that would otherwise leak.
-class TestCleanup final {
- public:
-  explicit TestCleanup(function<void()> action) : action_(std::move(action)) {
-    lock_guard<mutex> lock(registryMutex());
-    registry().push_back(this);
-  }
-  ~TestCleanup() { run(); }
-  TestCleanup(const TestCleanup&) = delete;
-  TestCleanup& operator=(const TestCleanup&) = delete;
-
-  static void runAllPending() {
-    vector<TestCleanup*> pending;
-    {
-      lock_guard<mutex> lock(registryMutex());
-      pending.assign(registry().rbegin(), registry().rend());
-    }
-    for (TestCleanup* cleanup : pending) cleanup->run();
-  }
-
- private:
-  static mutex& registryMutex() {
-    static mutex instance;
-    return instance;
-  }
-  static vector<TestCleanup*>& registry() {
-    static vector<TestCleanup*> instance;
-    return instance;
-  }
-  void run() {
-    function<void()> action;
-    {
-      lock_guard<mutex> lock(registryMutex());
-      action.swap(action_);
-      auto& entries = registry();
-      entries.erase(std::remove(entries.begin(), entries.end(), this), entries.end());
-    }
-    if (action) action();
-  }
-
-  function<void()> action_;
-};
-
-// Fixtures live in a fresh random directory removed at exit, even after a failed assert.
-// Concurrent runs cannot clobber each other, and a predictable name cannot be pre-created.
-// Set INVENTATORY_KEEP_TEST_TEMP=1 to keep it when investigating.
-class TestTempRoot final {
- public:
-  TestTempRoot() {
-    random_device entropy;
-    for (int attempt = 0; attempt < 100; ++attempt) {
-      ostringstream name;
-      name << "inventatory-tests-" << hex << setfill('0') << setw(16)
-           << ((static_cast<unsigned long long>(entropy()) << 32U) | entropy());
-      error_code error;
-      const auto candidate = filesystem::temp_directory_path(error) / name.str();
-      if (error) break;
-      if (filesystem::create_directory(candidate, error) && !error) {
-        filesystem::permissions(candidate, filesystem::perms::owner_all, filesystem::perm_options::replace, error);
-        path_ = candidate;
-        break;
-      }
-    }
-    if (path_.empty()) {
-      cerr << "Cannot create a private temporary directory for the tests\n";
-      std::exit(1);
-    }
-  }
-  ~TestTempRoot() {
-#ifndef _WIN32
-    // A forked test child that exits normally must not delete the parent's fixtures.
-    if (getpid() != ownerProcess_) return;
-#endif
-    if (const char* keep = getenv("INVENTATORY_KEEP_TEST_TEMP"); keep != nullptr && string(keep) == "1") {
-      cerr << "Keeping test fixtures in " << path_.string() << '\n';
-      return;
-    }
-    error_code error;
-    filesystem::remove_all(path_, error);
-  }
-  TestTempRoot(const TestTempRoot&) = delete;
-  TestTempRoot& operator=(const TestTempRoot&) = delete;
-
-  const filesystem::path& path() const { return path_; }
-
- private:
-  filesystem::path path_;
-#ifndef _WIN32
-  const pid_t ownerProcess_ = getpid();
-#endif
-};
-
-const filesystem::path& testTempRoot() {
-  static const TestTempRoot root;
-  return root.path();
-}
-
-// Running test's name for failure messages. Atomic because any thread may fail an assert.
-atomic<const char*>& currentTestLabel() {
-  static atomic<const char*> label{"(startup)"};
-  return label;
-}
-
-[[noreturn]] void testAssertionFailed(const char* expression, const char* file, int line) {
-  cerr << "Assertion failed: " << expression << " at " << file << ":" << line << " (in test "
-       << currentTestLabel().load() << ")\n";
-  TestCleanup::runAllPending();
-  std::exit(1);
-}
 
 string currentPlatformReleaseFixture(string fixture) {
 #ifndef _WIN32
@@ -335,15 +177,6 @@ bool processIsGone(pid_t process) {
   return paren != string::npos && paren + 2U < line.size() && line[paren + 2U] == 'Z';
 }
 #endif
-
-// DigiKey bag code as the scanner forwards it: an ISO/IEC 15434 Macro 06 envelope. Kept outside
-// the POSIX-only block because every platform's tests use it.
-string digiKeyBagCode(const string& partNumber, const string& manufacturerPartNumber) {
-  const string rs(1, '\x1e');
-  const string gs(1, '\x1d');
-  const string eot(1, '\x04');
-  return "[)>" + rs + "06" + gs + "P" + partNumber + gs + "1P" + manufacturerPartNumber + gs + "Q1" + rs + eot;
-}
 
 time_t localTime(int year, int month, int day, int hour = 12, int minute = 0) {
   tm value{};
@@ -970,126 +803,6 @@ void testRestoreKeepsMachineSpecificSettings() {
 }
 #endif
 
-#ifndef _WIN32
-// Non-private addresses are refused before any D-Bus traffic, so the results do not depend on
-// whether avahi-daemon runs on the test machine.
-void testLinuxMdnsRefusesNonPrivateInterfaces() {
-  MdnsService service;
-  service.stop();  // stop() without a prior start() is a no-op
-  assert(!service.running());
-  assert(!service.start(4567, "127.0.0.1"));       // loopback is never advertised
-  assert(!service.start(4567, "0.0.0.0"));         // wildcard is not a private LAN address
-  assert(!service.start(4567, ""));                // no bound address
-  assert(!service.start(4567, "not-an-address"));  // not parseable as an interface address
-  assert(!service.start(4567, "203.0.113.77"));    // documentation range: public, never assigned
-  assert(!service.running());
-  service.stop();
-  service.stop();  // stop() is idempotent
-  assert(!service.running());
-}
-#endif
-
-bool setScannerTestAddress(sockaddr_in& address) {
-  const auto privateAddresses = privateLocalAddresses();
-  const string host = privateAddresses.empty() ? "127.0.0.1" : privateAddresses.front();
-#ifdef _WIN32
-  return InetPtonA(AF_INET, host.c_str(), &address.sin_addr) == 1;
-#else
-  return inet_pton(AF_INET, host.c_str(), &address.sin_addr) == 1;
-#endif
-}
-
-string sendLocalHttpRequest(uint16_t port, const string& request, int receiveTimeout = 3000) {
-  NativeSocket client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  assert(client != kInvalidSocket);
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  assert(setScannerTestAddress(address));
-  address.sin_port = htons(port);
-  assert(connect(client, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0);
-  assert(send(client, request.data(), static_cast<int>(request.size()), 0) == static_cast<int>(request.size()));
-
-#ifdef _WIN32
-  setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&receiveTimeout), sizeof(receiveTimeout));
-#else
-  timeval timeout{};
-  timeout.tv_sec = receiveTimeout / 1000;
-  timeout.tv_usec = (receiveTimeout % 1000) * 1000;
-  setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-#endif
-  string response;
-  array<char, 1024> buffer{};
-  int received = 0;
-  while ((received = recv(client, buffer.data(), static_cast<int>(buffer.size()), 0)) > 0) {
-    response.append(buffer.data(), static_cast<size_t>(received));
-  }
-  closeSocket(client);
-  return response;
-}
-
-// A free port, so tests never rely on a fixed one. Another process may claim it before start();
-// the server then falls forward, and tests read the real port from port(). Ports within 20 of an
-// earlier one handed out in this run are skipped.
-uint16_t freeScannerTestPort() {
-  static set<uint16_t> handedOut;
-#ifdef _WIN32
-  WSADATA winsock{};
-  assert(WSAStartup(MAKEWORD(2, 2), &winsock) == 0);
-#endif
-  uint16_t chosen = 0;
-  for (int attempt = 0; attempt < 100 && chosen == 0; ++attempt) {
-    NativeSocket probe = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    assert(probe != kInvalidSocket);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    assert(setScannerTestAddress(address));
-    address.sin_port = 0;  // Let the OS pick an unused port.
-    assert(::bind(probe, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0);
-    socklen_t addressSize = sizeof(address);
-    assert(getsockname(probe, reinterpret_cast<sockaddr*>(&address), &addressSize) == 0);
-    closeSocket(probe);
-    const uint16_t port = ntohs(address.sin_port);
-    bool clear = port <= 65535 - 40;
-    for (const uint16_t used : handedOut) {
-      if (port + 20 > used && port < used + 20) clear = false;
-    }
-    if (clear) chosen = port;
-  }
-#ifdef _WIN32
-  WSACleanup();
-#endif
-  assert(chosen != 0);
-  handedOut.insert(chosen);
-  return chosen;
-}
-
-NativeSocket connectSlowLocalClient(uint16_t port) {
-  NativeSocket client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  assert(client != kInvalidSocket);
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  assert(setScannerTestAddress(address));
-  address.sin_port = htons(port);
-  assert(connect(client, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0);
-  const string partialRequest = "POST /api/v1/device/sync HTTP/1.1\r\nHost: 127.0.0.1\r\n";
-  assert(send(client, partialRequest.data(), static_cast<int>(partialRequest.size()), 0) ==
-         static_cast<int>(partialRequest.size()));
-  return client;
-}
-
-string signedSyncRequest(const string& token, const string& deviceId, uint64_t counter, const string& body) {
-  ostringstream request;
-  request << "POST /api/v1/device/sync HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n";
-  request << "Content-Length: " << body.size() << "\r\n";
-  request << "X-Inventatory-Protocol: " << kInventatoryScanTransportProtocolVersion << "\r\n";
-  request << "X-Inventatory-Device: " << deviceId << "\r\n";
-  request << "X-Inventatory-Counter: " << counter << "\r\n";
-  request << "X-Inventatory-Mac: "
-          << deviceRequestMac(token, "POST", "/api/v1/device/sync", deviceId, counter, body) << "\r\n\r\n";
-  request << body;
-  return request.str();
-}
-
 vector<InventoryItem> makeSampleInventory() {
   vector<InventoryItem> items;
 
@@ -1190,8 +903,6 @@ size_t zplOccurrences(const string& zpl, const string& needle) {
 void testPhysicalValueParsing();
 void testPhysicalValueMatching();
 void testInductanceTextScanner();
-void testLabelTextScannersAreLinear();
-void testDigiKeyPackageSearchIsBounded();
 void testPhysicalValueSearchIntegration();
 void testPhysicalValueCommaDecimalLocale();
 void testClosestValueSearchStaysWithinFamilyAndBand();
@@ -1549,46 +1260,6 @@ void testBackgroundRuntimeDirectory() {
   filesystem::remove_all(root, ignored);
 }
 #endif
-
-// Locale tests skipped without a comma-decimal locale; main() reports them as CTest status 77.
-// Set INVENTATORY_REQUIRE_LOCALE_TESTS=1 (CI) to make a missing locale fail the run.
-int skippedLocaleTests = 0;
-
-void skipOrFailMissingLocale(const char* testName) {
-  const char* require = getenv("INVENTATORY_REQUIRE_LOCALE_TESTS");
-  if (require != nullptr && string(require) == "1") {
-    cerr << "No comma-decimal locale installed but INVENTATORY_REQUIRE_LOCALE_TESTS=1: " << testName << '\n';
-    std::exit(1);
-  }
-  ++skippedLocaleTests;
-}
-
-// Credential tests need an unlocked Secret Service: a desktop session, or dbus-run-session with
-// an unlocked gnome-keyring. Without one they are skipped, not aborted, so later tests still run.
-// Set INVENTATORY_REQUIRE_KEYRING_TESTS=1 (CI) to make that a failure.
-int skippedCredentialTests = 0;
-
-bool credentialStoreAvailable() {
-  static const bool available = [] {
-    const string key = "inventatory-test-probe-" +
-                       to_string(static_cast<unsigned long long>(chrono::steady_clock::now().time_since_epoch().count()));
-    const bool wrote = CredentialStore::write(key, "probe");
-    const auto stored = CredentialStore::read(key);
-    CredentialStore::erase(key);
-    return wrote && stored.has_value() && *stored == "probe";
-  }();
-  return available;
-}
-
-void skipMissingCredentialStore(const char* testName) {
-  const char* require = getenv("INVENTATORY_REQUIRE_KEYRING_TESTS");
-  cerr << "SKIPPED (no usable credential store): " << testName << '\n';
-  if (require != nullptr && string(require) == "1") {
-    cerr << "INVENTATORY_REQUIRE_KEYRING_TESTS=1 but no unlocked Secret Service is available\n";
-    std::exit(1);
-  }
-  ++skippedCredentialTests;
-}
 
 // Parsing and search must not depend on the locale: users run every language.
 void testClosestValueSearchStaysWithinFamilyAndBand() {
@@ -4048,17 +3719,6 @@ void testPackageGHardening() {
 #endif
 }
 
-void testDeviceSyncRetryBackoff() {
-  using app_actions::deviceSyncRetryDelay;
-  assert(deviceSyncRetryDelay(1) == chrono::seconds(2));
-  assert(deviceSyncRetryDelay(2) == chrono::seconds(4));
-  assert(deviceSyncRetryDelay(3) == chrono::seconds(8));
-  assert(deviceSyncRetryDelay(5) == chrono::seconds(32));
-  assert(deviceSyncRetryDelay(6) == chrono::seconds(60));
-  assert(deviceSyncRetryDelay(1000) == chrono::seconds(60));
-  assert(deviceSyncRetryDelay(0) == chrono::seconds(2));
-}
-
 void testSettingsBridgeNotice() {
   using settings_page_detail::settingsBridgeNotice;
   const auto restarted = settingsBridgeNotice(DeviceServiceRestart::Restarted);
@@ -4074,334 +3734,8 @@ void testSettingsBridgeNotice() {
   assert(failed.severity == UiMessageSeverity::Warning);
 }
 
-// Rejected requests must not reach the sync callback or use up the replay counter.
-// A stale lower counter is refused like an exact replay.
-void testScannerHttpNegativeCases() {
-  const auto stateDirectory = testTempRoot() / "inventatory-http-negative-test";
-  error_code cleanupError;
-  filesystem::remove_all(stateDirectory, cleanupError);
-  const string token = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-  const string deviceId = "r1-secure";
-  const string body =
-      R"({"protocolVersion":1,"requestId":"negative-sync","deviceId":"r1-secure","firmwareVersion":"0.1.0","mode":"ready","rssi":-40,"queueDepth":0,"events":[],"resultAcks":[]})";
-  atomic<int> syncCalls{0};
-  auto onSync = [&syncCalls](const DeviceSyncRequest& request, DeviceSyncResponse& response, string&) {
-    ++syncCalls;
-    response.requestId = request.requestId;
-    return true;
-  };
-  LocalHttpServer server;
-  server.setDeviceCredentials(deviceId, token, stateDirectory / "replay.state");
-  assert(server.start(freeScannerTestPort(), onSync));
-  const auto port = server.port();
-
-  const auto expectRejected = [&](const string& request, const char* statusLine) {
-    const auto response = sendLocalHttpRequest(port, request);
-    assert(response.rfind(statusLine, 0) == 0);
-    assert(syncCalls == 0);
-  };
-  // Replaces one header value in a request from signedSyncRequest.
-  const auto withHeader = [](string request, const string& name, const string& value) {
-    const auto begin = request.find(name + ": ");
-    assert(begin != string::npos);
-    const auto valueBegin = begin + name.size() + 2U;
-    const auto end = request.find("\r\n", valueBegin);
-    assert(end != string::npos);
-    request.replace(valueBegin, end - valueBegin, value);
-    return request;
-  };
-  const auto withoutHeader = [](string request, const string& name) {
-    const auto begin = request.find(name + ": ");
-    assert(begin != string::npos);
-    const auto end = request.find("\r\n", begin);
-    assert(end != string::npos);
-    request.erase(begin, end + 2U - begin);
-    return request;
-  };
-  const string syncPath = "/api/v1/device/sync";
-
-  // Routing: only POST on the sync path is served; everything else is a 404.
-  expectRejected("GET " + syncPath + " HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n", "HTTP/1.1 404 Not Found");
-  expectRejected("PUT " + syncPath + " HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n", "HTTP/1.1 404 Not Found");
-  expectRejected("POST /api/v1/device/unknown HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n",
-                 "HTTP/1.1 404 Not Found");
-  expectRejected("GET /index.html HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n", "HTTP/1.1 404 Not Found");
-
-  // Framing: chunked bodies and oversized declared bodies are refused before any authentication.
-  expectRejected("POST " + syncPath + " HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n",
-                 "HTTP/1.1 400 Bad Request");
-  expectRejected("POST " + syncPath + " HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 1073741824\r\n\r\n",
-                 "HTTP/1.1 413 Payload Too Large");
-
-  // Authentication: each mutated request must be a 401 and must not reach the callback.
-  const auto base = signedSyncRequest(token, deviceId, 70, body);
-  const string protocolValue = to_string(kInventatoryScanTransportProtocolVersion);
-  expectRejected(withHeader(base, "X-Inventatory-Protocol", protocolValue + "9"), "HTTP/1.1 401 Unauthorized");
-  expectRejected(withoutHeader(base, "X-Inventatory-Protocol"), "HTTP/1.1 401 Unauthorized");
-  expectRejected(withoutHeader(base, "X-Inventatory-Device"), "HTTP/1.1 401 Unauthorized");
-  expectRejected(withHeader(base, "X-Inventatory-Counter", "abc"), "HTTP/1.1 401 Unauthorized");
-  expectRejected(withHeader(base, "X-Inventatory-Counter", "99999999999999999999999"), "HTTP/1.1 401 Unauthorized");
-  expectRejected(signedSyncRequest(token, deviceId, 0, body), "HTTP/1.1 401 Unauthorized");  // counter 0 is invalid
-
-  const auto mac = deviceRequestMac(token, "POST", syncPath, deviceId, 70, body);
-  assert(mac.size() == 64U);
-  expectRejected(withHeader(base, "X-Inventatory-Mac", mac.substr(0, mac.size() - 2U)), "HTTP/1.1 401 Unauthorized");
-  expectRejected(withHeader(base, "X-Inventatory-Mac", mac + "00"), "HTTP/1.1 401 Unauthorized");
-  expectRejected(withHeader(base, "X-Inventatory-Mac", string(mac.size(), 'z')), "HTTP/1.1 401 Unauthorized");
-  string upperMac = mac;
-  for (auto& character : upperMac) {
-    if (character >= 'a' && character <= 'f') character = static_cast<char>(character - 'a' + 'A');
-  }
-  if (upperMac != mac) expectRejected(withHeader(base, "X-Inventatory-Mac", upperMac), "HTTP/1.1 401 Unauthorized");
-
-  // A MAC computed for a different path, method or body is not valid for this request.
-  expectRejected(withHeader(base, "X-Inventatory-Mac",
-                            deviceRequestMac(token, "POST", "/api/v1/device/other", deviceId, 70, body)),
-                 "HTTP/1.1 401 Unauthorized");
-  expectRejected(withHeader(base, "X-Inventatory-Mac", deviceRequestMac(token, "GET", syncPath, deviceId, 70, body)),
-                 "HTTP/1.1 401 Unauthorized");
-  expectRejected(withHeader(base, "X-Inventatory-Mac", deviceRequestMac(token, "POST", syncPath, deviceId, 70, body + " ")),
-                 "HTTP/1.1 401 Unauthorized");
-  expectRejected(withHeader(base, "X-Inventatory-Mac", deviceRequestMac(token, "POST", syncPath, deviceId, 71, body)),
-                 "HTTP/1.1 401 Unauthorized");
-
-  // Wrong identity, in the header or the body, is rejected before the counter is reserved.
-  expectRejected(signedSyncRequest(token, "r1-other", 72, body), "HTTP/1.1 400 Bad Request");
-  string otherDeviceBody = body;
-  const auto deviceInBody = otherDeviceBody.find("r1-secure");
-  assert(deviceInBody != string::npos);
-  otherDeviceBody.replace(deviceInBody, 9U, "r1-other");
-  expectRejected(signedSyncRequest(token, deviceId, 73, otherDeviceBody), "HTTP/1.1 400 Bad Request");
-
-  // An invalid or empty token never yields a MAC, so nothing can authenticate against it.
-  assert(deviceRequestMac("", "POST", syncPath, deviceId, 1, body).empty());
-  assert(deviceRequestMac("zz", "POST", syncPath, deviceId, 1, body).empty());
-
-  // Rejections used no counter: 100 is accepted, a lower or repeated one gets 409,
-  // and 101 is accepted.
-  const auto accepted = sendLocalHttpRequest(port, signedSyncRequest(token, deviceId, 100, body));
-  assert(accepted.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(syncCalls == 1);
-  const auto stale = sendLocalHttpRequest(port, signedSyncRequest(token, deviceId, 99, body));
-  assert(stale.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  const auto replay = sendLocalHttpRequest(port, signedSyncRequest(token, deviceId, 100, body));
-  assert(replay.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  assert(syncCalls == 1);
-  const auto next = sendLocalHttpRequest(port, signedSyncRequest(token, deviceId, 101, body));
-  assert(next.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(syncCalls == 2);
-
-  server.stop();
-  filesystem::remove_all(stateDirectory, cleanupError);
-}
-
-#ifndef _WIN32
-void ignoreTestSignal(int) {}
-
-vector<long> currentTaskIds() {
-  vector<long> ids;
-  error_code ec;
-  for (const auto& entry : filesystem::directory_iterator("/proc/self/task", ec)) {
-    ids.push_back(strtol(entry.path().filename().string().c_str(), nullptr, 10));
-  }
-  return ids;
-}
-
-// A signal (terminal resize, a second launch) can interrupt select()/recv()/send() with EINTR.
-// That must not drop the pending device request or lose the response.
-void testScannerServerSurvivesSignals() {
-  const auto stateDirectory = testTempRoot() / "inventatory-http-signal-test";
-  error_code cleanupError;
-  filesystem::remove_all(stateDirectory, cleanupError);
-  const string token = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-  const string deviceId = "r1-secure";
-  const string body =
-      R"({"protocolVersion":1,"requestId":"signal-sync","deviceId":"r1-secure","firmwareVersion":"0.1.0","mode":"ready","rssi":-40,"queueDepth":0,"events":[],"resultAcks":[]})";
-  atomic<int> syncCalls{0};
-  auto onSync = [&syncCalls](const DeviceSyncRequest& request, DeviceSyncResponse& response, string&) {
-    ++syncCalls;
-    response.requestId = request.requestId;
-    return true;
-  };
-
-  struct sigaction handler{};
-  handler.sa_handler = ignoreTestSignal;
-  sigemptyset(&handler.sa_mask);
-  handler.sa_flags = 0;  // deliberately no SA_RESTART
-  struct sigaction previous{};
-  assert(sigaction(SIGUSR1, &handler, &previous) == 0);
-
-  const auto tasksBefore = currentTaskIds();
-  LocalHttpServer server;
-  server.setDeviceCredentials(deviceId, token, stateDirectory / "replay.state");
-  assert(server.start(freeScannerTestPort(), onSync));
-  vector<long> serverTasks;
-  for (const long id : currentTaskIds()) {
-    if (find(tasksBefore.begin(), tasksBefore.end(), id) == tasksBefore.end()) serverTasks.push_back(id);
-  }
-  assert(!serverTasks.empty());
-
-  atomic<bool> signalling{true};
-  thread signaller([&] {
-    while (signalling.load()) {
-      for (const long id : serverTasks) syscall(SYS_tgkill, getpid(), id, SIGUSR1);
-      this_thread::sleep_for(chrono::milliseconds(2));
-    }
-  });
-
-  const string request = signedSyncRequest(token, deviceId, 1, body);
-  NativeSocket client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  assert(client != kInvalidSocket);
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  assert(setScannerTestAddress(address));
-  address.sin_port = htons(server.port());
-  assert(connect(client, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0);
-  const size_t half = request.size() / 2;
-  assert(send(client, request.data(), half, 0) == static_cast<ssize_t>(half));
-  this_thread::sleep_for(chrono::milliseconds(300));  // many signals hit the reader meanwhile
-  assert(send(client, request.data() + half, request.size() - half, 0) ==
-         static_cast<ssize_t>(request.size() - half));
-  timeval timeout{};
-  timeout.tv_sec = 3;
-  setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-  string response;
-  array<char, 1024> buffer{};
-  ssize_t received = 0;
-  while ((received = recv(client, buffer.data(), buffer.size(), 0)) > 0) {
-    response.append(buffer.data(), static_cast<size_t>(received));
-  }
-  closeSocket(client);
-  signalling.store(false);
-  signaller.join();
-  assert(response.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(syncCalls == 1);
-
-  server.stop();
-  assert(sigaction(SIGUSR1, &previous, nullptr) == 0);
-  filesystem::remove_all(stateDirectory, cleanupError);
-}
-#endif
-
-void testScannerCredentialResolution() {
-  using namespace app_actions;
-
-  const string validLower(64, 'a');
-  const string validUpper(64, 'F');
-  assert(validScannerToken(validLower));
-  assert(validScannerToken(validUpper));
-  assert(!validScannerToken(""));
-  assert(!validScannerToken(string(63, '0')));
-  assert(!validScannerToken(string(65, '0')));
-  assert(!validScannerToken(string(63, '0') + 'g'));
-  assert(!validScannerToken(string(63, '0') + ' '));
-
-  // Every branch of the pure resolution, including an unavailable credential store.
-  {
-    struct Row {
-      CredentialReadStatus lookup;
-      optional<string> secret;
-      bool setupComplete;
-      string deviceId;
-      WorkspaceScannerCredentialStatus expected;
-      bool expectUnavailable;
-    };
-    const vector<Row> table = {
-        {CredentialReadStatus::Found, validLower, false, "", WorkspaceScannerCredentialStatus::Loaded, false},
-        {CredentialReadStatus::Found, validLower, true, "r1", WorkspaceScannerCredentialStatus::Loaded, false},
-        {CredentialReadStatus::Found, "short", false, "", WorkspaceScannerCredentialStatus::RequiresPairing, false},
-        {CredentialReadStatus::Found, nullopt, false, "", WorkspaceScannerCredentialStatus::RequiresPairing, false},
-        {CredentialReadStatus::NotFound, nullopt, false, "", WorkspaceScannerCredentialStatus::FreshCredential, false},
-        {CredentialReadStatus::NotFound, nullopt, false, "  ", WorkspaceScannerCredentialStatus::FreshCredential, false},
-        {CredentialReadStatus::NotFound, nullopt, true, "", WorkspaceScannerCredentialStatus::RequiresPairing, false},
-        {CredentialReadStatus::NotFound, nullopt, false, "r1", WorkspaceScannerCredentialStatus::RequiresPairing, false},
-        // An unreadable store never yields a fresh credential, which would replace the real token.
-        // It is reported as unavailable, with or without a pairing.
-        {CredentialReadStatus::Unavailable, nullopt, false, "", WorkspaceScannerCredentialStatus::RequiresPairing, true},
-        {CredentialReadStatus::Unavailable, nullopt, true, "r1", WorkspaceScannerCredentialStatus::RequiresPairing, true},
-        {CredentialReadStatus::Unavailable, validLower, false, "", WorkspaceScannerCredentialStatus::RequiresPairing, true},
-    };
-    for (const auto& row : table) {
-      InventatoryScanConfig rowConfig;
-      rowConfig.setupComplete = row.setupComplete;
-      rowConfig.deviceId = row.deviceId;
-      const auto outcome = resolveScannerCredential(CredentialLookup{row.lookup, row.secret}, rowConfig);
-      assert(outcome.status == row.expected);
-      assert(outcome.credentialStoreUnavailable == row.expectUnavailable);
-      assert(outcome.token.has_value() == (row.expected == WorkspaceScannerCredentialStatus::Loaded));
-    }
-  }
-
-  const auto testBase = testTempRoot() / "inventatory-credential-resolution-test";
-  const auto workspace = testBase / ("workspace-" + to_string(static_cast<unsigned long long>(
-                                                        chrono::steady_clock::now().time_since_epoch().count())));
-  error_code cleanupError;
-  filesystem::remove_all(testBase, cleanupError);
-  assert(filesystem::create_directories(workspace));
-
-  // Also runs when an assert fails, so the keyring never keeps this workspace's token.
-  const TestCleanup cleanupGuard([workspace, testBase] {
-    CredentialStore::eraseForWorkspace(workspace, kInventatoryScanTokenCredential);
-    error_code ec;
-    filesystem::remove_all(testBase, ec);
-  });
-  CredentialStore::eraseForWorkspace(workspace, kInventatoryScanTokenCredential);
-
-  InventatoryScanConfig config;
-  auto res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::FreshCredential && !res.token.has_value());
-
-  config = {};
-  config.setupComplete = true;
-  res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::RequiresPairing && !res.token.has_value());
-
-  config = {};
-  config.deviceId = "r1-secure";
-  res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::RequiresPairing && !res.token.has_value());
-
-  config = {};
-  config.deviceId = "   ";
-  res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::FreshCredential && !res.token.has_value());
-
-  assert(CredentialStore::writeForWorkspace(workspace, kInventatoryScanTokenCredential, validLower));
-  config = {};
-  config.setupComplete = false;
-  res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::Loaded && res.token.has_value() && *res.token == validLower);
-
-  config = {};
-  config.setupComplete = true;
-  res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::Loaded && res.token.has_value() && *res.token == validLower);
-  assert(CredentialStore::eraseForWorkspace(workspace, kInventatoryScanTokenCredential));
-
-  assert(CredentialStore::writeForWorkspace(workspace, kInventatoryScanTokenCredential, "not-a-valid-token"));
-  config = {};
-  res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::RequiresPairing && !res.token.has_value());
-  assert(CredentialStore::eraseForWorkspace(workspace, kInventatoryScanTokenCredential));
-
-  filesystem::remove_all(testBase, cleanupError);
-  assert(!cleanupError);
-}
-
 // Scanner events commit while the UI may hold unsaved edits, an open form or a staged import.
 namespace {
-
-InventoryItem mergeTestItem(const string& id, const string& name, int quantity) {
-  InventoryItem item;
-  item.id = id;
-  item.partName = name;
-  item.manufacturer = "Acme";
-  item.category = "Resistors";
-  item.quantity = quantity;
-  item.lastUpdated = 1710000000;
-  item.createdAt = 1700000000;
-  return item;
-}
 
 // Gives every field a value derived from `tag`, so a field that mergeEditedItem drops shows up.
 void fillMergeTestItem(InventoryItem& item, const string& tag, int number) {
@@ -4446,119 +3780,47 @@ bool anyNoticeContains(const vector<string>& notices, const string& needle) {
 
 }  // namespace
 
-void testScannerCommitIgnoresUnsavedMemoryEdits() {
-  // A failed save keeps the edit in memory. A scanner event must not use that unsaved store as
-  // its diff baseline, or history validation fails on every later save and load.
-  const auto path = testTempRoot() / "inventatory-scanner-unsaved-edit-test.db";
+// The SQLite wrappers close their handle in the destructor, so a copy would close it twice.
+static_assert(!std::is_copy_constructible_v<SqliteConnection> && !std::is_copy_assignable_v<SqliteConnection>);
+static_assert(!std::is_copy_constructible_v<SqliteStatement> && !std::is_copy_assignable_v<SqliteStatement>);
+static_assert(std::is_default_constructible_v<SqliteConnection> && std::is_default_constructible_v<SqliteStatement>);
+
+void testDefaultInventoryCommitMessage() {
+  const string dot = " \xC2\xB7 ";  // the middle dot the history list shows
+  const pair<const char*, const char*> sources[] = {
+      {"import", "Imported inventory"},         {"stocktake", "Completed stocktake"},
+      {"bom_build", "Built project inventory"}, {"scanner", "Recorded scanner event"},
+      {"digikey", "Applied DigiKey enrichment"}, {"tme", "Applied TME enrichment"},
+      {"mouser", "Applied Mouser enrichment"},   {"undo", "Undid inventory commit"},
+      {"revert", "Corrected inventory history"}, {"checkpoint", "Inventory checkpoint"},
+      {"manual", "Updated inventory"},           {"", "Updated inventory"},
+      {"something-new", "Updated inventory"}};
+  for (const auto& [source, operation] : sources) {
+    assert(defaultInventoryCommitMessage(source, "", 2, 3) == string(operation) + dot + "2 parts, 3 racks");
+  }
+  assert(defaultInventoryCommitMessage("scanner", "r1-7", 1, 0) == "Recorded scanner event [r1-7]" + dot + "1 part, 0 racks");
+  assert(defaultInventoryCommitMessage("import", "bom.csv", 0, 1) == "Imported inventory [bom.csv]" + dot + "0 parts, 1 rack");
+  assert(defaultInventoryCommitMessage("checkpoint", "", 0, 0) == "Inventory checkpoint" + dot + "0 parts, 0 racks");
+
+  // A save without a message gets this text, with counts against the caller's baseline. The stored
+  // counts come from the stored parent (InventoryVersion.cpp) and win if the two differ.
+  const auto path = testTempRoot() / "inventatory-default-commit-message.db";
   error_code cleanupError;
   filesystem::remove(path, cleanupError);
-
-  InventoryStore persisted;
-  persisted.items().push_back(mergeTestItem("unsaved-a", "Edited part", 5));
-  persisted.items().push_back(mergeTestItem("unsaved-b", "Scanned part", 5));
-  ensureInventoryIdentifiers(persisted.items());
-  assert(persisted.save(path));
-  assert(ensureInventoryCommitHistory(path, persisted));
-
-  InventoryStore live = persisted;
-  assert(!inventoryHasChanges(persisted, live));
-  live.items()[0].partName = "Edited but not saved";
-  live.items()[0].quantity = 9;
-  assert(inventoryHasChanges(persisted, live));
-
-  DeviceSyncRequest request;
-  request.protocolVersion = 1;
-  request.requestId = "unsaved-sync";
-  request.deviceId = "device-a";
-  request.events = {{"unsaved-event", "inventory.adjust", persisted.items()[1].machineCode, 1, ""}};
-  DeviceSyncResponse response;
-  string error;
-  assert(acceptDeviceSyncEvents(path, request, response, error));
-
-  auto candidate = live;
-  DeviceQuantityRequest quantityRequest{"device-a", "unsaved-event", persisted.items()[1].machineCode, 1};
-  const auto applied = applyDeviceQuantity(candidate, quantityRequest);
-  assert(applied.ok);
-  DeviceSyncResult result;
-  result.resultId = "unsaved-event-result";
-  result.eventId = "unsaved-event";
-  result.deviceId = "device-a";
-  result.status = "completed";
-  result.existing = true;
-  result.itemName = applied.item;
-  result.requestedDelta = 1;
-  result.appliedDelta = applied.appliedDelta;
-  result.quantity = applied.quantity;
-  result.message = "Quantity updated";
-  assert(completeDeviceSyncEvent(candidate, path, result, &live));
-
-  vector<InventoryCommit> commits;
-  assert(loadInventoryCommits(path, commits));  // validates every commit's counts against its snapshots
-  assert(commits.size() == 2);
-  InventoryCommitDetail detail;
-  assert(loadInventoryCommit(path, commits.front().id, detail));
-  assert(detail.hasParent);
-  assert(inventoryCommitDiff(detail.snapshot, candidate).empty());
-  // The stored count is the items that differ from the parent: the scanned part and the edited one.
-  unordered_set<string> changedItems;
-  for (const auto& change : detail.changes) {
-    if (change.entityType == "item") changedItems.insert(change.entityId);
-  }
-  assert(changedItems.size() == 2);
-  assert(detail.commit.changedItemCount == changedItems.size());
-  {
-    SqliteConnection connection;
-    assert(openDatabaseReadOnly(path, connection));
-    string validationError;
-    assert(validateInventoryDatabase(connection, &validationError));
-  }
-
-  // The inventory remains saveable afterwards and keeps validating.
-  auto next = candidate;
-  next.items()[1].quantity += 2;
+  InventoryStore first;
+  first.items().push_back(mergeTestItem("message-a", "Part A", 1));
+  ensureInventoryIdentifiers(first.items());
+  assert(first.save(path));
+  assert(ensureInventoryCommitHistory(path, first));
+  auto second = first;
+  second.items()[0].quantity = 2;
   InventoryCommitDraft draft;
-  draft.source = "manual";
-  assert(next.saveWithCommit(path, candidate, draft));
-  assert(loadInventoryCommits(path, commits));
-  assert(commits.size() == 3);
-
-  // A save with no change must not leave an empty, non-checkpoint commit behind.
-  InventoryCommit noOp;
-  assert(next.saveWithCommit(path, persisted, draft, {}, nullptr, &noOp));
-  assert(noOp.id.empty());
-  assert(loadInventoryCommits(path, commits));
-  assert(commits.size() == 3);
-
-  filesystem::remove(path, cleanupError);
-}
-
-void testPendingDeviceEventsKeepArrivalOrder() {
-  const auto path = testTempRoot() / "inventatory-pending-event-order-test.db";
-  error_code cleanupError;
-  filesystem::remove(path, cleanupError);
-  InventoryStore store;
-  store.items().push_back(mergeTestItem("order-a", "Ordered part", 5));
-  ensureInventoryIdentifiers(store.items());
-  assert(store.save(path));
-  assert(ensureInventoryCommitHistory(path, store));
-
-  // Events sharing a second keep arrival order, even when their ids sort differently.
-  DeviceSyncRequest request;
-  request.protocolVersion = 1;
-  request.requestId = "order-sync";
-  request.deviceId = "device-order";
-  const auto code = store.items().front().machineCode;
-  request.events = {{"ev-9", "inventory.adjust", code, 5, ""},
-                    {"ev-10", "inventory.adjust", code, -8, ""},
-                    {"ev-1", "inventory.adjust", code, 1, ""}};
-  DeviceSyncResponse response;
-  string error;
-  assert(acceptDeviceSyncEvents(path, request, response, error));
-  const auto pending = loadPendingDeviceSyncEvents(path, 10);
-  assert(pending.size() == 3);
-  assert(pending[0].eventId == "ev-9");
-  assert(pending[1].eventId == "ev-10");
-  assert(pending[2].eventId == "ev-1");
+  draft.source = "stocktake";
+  draft.reference = "count-1";
+  InventoryCommit committed;
+  assert(second.saveWithCommit(path, first, draft, {}, nullptr, &committed));
+  assert(committed.message == "Completed stocktake [count-1]" + dot + "1 part, 0 racks");
+  assert(committed.changedItemCount == 1 && committed.changedRackCount == 0);
   filesystem::remove(path, cleanupError);
 }
 
@@ -9862,79 +9124,6 @@ void testDigiKeyCsvOverflowingQuantity() {
   assert(!result.ok);
 }
 
-void testDeviceQuantityDeltaClamping() {
-  DeviceQuantityRequest request;
-  InventoryStore store;
-  InventoryItem item;
-  item.id = "scan-r1-item";
-  item.inventatoryId = "Inventatory:R-00123";
-  item.machineCode = "0002";
-  item.partName = "10k resistor";
-  item.quantity = 5;
-  store.items().push_back(item);
-  request = {"r1-a", "req-3", "0002", -12};
-  const auto clamped = applyDeviceQuantity(store, request);
-  assert(clamped.ok);
-  assert(clamped.requestedDelta == -12);
-  assert(clamped.appliedDelta == -5);
-  assert(clamped.quantity == 0);
-  request = {"r1-a", "req-4", "Inventatory:R-0002", 2};
-  assert(applyDeviceQuantity(store, request).httpStatus == 400);
-  request = {"r1-a", "req-5", "R123", 2};
-  assert(applyDeviceQuantity(store, request).httpStatus == 400);
-  request = {"r1-a", "req-6", "308-1571-1-ND", 2};
-  assert(applyDeviceQuantity(store, request).httpStatus == 400);
-}
-
-void testScanConfigSaveAndLoad() {
-  const auto configPath = testTempRoot() / "inventatory-scanner-config-test.conf";
-  const InventatoryScanConfig expected{"r1-test", string(64, 'a'), "192.168.1.2", 8080, true};
-  assert(saveInventatoryScanConfig(configPath, expected));
-  InventatoryScanConfig loaded;
-  assert(loadInventatoryScanConfig(configPath, loaded));
-  assert(loaded.deviceId == expected.deviceId);
-  assert(loaded.token.empty());
-  assert(loaded.fallbackHost == expected.fallbackHost);
-  assert(loaded.fallbackPort == expected.fallbackPort);
-  assert(loaded.setupComplete);
-  assert(loaded.paired());
-
-  const auto pendingPath = testTempRoot() / "inventatory-scanner-config-pending-test.conf";
-  const InventatoryScanConfig pending{"", string(64, 'b'), "", 0, true};
-  assert(saveInventatoryScanConfig(pendingPath, pending));
-  InventatoryScanConfig pendingLoaded;
-  assert(loadInventatoryScanConfig(pendingPath, pendingLoaded));
-  assert(pendingLoaded.setupComplete);
-  assert(pendingLoaded.paired());
-  filesystem::remove(pendingPath);
-
-  const auto legacyPath = testTempRoot() / "inventatory-scanner-config-legacy-test.conf";
-  {
-    ofstream legacy(legacyPath, ios::trunc);
-    legacy << "device_id=r1-legacy\n"
-           << "fallback_host=192.168.1.3\n"
-           << "fallback_port=8081\n";
-  }
-  InventatoryScanConfig legacyLoaded;
-  assert(loadInventatoryScanConfig(legacyPath, legacyLoaded));
-  assert(legacyLoaded.setupComplete);
-  filesystem::remove(legacyPath);
-
-  {
-    ofstream truncated(configPath, ios::trunc);
-    truncated << "device_id=r1-test\n";
-  }
-  assert(!loadInventatoryScanConfig(configPath, loaded));
-  filesystem::remove(configPath);
-  assert(generateInventatoryScanToken().size() == 64);
-  assert(deviceRequestMac("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "POST",
-                          "/api/v1/device/sync", "r1-test", 42, R"({"protocolVersion":1})") ==
-         "ae44ba492ad3904c9cc811175493d3be47f86b46c8f91389471716142986a018");
-  assert(deviceResponseMac("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", 42, 200,
-                           R"({"ok":true})") ==
-         "8ecd193c2722b403a2424662a00f80010bbeef54076bbefb9c9f68c95976113f");
-}
-
 void testPrinterConfigAtomicReplacement() {
   // Config is replaced only after the temp file is flushed. A failed replacement must leave the
   // old file intact, and malformed or oversized files are refused.
@@ -10044,814 +9233,6 @@ void testPrinterConfigAtomicReplacement() {
 
   filesystem::remove_all(directory, cleanupError);
   assert(!cleanupError);
-}
-
-void testHttpWorkspaceIsolationAndPortSelection() {
-  const auto stateDirectory = testTempRoot() / "inventatory-http-test";
-  error_code cleanupError;
-  filesystem::remove_all(stateDirectory, cleanupError);
-  const auto replayState = stateDirectory / "replay.state";
-  const string token = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-  const string deviceId = "r1-secure";
-  const string body =
-      R"({"protocolVersion":1,"requestId":"secure-sync","deviceId":"r1-secure","firmwareVersion":"0.1.0","mode":"ready","rssi":-40,"queueDepth":0,"events":[],"resultAcks":[]})";
-  atomic<int> syncCalls{0};
-  auto onSync = [&syncCalls](const DeviceSyncRequest& request, DeviceSyncResponse& response, string&) {
-    ++syncCalls;
-    response.requestId = request.requestId;
-    return true;
-  };
-
-  // Replay files are per workspace: a new token rejects the old one and restarts counters at one.
-  const auto workspaceA = stateDirectory / "workspace-a";
-  const auto workspaceB = stateDirectory / "workspace-b";
-  const auto replayA = inventatoryScanReplayStatePath(workspaceA);
-  const auto replayB = inventatoryScanReplayStatePath(workspaceB);
-  const string workspaceBToken = "222202030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-  atomic<int> isolatedSyncCalls{0};
-  auto isolatedOnSync = [&isolatedSyncCalls](const DeviceSyncRequest& request, DeviceSyncResponse& response,
-                                             string&) {
-    ++isolatedSyncCalls;
-    response.requestId = request.requestId;
-    return true;
-  };
-  LocalHttpServer workspaceServerA;
-  workspaceServerA.setDeviceCredentials(deviceId, token, replayA);
-  assert(workspaceServerA.start(freeScannerTestPort(), isolatedOnSync));
-  const auto workspaceAResponse = sendLocalHttpRequest(
-      workspaceServerA.port(), signedSyncRequest(token, deviceId, 7, body));
-  assert(workspaceAResponse.rfind("HTTP/1.1 200 OK", 0) == 0);
-  workspaceServerA.stop();
-  assert(filesystem::exists(replayA));
-
-  LocalHttpServer workspaceServerB;
-  workspaceServerB.setDeviceCredentials(deviceId, workspaceBToken, replayB);
-  assert(workspaceServerB.start(freeScannerTestPort(), isolatedOnSync));
-  const auto oldWorkspaceRequest = sendLocalHttpRequest(
-      workspaceServerB.port(), signedSyncRequest(token, deviceId, 8, body));
-  assert(oldWorkspaceRequest.rfind("HTTP/1.1 401 Unauthorized", 0) == 0);
-  const auto workspaceBResponse = sendLocalHttpRequest(
-      workspaceServerB.port(), signedSyncRequest(workspaceBToken, deviceId, 1, body));
-  assert(workspaceBResponse.rfind("HTTP/1.1 200 OK", 0) == 0);
-  workspaceServerB.stop();
-  assert(filesystem::exists(replayB));
-  assert(isolatedSyncCalls == 2);
-
-  {
-    // A port that already has a listener is never shared: the second server moves to the next one.
-    LocalHttpServer firstListener;
-    firstListener.setDeviceCredentials(deviceId, token, stateDirectory / "listener-first.state");
-    LocalHttpServer secondListener;
-    secondListener.setDeviceCredentials(deviceId, token, stateDirectory / "listener-second.state");
-    assert(firstListener.start(freeScannerTestPort(), isolatedOnSync));
-    assert(secondListener.start(freeScannerTestPort(), isolatedOnSync));
-    assert(secondListener.port() != firstListener.port());
-    secondListener.stop();
-    firstListener.stop();
-  }
-
-  LocalHttpServer server;
-  server.setDeviceCredentials(deviceId, token, replayState);
-  assert(server.start(freeScannerTestPort(), onSync));
-  const auto boundAddresses = server.addresses();
-  const auto privateAddresses = privateLocalAddresses();
-  assert(boundAddresses.size() == 1);
-  assert(boundAddresses.front() == (privateAddresses.empty() ? "127.0.0.1" : privateAddresses.front()));
-  assert(boundAddresses.front() != "0.0.0.0");
-  const auto firstRequest = signedSyncRequest(token, deviceId, 42, body);
-  const auto accepted = sendLocalHttpRequest(server.port(), firstRequest);
-  assert(accepted.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(accepted.find("X-Inventatory-Mac:") != string::npos);
-  assert(accepted.find(token) == string::npos);
-  assert(syncCalls == 1);
-
-  auto modifiedRequest = firstRequest;
-  const auto firmwareVersion = modifiedRequest.find("0.1.0");
-  assert(firmwareVersion != string::npos);
-  modifiedRequest.replace(firmwareVersion, 5, "9.9.9");
-  const auto modified = sendLocalHttpRequest(server.port(), modifiedRequest);
-  assert(modified.rfind("HTTP/1.1 401 Unauthorized", 0) == 0);
-  assert(syncCalls == 1);
-
-  auto duplicateLength = firstRequest;
-  const auto lengthEnd = duplicateLength.find("\r\n", duplicateLength.find("Content-Length:"));
-  assert(lengthEnd != string::npos);
-  duplicateLength.insert(lengthEnd + 2, "Content-Length: " + to_string(body.size()) + "\r\n");
-  const auto duplicateLengthResponse = sendLocalHttpRequest(server.port(), duplicateLength);
-  assert(duplicateLengthResponse.rfind("HTTP/1.1 400 Bad Request", 0) == 0);
-  assert(syncCalls == 1);
-
-  const auto replayed = sendLocalHttpRequest(server.port(), firstRequest);
-  assert(replayed.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  assert(syncCalls == 1);
-
-  vector<NativeSocket> slowClients;
-  for (int index = 0; index < 4; ++index) slowClients.push_back(connectSlowLocalClient(server.port()));
-  this_thread::sleep_for(chrono::milliseconds(100));
-  const auto before = chrono::steady_clock::now();
-  const auto nextResponse = sendLocalHttpRequest(server.port(), signedSyncRequest(token, deviceId, 43, body));
-  const auto elapsed = chrono::steady_clock::now() - before;
-  for (const auto client : slowClients) closeSocket(client);
-  assert(nextResponse.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(elapsed < chrono::seconds(1));
-  assert(syncCalls == 2);
-
-  // Past the per-address cap a new connection is refused, and served again once idle ones close.
-  vector<NativeSocket> floodClients;
-  for (int index = 0; index < 8; ++index) floodClients.push_back(connectSlowLocalClient(server.port()));
-  this_thread::sleep_for(chrono::milliseconds(100));
-  const auto refusedResponse = sendLocalHttpRequest(server.port(), signedSyncRequest(token, deviceId, 44, body));
-  assert(refusedResponse.rfind("HTTP/1.1 200 OK", 0) != 0);
-  assert(syncCalls == 2);
-  for (const auto client : floodClients) closeSocket(client);
-  this_thread::sleep_for(chrono::milliseconds(300));
-  const auto recoveredResponse = sendLocalHttpRequest(server.port(), signedSyncRequest(token, deviceId, 44, body));
-  assert(recoveredResponse.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(syncCalls == 3);
-
-  const string rotatedToken = "111102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-  server.setDeviceCredentials(deviceId, rotatedToken, replayState);
-  const auto oldTokenAfterRotation = sendLocalHttpRequest(server.port(), signedSyncRequest(token, deviceId, 44, body));
-  assert(oldTokenAfterRotation.rfind("HTTP/1.1 401 Unauthorized", 0) == 0);
-  const auto newTokenAfterRotation = sendLocalHttpRequest(server.port(), signedSyncRequest(rotatedToken, deviceId, 44, body));
-  assert(newTokenAfterRotation.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(syncCalls == 4);
-  server.stop();
-
-  LocalHttpServer restarted;
-  restarted.setDeviceCredentials(deviceId, rotatedToken, replayState);
-  assert(restarted.start(freeScannerTestPort(), onSync));
-  const auto persistedReplay = sendLocalHttpRequest(restarted.port(), signedSyncRequest(rotatedToken, deviceId, 44, body));
-  assert(persistedReplay.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  assert(syncCalls == 4);
-  restarted.stop();
-
-#ifndef _WIN32
-  {
-    // Sockets must be close-on-exec, so a helper spawned while the service runs (xdg-open, a
-    // browser) cannot keep the scanner port bound.
-    const auto cloexecSocketsOnPort = [](uint16_t port, size_t& found) {
-      bool allCloexec = true;
-      found = 0;
-      for (const auto& entry : filesystem::directory_iterator("/proc/self/fd")) {
-        const int descriptor = atoi(entry.path().filename().string().c_str());
-        sockaddr_in local{};
-        socklen_t localSize = sizeof(local);
-        if (getsockname(descriptor, reinterpret_cast<sockaddr*>(&local), &localSize) != 0 ||
-            local.sin_family != AF_INET || ntohs(local.sin_port) != port) continue;
-        ++found;
-        const int flags = fcntl(descriptor, F_GETFD);
-        if (flags < 0 || (flags & FD_CLOEXEC) == 0) allCloexec = false;
-      }
-      return allCloexec;
-    };
-
-    // The child and the rebinding server must reuse this port.
-    const uint16_t reusedPort = freeScannerTestPort();
-    LocalHttpServer inheritServer;
-    inheritServer.setDeviceCredentials(deviceId, rotatedToken, replayState);
-    assert(inheritServer.start(reusedPort, onSync));
-    const uint16_t inheritPort = inheritServer.port();
-    assert(inheritPort == reusedPort);
-    const NativeSocket inheritClient = connectSlowLocalClient(inheritPort);
-    // Wait for the accepted connection; the listener and that socket must both be close-on-exec.
-    size_t socketsOnPort = 0;
-    bool allCloexec = false;
-    for (int tick = 0; tick < 500 && socketsOnPort < 2; ++tick) {
-      allCloexec = cloexecSocketsOnPort(inheritPort, socketsOnPort);
-      if (socketsOnPort < 2) this_thread::sleep_for(chrono::milliseconds(10));
-    }
-    assert(socketsOnPort == 2);
-    assert(allCloexec);
-
-    inheritServer.stop();
-    closeSocket(inheritClient);
-
-    // A previous instance spawns a helper, as opening a link does, then exits without stop().
-    // The helper must not keep the port in LISTEN.
-    int execReady[2]{-1, -1};
-    int helperReport[2]{-1, -1};
-    assert(pipe2(execReady, O_CLOEXEC) == 0);
-    assert(pipe2(helperReport, O_CLOEXEC) == 0);
-    const pid_t previousInstance = fork();
-    assert(previousInstance >= 0);
-    if (previousInstance == 0) {
-      LocalHttpServer previous;
-      previous.setDeviceCredentials(deviceId, rotatedToken, replayState);
-      if (!previous.start(reusedPort, onSync)) _exit(2);
-      const pid_t helper = fork();
-      if (helper < 0) _exit(3);
-      if (helper == 0) {
-        execl("/bin/sleep", "sleep", "30", static_cast<char*>(nullptr));
-        _exit(127);
-      }
-      close(execReady[1]);
-      char readyByte = 0;
-      // EOF arrives only once the helper has exec'd (or died): its inherited copies are final.
-      while (read(execReady[0], &readyByte, 1) < 0 && errno == EINTR) {}
-      if (write(helperReport[1], &helper, sizeof(helper)) != static_cast<ssize_t>(sizeof(helper))) _exit(4);
-      _exit(0);
-    }
-    close(execReady[0]);
-    close(execReady[1]);
-    close(helperReport[1]);
-    pid_t helperPid = -1;
-    const ssize_t reported = read(helperReport[0], &helperPid, sizeof(helperPid));
-    close(helperReport[0]);
-    int previousStatus = 0;
-    assert(waitpid(previousInstance, &previousStatus, 0) == previousInstance);
-    assert(reported == static_cast<ssize_t>(sizeof(helperPid)));
-    assert(WIFEXITED(previousStatus) && WEXITSTATUS(previousStatus) == 0);
-
-    LocalHttpServer rebound;
-    rebound.setDeviceCredentials(deviceId, rotatedToken, replayState);
-    const bool reboundStarted = rebound.start(reusedPort, onSync);
-    const uint16_t reboundPort = reboundStarted ? rebound.port() : 0;
-    rebound.stop();
-    kill(helperPid, SIGKILL);
-    waitpid(helperPid, nullptr, 0);
-    assert(reboundStarted);
-    assert(reboundPort == reusedPort);
-  }
-#endif
-
-  const auto concurrentReplayState = stateDirectory / "concurrent-replay.state";
-  atomic<int> concurrentSyncCalls{0};
-  atomic<bool> duplicateRequestStarted{false};
-  string duplicateResponse;
-  uint16_t concurrentPort = 0;
-  auto concurrentOnSync = [&](const DeviceSyncRequest& request, DeviceSyncResponse& response, string&) {
-    ++concurrentSyncCalls;
-    if (!duplicateRequestStarted.exchange(true)) {
-      duplicateResponse = sendLocalHttpRequest(
-          concurrentPort, signedSyncRequest(token, deviceId, 100, body), 1000);
-    }
-    response.requestId = request.requestId;
-    return true;
-  };
-  LocalHttpServer concurrentServer;
-  concurrentServer.setDeviceCredentials(deviceId, token, concurrentReplayState);
-  assert(concurrentServer.start(freeScannerTestPort(), concurrentOnSync));
-  concurrentPort = concurrentServer.port();
-  const auto concurrentAccepted =
-      sendLocalHttpRequest(concurrentServer.port(), signedSyncRequest(token, deviceId, 100, body));
-  assert(concurrentAccepted.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(duplicateResponse.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  assert(concurrentSyncCalls == 1);
-  concurrentServer.stop();
-
-  const auto rotationReplayState = stateDirectory / "rotation-replay.state";
-  atomic<bool> rotationCallbackEntered{false};
-  atomic<bool> releaseRotationCallback{false};
-  atomic<bool> rotationFinished{false};
-  string rotationResponse;
-  auto rotationOnSync = [&](const DeviceSyncRequest& request, DeviceSyncResponse& response, string&) {
-    rotationCallbackEntered.store(true);
-    while (!releaseRotationCallback.load()) this_thread::sleep_for(chrono::milliseconds(1));
-    response.requestId = request.requestId;
-    return true;
-  };
-  LocalHttpServer rotationServer;
-  rotationServer.setDeviceCredentials(deviceId, token, rotationReplayState);
-  assert(rotationServer.start(freeScannerTestPort(), rotationOnSync));
-  const auto rotationRequest = signedSyncRequest(token, deviceId, 200, body);
-  thread rotationRequestThread([&] { rotationResponse = sendLocalHttpRequest(rotationServer.port(), rotationRequest); });
-  for (int attempt = 0; attempt < 100 && !rotationCallbackEntered.load(); ++attempt) {
-    this_thread::sleep_for(chrono::milliseconds(5));
-  }
-  assert(rotationCallbackEntered.load());
-  thread credentialRotationThread([&] {
-    rotationServer.setDeviceCredentials(deviceId, rotatedToken, rotationReplayState);
-    rotationFinished.store(true);
-  });
-  for (int attempt = 0; attempt < 100 && !rotationFinished.load(); ++attempt) {
-    this_thread::sleep_for(chrono::milliseconds(5));
-  }
-  // Rotation must not wait for a callback; the epoch invalidates the in-flight request.
-  assert(rotationFinished.load());
-  releaseRotationCallback.store(true);
-  rotationRequestThread.join();
-  credentialRotationThread.join();
-  assert(rotationResponse.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  rotationServer.stop();
-
-  const auto retryReplayState = stateDirectory / "retry-replay.state";
-  atomic<int> retrySyncCalls{0};
-  auto retryOnSync = [&retrySyncCalls](const DeviceSyncRequest& request, DeviceSyncResponse& response,
-                                       string& error) {
-    if (++retrySyncCalls == 1) {
-      error.assign(9000, 'E');
-      return false;
-    }
-    response.requestId = request.requestId;
-    return true;
-  };
-  LocalHttpServer retryServer;
-  retryServer.setDeviceCredentials(deviceId, token, retryReplayState);
-  assert(retryServer.start(freeScannerTestPort(), retryOnSync));
-  const auto failedSync =
-      sendLocalHttpRequest(retryServer.port(), signedSyncRequest(token, deviceId, 101, body));
-  assert(failedSync.rfind("HTTP/1.1 503 Service Unavailable", 0) == 0);
-  assert(failedSync.size() < 5000);
-  assert(failedSync.find(string(257, 'E')) == string::npos);
-  const auto retriedSync =
-      sendLocalHttpRequest(retryServer.port(), signedSyncRequest(token, deviceId, 101, body));
-  assert(retriedSync.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(retrySyncCalls == 2);
-  retryServer.stop();
-
-  const auto overflowReplayState = stateDirectory / "overflow-replay.state";
-  atomic<int> overflowSyncCalls{0};
-  auto overflowOnSync = [&overflowSyncCalls](const DeviceSyncRequest&, DeviceSyncResponse& response, string&) {
-    ++overflowSyncCalls;
-    response.requestId = string(kInventatoryScanResponseBodyLimit + 1U, 'X');
-    return true;
-  };
-  LocalHttpServer overflowServer;
-  overflowServer.setDeviceCredentials(deviceId, token, overflowReplayState);
-  assert(overflowServer.start(freeScannerTestPort(), overflowOnSync));
-  const auto oversizedResponse =
-      sendLocalHttpRequest(overflowServer.port(), signedSyncRequest(token, deviceId, 300, body));
-  assert(oversizedResponse.rfind("HTTP/1.1 500 Internal Server Error", 0) == 0);
-  assert(oversizedResponse.find("Device sync response exceeds the scanner limit") != string::npos);
-  const auto oversizedResponseReplay =
-      sendLocalHttpRequest(overflowServer.port(), signedSyncRequest(token, deviceId, 300, body));
-  assert(oversizedResponseReplay.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  assert(overflowSyncCalls == 1);
-  overflowServer.stop();
-
-  // A failed replay-marker write fails closed after the callback; the counter must not run again.
-  const auto replayFailureParent = stateDirectory / "replay-failure-parent";
-  {
-    ofstream parentFile(replayFailureParent, ios::binary | ios::trunc);
-    parentFile << "not a directory";
-  }
-  atomic<int> replayFailureSyncCalls{0};
-  auto replayFailureOnSync = [&replayFailureSyncCalls](const DeviceSyncRequest& request,
-                                                       DeviceSyncResponse& response, string&) {
-    ++replayFailureSyncCalls;
-    response.requestId = request.requestId;
-    return true;
-  };
-  LocalHttpServer replayFailureServer;
-  replayFailureServer.setDeviceCredentials(deviceId, token, replayFailureParent / "replay.state");
-  assert(replayFailureServer.start(freeScannerTestPort(), replayFailureOnSync));
-  const auto markerFailure = sendLocalHttpRequest(
-      replayFailureServer.port(), signedSyncRequest(token, deviceId, 201, body));
-  assert(markerFailure.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  assert(replayFailureSyncCalls == 1);
-  const auto markerFailureReplay = sendLocalHttpRequest(
-      replayFailureServer.port(), signedSyncRequest(token, deviceId, 201, body));
-  assert(markerFailureReplay.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  assert(replayFailureSyncCalls == 1);
-  replayFailureServer.stop();
-
-  const auto corruptReplayState = stateDirectory / "corrupt-replay.state";
-  {
-    ofstream corrupt(corruptReplayState, ios::trunc);
-    corrupt << "fingerprint=" << deviceTransportStateFingerprint(rotatedToken) << '\n'
-            << "counter=not-a-counter\n";
-  }
-  LocalHttpServer corruptStateServer;
-  corruptStateServer.setDeviceCredentials(deviceId, rotatedToken, corruptReplayState);
-  assert(corruptStateServer.start(freeScannerTestPort(), onSync));
-  const auto rejectedWithCorruptState =
-      sendLocalHttpRequest(corruptStateServer.port(), signedSyncRequest(rotatedToken, deviceId, 1, body));
-  assert(rejectedWithCorruptState.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  assert(syncCalls == 4);
-  corruptStateServer.stop();
-
-  const auto malformedFingerprintState = stateDirectory / "malformed-fingerprint.state";
-  {
-    ofstream malformed(malformedFingerprintState, ios::trunc);
-    malformed << "fingerprint=short\n"
-              << "counter=1\n";
-  }
-  LocalHttpServer malformedFingerprintServer;
-  malformedFingerprintServer.setDeviceCredentials(deviceId, rotatedToken, malformedFingerprintState);
-  assert(malformedFingerprintServer.start(freeScannerTestPort(), onSync));
-  const auto rejectedWithMalformedFingerprint = sendLocalHttpRequest(
-      malformedFingerprintServer.port(), signedSyncRequest(rotatedToken, deviceId, 1, body));
-  assert(rejectedWithMalformedFingerprint.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  assert(syncCalls == 4);
-  malformedFingerprintServer.stop();
-
-  // State from an older pairing secret (a rotation that crashed before cleanup) is for another key.
-  // The new key starts a fresh sequence, and the first accepted request rewrites the file.
-  const auto foreignReplayState = stateDirectory / "foreign-replay.state";
-  {
-    ofstream foreign(foreignReplayState, ios::trunc);
-    foreign << "fingerprint=" << deviceTransportStateFingerprint(token) << '\n' << "counter=50\n";
-  }
-  LocalHttpServer foreignStateServer;
-  foreignStateServer.setDeviceCredentials(deviceId, rotatedToken, foreignReplayState);
-  assert(foreignStateServer.start(freeScannerTestPort(), onSync));
-  const auto acceptedWithForeignState =
-      sendLocalHttpRequest(foreignStateServer.port(), signedSyncRequest(rotatedToken, deviceId, 1, body));
-  assert(acceptedWithForeignState.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(syncCalls == 5);
-  {
-    ifstream rewritten(foreignReplayState);
-    stringstream rewrittenText;
-    rewrittenText << rewritten.rdbuf();
-    assert(rewrittenText.str() ==
-           "fingerprint=" + deviceTransportStateFingerprint(rotatedToken) + "\ncounter=1\n");
-  }
-  const auto replayedAfterForeignState =
-      sendLocalHttpRequest(foreignStateServer.port(), signedSyncRequest(rotatedToken, deviceId, 1, body));
-  assert(replayedAfterForeignState.rfind("HTTP/1.1 409 Conflict", 0) == 0);
-  assert(syncCalls == 5);
-  foreignStateServer.stop();
-
-  LocalHttpServer queuedStopServer;
-  queuedStopServer.setDeviceCredentials(deviceId, rotatedToken, stateDirectory / "queued-stop.state");
-  assert(queuedStopServer.start(freeScannerTestPort(), onSync));
-  vector<NativeSocket> queuedSlowClients;
-  for (int index = 0; index < 20; ++index) queuedSlowClients.push_back(connectSlowLocalClient(queuedStopServer.port()));
-  this_thread::sleep_for(chrono::milliseconds(100));
-  const auto stopStarted = chrono::steady_clock::now();
-  queuedStopServer.stop();
-  const auto stopElapsed = chrono::steady_clock::now() - stopStarted;
-  for (const auto client : queuedSlowClients) closeSocket(client);
-  assert(stopElapsed < chrono::seconds(4));
-
-  filesystem::remove_all(stateDirectory, cleanupError);
-}
-
-void testDeviceQuantityAdjustmentsApplyOnce() {
-  InventoryStore store;
-  InventoryItem item;
-  item.id = "scan-r1-item";
-  item.inventatoryId = "Inventatory:R-00123";
-  item.machineCode = "0002";
-  item.partName = "10k resistor";
-  item.quantity = 5;
-  store.items().push_back(item);
-  InventoryItem secondItem = item;
-  secondItem.id = "scan-r1-second-item";
-  secondItem.machineCode = "0003";
-  secondItem.partName = "1k resistor";
-  secondItem.quantity = 7;
-  store.items().push_back(secondItem);
-
-  DeviceQuantityRequest request{"r1-a", "req-9", "0002", -2};
-  unordered_map<string, DeviceQuantityCacheEntry> cache;
-  deque<string> order;
-  const auto first = applyDeviceQuantityCached(store, request, 1, cache, order);
-  const auto second = applyDeviceQuantityCached(store, request, 1, cache, order);
-  assert(first.ok);
-  assert(second.ok);
-  assert(first.appliedDelta == -2);
-  assert(second.appliedDelta == -2);
-  assert(store.items().front().quantity == 3);
-
-  auto changedDelta = request;
-  changedDelta.delta = -1;
-  const auto deltaResult = applyDeviceQuantityCached(store, changedDelta, 1, cache, order);
-  assert(deltaResult.ok);
-  assert(deltaResult.appliedDelta == -1);
-  assert(store.items().front().quantity == 2);
-
-  auto changedDevice = changedDelta;
-  changedDevice.deviceId = "r1-b";
-  const auto deviceResult = applyDeviceQuantityCached(store, changedDevice, 1, cache, order);
-  assert(deviceResult.ok);
-  assert(deviceResult.appliedDelta == -1);
-  assert(store.items().front().quantity == 1);
-
-  auto changedCode = changedDevice;
-  changedCode.code = "0003";
-  const auto codeResult = applyDeviceQuantityCached(store, changedCode, 1, cache, order);
-  assert(codeResult.ok);
-  assert(codeResult.item == "1k resistor");
-  assert(codeResult.appliedDelta == -1);
-  assert(store.items().back().quantity == 6);
-
-  auto changedWorkspace = request;
-  const auto workspaceResult = applyDeviceQuantityCached(store, changedWorkspace, 2, cache, order);
-  assert(workspaceResult.ok);
-  assert(workspaceResult.appliedDelta == -1);
-  assert(store.items().front().quantity == 0);
-  assert(statusResultJson(false, "Unauthorized device").find("Unauthorized device") != string::npos);
-}
-
-void testDeviceSyncRequestParsing() {
-  DeviceSyncRequest request;
-  string error;
-  assert(parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-1","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":1,"capabilities":["lcd.128x64"],"events":[{"eventId":"r1-a-77","type":"inventory.adjust","code":"0002","value":2}],"resultAcks":["r1-a-76-result"]})",
-      request, error));
-  assert(request.protocolVersion == kInventatoryScanTransportProtocolVersion);
-  assert(request.events.size() == 1);
-  assert(request.events.front().value == 2);
-  assert(request.resultAcks.size() == 1);
-  assert(!request.hasLookup);
-  assert(parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-lookup","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"await_quantity","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[],"lookup":{"lookupId":"lookup-9","code":"0002"}})",
-      request, error));
-  assert(request.hasLookup);
-  assert(request.lookup.lookupId == "lookup-9");
-  assert(request.lookup.code == "0002");
-  assert(parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-digikey-lookup","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"await_quantity","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[],"lookup":{"lookupId":"lookup-dk-1","code":"718-2362-1-ND"}})",
-      request, error));
-  assert(request.hasLookup);
-  assert(request.lookup.code == "718-2362-1-ND");
-  // A component Data Matrix carries the manufacturer part number, spaces and all.
-  assert(parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-mpn-lookup","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"await_quantity","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[],"lookup":{"lookupId":"lookup-mpn-1","code":"C1F 500"}})",
-      request, error));
-  assert(request.hasLookup);
-  assert(request.lookup.code == "C1F 500");
-  // A TME manufacturer part number with a '*' is a lookup code too.
-  assert(parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-star-lookup","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"await_quantity","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[],"lookup":{"lookupId":"lookup-star-1","code":"DS1023-1*40S21"}})",
-      request, error));
-  assert(request.hasLookup);
-  assert(request.lookup.code == "DS1023-1*40S21");
-  assert(parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-label","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"label_print","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[],"quickLabelPrint":{"requestId":"r1-a-label-1","presetIndex":2,"revision":3}})",
-      request, error));
-  assert(request.hasQuickLabelPrint);
-  assert(request.quickLabelPrint.presetIndex == 2);
-  assert(request.quickLabelPrint.revision == 3);
-
-  // One decoder serves event fields and acks, so an identifier decodes the same in both places.
-  const auto syncWith = [](const string& eventId, const string& code, const string& ack) {
-    return R"({"protocolVersion":1,"requestId":"sync-json","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":1,"events":[{"eventId":")" +
-           eventId + R"(","type":"inventory.adjust","code":")" + code +
-           R"(","value":1}],"resultAcks":[")" + ack + R"("]})";
-  };
-  assert(parseDeviceSyncRequestJson(syncWith(R"(a\nb\tc\b\f\"\\\/)", R"(µF)", R"(a\nb\tc\b\f\"\\\/)"),
-                                    request, error));
-  assert(request.events.front().eventId == "a\nb\tc\b\f\"\\/");
-  assert(request.resultAcks.front() == request.events.front().eventId);
-  assert(request.events.front().code == "\xC2\xB5" "F");
-  assert(parseDeviceSyncRequestJson(syncWith("e1", R"(€😀)", "e1-result"), request, error));
-  assert(request.events.front().code == "\xE2\x82\xAC\xF0\x9F\x98\x80");
-  assert(parseDeviceSyncRequestJson(syncWith("e1", "\xC2\xB5" "F", "e1-result"), request, error));
-  assert(request.events.front().code == "\xC2\xB5" "F");
-  assert(parseDeviceSyncRequestJson(syncWith(R"(idé)", "0002", R"(idé)"), request, error));
-  assert(request.events.front().eventId == "id\xC3\xA9" && request.resultAcks.front() == "id\xC3\xA9");
-  // A NUL escape, unpaired surrogates and raw control characters are refused, not altered.
-  assert(!parseDeviceSyncRequestJson(syncWith("e1", R"(ab\u0000c)", "e1-result"), request, error));
-  assert(!parseDeviceSyncRequestJson(syncWith("e1", "0002", R"(ack\u0000)"), request, error));
-  assert(!parseDeviceSyncRequestJson(syncWith("e1", R"(\ud83d)", "e1-result"), request, error));
-  assert(!parseDeviceSyncRequestJson(syncWith("e1", R"(\ud83dx)", "e1-result"), request, error));
-  assert(!parseDeviceSyncRequestJson(syncWith("e1", R"(\ude00)", "e1-result"), request, error));
-  assert(!parseDeviceSyncRequestJson(syncWith("e1", "0002", string("a") + '\x01' + "b"), request, error));
-  // An unresolvable lookup code is dropped so the events it travels with are
-  // still delivered; only a structurally broken lookup rejects the envelope.
-  assert(parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-odd-lookup","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"await_quantity","rssi":-48,"queueDepth":0,"events":[{"eventId":"r1-a-7","type":"inventory.receive","code":"C1F 500","value":5}],"resultAcks":[],"lookup":{"lookupId":"lookup-10","code":"AB;C"}})",
-      request, error));
-  assert(!request.hasLookup);
-  assert(request.events.size() == 1);
-  assert(!parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-bad-lookup","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"await_quantity","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[],"lookup":{"lookupId":"","code":"0002"}})",
-      request, error));
-
-  DeviceSyncResponse quickLabelResponse;
-  quickLabelResponse.requestId = "sync-label";
-  quickLabelResponse.hasQuickLabels = true;
-  quickLabelResponse.quickLabelRevision = 3;
-  quickLabelResponse.quickLabelPresets = {"5V", "12V"};
-  quickLabelResponse.hasQuickLabelPrintResult = true;
-  quickLabelResponse.quickLabelPrintResult = {"r1-a-label-1", "completed", "", "Label sent"};
-  const auto quickLabelJson = deviceSyncResponseJson(quickLabelResponse);
-  assert(quickLabelJson.find("\"quickLabels\":{\"revision\":3") != string::npos);
-  assert(quickLabelJson.find("\"quickLabelPrintResult\":{\"requestId\":\"r1-a-label-1\"") != string::npos);
-  quickLabelResponse.lookupResult = {"lookup-control", "found", string("part") + '\x01'};
-  quickLabelResponse.hasLookupResult = true;
-  assert(deviceSyncResponseJson(quickLabelResponse).find("part\\u0001") != string::npos);
-  // The scanner refuses malformed UTF-8, so each bad byte goes out as U+FFFD and valid text stays.
-  quickLabelResponse.lookupResult = {"lookup-utf8", "found",
-                                     string("10\xC2\xB5" "F ") + "\xC3" "A \xC0\xAF \xED\xA0\x80 \xF4\x90\x80\x80 \xE2\x82"};
-  assert(deviceSyncResponseJson(quickLabelResponse)
-             .find("10\xC2\xB5" "F \xEF\xBF\xBD" "A \xEF\xBF\xBD\xEF\xBF\xBD \xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD "
-                   "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD \xEF\xBF\xBD\xEF\xBF\xBD\"") != string::npos);
-
-  DeviceSyncResponse realisticResponse;
-  realisticResponse.requestId = "Inventatory-SCANNER-R1-sync-42";
-  realisticResponse.acceptedEventIds = {"Inventatory-SCANNER-R1-41"};
-  realisticResponse.results.push_back({"Inventatory-SCANNER-R1-41-result", "Inventatory-SCANNER-R1-41", "",
-                                       "completed", false, "10k resistor", -3, -3, 17, "R2-B4", "0002",
-                                       "Quantity updated"});
-  realisticResponse.hasLookupResult = true;
-  realisticResponse.lookupResult = {"lookup-9", "found", "10k resistor"};
-  realisticResponse.hasQuickLabels = true;
-  realisticResponse.quickLabelRevision = 7;
-  realisticResponse.quickLabelPresets = {"5V", "12V", "GND"};
-  const auto realisticResponseJson = deviceSyncResponseJson(realisticResponse);
-  assert(realisticResponseJson.size() <= kInventatoryScanResponseBodyLimit);
-
-  DeviceSyncResponse maximumResponse;
-  maximumResponse.requestId = string(96, 'R');
-  maximumResponse.acceptedEventIds = {string(96, 'A'), string(96, 'B'), string(96, 'C'), string(96, 'D')};
-  for (int index = 0; index < 4; ++index) {
-    maximumResponse.results.push_back({string(96, static_cast<char>('0' + index)), string(96, 'E'), "",
-                                       "completed_with_warning", false, string(4096, 'N'), -1, -1, 1,
-                                       string(4096, 'L'), string(128, 'C'), string(4096, 'M')});
-  }
-  maximumResponse.hasLookupResult = true;
-  maximumResponse.lookupResult = {string(96, 'U'), "found", string(4096, 'I')};
-  maximumResponse.hasQuickLabels = true;
-  maximumResponse.quickLabelRevision = 9;
-  maximumResponse.quickLabelPresets.assign(12, string(1024, 'P'));
-  maximumResponse.hasQuickLabelPrintResult = true;
-  maximumResponse.quickLabelPrintResult = {string(96, 'Q'), "failed", string(1024, 'C'), string(4096, 'M')};
-  const auto maximumResponseJson = deviceSyncResponseJson(maximumResponse);
-  assert(maximumResponseJson.size() <= kInventatoryScanResponseBodyLimit);
-  auto escapedMaximumResponse = maximumResponse;
-  const string controlText(4096, '\x01');
-  for (auto& result : escapedMaximumResponse.results) {
-    result.itemName = controlText;
-    result.location = controlText;
-    result.message = controlText;
-  }
-  escapedMaximumResponse.lookupResult.itemName = controlText;
-  escapedMaximumResponse.quickLabelPresets.assign(12, controlText);
-  escapedMaximumResponse.quickLabelPrintResult.message = controlText;
-  const auto escapedMaximumResponseJson = deviceSyncResponseJson(escapedMaximumResponse);
-  assert(escapedMaximumResponseJson.size() <= kInventatoryScanResponseBodyLimit);
-  DeviceSyncResponse exactBoundaryResponse;
-  exactBoundaryResponse.requestId = "R";
-  const auto exactBoundaryBase = deviceSyncResponseJson(exactBoundaryResponse);
-  exactBoundaryResponse.requestId.append(
-      kInventatoryScanResponseBodyLimit - exactBoundaryBase.size(), 'X');
-  const auto exactBoundaryJson = deviceSyncResponseJson(exactBoundaryResponse);
-  assert(exactBoundaryJson.size() == kInventatoryScanResponseBodyLimit);
-  exactBoundaryResponse.requestId.push_back('X');
-  assert(deviceSyncResponseJson(exactBoundaryResponse).size() == kInventatoryScanResponseBodyLimit + 1U);
-  cout << "Scan R1 response sizes: realistic=" << realisticResponseJson.size()
-       << " maximum=" << maximumResponseJson.size() << " escaped-maximum="
-       << escapedMaximumResponseJson.size() << " exact=" << exactBoundaryJson.size() << " limit="
-       << kInventatoryScanResponseBodyLimit << '\n';
-
-  // The baseline accepts only protocol v1 envelopes.
-  assert(!parseDeviceSyncRequestJson(
-      R"({"protocolVersion":99,"requestId":"sync-2","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[]})",
-      request, error));
-  assert(error == "Unsupported protocol version");
-  assert(!parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-malformed-array","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":0,"events":[1],"resultAcks":[]})",
-      request, error));
-  assert(!parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-malformed-ack","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[1]})",
-      request, error));
-  assert(!parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-duplicate-event","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":2,"events":[{"eventId":"same","type":"inventory.adjust","code":"0002","value":1},{"eventId":"same","type":"inventory.adjust","code":"0002","value":1}],"resultAcks":[]})",
-      request, error));
-  assert(!parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-missing-comma","deviceId":"r1-a","firmwareVersion":"0.1.0" "mode":"ready","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[]})",
-      request, error));
-  string deeplyNested = R"({"protocolVersion":1,"requestId":"sync-deep","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[],"extra":)";
-  deeplyNested.append(33, '[');
-  deeplyNested += "0";
-  deeplyNested.append(33, ']');
-  deeplyNested += '}';
-  assert(!parseDeviceSyncRequestJson(deeplyNested, request, error));
-
-  // Escapes decode, nested keys are ignored, and ambiguous or truncated bodies are rejected.
-  const string syncEnvelope =
-      R"({"protocolVersion":1,"requestId":"sync-json","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":1,"resultAcks":[],"events":[)";
-  assert(parseDeviceSyncRequestJson(
-      syncEnvelope +
-          R"({"eventId":"e1","type":"inventory.adjust","code":"[)>\u001e06\u001dP718-2362-1-ND\u001dQ2\u001e\u0004","value":2}]})",
-      request, error));
-  assert(request.events.size() == 1 && request.events.front().value == 2);
-  assert(request.events.front().code ==
-         string("[)>") + '\x1e' + "06" + '\x1d' + "P718-2362-1-ND" + '\x1d' + "Q2" + '\x1e' + '\x04');
-  assert(parseDeviceSyncRequestJson(
-      syncEnvelope +
-          R"({"eventId":"e2","type":"inventory.adjust","code":"ABC123","metadata":{"code":"ignored"},"value":1}]})",
-      request, error));
-  assert(request.events.front().code == "ABC123");
-  assert(!parseDeviceSyncRequestJson(
-      syncEnvelope + R"({"eventId":"e3","type":"inventory.adjust","code":"ABC123","code":"ambiguous","value":1}]})",
-      request, error));
-  assert(!parseDeviceSyncRequestJson(
-      syncEnvelope + R"({"eventId":"e4","type":"inventory.adjust","code":"ABC123","value":1}])", request, error));
-
-  const auto databasePath = testTempRoot() / "inventatory-device-sync-v1-test.db";
-  filesystem::remove(databasePath);
-  InventoryStore store;
-  InventoryItem item;
-  item.id = "sync-item";
-  item.machineCode = "0002";
-  item.partName = "10k resistor";
-  item.digikeyPartNumber = "718-2362-1-ND";
-  item.quantity = 5;
-  item.location = "R1-A1";
-  store.items().push_back(item);
-  assert(store.save(databasePath));
-
-  const auto beforeLookupQuantity = store.items().front().quantity;
-  const auto foundLookup = lookupDeviceItem(databasePath, {"lookup-9", "0002"});
-  assert(foundLookup.status == "found");
-  assert(foundLookup.itemName == "10k resistor");
-  const auto digiKeyLookup = lookupDeviceItem(databasePath, {"lookup-dk-1", "718-2362-1-ND"});
-  assert(digiKeyLookup.status == "found");
-  assert(digiKeyLookup.itemName == "10k resistor");
-  const auto missingLookup = lookupDeviceItem(databasePath, {"lookup-10", "9999"});
-  assert(missingLookup.status == "not_found");
-  InventoryStore lookupSnapshot;
-  assert(lookupSnapshot.load(databasePath));
-  assert(lookupSnapshot.items().front().quantity == beforeLookupQuantity);
-
-  DeviceSyncResponse lookupResponse;
-  lookupResponse.requestId = "sync-lookup";
-  lookupResponse.hasLookupResult = true;
-  lookupResponse.lookupResult = foundLookup;
-  const auto lookupJson = deviceSyncResponseJson(lookupResponse);
-  assert(lookupJson.find("\"lookupId\":\"lookup-9\"") != string::npos);
-  assert(lookupJson.find("\"status\":\"found\"") != string::npos);
-  assert(lookupJson.find("10k resistor") != string::npos);
-  lookupResponse.lookupResult = {"lookup-10", "unavailable", {}};
-  const auto unavailableJson = deviceSyncResponseJson(lookupResponse);
-  assert(unavailableJson.find("\"status\":\"unavailable\"") != string::npos);
-  lookupResponse.lookupResult = missingLookup;
-  const auto missingJson = deviceSyncResponseJson(lookupResponse);
-  assert(missingJson.find("\"status\":\"not_found\"") != string::npos);
-
-  request = {};
-  assert(parseDeviceSyncRequestJson(
-      R"({"protocolVersion":1,"requestId":"sync-3","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":1,"events":[{"eventId":"r1-a-77","type":"inventory.adjust","code":"0002","value":2}],"resultAcks":[]})",
-      request, error));
-  DeviceSyncResponse response;
-  assert(acceptDeviceSyncEvents(databasePath, request, response, error));
-  assert(response.acceptedEventIds.size() == 1);
-  assert(response.results.empty());
-  const auto pending = loadPendingDeviceSyncEvents(databasePath);
-  assert(pending.size() == 1);
-  assert(pending.front().deviceId == "r1-a");
-
-  auto candidate = store;
-  DeviceQuantityRequest quantityRequest{"r1-a", pending.front().eventId, pending.front().code,
-                                        pending.front().value};
-  const auto quantity = applyDeviceQuantity(candidate, quantityRequest);
-  assert(quantity.ok);
-  DeviceSyncResult result;
-  result.resultId = pending.front().eventId + "-result";
-  result.eventId = pending.front().eventId;
-  result.status = "completed";
-  result.existing = true;
-  result.itemName = quantity.item;
-  result.requestedDelta = pending.front().value;
-  result.appliedDelta = quantity.appliedDelta;
-  result.quantity = quantity.quantity;
-  result.location = "R1-A1";
-  result.message = "Quantity updated";
-
-  // An auto-printed new item needs the same identifiers as its SQLite snapshot.
-  InventoryItem autoLabelItem;
-  autoLabelItem.id = "auto-label-new-item";
-  autoLabelItem.partName = "Auto label IC";
-  autoLabelItem.category = "Integrated Circuits";
-  autoLabelItem.lastUpdated = time(nullptr);
-  autoLabelItem.createdAt = autoLabelItem.lastUpdated;
-  candidate.items().push_back(autoLabelItem);
-  assert(completeDeviceSyncEvent(candidate, databasePath, result, &store));
-  const auto* finalizedAutoLabelItem = candidate.findById(autoLabelItem.id);
-  assert(finalizedAutoLabelItem != nullptr);
-  assert(isInventatoryId(finalizedAutoLabelItem->inventatoryId));
-  assert(finalizedAutoLabelItem->machineCode.size() == 4);
-  const auto autoLabelPlan = LabelPrinterService{}.buildLabelPlan(*finalizedAutoLabelItem);
-  assert(autoLabelPlan.scannerHint == buildVisibleInventatoryId(*finalizedAutoLabelItem));
-  assert(autoLabelPlan.barcodeHint == finalizedAutoLabelItem->machineCode);
-
-  response = {};
-  assert(acceptDeviceSyncEvents(databasePath, request, response, error));
-  assert(response.acceptedEventIds.size() == 1);
-  assert(response.results.size() == 1);
-  assert(response.results.front().deviceId == "r1-a");
-  assert(response.results.front().quantity == 7);
-  InventoryStore reloaded;
-  assert(reloaded.load(databasePath));
-  assert(reloaded.findByMachineCode("0002")->quantity == 7);
-  vector<InventoryCommit> eventCommits;
-  assert(loadInventoryCommits(databasePath, eventCommits));
-  assert(eventCommits.size() == 2);
-  assert(eventCommits.front().source == "scanner");
-  assert(eventCommits.front().reference == result.eventId);
-  assert(eventCommits.front().parentId == eventCommits.back().id);
-  const auto eventMovements = loadInventoryMovements(databasePath);
-  bool foundEventMovement = false;
-  for (const auto& movement : eventMovements) {
-    if (movement.itemId == "sync-item" && movement.reference == result.eventId && movement.delta == 2) {
-      foundEventMovement = true;
-      break;
-    }
-  }
-  assert(foundEventMovement);
-
-  request.events.clear();
-  request.resultAcks = {result.resultId};
-  request.requestId = "sync-4";
-  response = {};
-  assert(acceptDeviceSyncEvents(databasePath, request, response, error));
-  assert(response.results.empty());
-  filesystem::remove(databasePath);
 }
 
 void testBoxContains() {
@@ -15154,12 +13535,6 @@ void testCsvClosingQuotePadding() {
   assert(inch.size() == 1 && inch[0] == (vector<string>{"2.13\" ePaper", "x"}));
 }
 
-// Credential-backed groups skip themselves (and are counted) when the host has no unlocked keyring.
-void testScannerCredentialResolutionOrSkip() {
-  if (credentialStoreAvailable()) testScannerCredentialResolution();
-  else skipMissingCredentialStore("scanner credential resolution");
-}
-
 // Each save replaces the history table; loading returns points oldest first, field for field.
 void testInventoryHistoryPersistenceRoundTrip() {
   const auto database = testTempRoot() / "inventatory-history-persistence.db";
@@ -18180,163 +16555,6 @@ void testSupplierRefreshRun() {
          run.errors == 0 && !run.changed && run.generation == 0 && run.lastError.empty());
 }
 
-
-// A package from tools/sign_firmware.py in the firmware repository, signed with a throwaway P-256 key
-// that was deleted after signing. Only its public key appears here.
-constexpr char kScanFirmwareTestPublicKeyHex[] =
-    "045c889fa6801904a1d87aa95ccd35c62e476054f348fe36a577122b1635a8e72cbd8852087d31b7174163d456b98b5c09ee769429cbb8d86576b2dba7c2a780c1";
-constexpr char kScanFirmwareTestPackageHex[] =
-    "49564f540100000190672e78dd33152a496e76656e7461746f72792d5363616e"
-    "6e65722d5231000000000000000000007761766573686172652d657370333273"
-    "332d6e616e6f00000000000000000000302e322e300000000000000000000000"
-    "00000000000000000000000000000000010000007800000065419ae48dad4871"
-    "c6fa28039045c1f176811e3d9fccf14d6ef53d8b48149c950000000000000000"
-    "0000000000000000000000000000000000000000000000000000000000000000"
-    "0000000000000000000000000000000000000000000000000000000000000000"
-    "0000000000000000000000000000000000000000000000000000000000000000"
-    "10c848207a226bea090193b5c3c65cdfa357755839dc3b600e8ff82777b50b5d"
-    "1c84481ef8aeb744bec8416f204aee2b926e5764575f4ee76b77abc94bbe362e"
-    "e900000000000000495646574944313b76657273696f6e3d302e322e303b7072"
-    "6f647563743d496e76656e7461746f72792d5363616e6e65722d52313b686172"
-    "64776172653d7761766573686172652d657370333273332d6e616e6f3b636f75"
-    "6e7465723d313b00000102030405060708090a0b0c0d0e0f";
-
-string bytesFromHex(const string& hex) {
-  string bytes;
-  for (size_t i = 0; i + 1U < hex.size(); i += 2U) {
-    bytes.push_back(static_cast<char>(stoi(hex.substr(i, 2U), nullptr, 16)));
-  }
-  return bytes;
-}
-
-vector<ScanFirmwareKey> scanFirmwareTestKeys() {
-  ScanFirmwareKey key;
-  assert(scanFirmwareKeyFromHex(kScanFirmwareTestPublicKeyHex, key));
-  return {key};
-}
-
-ScanFirmwarePackage parsedScanFirmwareTestPackage() {
-  ScanFirmwarePackage parsed;
-  string error;
-  const auto package = bytesFromHex(kScanFirmwareTestPackageHex);
-  assert(parseScanFirmwarePackage(package, scanFirmwareTestKeys(), parsed, error));
-  return parsed;
-}
-
-void testScanFirmwarePackageChecks() {
-  const auto trusted = scanFirmwareTestKeys();
-  assert(trusted.size() == 1U);
-  assert(trusted[0].id == "90672e78dd33152a");
-  assert(trusted[0].publicKey.size() == 65U);
-  ScanFirmwareKey malformed;
-  assert(!scanFirmwareKeyFromHex("04", malformed));
-
-  const auto package = bytesFromHex(kScanFirmwareTestPackageHex);
-  assert(package.size() == 440U);
-  const auto parsed = parsedScanFirmwareTestPackage();
-  assert(parsed.version == "0.2.0");
-  assert(parsed.securityCounter == 1U);
-  assert(parsed.keyId == trusted[0].id);
-  assert(parsed.header.size() == kScanFirmwarePackageHeaderSize);
-  assert(parsed.image.size() == 120U);
-  assert(parsed.imageSha256 == scanFirmwareHex(scanFirmwareSha256(parsed.image)));
-
-  // Each altered copy must be refused with a reason. Header and image bytes are covered by the
-  // signature or the signed image hash; the reserved byte and magic are checked before the signature.
-  const auto refuses = [](const string& candidate, const vector<ScanFirmwareKey>& keys) {
-    ScanFirmwarePackage rejected;
-    string reason;
-    return !parseScanFirmwarePackage(candidate, keys, rejected, reason) && !reason.empty();
-  };
-  const auto flipped = [&package](size_t offset) {
-    auto copy = package;
-    copy[offset] = static_cast<char>(copy[offset] ^ 0x01);
-    return copy;
-  };
-  assert(refuses(package, {}));  // No trusted key yet.
-  auto otherId = trusted[0];
-  otherId.id = "0000000000000000";
-  assert(refuses(package, {otherId}));
-  auto otherKey = trusted[0];
-  otherKey.publicKey[10] = static_cast<char>(otherKey.publicKey[10] ^ 0x01);
-  assert(refuses(package, {otherKey}));
-  assert(refuses(flipped(0U), trusted));    // Magic.
-  assert(refuses(flipped(4U), trusted));    // Format.
-  assert(refuses(flipped(80U), trusted));   // Version text, inside the signed header.
-  assert(refuses(flipped(120U), trusted));  // Signed image hash.
-  assert(refuses(flipped(200U), trusted));  // Reserved bytes.
-  assert(refuses(flipped(300U), trusted));  // Signature.
-  assert(refuses(flipped(400U), trusted));  // Image byte, so the hash no longer matches.
-  assert(refuses(package.substr(0, package.size() - 1U), trusted));
-  assert(refuses(package.substr(0, kScanFirmwarePackageHeaderSize), trusted));
-
-  // The same bytes load from disk, and a missing file is refused.
-  const auto directory = testTempRoot() / "inventatory-firmware-load-test";
-  error_code cleanupError;
-  filesystem::remove_all(directory, cleanupError);
-  filesystem::create_directories(directory);
-  const auto path = directory / "firmware.ota";
-  {
-    ofstream out(path, ios::binary);
-    out.write(package.data(), static_cast<streamsize>(package.size()));
-  }
-  ScanFirmwarePackage loaded;
-  string error;
-  assert(loadScanFirmwarePackage(path, trusted, loaded, error));
-  assert(loaded.imageSha256 == parsed.imageSha256);
-  assert(!loadScanFirmwarePackage(directory / "missing.ota", trusted, loaded, error));
-  filesystem::remove_all(directory, cleanupError);
-}
-
-void testScanFirmwareTransferProgress() {
-  const auto parsed = parsedScanFirmwareTestPackage();
-  ScanFirmwareCourier courier;
-  auto transfer = courier.transfer();
-  assert(transfer.version.empty() && transfer.imageBytes == 0 && transfer.sentBytes == 0);
-  assert(!transfer.lastChunkAt);
-
-  courier.setPackage(parsed);
-  transfer = courier.transfer();
-  assert(transfer.version == "0.2.0" && transfer.imageBytes == parsed.image.size() && transfer.sentBytes == 0);
-  assert(!transfer.lastChunkAt);
-
-  string body;
-  ScanFirmwareChunkRequest chunk{parsed.imageSha256, 0, 16};
-  assert(courier.chunk(chunk, body) == 200);
-  assert(courier.transfer().sentBytes == 16 && courier.transfer().lastChunkAt);
-  chunk = {parsed.imageSha256, 103, 17};
-  assert(courier.chunk(chunk, body) == 200);
-  assert(courier.transfer().sentBytes == parsed.image.size());
-  chunk = {parsed.imageSha256, 0, 16};  // A retried chunk does not move the mark back.
-  assert(courier.chunk(chunk, body) == 200);
-  assert(courier.transfer().sentBytes == parsed.image.size());
-  chunk = {parsed.imageSha256, 103, 18};  // A refused range is not progress.
-  assert(courier.chunk(chunk, body) == 416);
-  assert(courier.transfer().sentBytes == parsed.image.size());
-
-  courier.recordStatus({parsed.imageSha256, "installing", "", ""});
-  assert(courier.transfer().status.state == "installing");
-
-  courier.setPackage(parsed);  // A new offer starts with no progress and no scanner report.
-  transfer = courier.transfer();
-  assert(transfer.sentBytes == 0 && !transfer.lastChunkAt && transfer.status.state.empty());
-
-  courier.clear();
-  assert(courier.transfer().version.empty());
-}
-
-void testScanFirmwareOutcomeText() {
-  assert(scanFirmwareReasonText("battery_low") == "battery too low");
-  assert(scanFirmwareReasonText("bad_signature") == "bad signature");
-  assert(scanFirmwareReasonText("").empty());
-  assert(scanFirmwareOutcomeText("installed", "0.2.0", "") == "Scanner installed firmware 0.2.0");
-  assert(scanFirmwareOutcomeText("declined", "0.2.0", "") == "Scanner declined firmware 0.2.0");
-  assert(scanFirmwareOutcomeText("failed", "0.2.0", "battery_low") ==
-         "Scanner could not install firmware 0.2.0: battery too low");
-  assert(scanFirmwareOutcomeText("failed", "0.2.0", "") == "Scanner could not install firmware 0.2.0");
-  assert(scanFirmwareOutcomeText("installing", "0.2.0", "").empty());
-}
-
 void testTransferProgressRowRenders() {
   assert(formatBytes(1522032) == "1.5 MB");
   assert(formatBytes(640U * 1024U) == "640 KB");
@@ -18358,631 +16576,345 @@ void testTransferProgressRowRenders() {
   assert(stalledScreen.ToString().find("no request for 45 s") != string::npos);
 }
 
-void testScanFirmwareCourierAnswers() {
-  const auto parsed = parsedScanFirmwareTestPackage();
-  ScanFirmwareCourier courier;
-  string body;
-  ScanFirmwareOfferRequest request{kScanFirmwareProduct, kScanFirmwareHardware, "0.1.0", 1};
-  assert(courier.offer(request, body) == 200);
-  assert(body == R"({"available":false})");
-  assert(!courier.offersTo("0.1.0"));
-
-  courier.setPackage(parsed);
-  assert(courier.packageVersion() == "0.2.0");
-  assert(courier.offersTo("0.1.0"));
-  assert(!courier.offersTo("0.2.0"));  // Same version: nothing waits.
-  assert(!courier.offersTo("0.3.0"));  // Newer scanner: nothing waits.
-
-  assert(courier.offer(request, body) == 200);
-  assert(body == scanFirmwareOfferJson(scanFirmwareHex(parsed.header)));
-  assert(body.rfind(R"({"available":true,"package":")", 0) == 0);
-  request.version = "0.2.0";
-  assert(courier.offer(request, body) == 200 && body == R"({"available":false})");
-  request.version = "0.1.0";
-  request.product = "Inventatory-Scanner-R2";
-  assert(courier.offer(request, body) == 200 && body == R"({"available":false})");
-  request.product = kScanFirmwareProduct;
-  request.securityCounter = 2;  // The scanner's minimum is above this package's counter.
-  assert(courier.offer(request, body) == 200 && body == R"({"available":false})");
-
-  ScanFirmwareChunkRequest chunk{parsed.imageSha256, 0, 16};
-  assert(courier.chunk(chunk, body) == 200);
-  assert(body == parsed.image.substr(0, 16));
-  chunk = {parsed.imageSha256, 103, 17};
-  assert(courier.chunk(chunk, body) == 200);
-  assert(body == parsed.image.substr(103));
-  chunk = {parsed.imageSha256, 103, 18};
-  assert(courier.chunk(chunk, body) == 416 && body == R"({"error":"bad_range"})");
-  chunk = {parsed.imageSha256, 0, 0};
-  assert(courier.chunk(chunk, body) == 416);
-  chunk = {parsed.imageSha256, 0, kScanFirmwareChunkLimit + 1U};
-  assert(courier.chunk(chunk, body) == 416);
-  chunk = {string(64U, '0'), 0, 16};
-  assert(courier.chunk(chunk, body) == 404 && body == R"({"error":"no_offer"})");
-
-  ScanFirmwareStatusReport report{parsed.imageSha256, "installed", "", ""};
-  courier.recordStatus(report);
-  assert(courier.lastStatus().state == "installed");
-
-  courier.clear();
-  assert(courier.packageVersion().empty());
-  assert(!courier.offersTo("0.1.0"));
-  chunk = {parsed.imageSha256, 0, 16};
-  assert(courier.chunk(chunk, body) == 404);
-}
-
-void testScanFirmwareRequestJson() {
-  ScanFirmwareOfferRequest offer;
-  string error;
-  assert(parseScanFirmwareOfferJson(
-      R"({"product":"Inventatory-Scanner-R1","hardware":"waveshare-esp32s3-nano","version":"0.1.0","securityCounter":1,"keyIds":["90672e78dd33152a"]})",
-      offer, error));
-  assert(offer.product == kScanFirmwareProduct && offer.version == "0.1.0" && offer.securityCounter == 1U);
-  assert(!parseScanFirmwareOfferJson(R"({"product":"Inventatory-Scanner-R1"})", offer, error));
-
-  ScanFirmwareChunkRequest chunk;
-  assert(parseScanFirmwareChunkJson(R"({"imageSha256":"00","offset":8192,"length":8192})", chunk, error));
-  assert(chunk.offset == 8192U && chunk.length == 8192U);
-  assert(!parseScanFirmwareChunkJson(R"({"imageSha256":"00","offset":-1,"length":1})", chunk, error));
-
-  ScanFirmwareStatusReport report;
-  assert(parseScanFirmwareStatusJson(
-      R"({"imageSha256":"00","state":"failed","error":"OTA-01","reason":"bad_signature"})", report, error));
-  assert(report.state == "failed" && report.error == "OTA-01" && report.reason == "bad_signature");
-  assert(!parseScanFirmwareStatusJson(R"({"state":"failed"})", report, error));
-
-  // The sync answer carries the hint only when an offer waits.
-  DeviceSyncResponse sync;
-  sync.requestId = "offer-check";
-  assert(deviceSyncResponseJson(sync).find("firmwareOffer") == string::npos);
-  sync.firmwareOffer = true;
-  assert(deviceSyncResponseJson(sync).find("\"firmwareOffer\":true") != string::npos);
-}
-
-// The firmware route authenticates like the sync route, and each answer carries a MAC for its exact body.
-void testScanFirmwareRoutesAuthenticated() {
-  const auto stateDirectory = testTempRoot() / "inventatory-firmware-route-test";
-  error_code cleanupError;
-  filesystem::remove_all(stateDirectory, cleanupError);
-  const string token = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-  const string deviceId = "r1-firmware";
-  const auto parsed = parsedScanFirmwareTestPackage();
-  ScanFirmwareCourier courier;
-  courier.setPackage(parsed);
-  LocalHttpServer server;
-  server.setFirmwareCourier(&courier);
-  server.setDeviceCredentials(deviceId, token, stateDirectory / "replay.state");
-  assert(server.start(freeScannerTestPort(), [](const DeviceSyncRequest&, DeviceSyncResponse&, string&) {
-    return false;
-  }));
-  const auto port = server.port();
-
-  const auto signedRequest = [&](uint64_t counter, const string& route, const string& body) {
-    const auto path = "/api/v1/device/firmware/" + route;
-    ostringstream request;
-    request << "POST " << path << " HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n";
-    request << "Content-Length: " << body.size() << "\r\n";
-    request << "X-Inventatory-Protocol: " << kInventatoryScanTransportProtocolVersion << "\r\n";
-    request << "X-Inventatory-Device: " << deviceId << "\r\n";
-    request << "X-Inventatory-Counter: " << counter << "\r\n";
-    request << "X-Inventatory-Mac: " << deviceRequestMac(token, "POST", path, deviceId, counter, body) << "\r\n\r\n";
-    request << body;
-    return request.str();
-  };
-  const auto bodyOf = [](const string& response) { return response.substr(response.find("\r\n\r\n") + 4U); };
-  const string offerBody =
-      R"({"product":"Inventatory-Scanner-R1","hardware":"waveshare-esp32s3-nano","version":"0.1.0","securityCounter":1,"keyIds":["90672e78dd33152a"]})";
-
-  // Unsigned: refused before the courier is asked.
-  const auto unsignedOffer = sendLocalHttpRequest(
-      port, "POST /api/v1/device/firmware/offer HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
-                to_string(offerBody.size()) + "\r\n\r\n" + offerBody);
-  assert(unsignedOffer.rfind("HTTP/1.1 401 Unauthorized", 0) == 0);
-
-  // Signed offer: the package header comes back with a MAC over its body.
-  const auto offer = sendLocalHttpRequest(port, signedRequest(1, "offer", offerBody));
-  assert(offer.rfind("HTTP/1.1 200 OK", 0) == 0);
-  const auto offerAnswer = bodyOf(offer);
-  assert(offerAnswer == scanFirmwareOfferJson(scanFirmwareHex(parsed.header)));
-  assert(offer.find("X-Inventatory-Mac: " + deviceResponseMac(token, 1, 200, offerAnswer)) != string::npos);
-
-  // Signed chunk: raw image bytes, octet-stream, MAC over the raw bytes.
-  const string chunkBody = R"({"imageSha256":")" + parsed.imageSha256 + R"(","offset":0,"length":16})";
-  const auto chunk = sendLocalHttpRequest(port, signedRequest(2, "chunk", chunkBody));
-  assert(chunk.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(chunk.find("Content-Type: application/octet-stream") != string::npos);
-  const auto chunkAnswer = bodyOf(chunk);
-  assert(chunkAnswer == parsed.image.substr(0, 16));
-  assert(chunk.find("X-Inventatory-Mac: " + deviceResponseMac(token, 2, 200, chunkAnswer)) != string::npos);
-
-  // A replayed counter is refused.
-  assert(sendLocalHttpRequest(port, signedRequest(2, "chunk", chunkBody)).rfind("HTTP/1.1 409 Conflict", 0) == 0);
-
-  // A chunk outside the image is refused with bad_range, and its counter is still spent.
-  const string badRange = R"({"imageSha256":")" + parsed.imageSha256 + R"(","offset":103,"length":18})";
-  assert(sendLocalHttpRequest(port, signedRequest(3, "chunk", badRange))
-             .rfind("HTTP/1.1 416 Range Not Satisfiable", 0) == 0);
-
-  // Status reports are recorded, and the answer is an empty object.
-  const string statusBody = R"({"imageSha256":")" + parsed.imageSha256 +
-                            R"(","state":"installing","error":"","reason":""})";
-  const auto status = sendLocalHttpRequest(port, signedRequest(4, "status", statusBody));
-  assert(status.rfind("HTTP/1.1 200 OK", 0) == 0);
-  assert(bodyOf(status) == "{}");
-  assert(courier.lastStatus().state == "installing");
-
-  // An unknown firmware route is an authenticated 404.
-  assert(sendLocalHttpRequest(port, signedRequest(5, "unknown", "{}")).rfind("HTTP/1.1 404 Not Found", 0) == 0);
-  server.stop();
-  filesystem::remove_all(stateDirectory, cleanupError);
-}
-
-struct TestCase {
-  const char* area;
-  const char* name;
-  void (*run)();
-};
-
-const vector<TestCase>& registeredTests() {
-  static const vector<TestCase> tests = {
-    {"ui", "HistoryPagePresentationData", testHistoryPagePresentationData},
-#ifndef _WIN32
-    {"storage", "AtomicFileLinks", testAtomicFileLinks},
-#endif
-    {"ui", "HistoryPageLayoutData", testHistoryPageLayoutData},
-#ifndef _WIN32
-    {"transfer", "BackupAndRestoreThroughDataFolderLinks", testBackupAndRestoreThroughDataFolderLinks},
-#endif
-    {"ui", "PrimaryNavigationContract", testPrimaryNavigationContract},
-    {"ui", "UiFocusTracking", testUiFocusTracking},
-    {"ui", "SplitPartNameSeparatesTypeValueAndSpec", testSplitPartNameSeparatesTypeValueAndSpec},
-    {"ui", "QuantityColorSeparatesOutLowAndHealthyStock", testQuantityColorSeparatesOutLowAndHealthyStock},
-    {"ui", "HeaderClockYieldsToActionsControl", testHeaderClockYieldsToActionsControl},
-    {"ui", "ActionSheetLayout", testActionSheetLayout},
-    {"ui", "NumericPromptReplacesDefault", testNumericPromptReplacesDefault},
-    {"ui", "TerminalSizeGate", testTerminalSizeGate},
-    {"ui", "ConfirmGuard", testConfirmGuard},
-    {"ui", "DeleteConfirmationLayout", testUiDeleteConfirmationLayout},
-    {"ui", "Utf8AwareTextLayout", testUtf8AwareTextLayout},
-#ifndef _WIN32
-    {"transfer", "RestoreKeepsMachineSpecificSettings", testRestoreKeepsMachineSpecificSettings},
-#endif
-#ifndef _WIN32
-    {"scanner", "LinuxMdnsRefusesNonPrivateInterfaces", testLinuxMdnsRefusesNonPrivateInterfaces},
-    {"platform", "LinuxExecutablePathHasNoDeletedSuffix", testLinuxExecutablePathHasNoDeletedSuffix},
-#endif
-    {"ui", "UiMessagePresentation", testUiMessagePresentation},
-#ifndef _WIN32
-    {"platform", "BackgroundRuntimeDirectory", testBackgroundRuntimeDirectory},
-#endif
-    {"ui", "RackPageSlotGeometry", testRackPageSlotGeometry},
-    {"ui", "SettingsCategoryEntries", testSettingsCategoryEntries},
-#ifndef _WIN32
-    {"platform", "LinuxControllerLockProbesNeverBlockAcquisition", testLinuxControllerLockProbesNeverBlockAcquisition},
-#endif
-    {"app", "WorkspaceGenerationAndQuickLabelCache", testWorkspaceGenerationAndQuickLabelCache},
-    {"credentials", "CredentialPresenceWhenStoreUnavailable", testCredentialPresenceWhenStoreUnavailable},
-    {"app", "OnboardingRequired", testOnboardingRequired},
-    {"credentials", "CredentialStoreRoundTrip", testCredentialStoreRoundTrip},
-    {"credentials", "WorkspaceScopedScannerCredentials", testWorkspaceScopedScannerCredentials},
-    {"storage", "PinnedSqliteLibrary", testPinnedSqliteLibrary},
-    // Must be registered here: an unregistered test never runs.
-    {"inventory", "PhysicalValueParsing", testPhysicalValueParsing},
-    {"inventory", "PhysicalValueMatching", testPhysicalValueMatching},
-    {"inventory", "InductanceTextScanner", testInductanceTextScanner},
-    {"label", "LabelTextScannersAreLinear", testLabelTextScannersAreLinear},
-    {"import", "DigiKeyPackageSearchIsBounded", testDigiKeyPackageSearchIsBounded},
-    {"inventory", "PhysicalValueSearchIntegration", testPhysicalValueSearchIntegration},
-    {"inventory", "ClosestValueSearchStaysWithinFamilyAndBand", testClosestValueSearchStaysWithinFamilyAndBand},
-    {"inventory", "PhysicalValueCommaDecimalLocale", testPhysicalValueCommaDecimalLocale},
-    {"inventory", "DecimalParsingCommaLocale", testDecimalParsingCommaLocale},
-#ifndef _WIN32
-    {"inventory", "LabelValuesIdenticalInEveryLocale", testLabelValuesIdenticalInEveryLocale},
-    {"inventory", "ProcessLocaleIsMachineFormatForEveryLanguage", testProcessLocaleIsMachineFormatForEveryLanguage},
-#endif
-    {"ui", "StockFilterState", testStockFilterState},
-    {"history", "InventoryCommitHistory", testInventoryCommitHistory},
-    {"history", "InventoryHistoryValidation", testInventoryHistoryValidation},
-    {"history", "InventoryCommitSnapshotsStayValid", testInventoryCommitSnapshotsStayValid},
-    {"history", "InventoryCommitDiffSeparatesAmbiguousValues", testInventoryCommitDiffSeparatesAmbiguousValues},
-    {"history", "LatestUndoableInventoryCommit", testLatestUndoableInventoryCommit},
-    {"history", "SnapshotSemanticsRejectInvalidSnapshots", testSnapshotSemanticsRejectInvalidSnapshots},
-    {"import", "DigiKeyOversizedJsonStrings", testDigiKeyOversizedJsonStrings},
-    {"import", "DigiKeyOfferParsing", testDigiKeyOfferParsing},
-    {"import", "DigiKeyParsingRobustness", testDigiKeyParsingRobustness},
-    {"storage", "SqliteSchemaValidation", testSqliteSchemaValidation},
-    {"storage", "SqliteUpgradesLegacyDatabase", testSqliteUpgradesLegacyDatabase},
-    {"storage", "SqliteRejectsIncompleteLegacyDatabase", testSqliteRejectsIncompleteLegacyDatabase},
-    {"storage", "InventoryItemVendorSourcesRoundTrip", testInventoryItemVendorSourcesRoundTrip},
-    {"import", "PackageGHardening", testPackageGHardening},
-    {"scanner", "ScannerCommitIgnoresUnsavedMemoryEdits", testScannerCommitIgnoresUnsavedMemoryEdits},
-    {"inventory", "InventoryMerge", testInventoryMerge},
-    {"platform", "EnvironmentValueLookup", testEnvironmentValueLookup},
-    {"transfer", "PathComparisonHelpers", testPathComparisonHelpers},
-#ifdef _WIN32
-    {"platform", "WindowsMoveRetriesSharingViolation", testWindowsMoveRetriesSharingViolation},
-    {"platform", "WindowsMoveGivesUpWhenDestinationStaysLocked", testWindowsMoveGivesUpWhenDestinationStaysLocked},
-    {"platform", "WindowsEnvironmentValueIsUtf8", testWindowsEnvironmentValueIsUtf8},
-#endif
-    {"inventory", "ItemFilterQueries", testItemFilterQueries},
-    {"inventory", "RackQueryMatchesWholeRackCode", testRackQueryMatchesWholeRackCode},
-    {"inventory", "BareFreeTextRackTokenMatchesWholeRackCode", testBareFreeTextRackTokenMatchesWholeRackCode},
-    {"inventory", "ParameterQueryMatchesValuesNotSubstrings", testParameterQueryMatchesValuesNotSubstrings},
-#ifndef _WIN32
-    {"platform", "LinuxChildProcessIsBounded", testLinuxChildProcessIsBounded},
-#endif
-#ifndef _WIN32
-    {"platform", "SystemctlOutputStaysOffTheTerminal", testSystemctlOutputStaysOffTheTerminal},
-#endif
-    {"inventory", "LowStockClassification", testLowStockClassification},
-    {"inventory", "ScanCodeResolution", testScanCodeResolution},
-#ifndef _WIN32
-    {"platform", "FailedUnitRegistrationRestoresPreviousUnit", testFailedUnitRegistrationRestoresPreviousUnit},
-#endif
-    {"inventory", "InventoryIdentifierAssignment", testInventoryIdentifierAssignment},
-    {"inventory", "DuplicateMachineCodesAreReassigned", testDuplicateMachineCodesAreReassigned},
-#ifndef _WIN32
-    {"platform", "DesktopLauncherKeepsRegisteredExecutable", testDesktopLauncherKeepsRegisteredExecutable},
-#endif
-#ifndef _WIN32
-    {"platform", "DesktopLauncherExecQuoting", testDesktopLauncherExecQuoting},
-#endif
-    {"inventory", "DuplicateInventatoryIdsGetFreshIds", testDuplicateInventatoryIdsGetFreshIds},
-    {"inventory", "RackAssignmentAndSlots", testRackAssignmentAndSlots},
-    {"inventory", "StorageFieldResolvesSlotsPlacesAndOrganizers", testStorageFieldResolvesSlotsPlacesAndOrganizers},
-    {"inventory", "StorageGridFillsThenScrolls", testStorageGridFillsThenScrolls},
-    {"inventory", "BulkRackAllocationStaysFast", testBulkRackAllocationStaysFast},
-    {"inventory", "ScanPlaceholderStaysPendingForRacking", testScanPlaceholderStaysPendingForRacking},
-    {"storage", "ItemSerializationRoundTrip", testItemSerializationRoundTrip},
-    {"storage", "IncompleteRackLoadIsNotWrittenBack", testIncompleteRackLoadIsNotWrittenBack},
-    {"storage", "MachineCodeSqliteRoundTrip", testMachineCodeSqliteRoundTrip},
-    {"storage", "EmbeddedNulItemNameIsStoredIntact", testEmbeddedNulItemNameIsStoredIntact},
-#ifndef _WIN32
-    {"update", "UpdateDownloadFolderAndInstallDirectory", testUpdateDownloadFolderAndInstallDirectory},
-#endif
-#ifndef _WIN32
-    {"printer", "CupsBackendRunsBoundedHelpers", testCupsBackendRunsBoundedHelpers},
-#endif
-    {"history", "MovementDiffBetweenStores", testMovementDiffBetweenStores},
-    {"import", "DigiKeyCsvPolishHeaders", testDigiKeyCsvPolishHeaders},
-    {"import", "DigiKeyCsvCategoriesFromWholeWords", testDigiKeyCsvCategoriesFromWholeWords},
-    {"import", "DigiKeyCsvCommaDecimalPrices", testDigiKeyCsvCommaDecimalPrices},
-    {"import", "DigiKeyCsvMergesDuplicateRows", testDigiKeyCsvMergesDuplicateRows},
-    {"import", "DigiKeyCsvMergesRowsWithoutDigiKeyNumber", testDigiKeyCsvMergesRowsWithoutDigiKeyNumber},
-    {"label", "CategoryHeadersAndPartDescriptors", testCategoryHeadersAndPartDescriptors},
-    {"label", "CompactPartNameWrapping", testCompactPartNameWrapping},
-    {"label", "PackageAndMosfetTiles", testPackageAndMosfetTiles},
-    {"label", "LongHeaderKeepsPartName", testLongHeaderKeepsPartName},
-    {"label", "DiodeParameterTiles", testDiodeParameterTiles},
-    {"label", "CapacitorValueAndTiles", testCapacitorValueAndTiles},
-    {"label", "Font0TruncationMatchesSearch", testFont0TruncationMatchesSearch},
-    {"label", "DielectricNeverComesFromMountingType", testDielectricNeverComesFromMountingType},
-    {"label", "DiscreteSemiconductorKinds", testDiscreteSemiconductorKinds},
-    {"import", "DigiKeyCsvMissingManufacturerPartNumber", testDigiKeyCsvMissingManufacturerPartNumber},
-    {"import", "DigiKeyCsvOverflowingQuantity", testDigiKeyCsvOverflowingQuantity},
-    {"scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping},
-    {"scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad},
-    {"printer", "PrinterConfigAtomicReplacement", testPrinterConfigAtomicReplacement},
-    {"scanner", "HttpWorkspaceIsolationAndPortSelection", testHttpWorkspaceIsolationAndPortSelection},
-    {"scanner", "DeviceQuantityAdjustmentsApplyOnce", testDeviceQuantityAdjustmentsApplyOnce},
-    {"scanner", "DeviceSyncRequestParsing", testDeviceSyncRequestParsing},
-    {"ui", "BoxContains", testBoxContains},
-    {"printer", "PrinterQueueSelectionStaging", testPrinterQueueSelectionStaging},
-    {"settings", "ParseIntegerInRange", testParseIntegerInRange},
-    {"settings", "AppSettingsRoundTrip", testAppSettingsRoundTrip},
-    {"settings", "DataPathSwitchRollsBackWhenSaveFails", testDataPathSwitchRollsBackWhenSaveFails},
-    {"settings", "QuickLabelPresetPersistence", testQuickLabelPresetPersistence},
-    {"settings", "AtomicAuxiliaryFiles", testAtomicAuxiliaryFiles},
-    {"platform", "BackgroundStartupLauncherPath", testBackgroundStartupLauncherPath},
-#ifndef _WIN32
-    {"platform", "LinuxDesktopShortcuts", testLinuxDesktopShortcuts},
-#endif
-    {"platform", "ApplicationIconAsset", testApplicationIconAsset},
-    {"settings", "UnsupportedSettingsSchemaIsRejected", testUnsupportedSettingsSchemaIsRejected},
-    {"settings", "LegacySettingsAppearanceFallback", testLegacySettingsAppearanceFallback},
-    {"settings", "LegacyWarningDangerColorsUpgrade", testLegacyWarningDangerColorsUpgradeToCurrentDefaults},
-    {"settings", "InvalidLowStockThresholdIsRejected", testInvalidLowStockThresholdIsRejected},
-    {"settings", "DigiKeySettingsFieldLimits", testDigiKeySettingsFieldLimits},
-    {"settings", "SymbolStandardPersistence", testSymbolStandardPersistence},
-    {"update", "UpdatePreviewPresentation", testUpdatePreviewPresentation},
-    {"ui", "Utf8TextInputEditing", testUtf8TextInputEditing},
-    {"printer", "CupsQueueLineParsing", testCupsQueueLineParsing},
-    {"label", "ParameterLabelMatchingIgnoresNonAscii", testParameterLabelMatchingIgnoresNonAscii},
-    {"label", "LabelSpecificParameterNamesWin", testLabelSpecificParameterNamesWin},
-    {"update", "VersionComparison", testVersionComparison},
-    {"update", "ReleaseMetadataParsing", testReleaseMetadataParsing},
-    {"import", "CsvDelimiterSniffing", testCsvDelimiterSniffing},
-    {"import", "CsvInchMarkInUnquotedField", testCsvInchMarkInUnquotedField},
-    {"import", "CsvQuotedFieldRecovery", testCsvQuotedFieldRecovery},
-    {"import", "CsvClosingQuotePadding", testCsvClosingQuotePadding},
-    {"import", "CsvCellBudgetAndHeaderOnlyDetection", testCsvCellBudgetAndHeaderOnlyDetection},
-    {"import", "DigiKeyCsvConflictLookup", testDigiKeyCsvConflictLookup},
-    {"import", "DigiKeyMetadataMergeKeepsKnownFields", testDigiKeyMetadataMergeKeepsKnownFields},
-    {"import", "DigiKeyMergeKeepsAnotherProviderIdentity", testDigiKeyMergeKeepsAnotherProviderIdentity},
-    {"tme", "TmeEncodingPrimitives", testTmeEncodingPrimitives},
-    {"tme", "TmeResponseParsing", testTmeResponseParsing},
-    {"tme", "TmeHttpErrorIsNotAnAnswer", testTmeHttpErrorIsNotAnAnswer},
-    {"tme", "TmeLookupIdentityRules", testTmeLookupIdentityRules},
-    {"tme", "TmeMergeKeepsSelectedIdentity", testTmeMergeKeepsSelectedIdentity},
-    {"tme", "TmeLabelScan", testTmeLabelScan},
-    {"scan", "VendorBagCodeRecognition", testVendorBagCodeRecognition},
-    {"inventory", "VendorDisplayNames", testVendorDisplayNames},
-    {"inventory", "SupplierRefreshRun", testSupplierRefreshRun},
-    {"scan", "BagScanRecordsOrigin", testBagScanRecordsOrigin},
-    {"scan", "DeviceSyncEventCarriesBagCode", testDeviceSyncEventCarriesBagCode},
-    {"scan", "DeviceEventIdConflictIsRefused", testDeviceEventIdConflictIsRefused},
-    {"scan", "TmeDescriptionBecomesAReadableName", testTmeDescriptionBecomesAReadableName},
-    {"scan", "DeviceItemNameFitsTheScanR1Screen", testDeviceItemNameFitsTheScanR1Screen},
-    {"scan", "TmeScanEventCommitsAndLooksUp", testTmeScanEventCommitsAndLooksUp},
-    {"tme", "TmeSourceChangeIsRecorded", testTmeSourceChangeIsRecorded},
-    {"tme", "TmeItemsAutoPlaceInRacks", testTmeItemsAutoPlaceInRacks},
-    {"tme", "TmeScannedPartLabelPlan", testTmeScannedPartLabelPlan},
-    {"tme", "TmeDigiKeyLabelParity", testTmeDigiKeyLabelParity},
-    {"ui", "StockElectricalFieldsForVendorParts", testStockElectricalFieldsForVendorParts},
-    {"tme", "TmeVocabularyMapsKinds", testTmeVocabularyMapsKinds},
-    {"tme", "TmeRecordConflictGuard", testTmeRecordConflictGuard},
-    {"tme", "TmeRackAndHeaderIgnoreSpecifications", testTmeRackAndHeaderIgnoreSpecifications},
-    {"label", "LabelsReadTmeValues", testLabelsReadTmeValues},
-    {"label", "LabelHeaderUsesFullNameAndKeepsLogoGap", testLabelHeaderUsesFullNameAndKeepsLogoGap},
-    {"label", "LabelTilesIgnoreRecordOrder", testLabelTilesIgnoreRecordOrder},
-    {"label", "LabelTilesFollowConcepts", testLabelTilesFollowConcepts},
-    {"label", "ParameterNamesStayApart", testParameterNamesStayApart},
-    {"label", "PackageLineIsNeverClipped", testPackageLineIsNeverClipped},
-    {"label", "UnitsManufacturersAndPackagesAgree", testUnitsManufacturersAndPackagesAgreeAcrossVendors},
-    {"tme", "TmeSearchTokens", testTmeSearchTokens},
-    {"tme", "TmeDetailParsing", testTmeDetailParsing},
-    {"tme", "TmeOfferParsing", testTmeOfferParsing},
-    {"tme", "TmeMergeFillsEnrichment", testTmeMergeFillsEnrichment},
-    {"tme", "TmeSettingsPersistOptionalKeys", testTmeSettingsPersistOptionalKeys},
-    {"settings", "SharedVendorCurrencyPersists", testSharedVendorCurrencyPersists},
-    {"settings", "SharedVendorRegionAndEnabledPersist", testSharedVendorRegionAndEnabledPersist},
-    {"mouser", "MouserResponseParsing", testMouserResponseParsing},
-    {"mouser", "MouserLiveResponseShape", testMouserLiveResponseShape},
-    {"mouser", "MouserDescriptionParameters", testMouserDescriptionParameters},
-    {"mouser", "MouserPickerOnLiveAnswers", testMouserPickerOnLiveAnswers},
-    {"mouser", "MouserSearchWords", testMouserSearchWords},
-    {"mouser", "MouserCandidateMapping", testMouserCandidateMapping},
-    {"mouser", "MouserFerriteParametersFromDescription", testMouserFerriteParametersFromDescription},
-    {"label", "LabelCaptionsFitWhole", testLabelCaptionsFitWhole},
-    {"mouser", "MouserOfferParsing", testMouserOfferParsing},
-    {"mouser", "MouserEmptyPartsIsSuccess", testMouserEmptyPartsIsSuccess},
-    {"mouser", "MouserErrorsListFails", testMouserErrorsListFails},
-    {"mouser", "MouserNonObjectBodyFails", testMouserNonObjectBodyFails},
-    {"mouser", "MouserStockForms", testMouserStockForms},
-    {"mouser", "MouserOrderableStatus", testMouserOrderableStatus},
-    {"mouser", "MouserPartNumberMatching", testMouserPartNumberMatching},
-    {"mouser", "MouserCandidateChoice", testMouserCandidateChoice},
-    {"mouser", "MouserKeyRedaction", testMouserKeyRedaction},
-    {"vendor", "ChooseBestOffer", testChooseBestOffer},
-    {"vendor", "ChooseBestOfferPrefersVendor", testChooseBestOfferPrefersVendor},
-    {"vendor", "BomShortageCsvWithOffers", testBomShortageCsvWithOffers},
-    {"vendor", "VendorRateLimitCountsAndWarns", testVendorRateLimitCountsAndWarns},
-    {"vendor", "VendorRateLimitFullWindowSaysWhenItEnds", testVendorRateLimitFullWindowSaysWhenItEnds},
-    {"vendor", "VendorRateLimitServerAnswerBlocks", testVendorRateLimitServerAnswerBlocks},
-    {"vendor", "VendorRateLimitServerQuotaRaisesCount", testVendorRateLimitServerQuotaRaisesCount},
-    {"vendor", "VendorRateLimitWithoutPublishedLimit", testVendorRateLimitWithoutPublishedLimit},
-    {"vendor", "VendorRateLimitPersistence", testVendorRateLimitPersistence},
-    {"vendor", "VendorOfferDecimalAndFormat", testVendorOfferDecimalAndFormat},
-    {"vendor", "VendorOfferPriceText", testVendorOfferPriceText},
-    {"vendor", "VendorOfferNetFromGross", testVendorOfferNetFromGross},
-    {"vendor", "VendorOfferLinks", testVendorOfferLinks},
-    {"vendor", "VendorOfferPriceBreaksAndFreshness", testVendorOfferPriceBreaksAndFreshness},
-    {"vendor", "VendorOfferCost", testVendorOfferCost},
-    {"vendor", "VendorOfferDescribe", testVendorOfferDescribe},
-    {"vendor", "VendorOfferStoreRoundTrip", testVendorOfferStoreRoundTrip},
-    {"mouser", "MouserConfigValidity", testMouserConfigValidity},
-    {"mouser", "MouserLookupGuardsMakeNoRequest", testMouserLookupGuardsMakeNoRequest},
-    {"mouser", "MouserMergeKeepsSelectedIdentity", testMouserMergeKeepsSelectedIdentity},
-    {"mouser", "MouserRecordConflictGuard", testMouserRecordConflictGuard},
-    {"mouser", "MouserPartNumberOf", testMouserPartNumberOf},
-    {"mouser", "MouserRefreshUsesOriginOnly", testMouserRefreshUsesOriginOnly},
-    {"mouser", "MouserHistoryFilter", testMouserHistoryFilter},
-    {"mouser", "MouserCommitIsRecorded", testMouserCommitIsRecorded},
-    {"mouser", "MouserLimitReachedWording", testMouserLimitReachedWording},
-    {"mouser", "MouserKeepMatchesNeedMouserNumber", testMouserKeepMatchesNeedMouserNumber},
-    {"mouser", "MouserKeyRejectedWording", testMouserKeyRejectedWording},
-    {"mouser", "MouserKeyAcceptedChecksTheAnswer", testMouserKeyAcceptedChecksTheAnswer},
-    {"import", "CsvEncodingValidation", testCsvEncodingValidation},
-    {"import", "CsvFormatDetection", testCsvFormatDetection},
-    {"bom", "KicadBomParsing", testKicadBomParsing},
-    {"bom", "KicadBomQuantityAndDuplicateDesignators", testKicadBomQuantityAndDuplicateDesignators},
-    {"bom", "KicadBomAnyLanguage", testKicadBomAnyLanguage},
-    {"import", "DroppedPathParsing", testDroppedPathParsing},
-    {"bom", "ElectricalValueParsing", testElectricalValueParsing},
-    {"bom", "BomAnalysisHugeDescriptionAndTieBreak", testBomAnalysisHugeDescriptionAndTieBreak},
-    {"bom", "PackageFromFootprint", testPackageFromFootprint},
-    {"bom", "EasyEdaAndIpcPackageNames", testEasyEdaAndIpcPackageNames},
-    {"bom", "MatchingPrefersValueAndPackage", testMatchingPrefersValueAndPackage},
-    {"bom", "MatchingIgnoresPackageCodesAndPinCounts", testMatchingIgnoresPackageCodesAndPinCounts},
-    {"bom", "KicadBomCharacterisation", testKicadBomCharacterisation},
-    {"bom", "EasyEdaBomParsing", testEasyEdaBomParsing},
-    {"bom", "EasyEdaBomRefusesAmbiguousRows", testEasyEdaBomRefusesAmbiguousRows},
-    {"bom", "EasyEdaRowWithPartNumberKept", testEasyEdaRowWithPartNumberKept},
-    {"bom", "EasyEdaProDialectDetectionAndParsing", testEasyEdaProDialectDetectionAndParsing},
-    {"bom", "BomDialectDetection", testBomDialectDetection},
-    {"bom", "BomIdentityMatching", testBomIdentityMatching},
-    {"bom", "BomLcscPartNumberMatching", testBomLcscPartNumberMatching},
-    {"bom", "BomConfirmationLifecycle", testBomConfirmationLifecycle},
-    {"bom", "BomLineKeysSeparateEasyEdaParts", testBomLineKeysSeparateEasyEdaParts},
-    {"bom", "AltiumDefaultFixtureParses", testAltiumDefaultFixtureParses},
-    {"bom", "AltiumRealExportsParse", testAltiumRealExportsParse},
-    {"bom", "AltiumReadsPartNumberParameters", testAltiumReadsPartNumberParameters},
-    {"bom", "AltiumSkipsHeadingRows", testAltiumSkipsHeadingRows},
-    {"bom", "ExcelWorkbookIsNamedNotMisread", testExcelWorkbookIsNamedNotMisread},
-    {"bom", "AltiumSupplierFixtureFillsSupplierColumns", testAltiumSupplierFixtureFillsSupplierColumns},
-    {"bom", "AltiumQuotedCellsKeepCommas", testAltiumQuotedCellsKeepCommas},
-    {"bom", "AltiumRefusesAmbiguousRows", testAltiumRefusesAmbiguousRows},
-    {"bom", "AltiumHeaderErrors", testAltiumHeaderErrors},
-    {"bom", "AltiumEmptyCommentFallsBackPerRow", testAltiumEmptyCommentFallsBackPerRow},
-    {"bom", "AltiumValueColumnStaysAltium", testAltiumValueColumnStaysAltium},
-    {"bom", "BomRowLabelsCountBlankLines", testBomRowLabelsCountBlankLines},
-    {"bom", "AltiumQuantityConflictIsKept", testAltiumQuantityConflictIsKept},
-    {"bom", "AltiumDetectionKeepsOtherDialects", testAltiumDetectionKeepsOtherDialects},
-    {"bom", "Altium365ExportReachesAltiumParser", testAltium365ExportReachesAltiumParser},
-    {"bom", "AltiumBackslashQuotes", testAltiumBackslashQuotes},
-    {"bom", "BomPickCommitsAndProblems", testBomPickCommitsAndProblems},
-    {"bom", "BomUnconfirmedLinesAreNeverPicked", testBomUnconfirmedLinesAreNeverPicked},
-    {"bom", "BomSuggestionVerification", testBomSuggestionVerification},
-    {"bom", "PickPlanRoute", testBomPickPlanRoute},
-    {"bom", "ProjectStorePersistence", testProjectStorePersistence},
-    {"bom", "EnrichmentCacheRules", testEnrichmentCacheRules},
-    {"bom", "BomMouserSuggestionStorage", testBomMouserSuggestionStorage},
-    {"bom", "BomMouserLineMatching", testBomMouserLineMatching},
-    {"bom", "BomMouserSuggestionChoice", testBomMouserSuggestionChoice},
-    {"bom", "BomPartSpecReading", testBomPartSpecReading},
-    {"bom", "BomFootprintHugeCountsDoNotThrow", testBomFootprintHugeCountsDoNotThrow},
-    {"bom", "VendorQuantityAndStandardValues", testVendorQuantityAndStandardValues},
-    {"bom", "BomVendorMatchByValue", testBomVendorMatchByValue},
-    {"bom", "BomVendorMatchByPartNumber", testBomVendorMatchByPartNumber},
-    {"bom", "BomPickerSearchWords", testBomPickerSearchWords},
-    {"bom", "DecimalCommaValues", testDecimalCommaValues},
-    {"bom", "BomPickerTypedWords", testBomPickerTypedWords},
-    {"bom", "BomFootprintLibraryPrefix", testBomFootprintLibraryPrefix},
-    {"bom", "BomPickerCommaDecimalLocale", testBomPickerCommaDecimalLocale},
-    {"bom", "VendorTextAscii", testVendorTextAscii},
-    {"bom", "OrderableOffer", testOrderableOffer},
-    {"bom", "BomPickerObsoleteInStock", testBomPickerObsoleteInStock},
-    {"bom", "BomPickerSummaryWords", testBomPickerSummaryWords},
-    {"bom", "BomMatchSkipsUnavailableParts", testBomMatchSkipsUnavailableParts},
-    {"bom", "TmeCandidateNotSold", testTmeCandidateNotSold},
-    {"bom", "BomProjectProgress", testBomProjectProgress},
-    {"bom", "BomEnrichmentFlags", testBomEnrichmentFlags},
-    {"digikey", "DigiKeySearchProducts", testDigiKeySearchProducts},
-    {"transfer", "BackupExportAndRestoreWorkflow", testBackupExportAndRestoreWorkflow},
-    {"transfer", "BackupEmptyWorkspaceAndInvalidSources", testBackupEmptyWorkspaceAndInvalidSources},
-    {"transfer", "BackupBundleEnumerationFailure", testBackupBundleEnumerationFailure},
-    {"history", "InventoryHistoryPersistenceRoundTrip", testInventoryHistoryPersistenceRoundTrip},
-    {"transfer", "BackupBundleDetectsSameSizeCorruption", testBackupBundleDetectsSameSizeCorruption},
-    {"transfer", "BackupBundleHoldsOnlyDocumentedFiles", testBackupBundleHoldsOnlyDocumentedFiles},
-    {"transfer", "CorruptRestoreJournalLeavesWorkspaceAlone", testCorruptRestoreJournalLeavesWorkspaceAlone},
-    {"storage", "WriteFileAtomicallyFailureKeepsPriorFile", testWriteFileAtomicallyFailureKeepsPriorFile},
-    {"storage", "DeviceEventInboxRecovery", testDeviceEventInboxRecovery},
-    {"storage", "OpenDatabaseCreatesParentDirectories", testOpenDatabaseCreatesParentDirectories},
-    {"platform", "InstanceStopSteps", testInstanceStopSteps},
-#ifndef _WIN32
-    {"platform", "HandoverRequestClosesWindow", testHandoverRequestClosesWindow},
-    {"platform", "BackgroundServiceTakeover", testBackgroundServiceTakeover},
-    {"platform", "OtherWindowTakeover", testOtherWindowTakeover},
-    {"platform", "BackgroundServiceWaitsForWorkspace", testBackgroundServiceWaitsForWorkspace},
-    {"platform", "SystemdUnitRegistration", testSystemdUnitRegistration},
-#endif
-    {"scanner", "ScannerHttpNegativeCases", testScannerHttpNegativeCases},
-    {"scanner", "FirmwarePackageChecks", testScanFirmwarePackageChecks},
-    {"scanner", "FirmwareCourierAnswers", testScanFirmwareCourierAnswers},
-    {"scanner", "FirmwareTransferProgress", testScanFirmwareTransferProgress},
-    {"scanner", "FirmwareOutcomeText", testScanFirmwareOutcomeText},
-    {"ui", "TransferProgressRow", testTransferProgressRowRenders},
-    {"scanner", "FirmwareRequestJson", testScanFirmwareRequestJson},
-    {"scanner", "FirmwareRoutesAuthenticated", testScanFirmwareRoutesAuthenticated},
-#ifndef _WIN32
-    {"scanner", "ScannerServerSurvivesSignals", testScannerServerSurvivesSignals},
-#endif
-    {"scanner", "DeviceSyncRetryBackoff", testDeviceSyncRetryBackoff},
-    {"scanner", "PendingDeviceEventsKeepArrivalOrder", testPendingDeviceEventsKeepArrivalOrder},
-    {"settings", "SettingsBridgeNotice", testSettingsBridgeNotice},
-    {"scanner", "ScannerCredentialResolution", testScannerCredentialResolutionOrSkip},
-  };
-  return tests;
-}
-
-string testLabel(const TestCase& test) { return string(test.area) + "/" + test.name; }
-
-string lowerAscii(string text) {
-  for (char& ch : text) {
-    if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
-  }
-  return text;
-}
-
-void printUsage(ostream& out, const char* program) {
-  out << "Usage: " << program << " [--list] [--filter <substring>] [--help]\n"
-      << "  --list              print every test as area/name and exit\n"
-      << "  --filter <text>     run only tests whose area/name contains <text> (case-insensitive)\n"
-      << "  --help              show this text\n"
-      << "With no arguments every test runs, in the registered order.\n";
-}
-
 }  // namespace
 
-int main(int argc, char** argv) {
-  bool listOnly = false;
-  bool reverseOrder = false;  // Hidden: runs the selection backwards to expose order dependence.
-  string filter;
-  for (int index = 1; index < argc; ++index) {
-    const string argument = argv[index];
-    if (argument == "--list") {
-      listOnly = true;
-    } else if (argument == "--reverse") {
-      reverseOrder = true;
-    } else if (argument == "--filter" && index + 1 < argc) {
-      filter = argv[++index];
-    } else if (argument.rfind("--filter=", 0) == 0) {
-      filter = argument.substr(string("--filter=").size());
-    } else if (argument == "--help" || argument == "-h") {
-      printUsage(cout, argv[0]);
-      return 0;
-    } else {
-      cerr << "Unknown or incomplete argument: " << argument << '\n';
-      printUsage(cerr, argv[0]);
-      return 2;
-    }
-  }
-
-  const string needle = lowerAscii(filter);
-  vector<const TestCase*> selected;
-  for (const TestCase& test : registeredTests()) {
-    if (needle.empty() || lowerAscii(testLabel(test)).find(needle) != string::npos) selected.push_back(&test);
-  }
-  if (listOnly) {
-    for (const TestCase* test : selected) cout << testLabel(*test) << '\n';
-    return 0;
-  }
-  if (selected.empty()) {
-    cerr << "No test matches the filter \"" << filter << "\"; use --list to see the names\n";
-    return 2;
-  }
-  if (reverseOrder) std::reverse(selected.begin(), selected.end());
-
+// The tests of the areas that still live in this file, in run order. See support/TestRegistry.h.
+void inventatory_test::registerRemainingTests(TestList& tests) {
+  tests.add("ui", "HistoryPagePresentationData", testHistoryPagePresentationData);
 #ifndef _WIN32
-  // Point HOME and the XDG directories at the private temp root, so no test touches real ones.
-  const auto isolatedHome = testTempRoot() / "home";
-  const struct {
-    const char* name;
-    filesystem::path value;
-  } isolatedEnvironment[] = {{"HOME", isolatedHome},
-                             {"XDG_CONFIG_HOME", isolatedHome / ".config"},
-                             {"XDG_DATA_HOME", isolatedHome / ".local" / "share"},
-                             {"XDG_CACHE_HOME", isolatedHome / ".cache"}};
-  for (const auto& variable : isolatedEnvironment) {
-    filesystem::create_directories(variable.value);
-    assert(setenv(variable.name, variable.value.c_str(), 1) == 0);
-  }
+  tests.add("storage", "AtomicFileLinks", testAtomicFileLinks);
 #endif
-
-  // The labels must outlive the loop: a failing assert reads the current one from any thread.
-  vector<string> labels;
-  labels.reserve(selected.size());
-  for (const TestCase* test : selected) labels.push_back(testLabel(*test));
-  for (size_t index = 0; index < selected.size(); ++index) {
-    currentTestLabel().store(labels[index].c_str());
-    cout << "[ RUN  ] " << labels[index] << endl;
-    const auto began = chrono::steady_clock::now();
-    selected[index]->run();
-    const auto elapsed = chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - began);
-    cout << "[  OK  ] " << labels[index] << " (" << elapsed.count() << " ms)" << endl;
-  }
-  currentTestLabel().store("(finished)");
-
-  if (skippedLocaleTests > 0) {
-    cout << "Inventatory core tests passed, but " << skippedLocaleTests
-         << " locale test(s) were SKIPPED: no comma-decimal locale is installed\n";
-    return 77;  // CTest SKIP_RETURN_CODE
-  }
-  if (skippedCredentialTests > 0) {
-    cout << "Inventatory core tests passed, but " << skippedCredentialTests
-         << " credential test group(s) were SKIPPED: no unlocked Secret Service\n";
-    return 77;  // CTest SKIP_RETURN_CODE
-  }
-  cout << "Inventatory core tests passed (" << selected.size() << " tests)\n";
-  return 0;
+  tests.add("ui", "HistoryPageLayoutData", testHistoryPageLayoutData);
+#ifndef _WIN32
+  tests.add("transfer", "BackupAndRestoreThroughDataFolderLinks", testBackupAndRestoreThroughDataFolderLinks);
+#endif
+  tests.add("ui", "PrimaryNavigationContract", testPrimaryNavigationContract);
+  tests.add("ui", "UiFocusTracking", testUiFocusTracking);
+  tests.add("ui", "SplitPartNameSeparatesTypeValueAndSpec", testSplitPartNameSeparatesTypeValueAndSpec);
+  tests.add("ui", "QuantityColorSeparatesOutLowAndHealthyStock", testQuantityColorSeparatesOutLowAndHealthyStock);
+  tests.add("ui", "HeaderClockYieldsToActionsControl", testHeaderClockYieldsToActionsControl);
+  tests.add("ui", "ActionSheetLayout", testActionSheetLayout);
+  tests.add("ui", "NumericPromptReplacesDefault", testNumericPromptReplacesDefault);
+  tests.add("ui", "TerminalSizeGate", testTerminalSizeGate);
+  tests.add("ui", "ConfirmGuard", testConfirmGuard);
+  tests.add("ui", "DeleteConfirmationLayout", testUiDeleteConfirmationLayout);
+  tests.add("ui", "Utf8AwareTextLayout", testUtf8AwareTextLayout);
+#ifndef _WIN32
+  tests.add("transfer", "RestoreKeepsMachineSpecificSettings", testRestoreKeepsMachineSpecificSettings);
+#endif
+#ifndef _WIN32
+  tests.add("platform", "LinuxExecutablePathHasNoDeletedSuffix", testLinuxExecutablePathHasNoDeletedSuffix);
+#endif
+  tests.add("ui", "UiMessagePresentation", testUiMessagePresentation);
+#ifndef _WIN32
+  tests.add("platform", "BackgroundRuntimeDirectory", testBackgroundRuntimeDirectory);
+#endif
+  tests.add("ui", "RackPageSlotGeometry", testRackPageSlotGeometry);
+  tests.add("ui", "SettingsCategoryEntries", testSettingsCategoryEntries);
+#ifndef _WIN32
+  tests.add("platform", "LinuxControllerLockProbesNeverBlockAcquisition", testLinuxControllerLockProbesNeverBlockAcquisition);
+#endif
+  tests.add("app", "WorkspaceGenerationAndQuickLabelCache", testWorkspaceGenerationAndQuickLabelCache);
+  tests.add("credentials", "CredentialPresenceWhenStoreUnavailable", testCredentialPresenceWhenStoreUnavailable);
+  tests.add("app", "OnboardingRequired", testOnboardingRequired);
+  tests.add("credentials", "CredentialStoreRoundTrip", testCredentialStoreRoundTrip);
+  tests.add("credentials", "WorkspaceScopedScannerCredentials", testWorkspaceScopedScannerCredentials);
+  tests.add("storage", "PinnedSqliteLibrary", testPinnedSqliteLibrary);
+  // Must be registered here: an unregistered test never runs.
+  tests.add("inventory", "PhysicalValueParsing", testPhysicalValueParsing);
+  tests.add("inventory", "PhysicalValueMatching", testPhysicalValueMatching);
+  tests.add("inventory", "InductanceTextScanner", testInductanceTextScanner);
+  tests.add("label", "LabelTextScannersAreLinear", testLabelTextScannersAreLinear);
+  tests.add("import", "DigiKeyPackageSearchIsBounded", testDigiKeyPackageSearchIsBounded);
+  tests.add("inventory", "PhysicalValueSearchIntegration", testPhysicalValueSearchIntegration);
+  tests.add("inventory", "ClosestValueSearchStaysWithinFamilyAndBand", testClosestValueSearchStaysWithinFamilyAndBand);
+  tests.add("inventory", "PhysicalValueCommaDecimalLocale", testPhysicalValueCommaDecimalLocale);
+  tests.add("inventory", "DecimalParsingCommaLocale", testDecimalParsingCommaLocale);
+#ifndef _WIN32
+  tests.add("inventory", "LabelValuesIdenticalInEveryLocale", testLabelValuesIdenticalInEveryLocale);
+  tests.add("inventory", "ProcessLocaleIsMachineFormatForEveryLanguage", testProcessLocaleIsMachineFormatForEveryLanguage);
+#endif
+  tests.add("ui", "StockFilterState", testStockFilterState);
+  tests.add("history", "InventoryCommitHistory", testInventoryCommitHistory);
+  tests.add("history", "InventoryHistoryValidation", testInventoryHistoryValidation);
+  tests.add("history", "InventoryCommitSnapshotsStayValid", testInventoryCommitSnapshotsStayValid);
+  tests.add("history", "InventoryCommitDiffSeparatesAmbiguousValues", testInventoryCommitDiffSeparatesAmbiguousValues);
+  tests.add("history", "LatestUndoableInventoryCommit", testLatestUndoableInventoryCommit);
+  tests.add("history", "SnapshotSemanticsRejectInvalidSnapshots", testSnapshotSemanticsRejectInvalidSnapshots);
+  tests.add("import", "DigiKeyOversizedJsonStrings", testDigiKeyOversizedJsonStrings);
+  tests.add("import", "DigiKeyOfferParsing", testDigiKeyOfferParsing);
+  tests.add("import", "DigiKeyParsingRobustness", testDigiKeyParsingRobustness);
+  tests.add("storage", "SqliteSchemaValidation", testSqliteSchemaValidation);
+  tests.add("storage", "SqliteUpgradesLegacyDatabase", testSqliteUpgradesLegacyDatabase);
+  tests.add("storage", "SqliteRejectsIncompleteLegacyDatabase", testSqliteRejectsIncompleteLegacyDatabase);
+  tests.add("storage", "InventoryItemVendorSourcesRoundTrip", testInventoryItemVendorSourcesRoundTrip);
+  tests.add("import", "PackageGHardening", testPackageGHardening);
+  tests.add("history", "DefaultInventoryCommitMessage", testDefaultInventoryCommitMessage);
+  tests.add("inventory", "InventoryMerge", testInventoryMerge);
+  tests.add("platform", "EnvironmentValueLookup", testEnvironmentValueLookup);
+  tests.add("transfer", "PathComparisonHelpers", testPathComparisonHelpers);
+#ifdef _WIN32
+  tests.add("platform", "WindowsMoveRetriesSharingViolation", testWindowsMoveRetriesSharingViolation);
+  tests.add("platform", "WindowsMoveGivesUpWhenDestinationStaysLocked", testWindowsMoveGivesUpWhenDestinationStaysLocked);
+  tests.add("platform", "WindowsEnvironmentValueIsUtf8", testWindowsEnvironmentValueIsUtf8);
+#endif
+  tests.add("inventory", "ItemFilterQueries", testItemFilterQueries);
+  tests.add("inventory", "RackQueryMatchesWholeRackCode", testRackQueryMatchesWholeRackCode);
+  tests.add("inventory", "BareFreeTextRackTokenMatchesWholeRackCode", testBareFreeTextRackTokenMatchesWholeRackCode);
+  tests.add("inventory", "ParameterQueryMatchesValuesNotSubstrings", testParameterQueryMatchesValuesNotSubstrings);
+#ifndef _WIN32
+  tests.add("platform", "LinuxChildProcessIsBounded", testLinuxChildProcessIsBounded);
+#endif
+#ifndef _WIN32
+  tests.add("platform", "SystemctlOutputStaysOffTheTerminal", testSystemctlOutputStaysOffTheTerminal);
+#endif
+  tests.add("inventory", "LowStockClassification", testLowStockClassification);
+  tests.add("inventory", "ScanCodeResolution", testScanCodeResolution);
+#ifndef _WIN32
+  tests.add("platform", "FailedUnitRegistrationRestoresPreviousUnit", testFailedUnitRegistrationRestoresPreviousUnit);
+#endif
+  tests.add("inventory", "InventoryIdentifierAssignment", testInventoryIdentifierAssignment);
+  tests.add("inventory", "DuplicateMachineCodesAreReassigned", testDuplicateMachineCodesAreReassigned);
+#ifndef _WIN32
+  tests.add("platform", "DesktopLauncherKeepsRegisteredExecutable", testDesktopLauncherKeepsRegisteredExecutable);
+#endif
+#ifndef _WIN32
+  tests.add("platform", "DesktopLauncherExecQuoting", testDesktopLauncherExecQuoting);
+#endif
+  tests.add("inventory", "DuplicateInventatoryIdsGetFreshIds", testDuplicateInventatoryIdsGetFreshIds);
+  tests.add("inventory", "RackAssignmentAndSlots", testRackAssignmentAndSlots);
+  tests.add("inventory", "StorageFieldResolvesSlotsPlacesAndOrganizers", testStorageFieldResolvesSlotsPlacesAndOrganizers);
+  tests.add("inventory", "StorageGridFillsThenScrolls", testStorageGridFillsThenScrolls);
+  tests.add("inventory", "BulkRackAllocationStaysFast", testBulkRackAllocationStaysFast);
+  tests.add("inventory", "ScanPlaceholderStaysPendingForRacking", testScanPlaceholderStaysPendingForRacking);
+  tests.add("storage", "ItemSerializationRoundTrip", testItemSerializationRoundTrip);
+  tests.add("storage", "IncompleteRackLoadIsNotWrittenBack", testIncompleteRackLoadIsNotWrittenBack);
+  tests.add("storage", "MachineCodeSqliteRoundTrip", testMachineCodeSqliteRoundTrip);
+  tests.add("storage", "EmbeddedNulItemNameIsStoredIntact", testEmbeddedNulItemNameIsStoredIntact);
+#ifndef _WIN32
+  tests.add("update", "UpdateDownloadFolderAndInstallDirectory", testUpdateDownloadFolderAndInstallDirectory);
+#endif
+#ifndef _WIN32
+  tests.add("printer", "CupsBackendRunsBoundedHelpers", testCupsBackendRunsBoundedHelpers);
+#endif
+  tests.add("history", "MovementDiffBetweenStores", testMovementDiffBetweenStores);
+  tests.add("import", "DigiKeyCsvPolishHeaders", testDigiKeyCsvPolishHeaders);
+  tests.add("import", "DigiKeyCsvCategoriesFromWholeWords", testDigiKeyCsvCategoriesFromWholeWords);
+  tests.add("import", "DigiKeyCsvCommaDecimalPrices", testDigiKeyCsvCommaDecimalPrices);
+  tests.add("import", "DigiKeyCsvMergesDuplicateRows", testDigiKeyCsvMergesDuplicateRows);
+  tests.add("import", "DigiKeyCsvMergesRowsWithoutDigiKeyNumber", testDigiKeyCsvMergesRowsWithoutDigiKeyNumber);
+  tests.add("label", "CategoryHeadersAndPartDescriptors", testCategoryHeadersAndPartDescriptors);
+  tests.add("label", "CompactPartNameWrapping", testCompactPartNameWrapping);
+  tests.add("label", "PackageAndMosfetTiles", testPackageAndMosfetTiles);
+  tests.add("label", "LongHeaderKeepsPartName", testLongHeaderKeepsPartName);
+  tests.add("label", "DiodeParameterTiles", testDiodeParameterTiles);
+  tests.add("label", "CapacitorValueAndTiles", testCapacitorValueAndTiles);
+  tests.add("label", "Font0TruncationMatchesSearch", testFont0TruncationMatchesSearch);
+  tests.add("label", "DielectricNeverComesFromMountingType", testDielectricNeverComesFromMountingType);
+  tests.add("label", "DiscreteSemiconductorKinds", testDiscreteSemiconductorKinds);
+  tests.add("import", "DigiKeyCsvMissingManufacturerPartNumber", testDigiKeyCsvMissingManufacturerPartNumber);
+  tests.add("import", "DigiKeyCsvOverflowingQuantity", testDigiKeyCsvOverflowingQuantity);
+  tests.add("printer", "PrinterConfigAtomicReplacement", testPrinterConfigAtomicReplacement);
+  tests.add("ui", "BoxContains", testBoxContains);
+  tests.add("printer", "PrinterQueueSelectionStaging", testPrinterQueueSelectionStaging);
+  tests.add("settings", "ParseIntegerInRange", testParseIntegerInRange);
+  tests.add("settings", "AppSettingsRoundTrip", testAppSettingsRoundTrip);
+  tests.add("settings", "DataPathSwitchRollsBackWhenSaveFails", testDataPathSwitchRollsBackWhenSaveFails);
+  tests.add("settings", "QuickLabelPresetPersistence", testQuickLabelPresetPersistence);
+  tests.add("settings", "AtomicAuxiliaryFiles", testAtomicAuxiliaryFiles);
+  tests.add("platform", "BackgroundStartupLauncherPath", testBackgroundStartupLauncherPath);
+#ifndef _WIN32
+  tests.add("platform", "LinuxDesktopShortcuts", testLinuxDesktopShortcuts);
+#endif
+  tests.add("platform", "ApplicationIconAsset", testApplicationIconAsset);
+  tests.add("settings", "UnsupportedSettingsSchemaIsRejected", testUnsupportedSettingsSchemaIsRejected);
+  tests.add("settings", "LegacySettingsAppearanceFallback", testLegacySettingsAppearanceFallback);
+  tests.add("settings", "LegacyWarningDangerColorsUpgrade", testLegacyWarningDangerColorsUpgradeToCurrentDefaults);
+  tests.add("settings", "InvalidLowStockThresholdIsRejected", testInvalidLowStockThresholdIsRejected);
+  tests.add("settings", "DigiKeySettingsFieldLimits", testDigiKeySettingsFieldLimits);
+  tests.add("settings", "SymbolStandardPersistence", testSymbolStandardPersistence);
+  tests.add("update", "UpdatePreviewPresentation", testUpdatePreviewPresentation);
+  tests.add("ui", "Utf8TextInputEditing", testUtf8TextInputEditing);
+  tests.add("printer", "CupsQueueLineParsing", testCupsQueueLineParsing);
+  tests.add("label", "ParameterLabelMatchingIgnoresNonAscii", testParameterLabelMatchingIgnoresNonAscii);
+  tests.add("label", "LabelSpecificParameterNamesWin", testLabelSpecificParameterNamesWin);
+  tests.add("update", "VersionComparison", testVersionComparison);
+  tests.add("update", "ReleaseMetadataParsing", testReleaseMetadataParsing);
+  tests.add("import", "CsvDelimiterSniffing", testCsvDelimiterSniffing);
+  tests.add("import", "CsvInchMarkInUnquotedField", testCsvInchMarkInUnquotedField);
+  tests.add("import", "CsvQuotedFieldRecovery", testCsvQuotedFieldRecovery);
+  tests.add("import", "CsvClosingQuotePadding", testCsvClosingQuotePadding);
+  tests.add("import", "CsvCellBudgetAndHeaderOnlyDetection", testCsvCellBudgetAndHeaderOnlyDetection);
+  tests.add("import", "DigiKeyCsvConflictLookup", testDigiKeyCsvConflictLookup);
+  tests.add("import", "DigiKeyMetadataMergeKeepsKnownFields", testDigiKeyMetadataMergeKeepsKnownFields);
+  tests.add("import", "DigiKeyMergeKeepsAnotherProviderIdentity", testDigiKeyMergeKeepsAnotherProviderIdentity);
+  tests.add("tme", "TmeEncodingPrimitives", testTmeEncodingPrimitives);
+  tests.add("tme", "TmeResponseParsing", testTmeResponseParsing);
+  tests.add("tme", "TmeHttpErrorIsNotAnAnswer", testTmeHttpErrorIsNotAnAnswer);
+  tests.add("tme", "TmeLookupIdentityRules", testTmeLookupIdentityRules);
+  tests.add("tme", "TmeMergeKeepsSelectedIdentity", testTmeMergeKeepsSelectedIdentity);
+  tests.add("tme", "TmeLabelScan", testTmeLabelScan);
+  tests.add("scan", "VendorBagCodeRecognition", testVendorBagCodeRecognition);
+  tests.add("inventory", "VendorDisplayNames", testVendorDisplayNames);
+  tests.add("inventory", "SupplierRefreshRun", testSupplierRefreshRun);
+  tests.add("scan", "BagScanRecordsOrigin", testBagScanRecordsOrigin);
+  tests.add("scan", "DeviceSyncEventCarriesBagCode", testDeviceSyncEventCarriesBagCode);
+  tests.add("scan", "DeviceEventIdConflictIsRefused", testDeviceEventIdConflictIsRefused);
+  tests.add("scan", "TmeDescriptionBecomesAReadableName", testTmeDescriptionBecomesAReadableName);
+  tests.add("scan", "DeviceItemNameFitsTheScanR1Screen", testDeviceItemNameFitsTheScanR1Screen);
+  tests.add("scan", "TmeScanEventCommitsAndLooksUp", testTmeScanEventCommitsAndLooksUp);
+  tests.add("tme", "TmeSourceChangeIsRecorded", testTmeSourceChangeIsRecorded);
+  tests.add("tme", "TmeItemsAutoPlaceInRacks", testTmeItemsAutoPlaceInRacks);
+  tests.add("tme", "TmeScannedPartLabelPlan", testTmeScannedPartLabelPlan);
+  tests.add("tme", "TmeDigiKeyLabelParity", testTmeDigiKeyLabelParity);
+  tests.add("ui", "StockElectricalFieldsForVendorParts", testStockElectricalFieldsForVendorParts);
+  tests.add("tme", "TmeVocabularyMapsKinds", testTmeVocabularyMapsKinds);
+  tests.add("tme", "TmeRecordConflictGuard", testTmeRecordConflictGuard);
+  tests.add("tme", "TmeRackAndHeaderIgnoreSpecifications", testTmeRackAndHeaderIgnoreSpecifications);
+  tests.add("label", "LabelsReadTmeValues", testLabelsReadTmeValues);
+  tests.add("label", "LabelHeaderUsesFullNameAndKeepsLogoGap", testLabelHeaderUsesFullNameAndKeepsLogoGap);
+  tests.add("label", "LabelTilesIgnoreRecordOrder", testLabelTilesIgnoreRecordOrder);
+  tests.add("label", "LabelTilesFollowConcepts", testLabelTilesFollowConcepts);
+  tests.add("label", "ParameterNamesStayApart", testParameterNamesStayApart);
+  tests.add("label", "PackageLineIsNeverClipped", testPackageLineIsNeverClipped);
+  tests.add("label", "UnitsManufacturersAndPackagesAgree", testUnitsManufacturersAndPackagesAgreeAcrossVendors);
+  tests.add("tme", "TmeSearchTokens", testTmeSearchTokens);
+  tests.add("tme", "TmeDetailParsing", testTmeDetailParsing);
+  tests.add("tme", "TmeOfferParsing", testTmeOfferParsing);
+  tests.add("tme", "TmeMergeFillsEnrichment", testTmeMergeFillsEnrichment);
+  tests.add("tme", "TmeSettingsPersistOptionalKeys", testTmeSettingsPersistOptionalKeys);
+  tests.add("settings", "SharedVendorCurrencyPersists", testSharedVendorCurrencyPersists);
+  tests.add("settings", "SharedVendorRegionAndEnabledPersist", testSharedVendorRegionAndEnabledPersist);
+  tests.add("mouser", "MouserResponseParsing", testMouserResponseParsing);
+  tests.add("mouser", "MouserLiveResponseShape", testMouserLiveResponseShape);
+  tests.add("mouser", "MouserDescriptionParameters", testMouserDescriptionParameters);
+  tests.add("mouser", "MouserPickerOnLiveAnswers", testMouserPickerOnLiveAnswers);
+  tests.add("mouser", "MouserSearchWords", testMouserSearchWords);
+  tests.add("mouser", "MouserCandidateMapping", testMouserCandidateMapping);
+  tests.add("mouser", "MouserFerriteParametersFromDescription", testMouserFerriteParametersFromDescription);
+  tests.add("label", "LabelCaptionsFitWhole", testLabelCaptionsFitWhole);
+  tests.add("mouser", "MouserOfferParsing", testMouserOfferParsing);
+  tests.add("mouser", "MouserEmptyPartsIsSuccess", testMouserEmptyPartsIsSuccess);
+  tests.add("mouser", "MouserErrorsListFails", testMouserErrorsListFails);
+  tests.add("mouser", "MouserNonObjectBodyFails", testMouserNonObjectBodyFails);
+  tests.add("mouser", "MouserStockForms", testMouserStockForms);
+  tests.add("mouser", "MouserOrderableStatus", testMouserOrderableStatus);
+  tests.add("mouser", "MouserPartNumberMatching", testMouserPartNumberMatching);
+  tests.add("mouser", "MouserCandidateChoice", testMouserCandidateChoice);
+  tests.add("mouser", "MouserKeyRedaction", testMouserKeyRedaction);
+  tests.add("vendor", "ChooseBestOffer", testChooseBestOffer);
+  tests.add("vendor", "ChooseBestOfferPrefersVendor", testChooseBestOfferPrefersVendor);
+  tests.add("vendor", "BomShortageCsvWithOffers", testBomShortageCsvWithOffers);
+  tests.add("vendor", "VendorRateLimitCountsAndWarns", testVendorRateLimitCountsAndWarns);
+  tests.add("vendor", "VendorRateLimitFullWindowSaysWhenItEnds", testVendorRateLimitFullWindowSaysWhenItEnds);
+  tests.add("vendor", "VendorRateLimitServerAnswerBlocks", testVendorRateLimitServerAnswerBlocks);
+  tests.add("vendor", "VendorRateLimitServerQuotaRaisesCount", testVendorRateLimitServerQuotaRaisesCount);
+  tests.add("vendor", "VendorRateLimitWithoutPublishedLimit", testVendorRateLimitWithoutPublishedLimit);
+  tests.add("vendor", "VendorRateLimitPersistence", testVendorRateLimitPersistence);
+  tests.add("vendor", "VendorOfferDecimalAndFormat", testVendorOfferDecimalAndFormat);
+  tests.add("vendor", "VendorOfferPriceText", testVendorOfferPriceText);
+  tests.add("vendor", "VendorOfferNetFromGross", testVendorOfferNetFromGross);
+  tests.add("vendor", "VendorOfferLinks", testVendorOfferLinks);
+  tests.add("vendor", "VendorOfferPriceBreaksAndFreshness", testVendorOfferPriceBreaksAndFreshness);
+  tests.add("vendor", "VendorOfferCost", testVendorOfferCost);
+  tests.add("vendor", "VendorOfferDescribe", testVendorOfferDescribe);
+  tests.add("vendor", "VendorOfferStoreRoundTrip", testVendorOfferStoreRoundTrip);
+  tests.add("mouser", "MouserConfigValidity", testMouserConfigValidity);
+  tests.add("mouser", "MouserLookupGuardsMakeNoRequest", testMouserLookupGuardsMakeNoRequest);
+  tests.add("mouser", "MouserMergeKeepsSelectedIdentity", testMouserMergeKeepsSelectedIdentity);
+  tests.add("mouser", "MouserRecordConflictGuard", testMouserRecordConflictGuard);
+  tests.add("mouser", "MouserPartNumberOf", testMouserPartNumberOf);
+  tests.add("mouser", "MouserRefreshUsesOriginOnly", testMouserRefreshUsesOriginOnly);
+  tests.add("mouser", "MouserHistoryFilter", testMouserHistoryFilter);
+  tests.add("mouser", "MouserCommitIsRecorded", testMouserCommitIsRecorded);
+  tests.add("mouser", "MouserLimitReachedWording", testMouserLimitReachedWording);
+  tests.add("mouser", "MouserKeepMatchesNeedMouserNumber", testMouserKeepMatchesNeedMouserNumber);
+  tests.add("mouser", "MouserKeyRejectedWording", testMouserKeyRejectedWording);
+  tests.add("mouser", "MouserKeyAcceptedChecksTheAnswer", testMouserKeyAcceptedChecksTheAnswer);
+  tests.add("import", "CsvEncodingValidation", testCsvEncodingValidation);
+  tests.add("import", "CsvFormatDetection", testCsvFormatDetection);
+  tests.add("bom", "KicadBomParsing", testKicadBomParsing);
+  tests.add("bom", "KicadBomQuantityAndDuplicateDesignators", testKicadBomQuantityAndDuplicateDesignators);
+  tests.add("bom", "KicadBomAnyLanguage", testKicadBomAnyLanguage);
+  tests.add("import", "DroppedPathParsing", testDroppedPathParsing);
+  tests.add("bom", "ElectricalValueParsing", testElectricalValueParsing);
+  tests.add("bom", "BomAnalysisHugeDescriptionAndTieBreak", testBomAnalysisHugeDescriptionAndTieBreak);
+  tests.add("bom", "PackageFromFootprint", testPackageFromFootprint);
+  tests.add("bom", "EasyEdaAndIpcPackageNames", testEasyEdaAndIpcPackageNames);
+  tests.add("bom", "MatchingPrefersValueAndPackage", testMatchingPrefersValueAndPackage);
+  tests.add("bom", "MatchingIgnoresPackageCodesAndPinCounts", testMatchingIgnoresPackageCodesAndPinCounts);
+  tests.add("bom", "KicadBomCharacterisation", testKicadBomCharacterisation);
+  tests.add("bom", "EasyEdaBomParsing", testEasyEdaBomParsing);
+  tests.add("bom", "EasyEdaBomRefusesAmbiguousRows", testEasyEdaBomRefusesAmbiguousRows);
+  tests.add("bom", "EasyEdaRowWithPartNumberKept", testEasyEdaRowWithPartNumberKept);
+  tests.add("bom", "EasyEdaProDialectDetectionAndParsing", testEasyEdaProDialectDetectionAndParsing);
+  tests.add("bom", "BomDialectDetection", testBomDialectDetection);
+  tests.add("bom", "BomIdentityMatching", testBomIdentityMatching);
+  tests.add("bom", "BomLcscPartNumberMatching", testBomLcscPartNumberMatching);
+  tests.add("bom", "BomConfirmationLifecycle", testBomConfirmationLifecycle);
+  tests.add("bom", "BomLineKeysSeparateEasyEdaParts", testBomLineKeysSeparateEasyEdaParts);
+  tests.add("bom", "AltiumDefaultFixtureParses", testAltiumDefaultFixtureParses);
+  tests.add("bom", "AltiumRealExportsParse", testAltiumRealExportsParse);
+  tests.add("bom", "AltiumReadsPartNumberParameters", testAltiumReadsPartNumberParameters);
+  tests.add("bom", "AltiumSkipsHeadingRows", testAltiumSkipsHeadingRows);
+  tests.add("bom", "ExcelWorkbookIsNamedNotMisread", testExcelWorkbookIsNamedNotMisread);
+  tests.add("bom", "AltiumSupplierFixtureFillsSupplierColumns", testAltiumSupplierFixtureFillsSupplierColumns);
+  tests.add("bom", "AltiumQuotedCellsKeepCommas", testAltiumQuotedCellsKeepCommas);
+  tests.add("bom", "AltiumRefusesAmbiguousRows", testAltiumRefusesAmbiguousRows);
+  tests.add("bom", "AltiumHeaderErrors", testAltiumHeaderErrors);
+  tests.add("bom", "AltiumEmptyCommentFallsBackPerRow", testAltiumEmptyCommentFallsBackPerRow);
+  tests.add("bom", "AltiumValueColumnStaysAltium", testAltiumValueColumnStaysAltium);
+  tests.add("bom", "BomRowLabelsCountBlankLines", testBomRowLabelsCountBlankLines);
+  tests.add("bom", "AltiumQuantityConflictIsKept", testAltiumQuantityConflictIsKept);
+  tests.add("bom", "AltiumDetectionKeepsOtherDialects", testAltiumDetectionKeepsOtherDialects);
+  tests.add("bom", "Altium365ExportReachesAltiumParser", testAltium365ExportReachesAltiumParser);
+  tests.add("bom", "AltiumBackslashQuotes", testAltiumBackslashQuotes);
+  tests.add("bom", "BomPickCommitsAndProblems", testBomPickCommitsAndProblems);
+  tests.add("bom", "BomUnconfirmedLinesAreNeverPicked", testBomUnconfirmedLinesAreNeverPicked);
+  tests.add("bom", "BomSuggestionVerification", testBomSuggestionVerification);
+  tests.add("bom", "PickPlanRoute", testBomPickPlanRoute);
+  tests.add("bom", "ProjectStorePersistence", testProjectStorePersistence);
+  tests.add("bom", "EnrichmentCacheRules", testEnrichmentCacheRules);
+  tests.add("bom", "BomMouserSuggestionStorage", testBomMouserSuggestionStorage);
+  tests.add("bom", "BomMouserLineMatching", testBomMouserLineMatching);
+  tests.add("bom", "BomMouserSuggestionChoice", testBomMouserSuggestionChoice);
+  tests.add("bom", "BomPartSpecReading", testBomPartSpecReading);
+  tests.add("bom", "BomFootprintHugeCountsDoNotThrow", testBomFootprintHugeCountsDoNotThrow);
+  tests.add("bom", "VendorQuantityAndStandardValues", testVendorQuantityAndStandardValues);
+  tests.add("bom", "BomVendorMatchByValue", testBomVendorMatchByValue);
+  tests.add("bom", "BomVendorMatchByPartNumber", testBomVendorMatchByPartNumber);
+  tests.add("bom", "BomPickerSearchWords", testBomPickerSearchWords);
+  tests.add("bom", "DecimalCommaValues", testDecimalCommaValues);
+  tests.add("bom", "BomPickerTypedWords", testBomPickerTypedWords);
+  tests.add("bom", "BomFootprintLibraryPrefix", testBomFootprintLibraryPrefix);
+  tests.add("bom", "BomPickerCommaDecimalLocale", testBomPickerCommaDecimalLocale);
+  tests.add("bom", "VendorTextAscii", testVendorTextAscii);
+  tests.add("bom", "OrderableOffer", testOrderableOffer);
+  tests.add("bom", "BomPickerObsoleteInStock", testBomPickerObsoleteInStock);
+  tests.add("bom", "BomPickerSummaryWords", testBomPickerSummaryWords);
+  tests.add("bom", "BomMatchSkipsUnavailableParts", testBomMatchSkipsUnavailableParts);
+  tests.add("bom", "TmeCandidateNotSold", testTmeCandidateNotSold);
+  tests.add("bom", "BomProjectProgress", testBomProjectProgress);
+  tests.add("bom", "BomEnrichmentFlags", testBomEnrichmentFlags);
+  tests.add("digikey", "DigiKeySearchProducts", testDigiKeySearchProducts);
+  tests.add("transfer", "BackupExportAndRestoreWorkflow", testBackupExportAndRestoreWorkflow);
+  tests.add("transfer", "BackupEmptyWorkspaceAndInvalidSources", testBackupEmptyWorkspaceAndInvalidSources);
+  tests.add("transfer", "BackupBundleEnumerationFailure", testBackupBundleEnumerationFailure);
+  tests.add("history", "InventoryHistoryPersistenceRoundTrip", testInventoryHistoryPersistenceRoundTrip);
+  tests.add("transfer", "BackupBundleDetectsSameSizeCorruption", testBackupBundleDetectsSameSizeCorruption);
+  tests.add("transfer", "BackupBundleHoldsOnlyDocumentedFiles", testBackupBundleHoldsOnlyDocumentedFiles);
+  tests.add("transfer", "CorruptRestoreJournalLeavesWorkspaceAlone", testCorruptRestoreJournalLeavesWorkspaceAlone);
+  tests.add("storage", "WriteFileAtomicallyFailureKeepsPriorFile", testWriteFileAtomicallyFailureKeepsPriorFile);
+  tests.add("storage", "DeviceEventInboxRecovery", testDeviceEventInboxRecovery);
+  tests.add("storage", "OpenDatabaseCreatesParentDirectories", testOpenDatabaseCreatesParentDirectories);
+  tests.add("platform", "InstanceStopSteps", testInstanceStopSteps);
+#ifndef _WIN32
+  tests.add("platform", "HandoverRequestClosesWindow", testHandoverRequestClosesWindow);
+  tests.add("platform", "BackgroundServiceTakeover", testBackgroundServiceTakeover);
+  tests.add("platform", "OtherWindowTakeover", testOtherWindowTakeover);
+  tests.add("platform", "BackgroundServiceWaitsForWorkspace", testBackgroundServiceWaitsForWorkspace);
+  tests.add("platform", "SystemdUnitRegistration", testSystemdUnitRegistration);
+#endif
+  tests.add("ui", "TransferProgressRow", testTransferProgressRowRenders);
+  tests.add("settings", "SettingsBridgeNotice", testSettingsBridgeNotice);
 }

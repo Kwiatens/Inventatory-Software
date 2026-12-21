@@ -22,7 +22,8 @@ Security problems do not go in issues. See [SECURITY.md](SECURITY.md).
 Build and test both the Debug and the Release configuration before you open a pull request. The continuous
 integration runs the same commands, plus a Clang build, a sanitizer build and a secret-logging check, on every
 pull request. Add a focused test for every behavior you change. `inventatory_tests --list` shows the named
-tests, and `inventatory_tests --filter <text>` runs a subset.
+tests, `inventatory_tests --area <area>` runs one area and `inventatory_tests --filter <text>` runs a subset.
+`tests/support/TestRegistry.h` explains where a new test is registered.
 
 ## Code
 

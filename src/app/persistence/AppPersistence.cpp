@@ -5,6 +5,7 @@
 
 #include "App.h"
 #include "app/common/AppActionSupport.h"
+#include "app/persistence/InventorySaveStep.h"
 
 #include "import/csv/CsvFormat.h"
 #include "core/storage/InventorySqlite.h"
@@ -16,7 +17,6 @@
 #include <ctime>
 #include <memory>
 #include <system_error>
-#include <unordered_set>
 
 namespace inventatory {
 
@@ -24,6 +24,8 @@ using namespace std;
 using namespace app_actions;
 
 void App::loadState() {
+  inventoryRetry_ = {};
+  inventoryWriteBlocked_ = scannerWaitingForSave_ = false;
   persistedStoreValid_ = false;
   activitySavePending_ = false;
   scannerConfigSavePending_ = false;
@@ -164,6 +166,11 @@ void App::loadState() {
                           ? string()
                           : "Could not save " + join(saveFailures, ',') + "; changes remain in memory.";
   if (inventorySaved) {
+    // A brand new workspace may have acquired its first commit after load().
+    if (store_.revision.id.empty() && !inventoryCommits_.empty()) {
+      const auto& head = inventoryCommits_.front();
+      store_.revision = {head.id, head.sequence};
+    }
     persistedStore_ = store_;
     persistedStoreValid_ = true;
     refreshInventoryMovements();
@@ -235,6 +242,8 @@ bool App::reloadInventoryState() {
     historyDetailValid_ = true;
   }
   persistenceError_.clear();
+  inventoryRetry_ = {};
+  inventoryWriteBlocked_ = scannerWaitingForSave_ = false;
   return true;
 }
 
@@ -243,53 +252,28 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
     persistenceError_ = inventoryRecoveryDetail_ + ". Recovery is required before Inventatory can save.";
     return false;
   }
-  ensureInventoryIdentifiers(store_.items());
-  reconcileRackAssignments(store_);
-  InventoryCommitDraft effectiveDraft = draft;
-  const auto movements = persistedStoreValid_
-                             ? inventoryMovementDiff(persistedStore_, store_, effectiveDraft.source,
-                                                     effectiveDraft.reference)
-                             : vector<InventoryMovement>();
-  const auto changes = persistedStoreValid_ ? inventoryCommitDiff(persistedStore_, store_) : vector<InventoryFieldChange>();
-  unordered_set<string> changedItems;
-  unordered_set<string> changedRacks;
-  for (const auto& change : changes) {
-    if (change.entityType == "item") changedItems.insert(change.entityId);
-    if (change.entityType == "rack") changedRacks.insert(change.entityId);
-  }
-  if (trim(effectiveDraft.message).empty()) {
-    string operation = "Updated inventory";
-    if (effectiveDraft.source == "import") operation = "Imported inventory";
-    else if (effectiveDraft.source == "stocktake") operation = "Completed stocktake";
-    else if (effectiveDraft.source == "bom_build") operation = "Built project inventory";
-    else if (effectiveDraft.source == "scanner") operation = "Recorded scanner event";
-    else if (effectiveDraft.source == "digikey") operation = "Applied DigiKey enrichment";
-    else if (effectiveDraft.source == "tme") operation = "Applied TME enrichment";
-    else if (effectiveDraft.source == "mouser") operation = "Applied Mouser enrichment";
-    else if (effectiveDraft.source == "undo") operation = "Undid inventory commit";
-    else if (effectiveDraft.source == "revert") operation = "Corrected inventory history";
-    else if (effectiveDraft.source == "checkpoint") operation = "Inventory checkpoint";
-    effectiveDraft.message = operation;
-    if (!effectiveDraft.reference.empty()) effectiveDraft.message += " [" + effectiveDraft.reference + "]";
-    effectiveDraft.message += " · " + to_string(changedItems.size()) +
-                              (changedItems.size() == 1 ? " part, " : " parts, ") +
-                              to_string(changedRacks.size()) + (changedRacks.size() == 1 ? " rack" : " racks");
-  }
+  // Keep the original draft while retrying. Secondary settings failures never reapply stock.
+  const auto inventoryStep = saveInventoryChanges(inventoryPath_, store_, persistedStore_, persistedStoreValid_, draft);
+  const bool inventorySaved = inventoryStep.inventorySaved;
+  const bool needsCommit = inventoryStep.needsCommit;
   vector<string> saveFailures;
-  InventoryCommit committed;
-  const bool needsCommit = effectiveDraft.checkpoint || !changes.empty();
-  const bool inventorySaved = needsCommit
-                                  ? store_.saveWithCommit(inventoryPath_, persistedStore_, effectiveDraft, movements, nullptr,
-                                                          &committed)
-                                  : (movements.empty() ? store_.save(inventoryPath_)
-                                                       : store_.saveWithMovements(inventoryPath_, movements));
   if (!inventorySaved) {
+    const bool transient = inventoryStep.failure == InventoryWriteFailure::Busy ||
+                           inventoryStep.failure == InventoryWriteFailure::Full;
+    if (transient && draft.source == "manual" && !persistedStore_.revision.id.empty()) {
+      inventoryRetry_.failed(chrono::steady_clock::now());
+    } else {
+      inventoryRetry_ = {};
+    }
+    inventoryWriteBlocked_ = inventoryStep.failure == InventoryWriteFailure::Conflict;
     saveFailures.push_back("inventory");
-    pendingCommitDraft_ = effectiveDraft;
+    pendingCommitDraft_ = inventoryStep.draft;
     pendingCommitDraftValid_ = needsCommit;
     pendingMovementSource_ = draft.source;
     pendingMovementReference_ = draft.reference;
   } else {
+    inventoryRetry_ = {};
+    inventoryWriteBlocked_ = scannerWaitingForSave_ = false;
     persistedStore_ = store_;
     persistedStoreValid_ = true;
     refreshInventoryMovements();
@@ -308,9 +292,13 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
   persistenceError_ = saveFailures.empty()
                           ? string()
                           : "Could not save " + join(saveFailures, ',') + "; changes remain in memory.";
-  if (!persistenceError_.empty()) {
+  if (inventoryWriteBlocked_) {
+    persistenceError_ = "Database changed or unreadable. Edits remain in memory. Check the workspace.";
+  }
+  if (!persistenceError_.empty() && !inventoryRetry_.active()) {
     setMessage(persistenceError_ + " Press R to retry.", 6);
   }
+  dirty_ = true;
   return saveFailures.empty();
 }
 

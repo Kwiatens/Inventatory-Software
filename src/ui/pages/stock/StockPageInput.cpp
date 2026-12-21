@@ -58,9 +58,10 @@ void App::handleClosestSearchKey(const KeyEvent& key) {
     return;
   }
 
-  if (key.type == KeyType::Up || (key.type == KeyType::Character && key.ch == 'k')) {
+  // Character keys were taken as search text above (the k in 4.7k), so only arrows move here.
+  if (key.type == KeyType::Up) {
     moveSelection(-1);
-  } else if (key.type == KeyType::Down || (key.type == KeyType::Character && key.ch == 'j')) {
+  } else if (key.type == KeyType::Down) {
     moveSelection(1);
   } else if (key.type == KeyType::PageUp) {
     moveSelection(-10);
