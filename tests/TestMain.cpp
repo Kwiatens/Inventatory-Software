@@ -165,9 +165,9 @@ int main(int argc, char** argv) {
               << " locale test(s) were SKIPPED: no comma-decimal locale is installed\n";
     return 77;  // CTest SKIP_RETURN_CODE
   }
-  if (skippedCredentialTests > 0) {
-    std::cout << "Inventatory core tests passed, but " << skippedCredentialTests
-              << " credential test group(s) were SKIPPED: no unlocked Secret Service\n";
+  if (skippedKeyringTests > 0) {
+    std::cout << "Inventatory core tests passed, but " << skippedKeyringTests
+              << " keyring test group(s) were SKIPPED: no unlocked keyring available\n";
     return 77;  // CTest SKIP_RETURN_CODE
   }
   std::cout << "Inventatory core tests passed (" << selected.size() << " tests)\n";

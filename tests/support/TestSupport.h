@@ -193,18 +193,18 @@ inline void skipOrFailMissingLocale(const char* testName) {
 // Credential tests need an unlocked Secret Service: a desktop session, or dbus-run-session with
 // an unlocked gnome-keyring. Without one they are skipped, not aborted, so later tests still run.
 // Set INVENTATORY_REQUIRE_KEYRING_TESTS=1 (CI) to make that a failure.
-inline int skippedCredentialTests = 0;
+inline int skippedKeyringTests = 0;
 
 bool credentialStoreAvailable();  // TestSupport.cpp: needs the platform credential store.
 
 inline void skipMissingCredentialStore(const char* testName) {
   const char* require = std::getenv("INVENTATORY_REQUIRE_KEYRING_TESTS");
-  std::cerr << "SKIPPED (no usable credential store): " << testName << '\n';
+  std::cerr << "SKIPPED (no usable keyring): " << testName << '\n';
   if (require != nullptr && std::string(require) == "1") {
-    std::cerr << "INVENTATORY_REQUIRE_KEYRING_TESTS=1 but no unlocked Secret Service is available\n";
+    std::cerr << "INVENTATORY_REQUIRE_KEYRING_TESTS=1 but no unlocked keyring is available\n";
     std::exit(1);
   }
-  ++skippedCredentialTests;
+  ++skippedKeyringTests;
 }
 
 }  // namespace inventatory_test

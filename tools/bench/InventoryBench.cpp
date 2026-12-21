@@ -60,7 +60,7 @@ void row(const string& scenario, const string& stage, size_t sample, double ms) 
   std::printf("%s,%s,%zu,%.3f\n", scenario.c_str(), stage.c_str(), sample, ms);
 }
 
-void meta(const string& key, const string& value) { std::printf("#meta,%s,%s\n", key.c_str(), value.c_str()); }
+void meta(const string& label, const string& value) { std::printf("#meta,%s,%s\n", label.c_str(), value.c_str()); }
 
 [[noreturn]] void die(const string& message) {
   std::fprintf(stderr, "inventatory_bench: %s\n", message.c_str());
