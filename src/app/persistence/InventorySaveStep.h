@@ -13,12 +13,36 @@
 
 #include "core/inventory/Inventory.h"
 
+#include <chrono>
 #include <filesystem>
+#include <iterator>
 
 namespace inventatory {
 
+// Main loop only. All deadlines refer to the first failed save, including manual retries.
+struct InventoryRetry {
+  using Time = std::chrono::steady_clock::time_point;
+  static constexpr int deadlines[] = {1, 3, 7, 15, 30};
+  Time start{};
+  int next = -1;
+
+  bool active() const { return next >= 0; }
+  bool exhausted() const { return next == static_cast<int>(std::size(deadlines)); }
+  bool due(Time now) const {
+    return active() && !exhausted() && now - start >= std::chrono::seconds(deadlines[next]);
+  }
+  void failed(Time now) {
+    if (!active()) {
+      start = now;
+      next = 0;
+    }
+    while (due(now)) ++next;
+  }
+};
+
 struct InventorySaveStep {
-  // True when inventory.db now holds `live`. When false nothing was written.
+  InventoryWriteFailure failure = InventoryWriteFailure::None;
+  // True if the write succeeded or there was nothing to write.
   bool inventorySaved = false;
   // True when the write records a history commit (field changes or a checkpoint). A failed write
   // of this kind keeps `draft` for the retry so the commit keeps its source and message.

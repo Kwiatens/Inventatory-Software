@@ -157,7 +157,7 @@ void App::handleKey(const KeyEvent& key) {
     finishImportReview();
     return;
   }
-  if (key.type == KeyType::Character && key.ch == 'R' && !persistenceError_.empty()) {
+  if (key.type == KeyType::Character && key.ch == 'R' && hasPendingPersistence()) {
     retrySaveState();
     return;
   }

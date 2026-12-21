@@ -649,6 +649,8 @@ FailedSaveScanFixture makeFailedSaveScanFixture(const string& name) {
   string error;
   assert(acceptDeviceSyncEvents(fixture.path, fixture.request, response, error));
   assert(response.acceptedEventIds.size() == 1);
+  assert(response.pendingCount == 1);
+  assert(deviceSyncResponseJson(response).find("\"pendingCount\":1") != string::npos);
   return fixture;
 }
 
@@ -979,6 +981,99 @@ void testInventorySaveRetryRecordsChangeOnce() {
   assert(loadInventoryMovements(path).size() == 1 && commitCount(path) == 2);
   error_code cleanupError;
   filesystem::remove(path, cleanupError);
+}
+
+void testInventoryLockAndRecovery() {
+  auto fixture = makeFailedSaveScanFixture("inventory-lock-retry");
+  assert(fixture.saved.load(fixture.path));
+  auto stale = fixture.saved;
+  {
+    SqliteConnection other;
+    assert(openDatabase(fixture.path, other) && execSql(other, "BEGIN IMMEDIATE"));
+    auto blocked = saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, fixture.retryDraft);
+    assert(!blocked.inventorySaved && blocked.failure == InventoryWriteFailure::Busy);
+    assert(execSql(other, "ROLLBACK"));
+  }
+  assert(saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, fixture.retryDraft).inventorySaved);
+  auto changed = stale;
+  changed.findById("part-b")->quantity = 8;
+  assert(saveInventoryChanges(fixture.path, changed, stale, true, {}).failure == InventoryWriteFailure::Conflict);
+  fixture.saved = fixture.live;
+  ScannerRetryState retry;
+  auto step = runScannerEventStep(fixture.path, fixture.live, &fixture.saved, retry, chrono::steady_clock::now(), 1);
+  assert(step.outcome == ScannerEventOutcome::Committed);
+  assert(diskQuantity(fixture.path, "part-a") == 9 && diskQuantity(fixture.path, "part-b") == 6);
+  assert(loadInventoryMovements(fixture.path).size() == 2);
+  DeviceSyncResponse reply;
+  string error;
+  fixture.request.events.clear();
+  assert(acceptDeviceSyncEvents(fixture.path, fixture.request, reply, error));
+  assert(reply.pendingCount == 1 && reply.results.size() == 1);
+  fixture.request.resultAcks = {reply.results.front().resultId};
+  assert(acceptDeviceSyncEvents(fixture.path, fixture.request, reply, error));
+  assert(reply.pendingCount == 0 && reply.results.empty());
+  filesystem::remove(fixture.path);
+}
+
+void testInventoryFullDiskRetry() {
+  auto fixture = makeFailedSaveScanFixture("inventory-full-retry");
+  assert(fixture.saved.load(fixture.path));
+  // Limit only the next connection to its current page count. This triggers a real
+  // SQLITE_FULL on growth without consuming space outside the test database.
+  const auto original = sqliteApi().exec;
+  sqliteApi().exec = [](sqlite3* db, const char* sql, int (*callback)(void*, int, char**, char**),
+                        void* argument, char** error) {
+    if (string(sql) == "BEGIN IMMEDIATE TRANSACTION") {
+      assert(sqlite3_exec(db, "PRAGMA max_page_count=1", nullptr, nullptr, nullptr) == SQLITE_OK);
+    }
+    return sqlite3_exec(db, sql, callback, argument, error);
+  };
+  fixture.live.findById("part-a")->notes.assign(16000, 'a');
+  const auto blocked = saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, fixture.retryDraft);
+  sqliteApi().exec = original;
+  assert(!blocked.inventorySaved && blocked.failure == InventoryWriteFailure::Full);
+  assert(diskQuantity(fixture.path, "part-a") == 5 && loadInventoryMovements(fixture.path).empty());
+  assert(saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, fixture.retryDraft).inventorySaved);
+  assert(diskQuantity(fixture.path, "part-a") == 9 && loadInventoryMovements(fixture.path).size() == 1);
+  filesystem::remove(fixture.path);
+}
+
+void testInventoryRetryDeadline() {
+  InventoryRetry retry;
+  const auto start = chrono::steady_clock::now();
+  retry.failed(start);
+  for (int seconds : {1, 3, 7, 15, 30}) {
+    const auto due = start + chrono::seconds(seconds);
+    assert(!retry.due(due - chrono::milliseconds(1)));
+    assert(retry.due(due));
+    retry.failed(due);
+  }
+  assert(retry.exhausted() && !retry.due(start + chrono::seconds(60)));
+  retry = {};
+  assert(!retry.due(start + chrono::minutes(2)));
+}
+
+void testInventoryReplacementDuringRetry() {
+  auto fixture = makeFailedSaveScanFixture("inventory-stale-retry");
+  auto& path = fixture.path;
+  assert(fixture.saved.load(path));
+  const auto original = path.string() + ".original";
+  error_code ec;
+  filesystem::remove(original, ec);
+  filesystem::rename(path, original);
+  InventoryStore replacement;
+  replacement.items().push_back(mergeTestItem("replacement", "Replacement", 42));
+  assert(replacement.save(path));
+  assert(ensureInventoryCommitHistory(path, replacement));
+  auto clean = fixture.saved;
+  assert(saveInventoryChanges(path, clean, fixture.saved, true, {}).inventorySaved);
+  assert(diskQuantity(path, "replacement") == 42);
+  const auto save = saveInventoryChanges(path, fixture.live, fixture.saved, true, fixture.retryDraft);
+  assert(!save.inventorySaved && save.failure == InventoryWriteFailure::Conflict);
+  assert(fixture.live.findById("part-a")->quantity == 9);
+  assert(diskQuantity(path, "replacement") == 42 && diskQuantity(original, "part-a") == 5);
+  filesystem::remove(path);
+  filesystem::remove(original);
 }
 
 void testScannerReceiveResultsAndLookups() {
@@ -2284,6 +2379,10 @@ void inventatory_test::registerScannerTests(TestList& tests) {
 #endif
   tests.add("scanner", "ScannerCommitCountsChangesFromStoredParent", testScannerCommitCountsChangesFromStoredParent);
   tests.add("scanner", "ScannerEventWaitsForFailedSave", testScannerEventWaitsForFailedSave);
+  tests.add("scanner", "InventoryRetryDeadline", testInventoryRetryDeadline);
+  tests.add("scanner", "InventoryLockAndRecovery", testInventoryLockAndRecovery);
+  tests.add("scanner", "InventoryFullDiskRetry", testInventoryFullDiskRetry);
+  tests.add("scanner", "InventoryReplacementDuringRetry", testInventoryReplacementDuringRetry);
   tests.add("scanner", "ScannerEventDiscardedEditKeepsScan", testScannerEventDiscardedEditKeepsScan);
   tests.add("scanner", "ScannerRetryRunsWhenBackOffEnds", testScannerRetryRunsWhenBackOffEnds);
   tests.add("scanner", "ScannerRetryDelayRestartsInNewWorkspace", testScannerRetryDelayRestartsInNewWorkspace);

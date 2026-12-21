@@ -24,6 +24,7 @@
 #include "app/shell/AppNavigation.h"
 #include "app/common/SupplierRefresh.h"
 #include "app/scanner/ScannerEventStep.h"
+#include "app/persistence/InventorySaveStep.h"
 #include "import/digikey/DigiKeyCsvImport.h"
 #include "import/kicad/KicadBom.h"
 #include "platform/digikey/DigiKeyApi.h"
@@ -567,7 +568,7 @@ class App {
   // Saves inventory.db (saveInventoryChanges()), then printer, scanner and application settings
   // and activity history. True only when all of them were saved. False does not by itself mean
   // the stock change is unsaved: when only a later file failed, inventory.db already holds it
-  // (persistedStore_ == store_), and R writes it again without recording a second movement.
+  // (persistedStore_ == store_), and R skips the unchanged inventory.
   bool saveState(const std::string& movementSource = "manual",
                  const std::string& movementReference = {}, const std::string& commitMessage = {});
   bool reloadInventoryState();
@@ -1114,6 +1115,10 @@ class App {
   std::string message_;
   UiMessageSeverity messageSeverity_ = kLegacyMessageSeverity;
   std::string persistenceError_;
+  InventoryRetry inventoryRetry_;
+  bool inventoryWriteBlocked_ = false;
+  bool scannerWaitingForSave_ = false;
+  bool discardOnExit_ = false;
   std::string pendingMovementSource_;
   std::string pendingMovementReference_;
   InventoryCommitDraft pendingCommitDraft_;

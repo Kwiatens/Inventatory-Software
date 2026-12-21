@@ -29,10 +29,22 @@ InventorySaveStep saveInventoryChanges(const filesystem::path& inventoryPath, In
         defaultInventoryCommitMessage(step.draft.source, step.draft.reference, changedItems, changedRacks);
   }
   step.needsCommit = step.draft.checkpoint || !changes.empty();
-  step.inventorySaved = step.needsCommit
-                            ? live.saveWithCommit(inventoryPath, saved, step.draft, movements)
-                            : (movements.empty() ? live.save(inventoryPath)
-                                                 : live.saveWithMovements(inventoryPath, movements));
+  // A clean quit or a retry of a secondary settings file must never rewrite inventory.db.
+  if (!step.needsCommit && movements.empty() && savedValid) {
+    step.inventorySaved = true;
+    live.revision = saved.revision;
+  } else if (savedValid) {
+    InventoryCommit created;
+    step.inventorySaved = live.saveWithCommit(inventoryPath, saved, step.draft, movements, nullptr,
+                                              &created, &step.failure);
+    if (step.inventorySaved) {
+      live.revision = created.id.empty() ? saved.revision : InventoryRevision{created.id, created.sequence};
+    }
+  } else {
+    step.inventorySaved = step.needsCommit ? live.saveWithCommit(inventoryPath, saved, step.draft)
+                                          : live.save(inventoryPath);
+    if (!step.inventorySaved) step.failure = InventoryWriteFailure::Storage;
+  }
   return step;
 }
 

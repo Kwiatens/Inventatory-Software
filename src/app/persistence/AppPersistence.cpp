@@ -24,6 +24,8 @@ using namespace std;
 using namespace app_actions;
 
 void App::loadState() {
+  inventoryRetry_ = {};
+  inventoryWriteBlocked_ = scannerWaitingForSave_ = false;
   persistedStoreValid_ = false;
   activitySavePending_ = false;
   scannerConfigSavePending_ = false;
@@ -164,6 +166,11 @@ void App::loadState() {
                           ? string()
                           : "Could not save " + join(saveFailures, ',') + "; changes remain in memory.";
   if (inventorySaved) {
+    // A brand new workspace may have acquired its first commit after load().
+    if (store_.revision.id.empty() && !inventoryCommits_.empty()) {
+      const auto& head = inventoryCommits_.front();
+      store_.revision = {head.id, head.sequence};
+    }
     persistedStore_ = store_;
     persistedStoreValid_ = true;
     refreshInventoryMovements();
@@ -235,6 +242,8 @@ bool App::reloadInventoryState() {
     historyDetailValid_ = true;
   }
   persistenceError_.clear();
+  inventoryRetry_ = {};
+  inventoryWriteBlocked_ = scannerWaitingForSave_ = false;
   return true;
 }
 
@@ -243,19 +252,28 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
     persistenceError_ = inventoryRecoveryDetail_ + ". Recovery is required before Inventatory can save.";
     return false;
   }
-  // If a later file fails, R saves inventory.db again. Updating the saved baseline on
-  // inventory success below prevents that retry from recording the same movement twice.
+  // Keep the original draft while retrying. Secondary settings failures never reapply stock.
   const auto inventoryStep = saveInventoryChanges(inventoryPath_, store_, persistedStore_, persistedStoreValid_, draft);
   const bool inventorySaved = inventoryStep.inventorySaved;
   const bool needsCommit = inventoryStep.needsCommit;
   vector<string> saveFailures;
   if (!inventorySaved) {
+    const bool transient = inventoryStep.failure == InventoryWriteFailure::Busy ||
+                           inventoryStep.failure == InventoryWriteFailure::Full;
+    if (transient && draft.source == "manual" && !persistedStore_.revision.id.empty()) {
+      inventoryRetry_.failed(chrono::steady_clock::now());
+    } else {
+      inventoryRetry_ = {};
+    }
+    inventoryWriteBlocked_ = inventoryStep.failure == InventoryWriteFailure::Conflict;
     saveFailures.push_back("inventory");
     pendingCommitDraft_ = inventoryStep.draft;
     pendingCommitDraftValid_ = needsCommit;
     pendingMovementSource_ = draft.source;
     pendingMovementReference_ = draft.reference;
   } else {
+    inventoryRetry_ = {};
+    inventoryWriteBlocked_ = scannerWaitingForSave_ = false;
     persistedStore_ = store_;
     persistedStoreValid_ = true;
     refreshInventoryMovements();
@@ -274,9 +292,13 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
   persistenceError_ = saveFailures.empty()
                           ? string()
                           : "Could not save " + join(saveFailures, ',') + "; changes remain in memory.";
-  if (!persistenceError_.empty()) {
+  if (inventoryWriteBlocked_) {
+    persistenceError_ = "Database changed or unreadable. Edits remain in memory. Check the workspace.";
+  }
+  if (!persistenceError_.empty() && !inventoryRetry_.active()) {
     setMessage(persistenceError_ + " Press R to retry.", 6);
   }
+  dirty_ = true;
   return saveFailures.empty();
 }
 

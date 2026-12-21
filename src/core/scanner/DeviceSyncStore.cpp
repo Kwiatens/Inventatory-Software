@@ -190,6 +190,20 @@ bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSy
     if (identity == StoredEventIdentity::Unused) ok = insertEvent(connection, request.deviceId, event) && ok;
     if (ok) response.acceptedEventIds.push_back(event.eventId);
   }
+  // Count inside the same transaction as acceptance and acknowledgment. Only the first
+  // few results travel in a reply, so their array length cannot tell the R1 its backlog.
+  if (ok && !headConflict) {
+    SqliteStatement pending;
+    const char* sql = R"SQL(
+      SELECT min(count(*),65535), min(30,max(0,unixepoch()-coalesce(min(received_at),unixepoch())))
+      FROM inventatory_device_events WHERE device_id=? AND
+        (state='received' OR (state='completed' AND result_acknowledged=0))
+    )SQL";
+    ok = sqliteApi().prepare_v2(connection.db, sql, -1, &pending.stmt, nullptr) == SQLITE_OK &&
+         sqliteApi().bind_text(pending.stmt, 1, request.deviceId.c_str(), -1, SQLITE_TRANSIENT) == SQLITE_OK &&
+         sqliteApi().step(pending.stmt) == SQLITE_ROW &&
+         sqliteInt32(pending.stmt, 0, response.pendingCount) && sqliteInt32(pending.stmt, 1, response.pendingSeconds);
+  }
   if (headConflict || !ok || !execSql(connection, "COMMIT")) {
     execSql(connection, "ROLLBACK");
     error = headConflict ? "Device event id is already used by a different scan" : "Unable to persist device events";
@@ -365,7 +379,11 @@ bool completeDeviceSyncEvent(InventoryStore& store, const filesystem::path& data
   draft.source = "scanner";
   draft.reference = result.eventId;
   draft.message = result.message.empty() ? "Scanner update" : result.message;
-  if (!finalized.saveWithCommit(databasePath, movementBaseline, draft, movements, &commit, nullptr)) return false;
+  InventoryCommit created;
+  InventoryWriteFailure failure;
+  if (!finalized.saveWithCommit(databasePath, movementBaseline, draft, movements, &commit, &created, &failure))
+    return false;
+  finalized.revision = created.id.empty() ? movementBaseline.revision : InventoryRevision{created.id, created.sequence};
   store = move(finalized);
   return true;
 }

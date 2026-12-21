@@ -125,6 +125,7 @@ void App::processDeviceSyncEvents() {
     case ScannerEventOutcome::NothingPending:
       return;
     case ScannerEventOutcome::WaitingForSave:
+      scannerWaitingForSave_ = true;
       setMessage("Scanner events are waiting for unsaved inventory changes; press R to retry saving", 4,
                  UiMessageSeverity::Warning);
       return;

@@ -73,13 +73,13 @@ string sqliteText(sqlite3_stmt* stmt, int column) {
   return string(reinterpret_cast<const char*>(text), static_cast<size_t>(length < 0 ? 0 : length));
 }
 
-bool openDatabase(const filesystem::path& path, SqliteConnection& connection) {
+bool openDatabase(const filesystem::path& path, SqliteConnection& connection, bool create) {
   const auto& api = sqliteApi();
   if (api.open_v2 == nullptr) {
     return false;
   }
 
-  if (!path.parent_path().empty()) {
+  if (create && !path.parent_path().empty()) {
     error_code directoryError;
     filesystem::create_directories(path.parent_path(), directoryError);
     if (directoryError) {
@@ -89,7 +89,7 @@ bool openDatabase(const filesystem::path& path, SqliteConnection& connection) {
   }
 
   const auto utf8Path = sqlitePath(path);
-  if (api.open_v2(utf8Path.c_str(), &connection.db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) !=
+  if (api.open_v2(utf8Path.c_str(), &connection.db, SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0), nullptr) !=
           SQLITE_OK ||
       !hardenConnection(connection.db)) {
     // SQLite hands back a handle even when opening fails; it must still be closed.

@@ -62,7 +62,7 @@ struct SqliteStatement {
 };
 
 string sqliteText(sqlite3_stmt* stmt, int column);
-bool openDatabase(const filesystem::path& path, SqliteConnection& connection);
+bool openDatabase(const filesystem::path& path, SqliteConnection& connection, bool create = true);
 bool openDatabaseReadOnly(const filesystem::path& path, SqliteConnection& connection);
 // Creates a consistent snapshot without modifying the source. The destination must not exist.
 // Validate the closed snapshot with validateInventoryDatabase() before publishing it.

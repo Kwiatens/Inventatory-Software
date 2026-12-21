@@ -252,6 +252,13 @@ bool saveInventoryHistory(const filesystem::path& path, const vector<InventoryHi
 void appendInventoryHistory(vector<InventoryHistoryPoint>& history, const InventoryHistoryPoint& point,
                             size_t maxEntries = 180);
 
+enum class InventoryWriteFailure { None, Busy, Full, Conflict, Storage };
+
+struct InventoryRevision {
+  string id;
+  std::uint64_t sequence = 0;
+};
+
 class InventoryStore {
  public:
   vector<InventoryItem>& items();
@@ -266,7 +273,11 @@ class InventoryStore {
   bool saveWithMovements(const filesystem::path& path, const vector<InventoryMovement>& movements) const;
   bool saveWithCommit(const filesystem::path& path, const InventoryStore& previous,
                       const InventoryCommitDraft& draft, const vector<InventoryMovement>& movements = {},
-                      const DeviceEventCommit* deviceEvent = nullptr, InventoryCommit* committed = nullptr) const;
+                      const DeviceEventCommit* deviceEvent = nullptr, InventoryCommit* committed = nullptr,
+                      InventoryWriteFailure* failure = nullptr) const;
+
+  // The head read with these rows. Only the writer of a successful transaction may advance it.
+  InventoryRevision revision;
 
   InventoryItem* findById(const string& id);
   const InventoryItem* findById(const string& id) const;
