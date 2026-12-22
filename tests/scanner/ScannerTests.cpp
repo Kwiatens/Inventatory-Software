@@ -1402,6 +1402,64 @@ void testScannerPendingAgeIgnoresUnseenResults() {
   filesystem::remove(fixture.path, cleanupError);
 }
 
+// Scans left on an R1 when it is paired to another workspace, or to a restored copy, change no stock by
+// themselves.
+void testScannerLeftoverScansWaitForReview() {
+  ScanInboxFixture fixture("inventatory-leftover-scans");
+  const DeviceSyncEvent known{"scan-0", "inventory.adjust", "0001", 1, ""};
+  fixture.sync({known});
+  fixture.applyNext();
+  assert(holdDeviceScansForReview(fixture.path));
+
+  // Two batches from a queue of three, one of them already applied here.
+  const DeviceSyncEvent kept{"scan-1", "inventory.adjust", "0001", 2, ""};
+  const DeviceSyncEvent dropped{"scan-2", "inventory.adjust", "0001", 4, ""};
+  fixture.request.queueDepth = 3;
+  auto reply = fixture.sync({known, kept});
+  fixture.request.queueDepth = 1;
+  reply = fixture.sync({dropped});
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 6);
+  int review = 0;
+  for (const auto& result : reply.results) {
+    if (result.code != kDeviceScanNeedsReview) continue;
+    assert(result.status == "failed" && !result.resultId.empty());
+    ++review;
+  }
+  assert(review == 2);
+  const auto record = [&](const string& id) { return *findEventRecord(loadDeviceSyncEventRecords(fixture.path), id); };
+  assert(deviceSyncEventFailed(record("scan-1")) && !deviceSyncEventFailed(record("scan-0")));
+
+  // An empty queue ends the hold: the next scan applies at once. The older ones still wait.
+  fixture.request.queueDepth = 0;
+  fixture.sync({});
+  fixture.request.queueDepth = 1;
+  fixture.sync({{"scan-3", "inventory.adjust", "0001", 1, ""}});
+  fixture.applyNext();
+  assert(diskQuantity(fixture.path, "part") == 7);
+
+  // Retry applies them, once.
+  size_t count = 0;
+  assert(retryFailedDeviceSyncEvents(fixture.path, count) && count == 2);
+  fixture.applyNext();
+  fixture.applyNext();
+  fixture.sync({kept, dropped});
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 13);
+
+  // Discard drops them for good, and a file without the hold table takes one.
+  {
+    SqliteConnection connection;
+    assert(openDatabase(fixture.path, connection) && execSql(connection, "DROP TABLE inventatory_scanner_hold"));
+  }
+  assert(holdDeviceScansForReview(fixture.path));
+  const DeviceSyncEvent unwanted{"scan-4", "inventory.adjust", "0001", 9, ""};
+  fixture.sync({unwanted});
+  assert(discardFailedDeviceSyncEvents(fixture.path, count) && count == 1);
+  fixture.sync({unwanted});
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 13);
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+}
+
 void testDeviceQuantityDeltaClamping() {
   DeviceQuantityRequest request;
   InventoryStore store;
@@ -2631,6 +2689,7 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerRepeatedScanAppliesOnce", testScannerRepeatedScanAppliesOnce);
   tests.add("scanner", "ScannerBatchStopsAtRefusedScan", testScannerBatchStopsAtRefusedScan);
   tests.add("scanner", "ScannerPendingAgeIgnoresUnseenResults", testScannerPendingAgeIgnoresUnseenResults);
+  tests.add("scanner", "ScannerLeftoverScansWaitForReview", testScannerLeftoverScansWaitForReview);
   tests.add("scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping);
   tests.add("scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad);
   tests.add("scanner", "HttpWorkspaceIsolationAndPortSelection", testHttpWorkspaceIsolationAndPortSelection);

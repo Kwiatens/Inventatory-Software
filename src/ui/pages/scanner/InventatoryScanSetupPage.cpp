@@ -29,8 +29,11 @@ bool App::regenerateInventatoryScanToken() {
   const auto now = time(nullptr);
   if (settingsConfirmAction_ != "regenerate-token" || now > settingsConfirmUntil_) {
     settingsConfirmAction_ = "regenerate-token";
-    settingsConfirmUntil_ = now + 5;
-    setMessage("Regenerating invalidates the current token; activate again within 5 seconds to confirm", 5);
+    const auto scans = outstandingScansText();
+    settingsConfirmUntil_ = now + (scans.empty() ? 5 : 10);
+    setMessage(scans.empty() ? "Regenerating invalidates the current token; activate again within 5 seconds to confirm"
+                             : scans + ", or press again within 10 seconds to regenerate the token anyway",
+               scans.empty() ? 5 : 10);
     return false;
   }
   settingsConfirmAction_.clear();
@@ -49,8 +52,11 @@ bool App::clearInventatoryScanPairing() {
   const auto now = time(nullptr);
   if (settingsConfirmAction_ != "clear-device" || now > settingsConfirmUntil_) {
     settingsConfirmAction_ = "clear-device";
-    settingsConfirmUntil_ = now + 5;
-    setMessage("Clearing removes the paired device identity; activate again within 5 seconds to confirm", 5);
+    const auto scans = outstandingScansText();
+    settingsConfirmUntil_ = now + (scans.empty() ? 5 : 10);
+    setMessage(scans.empty() ? "Clearing removes the paired device identity; activate again within 5 seconds to confirm"
+                             : scans + ", or press again within 10 seconds to forget the R1 anyway",
+               scans.empty() ? 5 : 10);
     return false;
   }
   settingsConfirmAction_.clear();
@@ -81,13 +87,15 @@ bool App::rotateInventatoryScanPairing(const string& tokenNotStoredMessage, cons
     if (serviceWasRunning) restartDeviceService();
     return false;
   }
-  if (!saveScannerCredentialChecked(true)) {
+  if (!holdDeviceScansForReview(inventoryPath_) || !saveScannerCredentialChecked(true)) {
+    scannerCredentialSavePending_ = true;
     setMessage(tokenNotStoredMessage, 7);
     return false;
   }
   deviceLastSeen_ = 0;
   deviceFirmwareVersion_.clear();
   deviceRssi_ = 0;
+  deviceQueueDepth_ = 0;
   clearQuickLabelPrintCache();
   error_code replayError;
   filesystem::remove(inventatoryScanReplayStatePath(dataPath_), replayError);
@@ -299,6 +307,17 @@ bool App::provisionSelectedBleSetupDevice() {
     setMessage("Enter the Wi-Fi name and the six-digit code shown on the R1", 5);
     return false;
   }
+  if (const auto scans = outstandingScansText(); !scans.empty()) {
+    const auto now = time(nullptr);
+    if (settingsConfirmAction_ != "pair-with-scans" || now > settingsConfirmUntil_) {
+      settingsConfirmAction_ = "pair-with-scans";
+      settingsConfirmUntil_ = now + 10;
+      setMessage(scans + ", or press again within 10 seconds to pair anyway", 10, UiMessageSeverity::Warning);
+      return false;
+    }
+    settingsConfirmAction_.clear();
+    settingsConfirmUntil_ = 0;
+  }
   const auto candidateToken = generateInventatoryScanToken();
   BleProvisioningRequest request;
   request.address = devices[bleSetupSelection_].address;
@@ -341,7 +360,9 @@ void App::finishBleProvisioning(BleProvisionResult result) {
   // stays fail-closed even when the credential store already took the new token.
   inventatoryScanConfig_.setupComplete = false;
   const bool unpairedConfigSaved = saveScannerConfigChecked(false);
-  const bool tokenSaved = unpairedConfigSaved && saveScannerCredentialChecked(false);
+  const bool tokenSaved = unpairedConfigSaved && holdDeviceScansForReview(inventoryPath_) &&
+                          saveScannerCredentialChecked(false);
+  deviceQueueDepth_ = 0;
   bool configSaved = false;
   if (tokenSaved) {
     inventatoryScanConfig_.setupComplete = true;

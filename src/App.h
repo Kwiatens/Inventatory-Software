@@ -838,6 +838,8 @@ class App {
   bool handleDeviceSync(const DeviceSyncRequest& request, DeviceSyncResponse& response, std::string& error);
   void processDeviceSyncEvents();
   void refreshDeviceEventRecords();
+  // Names the scans not in stock yet, on the scanner or in the inbox. Empty when there are none.
+  std::string outstandingScansText() const;
   void retryFailedDeviceEvents();
   void discardFailedDeviceEvents();
 
@@ -1176,6 +1178,7 @@ class App {
   time_t deviceLastSeen_ = 0;
   std::string deviceFirmwareVersion_;
   int deviceRssi_ = 0;
+  int deviceQueueDepth_ = 0;  // scans the scanner still had to send at its last contact
   std::atomic<bool> running_{true};
   std::atomic<bool> backgroundQuitRequested_{false};
   std::atomic<bool> foregroundRequested_{false};

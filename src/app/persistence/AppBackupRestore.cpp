@@ -89,8 +89,11 @@ bool App::restoreData() {
     }
     pendingRestoreBackupPath_ = selectedBackup;
     settingsConfirmAction_ = "restore-backup";
-    settingsConfirmUntil_ = now + 5;
-    setMessage("Press Restore again within 5 seconds to replace current data", 5);
+    const auto scans = outstandingScansText();
+    settingsConfirmUntil_ = now + (scans.empty() ? 5 : 10);
+    setMessage(scans.empty() ? "Press Restore again within 5 seconds to replace current data"
+                             : scans + ", or press Restore again within 10 seconds to replace current data anyway",
+               scans.empty() ? 5 : 10);
     dirty_ = true;
     return false;
   }
@@ -181,7 +184,8 @@ bool App::restoreData() {
   settingsDraft_.quickLabelRevision = settings_.quickLabelRevision;
   inventatoryScanConfig_ = {};
   inventatoryScanConfig_.token = generateInventatoryScanToken();
-  const bool scannerTokenStored = CredentialStore::writeForWorkspace(
+  // The restored copy may not know scans the R1 already delivered, so whatever it sends first is reviewed.
+  const bool scannerTokenStored = holdDeviceScansForReview(inventoryPath_) && CredentialStore::writeForWorkspace(
       dataPath_, kInventatoryScanTokenCredential, inventatoryScanConfig_.token);
   if (!scannerTokenStored) {
     // Do not leave the old credential valid after restoring another workspace.

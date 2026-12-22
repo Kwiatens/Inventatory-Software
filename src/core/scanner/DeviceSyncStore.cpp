@@ -46,12 +46,13 @@ StoredEventIdentity storedEventIdentity(SqliteConnection& connection, const stri
   return same ? StoredEventIdentity::Same : StoredEventIdentity::Different;
 }
 
-bool insertEvent(SqliteConnection& connection, const string& deviceId, const DeviceSyncEvent& event) {
+bool insertEvent(SqliteConnection& connection, const string& deviceId, const DeviceSyncEvent& event, bool held) {
   SqliteStatement statement;
   const char* sql = R"SQL(
     INSERT OR IGNORE INTO inventatory_device_events
-      (event_id, device_id, event_type, event_code, event_value, received_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+      (event_id, device_id, event_type, event_code, event_value, received_at, state, result_id, result_status,
+       result_code, result_message, completed_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
   )SQL";
   if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
   sqliteApi().bind_text(statement.stmt, 1, event.eventId.c_str(), -1, SQLITE_TRANSIENT);
@@ -59,7 +60,15 @@ bool insertEvent(SqliteConnection& connection, const string& deviceId, const Dev
   sqliteApi().bind_text(statement.stmt, 3, event.type.c_str(), -1, SQLITE_TRANSIENT);
   sqliteApi().bind_text(statement.stmt, 4, event.code.c_str(), -1, SQLITE_TRANSIENT);
   sqliteApi().bind_int(statement.stmt, 5, event.value);
-  sqliteApi().bind_int64(statement.stmt, 6, static_cast<sqlite3_int64>(time(nullptr)));
+  const auto now = static_cast<sqlite3_int64>(time(nullptr));
+  sqliteApi().bind_int64(statement.stmt, 6, now);
+  const auto resultId = held ? "result-" + makeId() : string();
+  sqliteApi().bind_text(statement.stmt, 7, held ? "completed" : "received", -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_text(statement.stmt, 8, resultId.c_str(), -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_text(statement.stmt, 9, held ? "failed" : "", -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_text(statement.stmt, 10, held ? kDeviceScanNeedsReview : "", -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_text(statement.stmt, 11, held ? "Check it in Inventatory" : "", -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_int64(statement.stmt, 12, held ? now : 0);
   return sqliteApi().step(statement.stmt) == SQLITE_DONE;
 }
 
@@ -147,6 +156,15 @@ bool changeFailedEvents(const filesystem::path& databasePath, size_t& count, con
 
 }  // namespace
 
+bool holdDeviceScansForReview(const filesystem::path& databasePath) {
+  SqliteConnection connection;
+  // Created on first use: files in the current format are never given new tables when they are opened.
+  return openDatabase(databasePath, connection) && ensureInventoryDatabaseSchema(connection) &&
+         execSql(connection, "CREATE TABLE IF NOT EXISTS inventatory_scanner_hold "
+                             "(id INTEGER PRIMARY KEY CHECK (id = 1), since INTEGER NOT NULL)") &&
+         execSql(connection, "INSERT OR REPLACE INTO inventatory_scanner_hold (id, since) VALUES (1, unixepoch())");
+}
+
 bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSyncRequest& request,
                             DeviceSyncResponse& response, string& error) {
   response = {};
@@ -161,6 +179,18 @@ bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSy
   // Event rows are never deleted: the row is what makes a scan sent again, however late, a repeat.
   bool ok = true;
   for (const auto& resultId : request.resultAcks) ok = acknowledgeResult(connection, request.deviceId, resultId) && ok;
+  bool held = false;
+  if (tableExists(connection, "inventatory_scanner_hold")) {
+    SqliteStatement hold;
+    ok = sqliteApi().prepare_v2(connection.db, "SELECT 1 FROM inventatory_scanner_hold LIMIT 1", -1, &hold.stmt,
+                                nullptr) == SQLITE_OK && ok;
+    const auto step = ok ? sqliteApi().step(hold.stmt) : SQLITE_ERROR;
+    held = step == SQLITE_ROW;
+    ok = ok && (held || step == SQLITE_DONE);
+  }
+  if (held && request.queueDepth == 0 && request.events.empty()) {
+    ok = execSql(connection, "DELETE FROM inventatory_scanner_hold") && ok;
+  }
   bool headConflict = false;
   for (size_t index = 0; index < request.events.size(); ++index) {
     const auto& event = request.events[index];
@@ -173,7 +203,7 @@ bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSy
       break;
     }
     if (identity == StoredEventIdentity::Failed) ok = false;
-    if (identity == StoredEventIdentity::Unused) ok = insertEvent(connection, request.deviceId, event) && ok;
+    if (identity == StoredEventIdentity::Unused) ok = insertEvent(connection, request.deviceId, event, held) && ok;
     if (ok) response.acceptedEventIds.push_back(event.eventId);
   }
   // Count inside the same transaction as acceptance and acknowledgment. Only the first

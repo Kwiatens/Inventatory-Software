@@ -106,6 +106,21 @@ bool App::saveSettingsDraft() {
     return false;
   }
 
+  // Scans the R1 still holds belong to this workspace, and the ones in the inbox stay behind in it.
+  if (dataChanged) {
+    if (const auto scans = outstandingScansText(); !scans.empty()) {
+      const auto now = time(nullptr);
+      if (settingsConfirmAction_ != "switch-with-scans" || now > settingsConfirmUntil_) {
+        settingsConfirmAction_ = "switch-with-scans";
+        settingsConfirmUntil_ = now + 10;
+        setMessage(scans + ", or save again within 10 seconds to switch anyway", 10, UiMessageSeverity::Warning);
+        return false;
+      }
+      settingsConfirmAction_.clear();
+      settingsConfirmUntil_ = 0;
+    }
+  }
+
   const bool serviceWasRunning = server_.running();
   const auto restartOldService = [&] {
     if (serviceWasRunning) restartDeviceService();

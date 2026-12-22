@@ -43,6 +43,7 @@ bool App::handleDeviceSync(const DeviceSyncRequest& request, DeviceSyncResponse&
   status.deviceId = request.deviceId;
   status.firmwareVersion = request.firmwareVersion;
   status.rssi = request.rssi;
+  status.pendingEventCount = request.queueDepth;
   enqueueDeviceStatus(status, context->generation);
   const bool accepted = acceptDeviceSyncEvents(context->paths.inventory, request, response, error);
   deviceSyncEventsHint_.store(true);
@@ -69,6 +70,12 @@ bool App::handleDeviceSync(const DeviceSyncRequest& request, DeviceSyncResponse&
 void App::refreshDeviceEventRecords() {
   deviceEventRecords_ = loadDeviceSyncEventRecords(inventoryPath_);
   dirty_ = true;
+}
+
+string App::outstandingScansText() const {
+  const auto waiting = static_cast<int>(loadPendingDeviceSyncEvents(inventoryPath_, 64).size()) + deviceQueueDepth_;
+  if (waiting == 0) return {};
+  return voiceCount(waiting, "scan is", "scans are") + " not in stock yet. Let the R1 finish sending first";
 }
 
 void App::retryFailedDeviceEvents() {
@@ -190,6 +197,7 @@ void App::processDeviceRequests() {
     deviceLastSeen_ = time(nullptr);
     deviceFirmwareVersion_ = status.firmwareVersion;
     deviceRssi_ = status.rssi;
+    deviceQueueDepth_ = status.pendingEventCount;
     if (trim(inventatoryScanConfig_.deviceId).empty() && !trim(status.deviceId).empty()) {
       inventatoryScanConfig_.deviceId = trim(status.deviceId);
       inventatoryScanConfig_.setupComplete = true;

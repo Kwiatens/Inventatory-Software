@@ -32,6 +32,7 @@ void App::loadState() {
   appSettingsSavePending_ = false;
   pendingMovementSource_.clear();
   pendingMovementReference_.clear();
+  deviceQueueDepth_ = 0;
   error_code inventoryError;
   const bool inventoryFileExists = filesystem::exists(inventoryPath_, inventoryError);
   if (inventoryError) {
@@ -118,6 +119,7 @@ void App::loadState() {
         break;
       case WorkspaceScannerCredentialStatus::FreshCredential:
         inventatoryScanConfig_.token = generateInventatoryScanToken();
+        if (inventoryFileExists && !holdDeviceScansForReview(inventoryPath_)) inventatoryScanConfig_.token.clear();
         break;
       case WorkspaceScannerCredentialStatus::RequiresPairing:
         inventatoryScanConfig_.token.clear();
