@@ -95,6 +95,34 @@ void App::activateSettingsRow() {
   dirty_ = true;
 }
 
+// Rows come and go with the scans, and Enter on a held scan changes stock, so the cursor follows its row.
+// When that row is gone it stays in place, or on the nearest row above when it was the last one.
+// The cursor outlives a visit to another page, so this runs there too.
+void App::keepSettingsRow(const function<void()>& change) {
+  if (settingsCategory_ != SettingsCategory::InventatoryScan) {
+    change();
+    return;
+  }
+  const auto before = settingsPageModel();
+  const auto selected = settingsRow_ < before.rows.size() ? before.rows[settingsRow_].targetId : string();
+  change();
+  const auto model = settingsPageModel();
+  for (size_t index = 0; !selected.empty() && index < model.rows.size(); ++index) {
+    if (model.rows[index].targetId != selected) continue;
+    settingsRow_ = index;
+    return;
+  }
+  while (settingsRow_ > 0 && (settingsRow_ >= model.rows.size() || !model.rows[settingsRow_].focusable())) --settingsRow_;
+}
+
+void App::dropSelectedHeldScan() {
+  const auto model = settingsPageModel();
+  if (settingsRow_ >= model.rows.size()) return;
+  for (const auto& button : model.rows[settingsRow_].buttons) {
+    if (button.key == "d" && button.run) button.run();
+  }
+}
+
 void App::requestSettingsDiscard() {
   if (!settingsDirty_) return;
   const auto now = time(nullptr);

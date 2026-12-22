@@ -46,6 +46,8 @@ StoredEventIdentity storedEventIdentity(SqliteConnection& connection, const stri
   return same ? StoredEventIdentity::Same : StoredEventIdentity::Different;
 }
 
+constexpr char kHeldScanMessage[] = "Check it in Inventatory";
+
 bool insertEvent(SqliteConnection& connection, const string& deviceId, const DeviceSyncEvent& event, bool held) {
   SqliteStatement statement;
   const char* sql = R"SQL(
@@ -67,7 +69,7 @@ bool insertEvent(SqliteConnection& connection, const string& deviceId, const Dev
   sqliteApi().bind_text(statement.stmt, 8, resultId.c_str(), -1, SQLITE_TRANSIENT);
   sqliteApi().bind_text(statement.stmt, 9, held ? "failed" : "", -1, SQLITE_TRANSIENT);
   sqliteApi().bind_text(statement.stmt, 10, held ? kDeviceScanNeedsReview : "", -1, SQLITE_TRANSIENT);
-  sqliteApi().bind_text(statement.stmt, 11, held ? "Check it in Inventatory" : "", -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_text(statement.stmt, 11, held ? kHeldScanMessage : "", -1, SQLITE_TRANSIENT);
   sqliteApi().bind_int64(statement.stmt, 12, held ? now : 0);
   return sqliteApi().step(statement.stmt) == SQLITE_DONE;
 }
@@ -132,37 +134,57 @@ vector<DeviceSyncResult> loadResults(SqliteConnection& connection, const string&
   return results;
 }
 
-// Counts the completed events whose result failed, then applies `sql` to them, in one transaction.
-bool changeFailedEvents(const filesystem::path& databasePath, size_t& count, const char* sql) {
+// Reopening clears the result, so the scan runs as if it had just arrived.
+constexpr char kReopenEvent[] =
+    "UPDATE inventatory_device_events SET state='received', result_id='', result_status='', result_existing=0, "
+    "result_item_name='', result_requested_delta=0, result_applied_delta=0, result_quantity=0, "
+    "result_location='', result_code='', result_message='', result_acknowledged=0, completed_at=0";
+// The row stays, so the R1 sending the same scan again does not bring it back.
+constexpr char kDiscardEvent[] =
+    "UPDATE inventatory_device_events SET result_status='discarded', result_acknowledged=1";
+
+// Applies `update` to failed events and counts them: the held ones or the others, all or the one with `eventId`.
+bool changeFailedEvents(const filesystem::path& databasePath, size_t& count, const char* update, bool held,
+                        const string& eventId = {}) {
   count = 0;
   SqliteConnection connection;
-  if (!openDatabase(databasePath, connection) || !ensureInventoryDatabaseSchema(connection) ||
-      !execSql(connection, "BEGIN IMMEDIATE TRANSACTION")) return false;
-  const auto rollback = [&connection]() {
-    execSql(connection, "ROLLBACK");
-    return false;
-  };
-
-  SqliteStatement countStatement;
-  if (sqliteApi().prepare_v2(connection.db,
-      "SELECT COUNT(*) FROM inventatory_device_events WHERE state='completed' AND result_status='failed'",
-      -1, &countStatement.stmt, nullptr) != SQLITE_OK || sqliteApi().step(countStatement.stmt) != SQLITE_ROW ||
-      !sqliteSize(countStatement.stmt, 0, count)) {
-    return rollback();
-  }
-  if (!execSql(connection, sql) || !execSql(connection, "COMMIT")) return rollback();
+  if (!openDatabase(databasePath, connection) || !ensureInventoryDatabaseSchema(connection)) return false;
+  const auto sql = string(update) + " WHERE state='completed' AND result_status='failed' AND (result_code=?1)=?2 "
+                                    "AND (?3='' OR event_id=?3)";
+  SqliteStatement statement;
+  if (sqliteApi().prepare_v2(connection.db, sql.c_str(), -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
+  sqliteApi().bind_text(statement.stmt, 1, kDeviceScanNeedsReview, -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_int(statement.stmt, 2, held ? 1 : 0);
+  sqliteApi().bind_text(statement.stmt, 3, eventId.c_str(), -1, SQLITE_TRANSIENT);
+  if (sqliteApi().step(statement.stmt) != SQLITE_DONE) return false;
+  count = static_cast<size_t>(sqliteApi().changes(connection.db));
   return true;
 }
 
 }  // namespace
 
-bool holdDeviceScansForReview(const filesystem::path& databasePath) {
+bool holdDeviceScansForReview(const filesystem::path& databasePath, DeviceScanHold hold) {
   SqliteConnection connection;
   // Created on first use: files in the current format are never given new tables when they are opened.
-  return openDatabase(databasePath, connection) && ensureInventoryDatabaseSchema(connection) &&
-         execSql(connection, "CREATE TABLE IF NOT EXISTS inventatory_scanner_hold "
-                             "(id INTEGER PRIMARY KEY CHECK (id = 1), since INTEGER NOT NULL)") &&
-         execSql(connection, "INSERT OR REPLACE INTO inventatory_scanner_hold (id, since) VALUES (1, unixepoch())");
+  if (!openDatabase(databasePath, connection) || !ensureInventoryDatabaseSchema(connection) ||
+      !execSql(connection, "BEGIN IMMEDIATE TRANSACTION")) {
+    return false;
+  }
+  bool ok = execSql(connection, "CREATE TABLE IF NOT EXISTS inventatory_scanner_hold "
+                                "(id INTEGER PRIMARY KEY CHECK (id = 1), since INTEGER NOT NULL)") &&
+            execSql(connection, "INSERT OR REPLACE INTO inventatory_scanner_hold (id, since) VALUES (1, unixepoch())");
+  if (ok && hold == DeviceScanHold::NewAndWaitingScans) {
+    const auto sql = string("UPDATE inventatory_device_events SET state='completed', result_status='failed', "
+                            "result_id='result-' || lower(hex(randomblob(12))), result_code='") +
+                     kDeviceScanNeedsReview + "', result_message='" + kHeldScanMessage +
+                     "', result_acknowledged=0, completed_at=unixepoch() WHERE state='received'";
+    ok = execSql(connection, sql.c_str());
+  }
+  if (!ok || !execSql(connection, "COMMIT")) {
+    execSql(connection, "ROLLBACK");
+    return false;
+  }
+  return true;
 }
 
 bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSyncRequest& request,
@@ -270,7 +292,7 @@ vector<DeviceSyncEventRecord> loadDeviceSyncEventRecords(const filesystem::path&
            result_status, result_code, result_message, received_at, completed_at, result_acknowledged
     FROM inventatory_device_events WHERE result_status<>'discarded'
     ORDER BY CASE WHEN state='received' THEN 0 WHEN result_status='failed' THEN 1 ELSE 2 END,
-             received_at DESC, event_id DESC LIMIT ?
+             received_at DESC, rowid DESC LIMIT ?
   )SQL";
   if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) return records;
   sqliteApi().bind_int(statement.stmt, 1, boundedSqliteLimit(limit));
@@ -300,22 +322,22 @@ bool deviceSyncEventFailed(const DeviceSyncEventRecord& record) {
   return record.state == "completed" && record.resultStatus == "failed";
 }
 
+bool deviceSyncEventHeld(const DeviceSyncEventRecord& record) {
+  return deviceSyncEventFailed(record) && record.resultCode == kDeviceScanNeedsReview;
+}
+
 bool retryFailedDeviceSyncEvents(const filesystem::path& databasePath, size_t& retriedCount) {
-  return changeFailedEvents(databasePath, retriedCount, R"SQL(
-      UPDATE inventatory_device_events
-      SET state='received', result_id='', result_status='', result_existing=0,
-          result_item_name='', result_requested_delta=0, result_applied_delta=0,
-          result_quantity=0, result_location='', result_code='', result_message='',
-          result_acknowledged=0, completed_at=0
-      WHERE state='completed' AND result_status='failed'
-    )SQL");
+  return changeFailedEvents(databasePath, retriedCount, kReopenEvent, false);
 }
 
 bool discardFailedDeviceSyncEvents(const filesystem::path& databasePath, size_t& discardedCount) {
-  // The row stays, so the R1 sending the same scan again does not bring it back.
-  return changeFailedEvents(databasePath, discardedCount,
-                            "UPDATE inventatory_device_events SET result_status='discarded', result_acknowledged=1 "
-                            "WHERE state='completed' AND result_status='failed'");
+  return changeFailedEvents(databasePath, discardedCount, kDiscardEvent, false);
+}
+
+bool decideHeldDeviceScans(const filesystem::path& databasePath, HeldScanDecision decision, const string& eventId,
+                           size_t& changedCount) {
+  return changeFailedEvents(databasePath, changedCount,
+                            decision == HeldScanDecision::Apply ? kReopenEvent : kDiscardEvent, true, eventId);
 }
 
 DeviceLookupResult lookupDeviceItem(const filesystem::path& databasePath, const DeviceLookupRequest& request) {

@@ -756,6 +756,39 @@ void testUtf8AwareTextLayout() {
   assert(wrapText("x", 0).empty());
 }
 
+// A scan that waited when the backup was made is held in the restored copy, before any App code runs.
+void testRestoreHoldsWaitingScans() {
+  const auto root = testTempRoot() / "inventatory-restore-held-scans";
+  error_code ignored;
+  filesystem::remove_all(root, ignored);
+  createTransferTestWorkspace(root / "source");
+  AppSettings settings;
+  settings.dataDirectory = root / "source";
+  assert(saveAppSettings(root / "source-settings.conf", settings));
+  DeviceSyncRequest request;
+  request.protocolVersion = 1;
+  request.requestId = "restore-held";
+  request.deviceId = "device-a";
+  request.queueDepth = 1;
+  request.events = {{"scan-1", "inventory.adjust", "0001", 2, ""}};
+  DeviceSyncResponse response;
+  string error;
+  assert(acceptDeviceSyncEvents(root / "source" / "inventory.db", request, response, error));
+  assert(createInventatoryBackup(root / "source", root / "source-settings.conf", root / "bundle", "1.0.0", error));
+  assert(restoreInventatoryBackup(root / "bundle", root / "target", root / "settings.conf", error));
+  const auto restored = root / "target" / "inventory.db";
+  assert(loadPendingDeviceSyncEvents(restored).empty());
+  const auto records = loadDeviceSyncEventRecords(restored);
+  assert(records.size() == 1 && deviceSyncEventHeld(records.front()));
+  // Scans the R1 sends next are held too.
+  request.events = {{"scan-2", "inventory.adjust", "0001", 1, ""}};
+  assert(acceptDeviceSyncEvents(restored, request, response, error));
+  assert(loadPendingDeviceSyncEvents(restored).empty());
+  // The source and its bundle are not changed.
+  assert(loadPendingDeviceSyncEvents(root / "source" / "inventory.db").size() == 1);
+  filesystem::remove_all(root, ignored);
+}
+
 #ifndef _WIN32
 void testRestoreKeepsMachineSpecificSettings() {
   const auto root = testTempRoot() / ("inventatory-transfer-local-test-" + to_string(getpid()));
@@ -16715,6 +16748,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("ui", "ConfirmGuard", testConfirmGuard);
   tests.add("ui", "DeleteConfirmationLayout", testUiDeleteConfirmationLayout);
   tests.add("ui", "Utf8AwareTextLayout", testUtf8AwareTextLayout);
+  tests.add("transfer", "RestoreHoldsWaitingScans", testRestoreHoldsWaitingScans);
 #ifndef _WIN32
   tests.add("transfer", "RestoreKeepsMachineSpecificSettings", testRestoreKeepsMachineSpecificSettings);
 #endif

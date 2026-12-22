@@ -271,6 +271,11 @@ vector<App::Action> App::currentActions() const {
         add("refresh event queue", "Device", "v", chr('v'), [self] { self->refreshDeviceEventRecords(); });
         add("retry failed events", "Device", "y", chr('y'), [self] { self->retryFailedDeviceEvents(); });
         add("discard failed events", "Device", "x", chr('x'), [self] { self->discardFailedDeviceEvents(); });
+        if (any_of(deviceEventRecords_.begin(), deviceEventRecords_.end(), deviceSyncEventHeld)) {
+          add("drop older scan", "Device", "d", chr('d'), [self] { self->dropSelectedHeldScan(); });
+          add("apply all older scans", "Device", "", KeyEvent{}, [self] { self->applyHeldScans({}); });
+          add("drop all older scans", "Device", "", KeyEvent{}, [self] { self->dropHeldScans({}); });
+        }
         const bool setupComplete = self->inventatoryScanConfig_.setupComplete ||
                                    !self->inventatoryScanConfig_.deviceId.empty();
         if (!setupComplete) {

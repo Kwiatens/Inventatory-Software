@@ -417,6 +417,7 @@ class App {
     std::optional<std::uint32_t> swatch;
     int field = -1;  // settingsField_ to select while the cursor is on this row
     bool buttonsOnFocus = false;  // contextual buttons, shown only on the focused row
+    bool clickSelects = false;  // a click only moves the cursor here: the row's action changes stock
     bool buttonsOnly = false;  // no label or value: buttons start the row
     bool editing = false;
     bool focusable() const { return static_cast<bool>(activate) || !buttons.empty(); }
@@ -860,6 +861,12 @@ class App {
   std::string outstandingScansText() const;
   void retryFailedDeviceEvents();
   void discardFailedDeviceEvents();
+  // One held scan, or all of them when eventId is empty.
+  void applyHeldScans(const std::string& eventId);
+  void dropHeldScans(const std::string& eventId);
+  void dropSelectedHeldScan();
+  // Runs `change`, then puts the cursor back on the row it was on, which may have moved.
+  void keepSettingsRow(const std::function<void()>& change);
 
   std::vector<size_t> filteredIndices() const;
   std::vector<InventorySearchMatch> stockSearchMatches() const;
@@ -1216,6 +1223,7 @@ class App {
   std::atomic<bool> foregroundRequested_{false};
   bool workAbandoned_ = false;
   std::atomic<bool> deviceSyncEventsHint_{true};
+  std::atomic<bool> deviceEventsArrived_{false};  // the shown scan list is out of date
   std::chrono::steady_clock::time_point lastDeviceSyncEventPoll_{};
   // UI thread only: back-off after the oldest device event could not be committed.
   ScannerRetryState deviceSyncRetry_;

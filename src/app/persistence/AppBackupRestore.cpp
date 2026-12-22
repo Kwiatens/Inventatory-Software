@@ -239,9 +239,9 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   settingsDraft_.quickLabelRevision = settings_.quickLabelRevision;
   inventatoryScanConfig_ = {};
   inventatoryScanConfig_.token = generateInventatoryScanToken();
-  // The restored copy may not know scans the R1 already delivered, so whatever it sends first is reviewed.
-  const bool scannerTokenStored = holdDeviceScansForReview(inventoryPath_) && CredentialStore::writeForWorkspace(
-      dataPath_, kInventatoryScanTokenCredential, inventatoryScanConfig_.token);
+  // restoreInventatoryBackup already holds the scans the restored copy may not know.
+  const bool scannerTokenStored =
+      CredentialStore::writeForWorkspace(dataPath_, kInventatoryScanTokenCredential, inventatoryScanConfig_.token);
   if (!scannerTokenStored) {
     // Do not leave the old credential valid after restoring another workspace.
     CredentialStore::eraseForWorkspace(dataPath_, kInventatoryScanTokenCredential);
