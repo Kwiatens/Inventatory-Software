@@ -11067,6 +11067,55 @@ void testBomIdentityMatching() {
   assert(!conflict.confirmed && conflict.check == BomCheckReason::QuantityConflict);
 }
 
+void testBomNearValueNeedsConfirmation() {
+  const auto resistor = [](const string& id, const string& value, const string& package) {
+    InventoryItem item;
+    item.id = id;
+    item.partName = "Resistor";
+    item.quantity = 100;
+    item.parameters = {{"Resistance", value}};
+    if (!package.empty()) item.parameters.push_back({"Package / Case", package});
+    return item;
+  };
+  const auto match = [](const string& value, const vector<InventoryItem>& items) {
+    return analyzeBom(bomTestFile({bomTestLine(value, "R0402", 1)}), items, 1, {}).matches.front();
+  };
+  const auto exact = resistor("12k", "12 kOhms", "0402 (1005 Metric)");
+  const auto near = resistor("12k1", "12.1 kOhms", "0402 (1005 Metric)");
+
+  // 12.1k is within 1% of 12k. It is offered with its difference and waits for the user.
+  const auto offered = match("12k", {near});
+  assert(!offered.confirmed && !offered.sufficient && offered.check == BomCheckReason::NearValue);
+  assert(offered.candidates.size() == 1U && fabs(offered.candidates.front().valueDifference - 0.1 / 12.0) < 1e-9);
+  assert(match("12.1k", {exact}).candidates.front().valueDifference < 0.0);
+  assert(!bomSuggestionFitsLine(bomTestLine("12k", "R0402", 1), near));
+
+  // The right value is still taken on its own, whichever is listed first and however large the other reel is.
+  auto plenty = near;
+  plenty.quantity = 5000;
+  for (const auto& items : {vector<InventoryItem>{exact, plenty}, vector<InventoryItem>{plenty, exact}}) {
+    const auto chosen = match("12k", items);
+    assert(chosen.confirmed && chosen.chosenItemId() == "12k" && chosen.candidates.size() == 2U);
+  }
+  // Different spellings of one value are the same value.
+  for (const auto* spelling : {"12000", "12k", "12K0", "12 kOhm", "0.012M"}) assert(match(spelling, {exact}).confirmed);
+
+  // The right value in an unknown package does not win over a near one in the right package, or the reverse.
+  const auto unknownPackage = resistor("12k-loose", "12 kOhms", "");
+  const auto unclear = match("12k", {near, unknownPackage});
+  assert(!unclear.confirmed && unclear.check == BomCheckReason::Unverified && unclear.chosenItemId() == "12k-loose");
+  assert(match("12k", {resistor("12k1-loose", "12.1 kOhms", "")}).check == BomCheckReason::NearValue);
+  // Another package, another unit and a value beyond 1% are not offered at all.
+  assert(match("12k", {resistor("12k1-0805", "12.1 kOhms", "0805 (2012 Metric)")}).candidates.empty());
+  assert(match("12uF", {near}).candidates.empty());
+  assert(match("12k", {resistor("12k4", "12.4 kOhms", "0402 (1005 Metric)")}).candidates.empty());
+
+  // A confirmed near part stays confirmed.
+  const auto line = bomTestLine("12k", "R0402", 1);
+  const map<string, string> confirmations{{bomLineKey(line), encodeBomConfirmation({"12k1", bomItemFingerprint(near)})}};
+  assert(analyzeBom(bomTestFile({line}), {near}, 1, confirmations).matches.front().sufficient);
+}
+
 void testBomLcscPartNumberMatching() {
   InventoryItem plain;
   plain.id = "cap-100n-plain";
@@ -16917,6 +16966,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("bom", "EasyEdaProDialectDetectionAndParsing", testEasyEdaProDialectDetectionAndParsing);
   tests.add("bom", "BomDialectDetection", testBomDialectDetection);
   tests.add("bom", "BomIdentityMatching", testBomIdentityMatching);
+  tests.add("bom", "BomNearValueNeedsConfirmation", testBomNearValueNeedsConfirmation);
   tests.add("bom", "BomLcscPartNumberMatching", testBomLcscPartNumberMatching);
   tests.add("bom", "BomConfirmationLifecycle", testBomConfirmationLifecycle);
   tests.add("bom", "BomLineKeysSeparateEasyEdaParts", testBomLineKeysSeparateEasyEdaParts);

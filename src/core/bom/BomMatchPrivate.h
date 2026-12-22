@@ -67,6 +67,7 @@ bool partNameHasToken(const InventoryItem& item, const std::string& designation)
 struct CandidateScore {
   int score = 0;
   bool identity = false;
+  double valueDifference = 0.0;  // see BomMatchCandidate
 };
 CandidateScore scoreItem(const InventoryItem& item, const BomLine& line, const std::string& bomPackage,
                          std::optional<double> bomValue, ValueKind bomKind, const ItemValueCache& cache);
