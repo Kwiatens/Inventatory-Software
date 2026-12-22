@@ -1381,6 +1381,27 @@ void testScannerBatchStopsAtRefusedScan() {
   filesystem::remove(fixture.path, cleanupError);
 }
 
+// The R1 warns about the desktop from this age, so only scans the desktop has not applied yet count.
+void testScannerPendingAgeIgnoresUnseenResults() {
+  ScanInboxFixture fixture("inventatory-pending-age");
+  fixture.sync({{"scan-1", "inventory.adjust", "0001", 1, ""}});
+  const auto age = [&](const char* sql) {
+    sqlite3* db = nullptr;
+    assert(sqlite3_open(fixture.path.u8string().c_str(), &db) == SQLITE_OK);
+    assert(sqlite3_exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK);
+    sqlite3_close(db);
+  };
+  age("UPDATE inventatory_device_events SET received_at=unixepoch()-20");
+  auto reply = fixture.sync({});
+  assert(reply.pendingCount == 1 && reply.pendingSeconds >= 20);
+
+  fixture.applyNext();
+  reply = fixture.sync({});
+  assert(reply.pendingCount == 1 && reply.pendingSeconds == 0);
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+}
+
 void testDeviceQuantityDeltaClamping() {
   DeviceQuantityRequest request;
   InventoryStore store;
@@ -2609,6 +2630,7 @@ void inventatory_test::registerScannerTests(TestList& tests) {
             testScannerRetriedResultSurvivesOldAcknowledgment);
   tests.add("scanner", "ScannerRepeatedScanAppliesOnce", testScannerRepeatedScanAppliesOnce);
   tests.add("scanner", "ScannerBatchStopsAtRefusedScan", testScannerBatchStopsAtRefusedScan);
+  tests.add("scanner", "ScannerPendingAgeIgnoresUnseenResults", testScannerPendingAgeIgnoresUnseenResults);
   tests.add("scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping);
   tests.add("scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad);
   tests.add("scanner", "HttpWorkspaceIsolationAndPortSelection", testHttpWorkspaceIsolationAndPortSelection);

@@ -178,10 +178,13 @@ bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSy
   }
   // Count inside the same transaction as acceptance and acknowledgment. Only the first
   // few results travel in a reply, so their array length cannot tell the R1 its backlog.
+  // The age covers only scans not applied yet: the R1 reads it as a stuck desktop, and it shows the
+  // results of a long offline batch one at a time.
   if (ok && !headConflict) {
     SqliteStatement pending;
     const char* sql = R"SQL(
-      SELECT min(count(*),65535), min(30,max(0,unixepoch()-coalesce(min(received_at),unixepoch())))
+      SELECT min(count(*),65535),
+        min(30,max(0,unixepoch()-coalesce(min(CASE WHEN state='received' THEN received_at END),unixepoch())))
       FROM inventatory_device_events WHERE device_id=? AND
         (state='received' OR (state='completed' AND result_acknowledged=0))
     )SQL";
