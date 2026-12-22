@@ -29,6 +29,10 @@ using namespace std;
 
 void App::handleKey(const KeyEvent& key) {
   if (inventoryRecoveryRequired_) {
+    if (inputMode_ == InputMode::PathEntry) {
+      handlePathEntryKey(key);
+      return;
+    }
     if (key.type == KeyType::Escape) running_ = false;
     if (key.type == KeyType::Character && (key.ch == 'd' || key.ch == 'D')) chooseInventatoryFolder();
     dirty_ = true;
@@ -120,6 +124,9 @@ void App::handleKey(const KeyEvent& key) {
     case InputMode::HistoryCheckpoint:
     case InputMode::HistoryConfirm:
       handleHistoryKey(key);
+      return;
+    case InputMode::PathEntry:
+      handlePathEntryKey(key);
       return;
     case InputMode::ExitConfirmation:
       handleExitConfirmationKey(key);

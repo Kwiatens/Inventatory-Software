@@ -331,7 +331,11 @@ BomCheckReason automaticReason(const BomMatch& match, const BomLine& line) {
   if (match.candidates.empty()) return BomCheckReason::None;  // nothing to choose from: a shortage
   if (line.quantityConflict) return BomCheckReason::QuantityConflict;
   if (!carriesPartIdentifier(line)) {
-    if (match.candidates.size() != 1) return BomCheckReason::Ambiguous;
+    // Parts with a near value are listed but never compete with one that has the right value.
+    const auto sameValue = count_if(match.candidates.begin(), match.candidates.end(),
+                                    [](const BomMatchCandidate& candidate) { return candidate.valueDifference == 0.0; });
+    if (sameValue == 0) return BomCheckReason::NearValue;
+    if (sameValue != 1) return BomCheckReason::Ambiguous;
     // Accepted only when value and package both match (score 90).
     // Score 70 (package unknown) needs confirming.
     return match.candidates.front().score >= 90 ? BomCheckReason::None : BomCheckReason::Unverified;
@@ -447,7 +451,7 @@ BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& ite
       const auto& item = items[itemIndex];
       const auto scored = scoreItem(item, line, bomPackage, bomValue, bomKind, itemCaches[itemIndex]);
       if (scored.score >= kBomMatchThreshold) {
-        match.candidates.push_back({item.id, scored.score, scored.identity});
+        match.candidates.push_back({item.id, scored.score, scored.identity, scored.valueDifference});
       }
     }
 
@@ -486,7 +490,7 @@ BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& ite
                                    [&](const BomMatchCandidate& entry) { return entry.itemId == confirmation->itemId; });
         if (!listed && itemIndex != itemIndexById.end() &&
             bomItemFingerprint(items[itemIndex->second]) == confirmation->fingerprint) {
-          match.candidates.push_back({confirmation->itemId, 0, false});
+          match.candidates.push_back({confirmation->itemId, 0, false, 0.0});
         }
       }
       const auto itemIndex = confirmation ? itemIndexById.find(confirmation->itemId) : itemIndexById.end();

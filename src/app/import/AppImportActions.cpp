@@ -31,11 +31,9 @@ using namespace app_actions;
 
 void App::beginCsvImport() {
   filesystem::path selectedPath;
-  if (!openCsvFileDialog(selectedPath)) {
-    setMessage("CSV import cancelled", 2);
-    return;
-  }
-  beginCsvImportFile(selectedPath);
+  const auto result = openCsvFileDialog(selectedPath);
+  choosePath(result, selectedPath, {PathKind::OpenFile, "CSV file", "CSV import cancelled",
+                                    [this](const filesystem::path& path) { beginCsvImportFile(path); }, {}});
 }
 
 bool App::importDroppedText(const string& text) {

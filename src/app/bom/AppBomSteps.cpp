@@ -491,8 +491,7 @@ void App::saveBomCartFiles() {
   if (project == nullptr) return;
   map<string, vector<const BomPurchase*>> byStore;
   for (const auto* row : bomPurchasesIn(BomLineState::Chosen)) byStore[row->provider].push_back(row);
-  const string filter = string("CSV files (*.csv)") + '\0' + "*.csv" + '\0' + "All files (*.*)" + '\0' + "*.*" + '\0';
-  vector<string> saved;
+  vector<BomCartFile> files;
   int leftOut = 0;
   for (const auto& [provider, rows] : byStore) {
     // TME reads one "symbol;quantity" per line. DigiKey's upload asks which column is which, so it gets
@@ -519,25 +518,41 @@ void App::saveBomCartFiles() {
       ++written;
     }
     if (written == 0) continue;
-    filesystem::path target = dataPath_ / (sanitizeIdPart(project->name) + "-" + provider + "-cart.csv");
-    if (!saveFileDialog(target, "Save the " + vendorDisplayName(provider) + " cart file", filter, "csv")) {
-      setMessage("Cart file not saved", 2);
-      return;
-    }
-    string error;
-    if (!writeFileAtomically(target, text, &error)) {
-      setMessage("Unable to write " + target.filename().u8string() + (error.empty() ? string() : ": " + error), 5,
-                 UiMessageSeverity::Error);
-      return;
-    }
-    saved.push_back(target.filename().u8string());
+    files.push_back({dataPath_ / (sanitizeIdPart(project->name) + "-" + provider + "-cart.csv"),
+                     vendorDisplayName(provider), move(text)});
   }
-  if (saved.empty()) {
+  if (files.empty()) {
     setMessage("No chosen part can be bought now. Choose them again.", 4, UiMessageSeverity::Warning);
     return;
   }
+  saveBomCartFile(move(files), 0, leftOut);
+}
+
+void App::saveBomCartFile(vector<BomCartFile> files, size_t next, int leftOut) {
+  if (next < files.size()) {
+    const string filter = string("CSV files (*.csv)") + '\0' + "*.csv" + '\0' + "All files (*.*)" + '\0' + "*.*" + '\0';
+    auto target = files[next].target;
+    const auto store = files[next].store;
+    const auto result = saveFileDialog(target, "Save the " + store + " cart file", filter, "csv");
+    choosePath(result, target,
+               {PathKind::SaveFile, "Save the " + store + " cart file as", "Cart file not saved",
+                [this, files = move(files), next, leftOut](const filesystem::path& path) mutable {
+                  string error;
+                  if (!writeFileAtomically(path, files[next].text, &error)) {
+                    setMessage("Unable to write " + path.filename().u8string() + (error.empty() ? string() : ": " + error),
+                               5, UiMessageSeverity::Error);
+                    return;
+                  }
+                  files[next].target = path;
+                  saveBomCartFile(move(files), next + 1, leftOut);
+                },
+                "csv"});
+    return;
+  }
   string message = "Saved ";
-  for (size_t index = 0; index < saved.size(); ++index) message += (index == 0 ? "" : ", ") + saved[index];
+  for (size_t index = 0; index < files.size(); ++index) {
+    message += (index == 0 ? "" : ", ") + files[index].target.filename().u8string();
+  }
   message += ". Upload it on the store's cart page.";
   if (leftOut > 0) message += " " + voiceCount(leftOut, "part", "parts") + " cannot be bought now and were left out.";
   setMessage(message, 6, leftOut > 0 ? UiMessageSeverity::Warning : UiMessageSeverity::Success);

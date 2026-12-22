@@ -80,7 +80,7 @@ struct DeviceStatusReport {
   std::string debug;
   int protocolVersion = 0;
   std::string mode;
-  int pendingEventCount = 0;
+  int pendingEventCount = 0;  // still queued on the scanner, including any in this request
 };
 
 struct DeviceSyncEvent {
@@ -194,12 +194,20 @@ std::string deviceTransportStateFingerprint(const std::string& token);
 
 bool parseDeviceSyncRequestJson(const std::string& body, DeviceSyncRequest& request, std::string& error);
 std::string deviceSyncResponseJson(const DeviceSyncResponse& response);
+// Call when a scanner is given a new token for this workspace, and after a restore. The scanner may still
+// hold scans made for another workspace, or ones this older copy no longer knows it applied. Until it
+// reports an empty queue, its new scans are recorded as failed with kDeviceScanNeedsReview, so Retry
+// applies them and Discard drops them, and none changes stock by itself.
+bool holdDeviceScansForReview(const std::filesystem::path& databasePath);
+inline constexpr const char* kDeviceScanNeedsReview = "needs_review";
 bool acceptDeviceSyncEvents(const std::filesystem::path& databasePath, const DeviceSyncRequest& request,
                             DeviceSyncResponse& response, std::string& error);
 std::vector<DeviceSyncEvent> loadPendingDeviceSyncEvents(const std::filesystem::path& databasePath,
                                                          std::size_t limit = 4);
 std::vector<DeviceSyncEventRecord> loadDeviceSyncEventRecords(const std::filesystem::path& databasePath,
                                                               std::size_t limit = 64);
+// The scan was refused and waits for the user to retry or discard it.
+bool deviceSyncEventFailed(const DeviceSyncEventRecord& record);
 bool retryFailedDeviceSyncEvents(const std::filesystem::path& databasePath, std::size_t& retriedCount);
 bool discardFailedDeviceSyncEvents(const std::filesystem::path& databasePath, std::size_t& discardedCount);
 bool completeDeviceSyncEvent(InventoryStore& store, const std::filesystem::path& databasePath,

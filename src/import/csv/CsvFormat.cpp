@@ -7,6 +7,7 @@
 
 #include "import/bom/BomRows.h"
 #include "import/csv/CsvReader.h"
+#include "core/inventory/Inventory.h"
 
 #include <cctype>
 
@@ -112,6 +113,25 @@ optional<filesystem::path> parseDroppedPath(const string& text) {
   }
   if (path.size() < 2 || path.front() != '/') return nullopt;
   return filesystem::path(path);
+}
+
+optional<filesystem::path> parseTypedPath(const string& text, const filesystem::path& home) {
+  auto value = trim(text);
+  optional<filesystem::path> path;
+  if (!home.empty() && (value == "~" || value.rfind("~/", 0) == 0 || value.rfind("~\\", 0) == 0)) {
+    path = value.size() <= 2 ? home : home / filesystem::u8path(value.substr(2));
+  } else {
+#ifdef _WIN32
+    if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
+    path = filesystem::u8path(value);
+#else
+    path = value == "/" ? filesystem::path(value) : parseDroppedPath(value);
+#endif
+  }
+  if (!path || !path->is_absolute()) return nullopt;
+  auto normal = path->lexically_normal();
+  if (!normal.has_filename() && normal != normal.root_path()) normal = normal.parent_path();
+  return normal;
 }
 
 CsvFormat detectCsvFormat(const string& text) {

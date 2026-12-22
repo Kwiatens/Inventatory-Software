@@ -7,6 +7,7 @@
 
 #include "core/inventory/InventoryInternals.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/storage/InventoryStorageInternal.h"
 
 #include <algorithm>
 #include <ctime>
@@ -45,12 +46,13 @@ StoredEventIdentity storedEventIdentity(SqliteConnection& connection, const stri
   return same ? StoredEventIdentity::Same : StoredEventIdentity::Different;
 }
 
-bool insertEvent(SqliteConnection& connection, const string& deviceId, const DeviceSyncEvent& event) {
+bool insertEvent(SqliteConnection& connection, const string& deviceId, const DeviceSyncEvent& event, bool held) {
   SqliteStatement statement;
   const char* sql = R"SQL(
     INSERT OR IGNORE INTO inventatory_device_events
-      (event_id, device_id, event_type, event_code, event_value, received_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+      (event_id, device_id, event_type, event_code, event_value, received_at, state, result_id, result_status,
+       result_code, result_message, completed_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
   )SQL";
   if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
   sqliteApi().bind_text(statement.stmt, 1, event.eventId.c_str(), -1, SQLITE_TRANSIENT);
@@ -58,7 +60,15 @@ bool insertEvent(SqliteConnection& connection, const string& deviceId, const Dev
   sqliteApi().bind_text(statement.stmt, 3, event.type.c_str(), -1, SQLITE_TRANSIENT);
   sqliteApi().bind_text(statement.stmt, 4, event.code.c_str(), -1, SQLITE_TRANSIENT);
   sqliteApi().bind_int(statement.stmt, 5, event.value);
-  sqliteApi().bind_int64(statement.stmt, 6, static_cast<sqlite3_int64>(time(nullptr)));
+  const auto now = static_cast<sqlite3_int64>(time(nullptr));
+  sqliteApi().bind_int64(statement.stmt, 6, now);
+  const auto resultId = held ? "result-" + makeId() : string();
+  sqliteApi().bind_text(statement.stmt, 7, held ? "completed" : "received", -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_text(statement.stmt, 8, resultId.c_str(), -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_text(statement.stmt, 9, held ? "failed" : "", -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_text(statement.stmt, 10, held ? kDeviceScanNeedsReview : "", -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_text(statement.stmt, 11, held ? "Check it in Inventatory" : "", -1, SQLITE_TRANSIENT);
+  sqliteApi().bind_int64(statement.stmt, 12, held ? now : 0);
   return sqliteApi().step(statement.stmt) == SQLITE_DONE;
 }
 
@@ -69,22 +79,6 @@ bool acknowledgeResult(SqliteConnection& connection, const string& deviceId, con
       -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
   sqliteApi().bind_text(statement.stmt, 1, deviceId.c_str(), -1, SQLITE_TRANSIENT);
   sqliteApi().bind_text(statement.stmt, 2, resultId.c_str(), -1, SQLITE_TRANSIENT);
-  return sqliteApi().step(statement.stmt) == SQLITE_DONE;
-}
-
-bool pruneAcknowledgedResults(SqliteConnection& connection, const string& deviceId) {
-  SqliteStatement statement;
-  const char* sql = R"SQL(
-    DELETE FROM inventatory_device_events
-    WHERE device_id=? AND event_id IN (
-      SELECT event_id FROM inventatory_device_events
-      WHERE device_id=? AND state='completed' AND result_acknowledged=1
-      ORDER BY completed_at DESC LIMIT -1 OFFSET 256
-    )
-  )SQL";
-  if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
-  sqliteApi().bind_text(statement.stmt, 1, deviceId.c_str(), -1, SQLITE_TRANSIENT);
-  sqliteApi().bind_text(statement.stmt, 2, deviceId.c_str(), -1, SQLITE_TRANSIENT);
   return sqliteApi().step(statement.stmt) == SQLITE_DONE;
 }
 
@@ -162,6 +156,15 @@ bool changeFailedEvents(const filesystem::path& databasePath, size_t& count, con
 
 }  // namespace
 
+bool holdDeviceScansForReview(const filesystem::path& databasePath) {
+  SqliteConnection connection;
+  // Created on first use: files in the current format are never given new tables when they are opened.
+  return openDatabase(databasePath, connection) && ensureInventoryDatabaseSchema(connection) &&
+         execSql(connection, "CREATE TABLE IF NOT EXISTS inventatory_scanner_hold "
+                             "(id INTEGER PRIMARY KEY CHECK (id = 1), since INTEGER NOT NULL)") &&
+         execSql(connection, "INSERT OR REPLACE INTO inventatory_scanner_hold (id, since) VALUES (1, unixepoch())");
+}
+
 bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSyncRequest& request,
                             DeviceSyncResponse& response, string& error) {
   response = {};
@@ -173,29 +176,45 @@ bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSy
     return false;
   }
 
+  // Event rows are never deleted: the row is what makes a scan sent again, however late, a repeat.
   bool ok = true;
   for (const auto& resultId : request.resultAcks) ok = acknowledgeResult(connection, request.deviceId, resultId) && ok;
-  ok = pruneAcknowledgedResults(connection, request.deviceId) && ok;
+  bool held = false;
+  if (tableExists(connection, "inventatory_scanner_hold")) {
+    SqliteStatement hold;
+    ok = sqliteApi().prepare_v2(connection.db, "SELECT 1 FROM inventatory_scanner_hold LIMIT 1", -1, &hold.stmt,
+                                nullptr) == SQLITE_OK && ok;
+    const auto step = ok ? sqliteApi().step(hold.stmt) : SQLITE_ERROR;
+    held = step == SQLITE_ROW;
+    ok = ok && (held || step == SQLITE_DONE);
+  }
+  if (held && request.queueDepth == 0 && request.events.empty()) {
+    ok = execSql(connection, "DELETE FROM inventatory_scanner_hold") && ok;
+  }
   bool headConflict = false;
   for (size_t index = 0; index < request.events.size(); ++index) {
     const auto& event = request.events[index];
     const auto identity = storedEventIdentity(connection, request.deviceId, event);
     if (identity == StoredEventIdentity::Different) {
-      // A clash on the head event refuses the request: nothing may be accepted ahead of it.
-      // A clash further back is skipped, and the device raises it as its next head.
-      if (index == 0) headConflict = true;
-      continue;
+      // A clash on the head event refuses the request. One further back ends the batch: the device
+      // removes accepted scans from the front only, so one applied behind it would stay queued there.
+      // The clash becomes the device's next head.
+      headConflict = index == 0;
+      break;
     }
     if (identity == StoredEventIdentity::Failed) ok = false;
-    if (identity == StoredEventIdentity::Unused) ok = insertEvent(connection, request.deviceId, event) && ok;
+    if (identity == StoredEventIdentity::Unused) ok = insertEvent(connection, request.deviceId, event, held) && ok;
     if (ok) response.acceptedEventIds.push_back(event.eventId);
   }
   // Count inside the same transaction as acceptance and acknowledgment. Only the first
   // few results travel in a reply, so their array length cannot tell the R1 its backlog.
+  // The age covers only scans not applied yet: the R1 reads it as a stuck desktop, and it shows the
+  // results of a long offline batch one at a time.
   if (ok && !headConflict) {
     SqliteStatement pending;
     const char* sql = R"SQL(
-      SELECT min(count(*),65535), min(30,max(0,unixepoch()-coalesce(min(received_at),unixepoch())))
+      SELECT min(count(*),65535),
+        min(30,max(0,unixepoch()-coalesce(min(CASE WHEN state='received' THEN received_at END),unixepoch())))
       FROM inventatory_device_events WHERE device_id=? AND
         (state='received' OR (state='completed' AND result_acknowledged=0))
     )SQL";
@@ -249,8 +268,9 @@ vector<DeviceSyncEventRecord> loadDeviceSyncEventRecords(const filesystem::path&
   const char* sql = R"SQL(
     SELECT event_id, device_id, event_type, event_code, event_value, state,
            result_status, result_code, result_message, received_at, completed_at, result_acknowledged
-    FROM inventatory_device_events
-    ORDER BY CASE WHEN state='received' THEN 0 ELSE 1 END, received_at DESC, event_id DESC LIMIT ?
+    FROM inventatory_device_events WHERE result_status<>'discarded'
+    ORDER BY CASE WHEN state='received' THEN 0 WHEN result_status='failed' THEN 1 ELSE 2 END,
+             received_at DESC, event_id DESC LIMIT ?
   )SQL";
   if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) return records;
   sqliteApi().bind_int(statement.stmt, 1, boundedSqliteLimit(limit));
@@ -276,6 +296,10 @@ vector<DeviceSyncEventRecord> loadDeviceSyncEventRecords(const filesystem::path&
   return records;
 }
 
+bool deviceSyncEventFailed(const DeviceSyncEventRecord& record) {
+  return record.state == "completed" && record.resultStatus == "failed";
+}
+
 bool retryFailedDeviceSyncEvents(const filesystem::path& databasePath, size_t& retriedCount) {
   return changeFailedEvents(databasePath, retriedCount, R"SQL(
       UPDATE inventatory_device_events
@@ -288,8 +312,10 @@ bool retryFailedDeviceSyncEvents(const filesystem::path& databasePath, size_t& r
 }
 
 bool discardFailedDeviceSyncEvents(const filesystem::path& databasePath, size_t& discardedCount) {
+  // The row stays, so the R1 sending the same scan again does not bring it back.
   return changeFailedEvents(databasePath, discardedCount,
-                            "DELETE FROM inventatory_device_events WHERE state='completed' AND result_status='failed'");
+                            "UPDATE inventatory_device_events SET result_status='discarded', result_acknowledged=1 "
+                            "WHERE state='completed' AND result_status='failed'");
 }
 
 DeviceLookupResult lookupDeviceItem(const filesystem::path& databasePath, const DeviceLookupRequest& request) {
@@ -307,32 +333,44 @@ DeviceLookupResult lookupDeviceItem(const filesystem::path& databasePath, const 
     return result;
   }
 
-  SqliteStatement statement;
-  constexpr char kLookupSql[] =
-      "SELECT id, part_name FROM inventatory_items "
-      "WHERE machine_code=? COLLATE NOCASE OR digikey_part_number=? COLLATE NOCASE "
-      "OR sku=? COLLATE NOCASE LIMIT 1";
-  if (sqliteApi().prepare_v2(connection.db, kLookupSql, -1, &statement.stmt, nullptr) != SQLITE_OK) {
-    result.status = "unavailable";
-    return result;
-  }
-  sqliteApi().bind_text(statement.stmt, 1, code.c_str(), -1, SQLITE_TRANSIENT);
-  sqliteApi().bind_text(statement.stmt, 2, code.c_str(), -1, SQLITE_TRANSIENT);
-  sqliteApi().bind_text(statement.stmt, 3, code.c_str(), -1, SQLITE_TRANSIENT);
-  if (sqliteApi().step(statement.stmt) == SQLITE_ROW) {
-    result.status = "found";
-    const auto itemId = sqliteText(statement.stmt, 0);
-    result.itemName = sqliteText(statement.stmt, 1);
-    // Finish the read before loading the item on its own connection.
-    sqliteApi().reset(statement.stmt);
-    if (result.itemName.size() > kDeviceItemNameLimit) {
-      InventoryStore store;
-      const auto* item = store.load(databasePath) ? store.findById(itemId) : nullptr;
-      if (item != nullptr) result.itemName = deviceItemName(*item);
+  // The name shown here is what the user confirms, so it must be the part the scan will change.
+  // applyDeviceQuantity() resolves a number by machine code only; a vendor number made of digits
+  // must not name another part.
+  const auto machineCode = normalizeMachineCode(code);
+  const char* sql = machineCode.empty()
+      ? "SELECT id, part_name FROM inventatory_items "
+        "WHERE digikey_part_number=?1 COLLATE NOCASE OR sku=?1 COLLATE NOCASE LIMIT 2"
+      : "SELECT id, part_name FROM inventatory_items WHERE machine_code=?1 LIMIT 2";
+  const auto& wanted = machineCode.empty() ? code : machineCode;
+  string itemId;
+  {
+    SqliteStatement statement;
+    if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) {
+      result.status = "unavailable";
+      return result;
     }
-    return result;
+    sqliteApi().bind_text(statement.stmt, 1, wanted.c_str(), -1, SQLITE_TRANSIENT);
+    auto step = sqliteApi().step(statement.stmt);
+    if (step == SQLITE_ROW) {
+      itemId = sqliteText(statement.stmt, 0);
+      result.itemName = sqliteText(statement.stmt, 1);
+      step = sqliteApi().step(statement.stmt);
+    }
+    if (step != SQLITE_DONE || itemId.empty()) {
+      // Nothing matched, two parts did, or the read failed: no name is safe to show.
+      result.itemName.clear();
+      result.status = step == SQLITE_DONE || step == SQLITE_ROW ? "not_found" : "unavailable";
+      return result;
+    }
   }
-  result.status = "not_found";
+  result.status = "found";
+  if (result.itemName.size() > kDeviceItemNameLimit) {
+    // One row only: the R1 waits 600 ms, less than loading a workspace with a long history takes.
+    vector<InventoryItem> items;
+    if (loadItemsFromInventatoryTable(connection, items, itemId) && items.size() == 1) {
+      result.itemName = deviceItemName(items.front());
+    }
+  }
   return result;
 }
 

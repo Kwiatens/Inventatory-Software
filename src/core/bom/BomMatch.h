@@ -53,6 +53,9 @@ struct BomMatchCandidate {
   // The line's part number matches an identifier field, or is a word of the name.
   // Only identity matches are accepted on their own.
   bool identity = false;
+  // How far the item's value is from the line's, as a fraction: 0.0083 for 12.1k on a 12k line. Zero for
+  // the same value and for identity matches. Anything else is never accepted on its own.
+  double valueDifference = 0.0;
 };
 
 // Why a line with candidates needs the user to confirm it.
@@ -61,6 +64,7 @@ enum class BomCheckReason {
   Ambiguous,           // several stock items fit the line and nothing identifies one of them
   IdentityNotInStock,  // the BOM names a part number that no stock item carries
   QuantityConflict,    // the Quantity column disagrees with the designators on the row
+  NearValue,           // the closest value in stock is not the one the BOM asks for
   Unverified,          // only part with the right value, but package unknown or different
   OverrideLost,        // a saved confirmation no longer applies: the item changed or is gone
 };

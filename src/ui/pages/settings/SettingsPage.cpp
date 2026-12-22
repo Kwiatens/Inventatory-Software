@@ -437,8 +437,9 @@ App::SettingsPageModel App::settingsPageModel() const {
       const bool online = deviceLastSeen_ > 0 && now - deviceLastSeen_ <= 15;
       size_t waiting = 0;
       size_t failed = 0;
+      size_t review = 0;  // left on the R1 from before it was paired here, or before a restore
       for (const auto& record : deviceEventRecords_) {
-        if (record.state == "failed") ++failed;
+        if (deviceSyncEventFailed(record)) ++(record.resultCode == kDeviceScanNeedsReview ? review : failed);
         else if (record.state == "received") ++waiting;
       }
       const auto lastContact = deviceLastSeen_ > 0 ? nowTimestampString(deviceLastSeen_) : string();
@@ -449,6 +450,12 @@ App::SettingsPageModel App::settingsPageModel() const {
       } else {
         model.status = {{"The R1 is offline.", VoiceTone::Warning}};
         if (!lastContact.empty()) model.status.push_back({" Last contact " + lastContact + "."});
+      }
+      if (review > 0) {
+        model.status.push_back({" "});
+        model.status.push_back({voiceCount(static_cast<int>(review), "older scan needs", "older scans need") +
+                                    " your check. Retry adds to stock, Discard drops.",
+                                VoiceTone::Warning});
       }
       if (failed > 0) {
         model.status.push_back({" "});
@@ -469,15 +476,18 @@ App::SettingsPageModel App::settingsPageModel() const {
       rows.push_back(move(device));
 
       // Scans that are not saved yet appear only while there are some.
-      if (waiting > 0 || failed > 0) {
-        auto scans = infoRow("", "Unsaved scans", to_string(waiting) + " waiting, " + to_string(failed) + " failed",
+      if (waiting > 0 || failed > 0 || review > 0) {
+        auto scans = infoRow("", "Unsaved scans",
+                             to_string(waiting) + " waiting, " + to_string(failed) + " failed" +
+                                 (review > 0 ? ", " + to_string(review) + " to check" : string()),
                              failed > 0 ? VoiceTone::Danger : VoiceTone::Plain);
         scans.targetId = "settings.scan.events";
         scans.activate = [self] { self->refreshDeviceEventRecords(); };
         scans.buttons = {
-            button("Retry", "y", "settings.scan.events.retry", [self] { self->retryFailedDeviceEvents(); }, false, false, failed > 0),
+            button("Retry", "y", "settings.scan.events.retry", [self] { self->retryFailedDeviceEvents(); }, false, false,
+                   failed + review > 0),
             button("Discard", "x", "settings.scan.events.discard", [self] { self->discardFailedDeviceEvents(); }, false, true,
-                   failed > 0)};
+                   failed + review > 0)};
         rows.push_back(move(scans));
       }
 
@@ -650,7 +660,10 @@ ftxui::Element App::renderSettingsUi() const {
   const bool updateAvailable = isVersionNewer(settings_.latestAvailableVersion, softwareVersion());
   const bool scanSetUp = inventatoryScanConfig_.setupComplete || !inventatoryScanConfig_.deviceId.empty();
   size_t failedScans = 0;
-  for (const auto& record : deviceEventRecords_) failedScans += record.state == "failed" ? 1 : 0;
+  size_t heldScans = 0;
+  for (const auto& record : deviceEventRecords_) {
+    if (deviceSyncEventFailed(record)) ++(record.resultCode == kDeviceScanNeedsReview ? heldScans : failedScans);
+  }
   const bool digiKeySetUp = !trim(settings_.digiKeyClientId).empty() && hasStoredDigiKeySecret_;
   const bool tmeSetUp = hasStoredTmeToken_ && hasStoredTmeSecret_;
   const bool mouserSetUp = hasStoredMouserKey_ || mouserKeyFromEnvironment_;
@@ -666,6 +679,7 @@ ftxui::Element App::renderSettingsUi() const {
       case SettingsCategory::InventatoryScan:
         if (!scanSetUp) return {"Off", uiMutedText()};
         if (failedScans > 0) return {"Error", uiDangerColor()};
+        if (heldScans > 0) return {"Check", uiWarnColor()};
         break;
       case SettingsCategory::Vendors:
         if (!digiKeySetUp && !tmeSetUp && !mouserSetUp) return {"Off", uiMutedText()};

@@ -28,7 +28,6 @@ namespace inventory_transfer_detail {
 
 bool validateEntries(const filesystem::path& directory, const vector<BackupEntry>& entries, string& error) {
   set<string> listed;
-  uintmax_t aggregateSize = 0;
   for (const auto& entry : entries) listed.insert(entry.name);
   // A failed construction or increment ends the loop early, so check enumerationError after it.
   // Per-entry queries use their own error_code so they cannot hide that failure.
@@ -54,12 +53,6 @@ bool validateEntries(const filesystem::path& directory, const vector<BackupEntry
     return false;
   }
   for (const auto& entry : entries) {
-    if (entry.size > kMaximumBackupPayloadBytes ||
-        aggregateSize > kMaximumBackupPayloadBytes - entry.size) {
-      error = "Backup payload is too large";
-      return false;
-    }
-    aggregateSize += entry.size;
     const auto path = directory / entry.name;
     error_code filesystemError;
     if (filesystem::is_symlink(path, filesystemError) || filesystemError ||

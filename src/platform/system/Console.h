@@ -83,11 +83,14 @@ inline bool openableUrl(const string& url) {
 }
 bool openUrl(const string& url);
 bool copyToClipboard(const string& text);
-bool openCsvFileDialog(filesystem::path& selectedPath);
-bool openFirmwareFileDialog(filesystem::path& selectedPath);
-bool saveFileDialog(filesystem::path& selectedPath, const string& title, const string& filter,
-                    const string& defaultExtension);
-bool openFolderDialog(filesystem::path& selectedPath, const string& title);
+// Unavailable: no dialog could open (no desktop session, or neither zenity nor kdialog), so the
+// path has to be typed. App::choosePath() handles all three.
+enum class PathDialogResult { Chosen, Cancelled, Unavailable };
+PathDialogResult openCsvFileDialog(filesystem::path& selectedPath);
+PathDialogResult openFirmwareFileDialog(filesystem::path& selectedPath);
+PathDialogResult saveFileDialog(filesystem::path& selectedPath, const string& title, const string& filter,
+                                const string& defaultExtension);
+PathDialogResult openFolderDialog(filesystem::path& selectedPath, const string& title);
 vector<string> privateLocalAddresses();
 // 10/8, 172.16/12, 192.168/16 or link-local 169.254/16, given in host byte order.
 inline bool privateIpv4(std::uint32_t hostOrder) {

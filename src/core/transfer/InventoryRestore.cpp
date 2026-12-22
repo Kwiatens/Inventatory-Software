@@ -78,6 +78,13 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     error = "Unable to inspect restore journal: " + journalError.message();
     return false;
   }
+  // The staged copy lands beside the data folder. Its size is known without reading the bundle.
+  TransferSpace space;
+  if (!inventatoryBackupSpace(backupDirectory, destinationDirectory.parent_path(), space, error, testHooks)) return false;
+  if (!space.enough()) {
+    error = transferSpaceError(space);
+    return false;
+  }
   if (!validateInventatoryBackup(backupDirectory, error)) return false;
   vector<BackupEntry> entries;
   if (!readManifest(backupDirectory, entries, error)) return false;

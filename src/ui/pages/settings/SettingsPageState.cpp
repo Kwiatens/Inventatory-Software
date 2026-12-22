@@ -93,17 +93,18 @@ bool App::settingsDraftHasChanges() const {
          settingsDraft_.mouserEnabled != settings_.mouserEnabled || stagedDigiKeySecretChanged_;
 }
 
-bool App::stageInventatoryFolder() {
+void App::stageInventatoryFolder(function<void()> staged) {
   filesystem::path selected;
-  if (!openFolderDialog(selected, "Select Inventatory data folder")) {
-    setMessage("Data folder selection cancelled", 2);
-    return false;
-  }
-  if (selected.extension() == ".db") selected = selected.parent_path();
-  settingsDraft_.dataDirectory = selected;
-  settingsDirty_ = settingsDraft_.dataDirectory != settings_.dataDirectory;
-  setMessage("Data folder staged; save settings to switch", 3);
-  return true;
+  const auto result = openFolderDialog(selected, "Select Inventatory data folder");
+  choosePath(result, selected,
+             {PathKind::Folder, "Data folder", "Data folder selection cancelled",
+              [this, staged = move(staged)](const filesystem::path& path) {
+                settingsDraft_.dataDirectory = path.extension() == ".db" ? path.parent_path() : path;
+                settingsDirty_ = settingsDraft_.dataDirectory != settings_.dataDirectory;
+                setMessage("Data folder staged; save settings to switch", 3);
+                if (staged) staged();
+              },
+              {}});
 }
 
 bool App::testStagedPrinter() {

@@ -166,10 +166,14 @@ bool createSqliteSnapshot(const filesystem::path& sourcePath, const filesystem::
   const int finishResult = api.backup_finish(backup);
   if (stepResult != SQLITE_DONE || finishResult != SQLITE_OK) {
     if (error != nullptr) {
-      const char* message = sqliteApi().errmsg(source.db);
-      const string detail = message == nullptr || *message == '\0' || string(message) == "not an error"
-                                ? string()
-                                : string(": ") + message;
+      // A full disk is reported by the destination, a damaged source by the source.
+      string detail;
+      for (auto* database : {destination.db, source.db}) {
+        const char* message = sqliteApi().errmsg(database);
+        if (detail.empty() && message != nullptr && *message != '\0' && string(message) != "not an error") {
+          detail = string(": ") + message;
+        }
+      }
       *error = "SQLite online backup failed" + detail;
     }
     return false;

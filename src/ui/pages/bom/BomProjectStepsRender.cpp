@@ -6,6 +6,7 @@
 #include "App.h"
 
 #include "core/inventory/VendorProvider.h"
+#include "core/parts/DecimalParse.h"
 #include "core/vendor/VendorPurchase.h"
 #include "ui/pages/bom/BomPageShared.h"
 #include "ui/shared/AppUiShared.h"
@@ -46,11 +47,18 @@ string itemPackage(const InventoryItem& item) {
   return {};
 }
 
+// "+0.83%" for a 12.1k part on a 12k line.
+string valueDifferenceText(double difference) {
+  if (difference == 0.0) return "Same";
+  return (difference > 0.0 ? "+" : "") + formatClassicDecimal(difference * 100.0, 2) + "%";
+}
+
 string checkReasonText(BomCheckReason reason) {
   switch (reason) {
     case BomCheckReason::Ambiguous: return "Several stock parts fit this line.";
     case BomCheckReason::IdentityNotInStock: return "The BOM names a part number that no stock part carries.";
     case BomCheckReason::QuantityConflict: return "The BOM's quantity and its designators disagree.";
+    case BomCheckReason::NearValue: return "The value is close to the BOM's, but not the same.";
     case BomCheckReason::Unverified: return "The package is unknown, or differs from the BOM's.";
     case BomCheckReason::OverrideLost: return "The part confirmed before has changed or is gone.";
     case BomCheckReason::None: break;
@@ -276,6 +284,9 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
                                         uiMutedText()),
                              move(buttons));
 
+  // Shown only when a part's value is not exactly the BOM's.
+  const bool nearValues = any_of(match.candidates.begin(), match.candidates.end(),
+                                 [](const BomMatchCandidate& candidate) { return candidate.valueDifference != 0.0; });
   auto nameColumn = tableColumn(16), packageColumn = tableColumn(8), whereColumn = tableColumn(10), haveColumn = tableColumn(5);
   nameColumn.fit("Stock part");
   packageColumn.fit("Package");
@@ -290,7 +301,9 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
     whereColumn.fit(place.empty() ? string("No location") : place);
     haveColumn.fit(to_string(item->quantity));
   }
-  const auto widths = fitColumns({nameColumn, packageColumn, whereColumn, haveColumn}, screenWidth - 5);
+  constexpr int kDifferenceWidth = 9;
+  const auto widths = fitColumns({nameColumn, packageColumn, whereColumn, haveColumn},
+                                 screenWidth - 5 - (nearValues ? kDifferenceWidth : 0));
   const int nameWidth = widths[0];
   const int packageWidth = widths[1];
   const int whereWidth = widths[2];
@@ -299,20 +312,29 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
   body.push_back(gutterRow("BOM line", ftxui::hbox({uiHeaderText(lineLabel(line), uiPrimaryText()),
                                                     styledText("   need " + to_string(match.needed), uiSecondaryText())})));
   body.push_back(ftxui::text(" "));
-  body.push_back(ftxui::hbox({ftxui::text("   "), tableCell("Stock part", nameWidth, uiMutedText()),
-                              tableCell("Package", packageWidth, uiMutedText()), tableCell("Where", whereWidth, uiMutedText()),
-                              tableCell("Have", haveWidth, uiMutedText(), false, true), ftxui::filler()}));
+  ftxui::Elements headings{ftxui::text("   "), tableCell("Stock part", nameWidth, uiMutedText())};
+  if (nearValues) headings.push_back(tableCell("Value", kDifferenceWidth, uiMutedText()));
+  headings.push_back(tableCell("Package", packageWidth, uiMutedText()));
+  headings.push_back(tableCell("Where", whereWidth, uiMutedText()));
+  headings.push_back(tableCell("Have", haveWidth, uiMutedText(), false, true));
+  headings.push_back(ftxui::filler());
+  body.push_back(ftxui::hbox(move(headings)));
   for (size_t candidateIndex = 0; candidateIndex < match.candidates.size(); ++candidateIndex) {
     const auto* item = store_.findById(match.candidates[candidateIndex].itemId);
     if (item == nullptr) continue;
     const bool selected = candidateIndex == bomConfirmSelection_;
     const auto place = bomItemPlace(*item, store_.racks());
-    auto row = selectableRow({tableCell(item->partName, nameWidth, selected ? uiFocusColor() : uiPrimaryText(), true),
-                              tableCell(itemPackage(*item), packageWidth, uiSecondaryText()),
-                              tableCell(place.empty() ? string("No location") : place, whereWidth,
-                                        place.empty() ? uiMutedText() : uiLinkColor()),
-                              tableCell(to_string(item->quantity), haveWidth, uiPrimaryText(), false, true)},
-                             selected);
+    const auto difference = match.candidates[candidateIndex].valueDifference;
+    ftxui::Elements cells{tableCell(item->partName, nameWidth, selected ? uiFocusColor() : uiPrimaryText(), true)};
+    if (nearValues) {
+      cells.push_back(tableCell(valueDifferenceText(difference), kDifferenceWidth,
+                                difference == 0.0 ? uiSecondaryText() : uiWarnColor()));
+    }
+    cells.push_back(tableCell(itemPackage(*item), packageWidth, uiSecondaryText()));
+    cells.push_back(tableCell(place.empty() ? string("No location") : place, whereWidth,
+                              place.empty() ? uiMutedText() : uiLinkColor()));
+    cells.push_back(tableCell(to_string(item->quantity), haveWidth, uiPrimaryText(), false, true));
+    auto row = selectableRow(move(cells), selected);
     body.push_back(target(move(row), "bom.confirm.row." + to_string(candidateIndex), UiTargetKind::Row, [self, candidateIndex] {
       self->bomConfirmSelection_ = candidateIndex;
       self->dirty_ = true;

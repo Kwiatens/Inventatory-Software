@@ -33,7 +33,7 @@ void App::refreshPrinterState() {
   if (printerWorkActiveKind_.has_value() && *printerWorkActiveKind_ == PrinterWorkKind::Refresh) {
     return;
   }
-  printerCheck_ = {false, "Checking printer queues..."};
+  printerCheck_ = {false, kPrinterCheckMessage};
   PrinterWork work;
   work.kind = PrinterWorkKind::Refresh;
   work.workspaceGeneration = context->generation;
@@ -43,7 +43,7 @@ void App::refreshPrinterState() {
     setMessage("Printer request queue is full; try again shortly", 4);
     return;
   }
-  setMessage("Checking printer queues...", 3);
+  setMessage(kPrinterCheckMessage, 3);
   dirty_ = true;
 }
 

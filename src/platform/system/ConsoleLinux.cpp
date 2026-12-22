@@ -53,19 +53,6 @@ bool executableAvailable(const char* name) {
   return false;
 }
 
-// Runs a desktop helper (zenity) and captures its stdout. Its warnings are discarded so they do not
-// print over the terminal UI. A dialog waits for the user, so the deadline is only a backstop.
-bool runCaptured(const string& executable, const vector<string>& arguments, string& output) {
-  vector<string> command{executable};
-  command.insert(command.end(), arguments.begin(), arguments.end());
-  ChildProcessOptions options;
-  options.timeout = std::chrono::hours(24);
-  options.maxOutputBytes = 32768U;
-  auto result = runChildProcess(command, options);
-  output = result.succeeded() ? std::move(result.output) : string();
-  return result.succeeded();
-}
-
 // Closes inherited descriptors above stderr in a forked child before exec. Uses only async-signal-safe
 // calls. The app's own descriptors are already close-on-exec; this covers library descriptors.
 void closeInheritedDescriptors() {
@@ -147,13 +134,30 @@ bool runClipboard(const char* executable, const vector<string>& arguments, const
   return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-bool runFileChooser(const vector<string>& arguments, filesystem::path& selectedPath) {
-  string output;
-  if (!executableAvailable("zenity") || !runCaptured("zenity", arguments, output)) return false;
-  while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) output.pop_back();
-  if (output.empty()) return false;
-  selectedPath = filesystem::u8path(output);
-  return true;
+// Shows a file dialog and reads the chosen path from its stdout. zenity comes first, then kdialog;
+// each command is the helper name and its arguments. Exit code 1 is the user's cancel.
+PathDialogResult runFileChooser(const vector<vector<string>>& commands, filesystem::path& selectedPath) {
+  const auto set = [](const char* name) {
+    const char* value = getenv(name);
+    return value != nullptr && *value != '\0';
+  };
+  if (!set("DISPLAY") && !set("WAYLAND_DISPLAY")) return PathDialogResult::Unavailable;
+  for (const auto& command : commands) {
+    if (!executableAvailable(command.front().c_str())) continue;
+    ChildProcessOptions options;
+    // The dialog waits for the user, so the deadline is only a backstop.
+    options.timeout = std::chrono::hours(24);
+    options.maxOutputBytes = 32768U;
+    auto result = runChildProcess(command, options);
+    if (result.started && result.exitCode == 1) return PathDialogResult::Cancelled;
+    if (!result.succeeded()) continue;
+    auto& output = result.output;
+    while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) output.pop_back();
+    if (output.empty()) return PathDialogResult::Cancelled;
+    selectedPath = filesystem::u8path(output);
+    return PathDialogResult::Chosen;
+  }
+  return PathDialogResult::Unavailable;
 }
 
 }  // namespace
@@ -293,33 +297,47 @@ bool copyToClipboard(const string& text) {
   return executableAvailable("xsel") && runClipboard("xsel", {"--clipboard", "--input"}, text);
 }
 
-bool openCsvFileDialog(filesystem::path& selectedPath) {
-  return runFileChooser({"--file-selection", "--title=Select a DigiKey order CSV or BOM export",
-                         "--file-filter=CSV and text files | *.csv *.tsv *.txt", "--file-filter=All files | *"}, selectedPath);
+PathDialogResult openCsvFileDialog(filesystem::path& selectedPath) {
+  const string title = "Select a DigiKey order CSV or BOM export";
+  return runFileChooser({{"zenity", "--file-selection", "--title=" + title,
+                          "--file-filter=CSV and text files | *.csv *.tsv *.txt", "--file-filter=All files | *"},
+                         {"kdialog", "--title", title, "--getopenfilename", homeDirectory().string(),
+                          "CSV and text files (*.csv *.tsv *.txt);;All files (*)"}},
+                        selectedPath);
 }
 
-bool openFirmwareFileDialog(filesystem::path& selectedPath) {
-  return runFileChooser({"--file-selection", "--title=Select a Scan R1 firmware file",
-                         "--file-filter=Scan R1 firmware | *.ota", "--file-filter=All files | *"}, selectedPath);
+PathDialogResult openFirmwareFileDialog(filesystem::path& selectedPath) {
+  const string title = "Select a Scan R1 firmware file";
+  return runFileChooser({{"zenity", "--file-selection", "--title=" + title, "--file-filter=Scan R1 firmware | *.ota",
+                          "--file-filter=All files | *"},
+                         {"kdialog", "--title", title, "--getopenfilename", homeDirectory().string(),
+                          "Scan R1 firmware (*.ota);;All files (*)"}},
+                        selectedPath);
 }
 
-bool saveFileDialog(filesystem::path& selectedPath, const string& title, const string& filter,
-                    const string& defaultExtension) {
+PathDialogResult saveFileDialog(filesystem::path& selectedPath, const string& title, const string& filter,
+                                const string& defaultExtension) {
   (void)filter;
   const string initial = selectedPath.empty()
                              ? (defaultExtension.empty() ? string() : "Inventatory." + defaultExtension)
                              : selectedPath.string();
-  vector<string> arguments{"--file-selection", "--save", "--confirm-overwrite", "--title=" + title};
-  if (!initial.empty()) arguments.push_back("--filename=" + initial);
-  if (!runFileChooser(arguments, selectedPath)) return false;
-  if (!defaultExtension.empty() && selectedPath.extension().empty()) {
+  vector<string> zenity{"zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=" + title};
+  if (!initial.empty()) zenity.push_back("--filename=" + initial);
+  const auto start = initial.empty() ? homeDirectory().string()
+                     : filesystem::u8path(initial).is_absolute() ? initial : homeDirectory().string() + "/" + initial;
+  const auto result = runFileChooser({zenity, {"kdialog", "--title", title, "--getsavefilename", start}}, selectedPath);
+  if (result == PathDialogResult::Chosen && !defaultExtension.empty() && selectedPath.extension().empty()) {
     selectedPath += filesystem::u8path("." + defaultExtension);
   }
-  return true;
+  return result;
 }
 
-bool openFolderDialog(filesystem::path& selectedPath, const string& title) {
-  return runFileChooser({"--file-selection", "--directory", "--title=" + title}, selectedPath);
+PathDialogResult openFolderDialog(filesystem::path& selectedPath, const string& title) {
+  // Without a folder, zenity opens on its recent files. The slash makes it open inside the home folder.
+  return runFileChooser({{"zenity", "--file-selection", "--directory", "--title=" + title,
+                          "--filename=" + (homeDirectory() / "").string()},
+                         {"kdialog", "--title", title, "--getexistingdirectory", homeDirectory().string()}},
+                        selectedPath);
 }
 
 vector<string> privateLocalAddresses() {

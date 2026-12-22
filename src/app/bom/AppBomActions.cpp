@@ -60,6 +60,7 @@ string App::activePrompt() const {
   if (inputMode_ == InputMode::BomReceive) return "Received pieces: ";
   if (inputMode_ == InputMode::BomPartSearch) return "Manual search " + vendorDisplayName(bomPicker_.store) + ": ";
   if (inputMode_ == InputMode::HistoryCheckpoint) return "Checkpoint name: ";
+  if (inputMode_ == InputMode::PathEntry) return pathPrompt_.label + ": ";
   if (inputMode_ == InputMode::ExitConfirmation) return "S save   D discard   Esc cancel";
   return "";
 }

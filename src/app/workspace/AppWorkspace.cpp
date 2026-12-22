@@ -20,17 +20,14 @@ namespace inventatory {
 using namespace std;
 using namespace app_actions;
 
-bool App::chooseInventatoryFolder() {
+void App::chooseInventatoryFolder() {
   filesystem::path selectedPath;
-  if (!openFolderDialog(selectedPath, "Select Inventatory folder")) {
-    setMessage("Inventatory folder selection cancelled", 2);
-    return false;
-  }
+  const auto result = openFolderDialog(selectedPath, "Select Inventatory folder");
+  choosePath(result, selectedPath, {PathKind::Folder, "Inventatory folder", "Inventatory folder selection cancelled",
+                                    [this](const filesystem::path& path) { openInventatoryFolder(path); }, {}});
+}
 
-  if (selectedPath.empty()) {
-    setMessage("No folder selected", 2);
-    return false;
-  }
+bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
   // Use the error_code overloads: the throwing ones would terminate the UI on an unreadable folder.
   error_code manifestError;
   const bool selectedIsBackupBundle = filesystem::exists(selectedPath / "manifest.tsv", manifestError);

@@ -10376,6 +10376,15 @@ void testKicadBomParsing() {
 }
 
 void testDroppedPathParsing() {
+#ifndef _WIN32
+  const filesystem::path typedHome = "/home/a";
+  assert(parseTypedPath(" ~/Inventory/ ", typedHome).value() == filesystem::path("/home/a/Inventory"));
+  assert(parseTypedPath("~", typedHome).value() == typedHome);
+  assert(parseTypedPath("/", typedHome).value() == filesystem::path("/"));
+  assert(parseTypedPath("'/mnt/My disk/x.csv'", typedHome).value() == filesystem::path("/mnt/My disk/x.csv"));
+  assert(parseTypedPath("file:///mnt/My%20disk", typedHome).value() == filesystem::path("/mnt/My disk"));
+  assert(!parseTypedPath("Inventory", typedHome) && !parseTypedPath("", typedHome) && !parseTypedPath("~/x", {}));
+#endif
   assert(parseDroppedPath("/home/a/BOM.csv").value() == filesystem::path("/home/a/BOM.csv"));
   assert(parseDroppedPath("'/home/a/My BOM.csv' \n").value() == filesystem::path("/home/a/My BOM.csv"));
   assert(parseDroppedPath("\"/home/a/b.csv\"").value() == filesystem::path("/home/a/b.csv"));
@@ -11056,6 +11065,55 @@ void testBomIdentityMatching() {
   conflicted.quantityConflict = true;
   const auto conflict = analyzeBom(bomTestFile({conflicted}), {loose}, 1, {}).matches.front();
   assert(!conflict.confirmed && conflict.check == BomCheckReason::QuantityConflict);
+}
+
+void testBomNearValueNeedsConfirmation() {
+  const auto resistor = [](const string& id, const string& value, const string& package) {
+    InventoryItem item;
+    item.id = id;
+    item.partName = "Resistor";
+    item.quantity = 100;
+    item.parameters = {{"Resistance", value}};
+    if (!package.empty()) item.parameters.push_back({"Package / Case", package});
+    return item;
+  };
+  const auto match = [](const string& value, const vector<InventoryItem>& items) {
+    return analyzeBom(bomTestFile({bomTestLine(value, "R0402", 1)}), items, 1, {}).matches.front();
+  };
+  const auto exact = resistor("12k", "12 kOhms", "0402 (1005 Metric)");
+  const auto near = resistor("12k1", "12.1 kOhms", "0402 (1005 Metric)");
+
+  // 12.1k is within 1% of 12k. It is offered with its difference and waits for the user.
+  const auto offered = match("12k", {near});
+  assert(!offered.confirmed && !offered.sufficient && offered.check == BomCheckReason::NearValue);
+  assert(offered.candidates.size() == 1U && fabs(offered.candidates.front().valueDifference - 0.1 / 12.0) < 1e-9);
+  assert(match("12.1k", {exact}).candidates.front().valueDifference < 0.0);
+  assert(!bomSuggestionFitsLine(bomTestLine("12k", "R0402", 1), near));
+
+  // The right value is still taken on its own, whichever is listed first and however large the other reel is.
+  auto plenty = near;
+  plenty.quantity = 5000;
+  for (const auto& items : {vector<InventoryItem>{exact, plenty}, vector<InventoryItem>{plenty, exact}}) {
+    const auto chosen = match("12k", items);
+    assert(chosen.confirmed && chosen.chosenItemId() == "12k" && chosen.candidates.size() == 2U);
+  }
+  // Different spellings of one value are the same value.
+  for (const auto* spelling : {"12000", "12k", "12K0", "12 kOhm", "0.012M"}) assert(match(spelling, {exact}).confirmed);
+
+  // The right value in an unknown package does not win over a near one in the right package, or the reverse.
+  const auto unknownPackage = resistor("12k-loose", "12 kOhms", "");
+  const auto unclear = match("12k", {near, unknownPackage});
+  assert(!unclear.confirmed && unclear.check == BomCheckReason::Unverified && unclear.chosenItemId() == "12k-loose");
+  assert(match("12k", {resistor("12k1-loose", "12.1 kOhms", "")}).check == BomCheckReason::NearValue);
+  // Another package, another unit and a value beyond 1% are not offered at all.
+  assert(match("12k", {resistor("12k1-0805", "12.1 kOhms", "0805 (2012 Metric)")}).candidates.empty());
+  assert(match("12uF", {near}).candidates.empty());
+  assert(match("12k", {resistor("12k4", "12.4 kOhms", "0402 (1005 Metric)")}).candidates.empty());
+
+  // A confirmed near part stays confirmed.
+  const auto line = bomTestLine("12k", "R0402", 1);
+  const map<string, string> confirmations{{bomLineKey(line), encodeBomConfirmation({"12k1", bomItemFingerprint(near)})}};
+  assert(analyzeBom(bomTestFile({line}), {near}, 1, confirmations).matches.front().sufficient);
 }
 
 void testBomLcscPartNumberMatching() {
@@ -12892,6 +12950,64 @@ void testBackupEmptyWorkspaceAndInvalidSources() {
   for (const auto& path : cleanupPaths) filesystem::remove_all(path, cleanupError);
   filesystem::remove_all(secretBundle, cleanupError);
   filesystem::remove_all(failedBundle, cleanupError);
+}
+
+void testBackupAndRestoreCheckFreeSpace() {
+  const auto root = testTempRoot() / ("inventatory-transfer-space-" + to_string(getpid()));
+  error_code cleanupError;
+  filesystem::remove_all(root, cleanupError);
+  const auto data = root / "data";
+  const auto settingsPath = root / "settings.conf";
+  const auto bundle = root / "backups" / "bundle";
+  filesystem::create_directories(data);
+  filesystem::create_directories(bundle.parent_path());
+  const auto entries = [](const filesystem::path& folder) {
+    return distance(filesystem::directory_iterator(folder), filesystem::directory_iterator{});
+  };
+  InventoryStore store;
+  store.items().push_back(mergeTestItem("space-item", "Space item", 5));
+  assert(store.save(data / "inventory.db"));
+  AppSettings settings;
+  settings.dataDirectory = data;
+  assert(saveAppSettings(settingsPath, settings));
+
+  // One byte short is refused before anything is written. Exactly enough goes through.
+  uintmax_t available = 0;
+  InventoryTransferTestHooks hooks;
+  hooks.availableBytes = [&](const filesystem::path&) { return available; };
+  TransferSpace space;
+  string error;
+  assert(inventatoryBackupSpace(data, bundle, space, error, &hooks));
+  assert(space.payload == filesystem::file_size(data / "inventory.db"));
+  assert(space.required > space.payload && filesystem::equivalent(space.folder, bundle.parent_path()));
+  available = space.required - 1U;
+  assert(!createInventatoryBackup(data, settingsPath, bundle, "1.0.0", error, &hooks));
+  assert(error.find("Not enough free space") == 0);
+  assert(entries(bundle.parent_path()) == 0);
+  available = space.required;
+  assert(createInventatoryBackup(data, settingsPath, bundle, "1.0.0", error, &hooks));
+
+  // A restore also makes a safety backup of the current workspace, on the same disk here.
+  store.items().front().quantity = 9;
+  assert(store.save(data / "inventory.db"));
+  TransferSpace restore;
+  assert(inventatoryRestoreSpace(bundle, data, restore, error, &hooks));
+  assert(inventatoryBackupSpace(data, root, space, error, &hooks));
+  assert(restore.payload > space.payload && restore.required > space.required);
+  available = restore.required - 1U;
+  assert(inventatoryRestoreSpace(bundle, data, restore, error, &hooks) && !restore.enough());
+
+  // With no room for the staged files, the current workspace is untouched and nothing is left behind.
+  const auto before = entries(root);
+  available = 1U;
+  assert(!restoreInventatoryBackup(bundle, data, settingsPath, error, &hooks));
+  assert(error.find("Not enough free space") == 0 && entries(root) == before);
+  InventoryStore current;
+  assert(current.load(data / "inventory.db") && current.items().front().quantity == 9);
+  available = restore.required;
+  assert(restoreInventatoryBackup(bundle, data, settingsPath, error, &hooks));
+  assert(current.load(data / "inventory.db") && current.items().front().quantity == 5);
+  filesystem::remove_all(root, cleanupError);
 }
 
 void testBackupBundleEnumerationFailure() {
@@ -16850,6 +16966,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("bom", "EasyEdaProDialectDetectionAndParsing", testEasyEdaProDialectDetectionAndParsing);
   tests.add("bom", "BomDialectDetection", testBomDialectDetection);
   tests.add("bom", "BomIdentityMatching", testBomIdentityMatching);
+  tests.add("bom", "BomNearValueNeedsConfirmation", testBomNearValueNeedsConfirmation);
   tests.add("bom", "BomLcscPartNumberMatching", testBomLcscPartNumberMatching);
   tests.add("bom", "BomConfirmationLifecycle", testBomConfirmationLifecycle);
   tests.add("bom", "BomLineKeysSeparateEasyEdaParts", testBomLineKeysSeparateEasyEdaParts);
@@ -16899,6 +17016,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("digikey", "DigiKeySearchProducts", testDigiKeySearchProducts);
   tests.add("transfer", "BackupExportAndRestoreWorkflow", testBackupExportAndRestoreWorkflow);
   tests.add("transfer", "BackupEmptyWorkspaceAndInvalidSources", testBackupEmptyWorkspaceAndInvalidSources);
+  tests.add("transfer", "BackupAndRestoreCheckFreeSpace", testBackupAndRestoreCheckFreeSpace);
   tests.add("transfer", "BackupBundleEnumerationFailure", testBackupBundleEnumerationFailure);
   tests.add("history", "InventoryHistoryPersistenceRoundTrip", testInventoryHistoryPersistenceRoundTrip);
   tests.add("transfer", "BackupBundleDetectsSameSizeCorruption", testBackupBundleDetectsSameSizeCorruption);

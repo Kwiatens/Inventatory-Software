@@ -144,7 +144,12 @@ bool copyToClipboard(const string& text) {
   return true;
 }
 
-bool openCsvFileDialog(filesystem::path& selectedPath) {
+// The common dialogs return 0 for a cancel as well as for a failure to open.
+static PathDialogResult commonDialogResult() {
+  return CommDlgExtendedError() == 0 ? PathDialogResult::Cancelled : PathDialogResult::Unavailable;
+}
+
+PathDialogResult openCsvFileDialog(filesystem::path& selectedPath) {
   const wchar_t filter[] = L"CSV and text files (*.csv;*.tsv;*.txt)\0*.csv;*.tsv;*.txt\0All files (*.*)\0*.*\0";
   wstring fileName(32768U, L'\0');
   OPENFILENAMEW dialog{};
@@ -158,14 +163,14 @@ bool openCsvFileDialog(filesystem::path& selectedPath) {
   dialog.lpstrDefExt = L"csv";
 
   if (GetOpenFileNameW(&dialog) == 0) {
-    return false;
+    return commonDialogResult();
   }
 
   selectedPath = filesystem::path(fileName.c_str());
-  return true;
+  return PathDialogResult::Chosen;
 }
 
-bool openFirmwareFileDialog(filesystem::path& selectedPath) {
+PathDialogResult openFirmwareFileDialog(filesystem::path& selectedPath) {
   const wchar_t filter[] = L"Scan R1 firmware (*.ota)\0*.ota\0All files (*.*)\0*.*\0";
   wstring fileName(32768U, L'\0');
   OPENFILENAMEW dialog{};
@@ -179,15 +184,15 @@ bool openFirmwareFileDialog(filesystem::path& selectedPath) {
   dialog.lpstrDefExt = L"ota";
 
   if (GetOpenFileNameW(&dialog) == 0) {
-    return false;
+    return commonDialogResult();
   }
 
   selectedPath = filesystem::path(fileName.c_str());
-  return true;
+  return PathDialogResult::Chosen;
 }
 
-bool saveFileDialog(filesystem::path& selectedPath, const string& title, const string& filter,
-                    const string& defaultExtension) {
+PathDialogResult saveFileDialog(filesystem::path& selectedPath, const string& title, const string& filter,
+                                const string& defaultExtension) {
   wstring fileName(32768U, L'\0');
   const wstring& initialPath = selectedPath.native();
   if (!initialPath.empty() && initialPath.size() < fileName.size()) {
@@ -208,14 +213,14 @@ bool saveFileDialog(filesystem::path& selectedPath, const string& title, const s
   dialog.lpstrDefExt = wideExtension.c_str();
 
   if (GetSaveFileNameW(&dialog) == 0) {
-    return false;
+    return commonDialogResult();
   }
 
   selectedPath = filesystem::path(fileName.c_str());
-  return true;
+  return PathDialogResult::Chosen;
 }
 
-bool openFolderDialog(filesystem::path& selectedPath, const string& title) {
+PathDialogResult openFolderDialog(filesystem::path& selectedPath, const string& title) {
   const ComApartment apartment;
   const wstring wideTitle = utf8ToWide(title);
   BROWSEINFOW browse{};
@@ -225,18 +230,19 @@ bool openFolderDialog(filesystem::path& selectedPath, const string& title) {
 
   LPITEMIDLIST itemIdList = SHBrowseForFolderW(&browse);
   if (itemIdList == nullptr) {
-    return false;
+    return PathDialogResult::Cancelled;
   }
 
   wchar_t pathBuffer[MAX_PATH] = {};
   const bool ok = SHGetPathFromIDListW(itemIdList, pathBuffer) != 0;
   CoTaskMemFree(itemIdList);
   if (!ok) {
-    return false;
+    // A virtual folder, or a path longer than this dialog can return.
+    return PathDialogResult::Unavailable;
   }
 
   selectedPath = filesystem::path(pathBuffer);
-  return true;
+  return PathDialogResult::Chosen;
 }
 
 vector<string> privateLocalAddresses() {

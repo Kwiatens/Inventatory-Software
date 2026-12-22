@@ -23,7 +23,6 @@ using std::uintmax_t;
 using std::vector;
 
 inline constexpr uintmax_t kMaximumBackupManifestBytes = 1U * 1024U * 1024U;
-inline constexpr uintmax_t kMaximumBackupPayloadBytes = 512U * 1024U * 1024U;
 inline constexpr uintmax_t kMaximumRestoreJournalBytes = 64U * 1024U;
 
 struct BackupEntry {

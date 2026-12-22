@@ -590,19 +590,6 @@ string uiProgressBar(size_t done, size_t total, size_t cells) {
   return "[" + string(filled, '#') + string(cells - filled, '-') + "]";
 }
 
-string formatBytes(uint64_t bytes) {
-  static constexpr const char* units[] = {"B", "KB", "MB", "GB"};
-  double value = static_cast<double>(bytes);
-  size_t unit = 0;
-  while (value >= 1024.0 && unit + 1U < size(units)) {
-    value /= 1024.0;
-    ++unit;
-  }
-  ostringstream output;
-  output << fixed << setprecision(unit == 0 ? 0 : value < 10.0 ? 1 : 0) << value << ' ' << units[unit];
-  return output.str();
-}
-
 ftxui::Element uiTransferProgressRow(const UiTransferProgress& progress) {
   ftxui::Elements parts;
   parts.push_back(styledText(" " + progress.label + " ", uiLinkColor()));

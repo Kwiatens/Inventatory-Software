@@ -156,6 +156,9 @@ struct InventoryCommitDraft {
   string revertedCommitId;
   size_t changedItemCount = 0;
   size_t changedRackCount = 0;
+  // A finished build: this project's "Last built" is written in the same transaction as the stock it took.
+  string builtProjectId;
+  time_t builtAt = 0;
 };
 
 struct InventoryCommit {

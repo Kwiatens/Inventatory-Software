@@ -89,21 +89,6 @@ bool createInventatoryBackup(const filesystem::path& dataDirectory, const filesy
     return false;
   }
 
-  // Refuse oversized sources before the SQLite snapshot and sidecar copies. Validation repeats
-  // the bound on the staged copy to cover growth races.
-  uintmax_t sourceAggregateSize = 0;
-  const auto checkSourceSize = [&](const filesystem::path& source, const string& name) {
-    error_code sourceSizeError;
-    const auto size = filesystem::file_size(source, sourceSizeError);
-    if (sourceSizeError || size > kMaximumBackupPayloadBytes ||
-        sourceAggregateSize > kMaximumBackupPayloadBytes - size) {
-      error = "Backup source payload is too large: " + name;
-      return false;
-    }
-    sourceAggregateSize += size;
-    return true;
-  };
-  if (!checkSourceSize(inventorySource, "inventory.db")) return false;
   const vector<string> optionalNames = {"activity.tsv", "printer.conf", "quick_labels.conf"};
   for (const auto& name : optionalNames) {
     const auto source = dataDirectory / name;
@@ -133,7 +118,13 @@ bool createInventatoryBackup(const filesystem::path& dataDirectory, const filesy
       error = "Backup source contains an invalid optional file: " + name;
       return false;
     }
-    if (!checkSourceSize(source, name)) return false;
+  }
+  // Refuse before the copies start. If the disk still fills up, the staging folder is removed.
+  TransferSpace space;
+  if (!inventatoryBackupSpace(dataDirectory, destinationDirectory, space, error, testHooks)) return false;
+  if (!space.enough()) {
+    error = transferSpaceError(space);
+    return false;
   }
 
   AppSettings settings;

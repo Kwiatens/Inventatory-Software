@@ -14,9 +14,10 @@ namespace inventatory {
 // On Windows the name and value are UTF-8; build a path from the value with std::filesystem::u8path.
 std::optional<std::string> environmentValue(const char* name);
 
-#ifndef _WIN32
-// $HOME, or the working directory when it is unset or empty.
+// The user's folder ($HOME, on Windows %USERPROFILE%), or the working directory when it is unset or empty.
 std::filesystem::path homeDirectory();
+
+#ifndef _WIN32
 // $XDG_CONFIG_HOME / $XDG_DATA_HOME when set to an absolute path, otherwise $HOME/.config / $HOME/.local/share.
 std::filesystem::path xdgConfigHome();
 std::filesystem::path xdgDataHome();

@@ -9,6 +9,7 @@
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
+#include "core/bom/BomProjectStore.h"
 #include "core/inventory/Inventory.h"
 #include "app/common/AppActionSupport.h"
 #include "app/persistence/InventorySaveStep.h"
@@ -910,7 +911,7 @@ void testScannerEventPlanWritesNothing() {
   assert(inventoryCommitDiff(before, live).empty());
   assert(plan.candidate.findById("part-a")->quantity == 3);
   assert(plan.result.status == "completed" && plan.result.eventId == "plan-adjust" &&
-         plan.result.resultId == "plan-adjust-result" && plan.result.deviceId == "device-a");
+         !plan.result.resultId.empty() && plan.result.deviceId == "device-a");
   assert(plan.result.requestedDelta == -2 && plan.result.appliedDelta == -2 && plan.result.quantity == 3);
   assert(plan.followUp.itemId == "part-a" && !plan.followUp.created);
 
@@ -1035,6 +1036,41 @@ void testInventoryFullDiskRetry() {
   assert(diskQuantity(fixture.path, "part-a") == 5 && loadInventoryMovements(fixture.path).empty());
   assert(saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, fixture.retryDraft).inventorySaved);
   assert(diskQuantity(fixture.path, "part-a") == 9 && loadInventoryMovements(fixture.path).size() == 1);
+  filesystem::remove(fixture.path);
+}
+
+void testBuildSavesStockAndProjectTogether() {
+  auto fixture = makeFailedSaveScanFixture("build-one-save");
+  assert(fixture.saved.load(fixture.path));
+  BomProject project;
+  project.id = "board";
+  project.name = "Board";
+  assert(saveBomProjects(fixture.path, {project}));
+  const auto lastBuilt = [&] {
+    vector<BomProject> projects;
+    assert(loadBomProjects(fixture.path, projects) && projects.size() == 1U);
+    return projects.front().lastBuilt;
+  };
+  auto draft = fixture.retryDraft;
+  draft.source = "bom_build";
+  draft.reference = draft.builtProjectId = project.id;
+  draft.builtAt = 1710000200;
+
+  // The write fails after the stock rows are in place: neither half may stay.
+  const auto original = sqliteApi().prepare_v2;
+  sqliteApi().prepare_v2 = [](sqlite3* db, const char* sql, int bytes, sqlite3_stmt** statement, const char** tail) {
+    if (string(sql).rfind("UPDATE inventatory_bom_projects", 0) == 0) return SQLITE_IOERR;
+    return sqlite3_prepare_v2(db, sql, bytes, statement, tail);
+  };
+  const auto failed = saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, draft);
+  sqliteApi().prepare_v2 = original;
+  assert(!failed.inventorySaved);
+  assert(diskQuantity(fixture.path, "part-a") == 5 && loadInventoryMovements(fixture.path).empty() && lastBuilt() == 0);
+
+  // The retry writes both once.
+  assert(saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, draft).inventorySaved);
+  assert(diskQuantity(fixture.path, "part-a") == 9 && loadInventoryMovements(fixture.path).size() == 1 &&
+         lastBuilt() == draft.builtAt);
   filesystem::remove(fixture.path);
 }
 
@@ -1165,6 +1201,299 @@ void testPendingDeviceEventsKeepArrivalOrder() {
   assert(pending[1].eventId == "ev-10");
   assert(pending[2].eventId == "ev-1");
   filesystem::remove(path, cleanupError);
+}
+
+// The R1 shows the looked-up name, the user confirms it, and the change follows by the same code.
+// Both must land on one part, whatever other parts carry that code as a vendor number.
+void testScannerPreviewNamesTheAdjustedPart() {
+  const auto path = testTempRoot() / "inventatory-preview-identity.db";
+  for (const bool vendorPartFirst : {true, false}) {
+    error_code cleanupError;
+    filesystem::remove(path, cleanupError);
+    auto diode = mergeTestItem("diode", "Diode", 5);
+    diode.machineCode = "0001";
+    diode.sku = "1234";
+    auto capacitor = mergeTestItem("capacitor", "Capacitor", 5);
+    capacitor.machineCode = "1234";
+    InventoryStore store;
+    store.items() = vendorPartFirst ? vector<InventoryItem>{diode, capacitor} : vector<InventoryItem>{capacitor, diode};
+    assert(store.save(path));
+
+    const auto preview = lookupDeviceItem(path, {"lookup", "1234"});
+    const auto adjusted = applyDeviceQuantity(store, {"r1-a", "event", "1234", 1});
+    assert(preview.status == "found" && preview.itemName == "Capacitor");
+    assert(adjusted.ok && adjusted.item == preview.itemName);
+    assert(store.findById("diode")->quantity == 5 && store.findById("capacitor")->quantity == 6);
+  }
+
+  // A number only a vendor uses cannot be adjusted, so it is not previewed either.
+  InventoryStore store;
+  auto terminal = mergeTestItem("terminal", "Terminal", 5);
+  terminal.machineCode = "0001";
+  terminal.sku = "5015";
+  auto left = mergeTestItem("left", "Left connector", 5);
+  left.machineCode = "0002";
+  left.digikeyPartNumber = "WM-1-ND";
+  auto right = mergeTestItem("right", "Right connector", 5);
+  right.machineCode = "0003";
+  right.sku = "wm-1-nd";
+  auto single = mergeTestItem("single", "Single connector", 5);
+  single.machineCode = "0004";
+  single.digikeyPartNumber = "WM-2-ND";
+  single.sku = "WM-2-ND";
+  store.items() = {terminal, left, right, single};
+  assert(store.save(path));
+  assert(lookupDeviceItem(path, {"lookup", "5015"}).status == "not_found");
+  assert(applyDeviceQuantity(store, {"r1-a", "event", "5015", 1}).httpStatus == 404);
+  // Two parts answer to this number, so neither name is offered.
+  assert(lookupDeviceItem(path, {"lookup", "WM-1-ND"}).status == "not_found");
+  assert(lookupDeviceItem(path, {"lookup", "wm-2-nd"}).itemName == "Single connector");
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+}
+
+// The name of a long-named part comes from its own row. Reading the whole workspace took longer
+// than the R1 waits, so this one must answer even where the workspace itself does not load.
+void testScannerLongNameLookupReadsOneRow() {
+  const auto path = testTempRoot() / "inventatory-long-name-lookup.db";
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+  auto item = mergeTestItem("long", "CAP CER 100NF 50V X7R 0603 AUTOMOTIVE GRADE SOFT TERMINATION", 5);
+  item.machineCode = "0001";
+  item.category = "Ceramic Capacitors";
+  InventoryStore store;
+  store.items() = {item};
+  assert(store.save(path));
+  assert(ensureInventoryCommitHistory(path, store));
+  const auto expected = deviceItemName(store.items().front());
+  assert(!expected.empty() && expected.size() <= kDeviceItemNameLimit);
+  {
+    SqliteConnection connection;
+    assert(openDatabase(path, connection));
+    assert(execSql(connection, "UPDATE inventatory_inventory_commits SET committed_at=-1"));
+  }
+  InventoryStore unreadable;
+  assert(!unreadable.load(path));
+  const auto lookup = lookupDeviceItem(path, {"lookup", "0001"});
+  assert(lookup.status == "found" && lookup.itemName == expected);
+  filesystem::remove(path, cleanupError);
+}
+
+// A workspace with one part (code 0001, stock 5) that takes scans from one device.
+struct ScanInboxFixture {
+  filesystem::path path;
+  InventoryStore store;
+  ScannerRetryState retry;
+  DeviceSyncRequest request;
+
+  explicit ScanInboxFixture(const string& name) : path(testTempRoot() / (name + ".db")) {
+    error_code cleanupError;
+    filesystem::remove(path, cleanupError);
+    auto item = mergeTestItem("part", "Part", 5);
+    item.machineCode = "0001";
+    store.items() = {item};
+    assert(store.save(path));
+    assert(ensureInventoryCommitHistory(path, store));
+    request.protocolVersion = 1;
+    request.requestId = name;
+    request.deviceId = "device-a";
+  }
+
+  DeviceSyncResponse sync(const vector<DeviceSyncEvent>& events, const vector<string>& acks = {}) {
+    request.events = events;
+    request.resultAcks = acks;
+    DeviceSyncResponse response;
+    string error;
+    assert(acceptDeviceSyncEvents(path, request, response, error));
+    assert(response.acceptedEventIds.size() == events.size());
+    return response;
+  }
+
+  void applyNext() {
+    auto step = runScannerEventStep(path, store, &store, retry, chrono::steady_clock::now(), 1);
+    assert(step.outcome == ScannerEventOutcome::Committed);
+    store = move(step.committed);
+  }
+};
+
+// The R1 can acknowledge a failure after the user has already retried it on the desktop. That
+// acknowledgment must not hide the new outcome.
+void testScannerRetriedResultSurvivesOldAcknowledgment() {
+  ScanInboxFixture fixture("inventatory-retried-result");
+  const DeviceSyncEvent scan{"scan-1", "inventory.adjust", "0002", 1, ""};
+  fixture.sync({scan});
+  fixture.applyNext();
+  const auto failure = fixture.sync({}).results;
+  assert(failure.size() == 1 && failure.front().status == "failed");
+  const auto listed = loadDeviceSyncEventRecords(fixture.path);
+  assert(listed.size() == 1 && deviceSyncEventFailed(listed.front()));
+
+  // The user gives the part that code and retries. The scan now applies.
+  fixture.store.items().front().machineCode = "0002";
+  assert(fixture.store.save(fixture.path));
+  size_t retried = 0;
+  assert(retryFailedDeviceSyncEvents(fixture.path, retried) && retried == 1);
+  assert(!deviceSyncEventFailed(loadDeviceSyncEventRecords(fixture.path).front()));
+  fixture.applyNext();
+
+  const auto success = fixture.sync({}, {failure.front().resultId}).results;
+  assert(success.size() == 1 && success.front().status == "completed" && success.front().quantity == 6);
+  assert(success.front().eventId == "scan-1" && success.front().resultId != failure.front().resultId);
+  assert(fixture.sync({}, {success.front().resultId}).results.empty());
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+
+  // The longest event id a device may send still leaves an id the desktop accepts back.
+  const auto plan = planScannerEvent({string(96, 'e'), "inventory.adjust", "0001", 1, "device-a"}, fixture.store);
+  assert(plan.result.resultId.size() <= 96);
+}
+
+// An R1 that never heard the answer sends its scan again, however much later that is.
+void testScannerRepeatedScanAppliesOnce() {
+  ScanInboxFixture fixture("inventatory-repeated-scan");
+  const DeviceSyncEvent first{"scan-0", "inventory.adjust", "0001", 1, ""};
+  fixture.sync({first});
+  fixture.applyNext();
+  const auto acknowledged = fixture.sync({}).results.front().resultId;
+  fixture.sync({}, {acknowledged});
+  {
+    // 300 later scans, all answered: more than the desktop used to remember.
+    SqliteConnection connection;
+    assert(openDatabase(fixture.path, connection));
+    assert(execSql(connection, R"SQL(
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<300)
+        INSERT INTO inventatory_device_events (event_id, device_id, event_type, event_code, event_value,
+          state, result_id, result_status, result_acknowledged, received_at, completed_at)
+        SELECT 'later-'||i, 'device-a', 'inventory.adjust', '0001', 1, 'completed', 'later-result-'||i,
+          'completed', 1, unixepoch()+i, unixepoch()+i FROM n)SQL"));
+  }
+  fixture.sync({});
+  fixture.sync({first});
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
+  assert(loadInventoryMovements(fixture.path).size() == 1);
+  assert(diskQuantity(fixture.path, "part") == 6);
+
+  // A discarded scan stays discarded too, and is no longer listed.
+  const DeviceSyncEvent unknown{"scan-unknown", "inventory.adjust", "0002", 1, ""};
+  fixture.sync({unknown});
+  fixture.applyNext();
+  size_t discarded = 0;
+  assert(discardFailedDeviceSyncEvents(fixture.path, discarded) && discarded == 1);
+  assert(findEventRecord(loadDeviceSyncEventRecords(fixture.path, 1000), "scan-unknown") == nullptr);
+  const auto repeated = fixture.sync({unknown});
+  assert(repeated.results.empty() && repeated.pendingCount == 0);
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
+  size_t retried = 0;
+  assert(retryFailedDeviceSyncEvents(fixture.path, retried) && retried == 0);
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+}
+
+// One refused scan ends the batch, so nothing behind it is applied while it still sits in the R1's queue.
+void testScannerBatchStopsAtRefusedScan() {
+  ScanInboxFixture fixture("inventatory-refused-in-batch");
+  fixture.sync({{"scan-2", "inventory.adjust", "0001", 1, ""}});
+  fixture.applyNext();
+  const DeviceSyncEvent before{"scan-1", "inventory.adjust", "0001", 1, ""};
+  const DeviceSyncEvent clash{"scan-2", "inventory.adjust", "0001", 7, ""};
+  const DeviceSyncEvent after{"scan-3", "inventory.adjust", "0001", 1, ""};
+  fixture.request.events = {before, clash, after};
+  fixture.request.resultAcks.clear();
+  DeviceSyncResponse response;
+  string error;
+  assert(acceptDeviceSyncEvents(fixture.path, fixture.request, response, error));
+  assert(response.acceptedEventIds == vector<string>{"scan-1"});
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).size() == 1);
+
+  // The clash is now the device's head and refuses the request, so the R1 can say it is blocked.
+  fixture.request.events = {clash, after};
+  assert(!acceptDeviceSyncEvents(fixture.path, fixture.request, response, error) && !error.empty());
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).size() == 1);
+
+  // Once the user drops it on the R1, the scan behind it goes through.
+  assert(fixture.sync({after}).acceptedEventIds.size() == 1);
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).size() == 2);
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+}
+
+// The R1 warns about the desktop from this age, so only scans the desktop has not applied yet count.
+void testScannerPendingAgeIgnoresUnseenResults() {
+  ScanInboxFixture fixture("inventatory-pending-age");
+  fixture.sync({{"scan-1", "inventory.adjust", "0001", 1, ""}});
+  const auto age = [&](const char* sql) {
+    sqlite3* db = nullptr;
+    assert(sqlite3_open(fixture.path.u8string().c_str(), &db) == SQLITE_OK);
+    assert(sqlite3_exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK);
+    sqlite3_close(db);
+  };
+  age("UPDATE inventatory_device_events SET received_at=unixepoch()-20");
+  auto reply = fixture.sync({});
+  assert(reply.pendingCount == 1 && reply.pendingSeconds >= 20);
+
+  fixture.applyNext();
+  reply = fixture.sync({});
+  assert(reply.pendingCount == 1 && reply.pendingSeconds == 0);
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+}
+
+// Scans left on an R1 when it is paired to another workspace, or to a restored copy, change no stock by
+// themselves.
+void testScannerLeftoverScansWaitForReview() {
+  ScanInboxFixture fixture("inventatory-leftover-scans");
+  const DeviceSyncEvent known{"scan-0", "inventory.adjust", "0001", 1, ""};
+  fixture.sync({known});
+  fixture.applyNext();
+  assert(holdDeviceScansForReview(fixture.path));
+
+  // Two batches from a queue of three, one of them already applied here.
+  const DeviceSyncEvent kept{"scan-1", "inventory.adjust", "0001", 2, ""};
+  const DeviceSyncEvent dropped{"scan-2", "inventory.adjust", "0001", 4, ""};
+  fixture.request.queueDepth = 3;
+  auto reply = fixture.sync({known, kept});
+  fixture.request.queueDepth = 1;
+  reply = fixture.sync({dropped});
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 6);
+  int review = 0;
+  for (const auto& result : reply.results) {
+    if (result.code != kDeviceScanNeedsReview) continue;
+    assert(result.status == "failed" && !result.resultId.empty());
+    ++review;
+  }
+  assert(review == 2);
+  const auto record = [&](const string& id) { return *findEventRecord(loadDeviceSyncEventRecords(fixture.path), id); };
+  assert(deviceSyncEventFailed(record("scan-1")) && !deviceSyncEventFailed(record("scan-0")));
+
+  // An empty queue ends the hold: the next scan applies at once. The older ones still wait.
+  fixture.request.queueDepth = 0;
+  fixture.sync({});
+  fixture.request.queueDepth = 1;
+  fixture.sync({{"scan-3", "inventory.adjust", "0001", 1, ""}});
+  fixture.applyNext();
+  assert(diskQuantity(fixture.path, "part") == 7);
+
+  // Retry applies them, once.
+  size_t count = 0;
+  assert(retryFailedDeviceSyncEvents(fixture.path, count) && count == 2);
+  fixture.applyNext();
+  fixture.applyNext();
+  fixture.sync({kept, dropped});
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 13);
+
+  // Discard drops them for good, and a file without the hold table takes one.
+  {
+    SqliteConnection connection;
+    assert(openDatabase(fixture.path, connection) && execSql(connection, "DROP TABLE inventatory_scanner_hold"));
+  }
+  assert(holdDeviceScansForReview(fixture.path));
+  const DeviceSyncEvent unwanted{"scan-4", "inventory.adjust", "0001", 9, ""};
+  fixture.sync({unwanted});
+  assert(discardFailedDeviceSyncEvents(fixture.path, count) && count == 1);
+  fixture.sync({unwanted});
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 13);
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
 }
 
 void testDeviceQuantityDeltaClamping() {
@@ -2381,6 +2710,7 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerEventWaitsForFailedSave", testScannerEventWaitsForFailedSave);
   tests.add("scanner", "InventoryRetryDeadline", testInventoryRetryDeadline);
   tests.add("scanner", "InventoryLockAndRecovery", testInventoryLockAndRecovery);
+  tests.add("scanner", "BuildSavesStockAndProjectTogether", testBuildSavesStockAndProjectTogether);
   tests.add("scanner", "InventoryFullDiskRetry", testInventoryFullDiskRetry);
   tests.add("scanner", "InventoryReplacementDuringRetry", testInventoryReplacementDuringRetry);
   tests.add("scanner", "ScannerEventDiscardedEditKeepsScan", testScannerEventDiscardedEditKeepsScan);
@@ -2389,6 +2719,14 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerEventPlanWritesNothing", testScannerEventPlanWritesNothing);
   tests.add("scanner", "InventorySaveRetryRecordsChangeOnce", testInventorySaveRetryRecordsChangeOnce);
   tests.add("scanner", "ScannerReceiveResultsAndLookups", testScannerReceiveResultsAndLookups);
+  tests.add("scanner", "ScannerPreviewNamesTheAdjustedPart", testScannerPreviewNamesTheAdjustedPart);
+  tests.add("scanner", "ScannerLongNameLookupReadsOneRow", testScannerLongNameLookupReadsOneRow);
+  tests.add("scanner", "ScannerRetriedResultSurvivesOldAcknowledgment",
+            testScannerRetriedResultSurvivesOldAcknowledgment);
+  tests.add("scanner", "ScannerRepeatedScanAppliesOnce", testScannerRepeatedScanAppliesOnce);
+  tests.add("scanner", "ScannerBatchStopsAtRefusedScan", testScannerBatchStopsAtRefusedScan);
+  tests.add("scanner", "ScannerPendingAgeIgnoresUnseenResults", testScannerPendingAgeIgnoresUnseenResults);
+  tests.add("scanner", "ScannerLeftoverScansWaitForReview", testScannerLeftoverScansWaitForReview);
   tests.add("scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping);
   tests.add("scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad);
   tests.add("scanner", "HttpWorkspaceIsolationAndPortSelection", testHttpWorkspaceIsolationAndPortSelection);

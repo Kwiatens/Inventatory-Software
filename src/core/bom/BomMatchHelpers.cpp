@@ -301,21 +301,29 @@ bool partNameHasToken(const InventoryItem& item, const string& designation) {
 
 namespace {
 
-int evaluateScoredCandidate(const InventoryItem& item, const string& bomPackage,
-                            optional<double> bomValue, optional<double> candidateValue) {
-  if (!candidateValue) {
-    return 0;
-  }
-  const double reference = max(fabs(*bomValue), 1e-18);
-  if (fabs(*candidateValue - *bomValue) / reference > 0.01) {
-    return 0;
-  }
+// Parsing "4k7" and "4700" can differ in the last digits; anything larger is another value.
+constexpr double kSameValue = 1e-6;
+constexpr double kNearValue = 0.01;
 
+CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& bomPackage,
+                                       optional<double> bomValue, optional<double> candidateValue) {
+  if (!candidateValue) {
+    return {};
+  }
+  auto difference = (*candidateValue - *bomValue) / max(fabs(*bomValue), 1e-18);
+  if (fabs(difference) > kNearValue) {
+    return {};
+  }
+  const bool same = fabs(difference) <= kSameValue;
+  if (same) difference = 0.0;
+
+  // A near value always ranks below the right one, even when only the near part's package is known.
   const auto package = itemPackage(item);
   if (bomPackage.empty() || !package) {
-    return 70;
+    return {same ? 70 : 62, false, difference};
   }
-  return packageMatches(bomPackage, *package) ? 90 : 30;
+  if (!packageMatches(bomPackage, *package)) return {30, false, difference};
+  return {same ? 90 : 68, false, difference};
 }
 
 // The DigiKey part number an item holds, from either field that can carry it.
@@ -370,7 +378,7 @@ CandidateScore scoreItem(const InventoryItem& item, const BomLine& line, const s
   if (!bomValue) {
     return {0, false};
   }
-  return {evaluateScoredCandidate(item, bomPackage, bomValue, cache.valueFor(bomKind)), false};
+  return evaluateScoredCandidate(item, bomPackage, bomValue, cache.valueFor(bomKind));
 }
 
 int saturatingAdd(int lhs, int rhs) {

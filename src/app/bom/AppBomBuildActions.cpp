@@ -111,6 +111,9 @@ void App::finishBomBuild(bool subtractFromStock) {
   int parts = 0;
   int pieces = 0;
   bool stockSaved = true;
+  // Only a build with every line covered counts as built; a partial kit leaves the project open.
+  const bool complete = bomBuildReady(bomAnalysis_);
+  auto* project = activeBomProject();
 
   if (subtractFromStock) {
     // Deduct nothing unless every pick still matches: same item, unchanged, enough units.
@@ -150,14 +153,19 @@ void App::finishBomBuild(bool subtractFromStock) {
       pieces += taken;
     }
     // A failed save keeps the deduction in memory for retry; the walkthrough still closes below.
-    stockSaved = saveState("bom_build", activeBomProjectId_);
+    InventoryCommitDraft draft;
+    draft.source = "bom_build";
+    draft.reference = activeBomProjectId_;
+    if (project != nullptr && complete && pieces > 0) {
+      draft.builtProjectId = project->id;
+      draft.builtAt = now;
+    }
+    stockSaved = saveInventoryState(draft);
   }
 
-  // Only a build with every line covered counts as built; a partial kit leaves the project open.
-  auto* project = activeBomProject();
-  const bool complete = bomBuildReady(bomAnalysis_);
+  // With no stock taken, the project is all there is to save.
   bool projectSaved = true;
-  if (project != nullptr && complete) {
+  if (project != nullptr && complete && pieces == 0) {
     const auto previousLastBuilt = project->lastBuilt;
     project->lastBuilt = time(nullptr);
     if (!saveBomProjects()) {
@@ -201,22 +209,20 @@ void App::finishBomBuild(bool subtractFromStock) {
   setMessage(message, 6);
 }
 
-bool App::exportBomShortages() {
-  if (!bomAnalysisValid_) {
-    return false;
-  }
-  const auto* project = activeBomProject();
-  if (project == nullptr) {
-    return false;
-  }
+void App::exportBomShortages() {
+  if (!bomAnalysisValid_ || activeBomProject() == nullptr) return;
 
   filesystem::path target = dataPath_ / "Inventatory-BOM-shortages.csv";
   const string filter = string("CSV files (*.csv)") + '\0' + "*.csv" + '\0' +
                         "All files (*.*)" + '\0' + "*.*" + '\0';
-  if (!saveFileDialog(target, "Export BOM shortages", filter, "csv")) {
-    setMessage("Shortage export cancelled", 2);
-    return false;
-  }
+  const auto result = saveFileDialog(target, "Export BOM shortages", filter, "csv");
+  choosePath(result, target, {PathKind::SaveFile, "Save shortages as", "Shortage export cancelled",
+                              [this](const filesystem::path& path) { writeBomShortages(path); }, "csv"});
+}
+
+bool App::writeBomShortages(const filesystem::path& target) {
+  const auto* project = activeBomProject();
+  if (!bomAnalysisValid_ || project == nullptr) return false;
 
   // Write atomically so a full disk never leaves a truncated export or reports success.
   const BomPurchaseFinder finder = [this](const BomLine& line, const BomMatch& match, uint64_t toBuy) {

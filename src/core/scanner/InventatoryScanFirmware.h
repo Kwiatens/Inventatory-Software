@@ -21,7 +21,7 @@ constexpr std::size_t kScanFirmwarePackageHeaderSize = 320U;  // Header and sign
 constexpr std::size_t kScanFirmwareSignedSize = 256U;         // Bytes 0 to 255 are covered by the signature.
 constexpr std::size_t kScanFirmwareSignatureSize = 64U;       // Raw ECDSA r || s, 32 bytes each.
 // The scanner's update partition holds at most this much image.
-constexpr std::size_t kScanFirmwareImageLimit = 1638400U;
+constexpr std::size_t kScanFirmwareImageLimit = 0x300000U;
 // One chunk must fit the device API response, so it is bounded by the same limit.
 constexpr std::size_t kScanFirmwareChunkLimit = kInventatoryScanResponseBodyLimit;
 constexpr char kScanFirmwareProduct[] = "Inventatory-Scanner-R1";

@@ -31,6 +31,10 @@ CsvFormat detectCsvFormat(const string& text);
 // often with a trailing space or newline. Returns that path, or nothing when the text is not an absolute path.
 std::optional<std::filesystem::path> parseDroppedPath(const string& text);
 
+// The absolute path a user typed or pasted: quotes, file:// and a leading ~ are accepted, and a
+// trailing separator is dropped. nullopt when the path is not absolute.
+std::optional<std::filesystem::path> parseTypedPath(const string& text, const std::filesystem::path& home);
+
 // True when the header row is an Altium BOM. Shared by the detector and the BOM dispatch.
 bool hasAltiumBomHeaders(const vector<string>& headers);
 
