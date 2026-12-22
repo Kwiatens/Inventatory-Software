@@ -200,6 +200,8 @@ std::vector<DeviceSyncEvent> loadPendingDeviceSyncEvents(const std::filesystem::
                                                          std::size_t limit = 4);
 std::vector<DeviceSyncEventRecord> loadDeviceSyncEventRecords(const std::filesystem::path& databasePath,
                                                               std::size_t limit = 64);
+// The scan was refused and waits for the user to retry or discard it.
+bool deviceSyncEventFailed(const DeviceSyncEventRecord& record);
 bool retryFailedDeviceSyncEvents(const std::filesystem::path& databasePath, std::size_t& retriedCount);
 bool discardFailedDeviceSyncEvents(const std::filesystem::path& databasePath, std::size_t& discardedCount);
 bool completeDeviceSyncEvent(InventoryStore& store, const std::filesystem::path& databasePath,

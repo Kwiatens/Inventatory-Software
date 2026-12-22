@@ -438,7 +438,7 @@ App::SettingsPageModel App::settingsPageModel() const {
       size_t waiting = 0;
       size_t failed = 0;
       for (const auto& record : deviceEventRecords_) {
-        if (record.state == "failed") ++failed;
+        if (deviceSyncEventFailed(record)) ++failed;
         else if (record.state == "received") ++waiting;
       }
       const auto lastContact = deviceLastSeen_ > 0 ? nowTimestampString(deviceLastSeen_) : string();
@@ -650,7 +650,7 @@ ftxui::Element App::renderSettingsUi() const {
   const bool updateAvailable = isVersionNewer(settings_.latestAvailableVersion, softwareVersion());
   const bool scanSetUp = inventatoryScanConfig_.setupComplete || !inventatoryScanConfig_.deviceId.empty();
   size_t failedScans = 0;
-  for (const auto& record : deviceEventRecords_) failedScans += record.state == "failed" ? 1 : 0;
+  for (const auto& record : deviceEventRecords_) failedScans += deviceSyncEventFailed(record) ? 1 : 0;
   const bool digiKeySetUp = !trim(settings_.digiKeyClientId).empty() && hasStoredDigiKeySecret_;
   const bool tmeSetUp = hasStoredTmeToken_ && hasStoredTmeSecret_;
   const bool mouserSetUp = hasStoredMouserKey_ || mouserKeyFromEnvironment_;

@@ -42,7 +42,8 @@ ScannerEventPlan planScannerEvent(const DeviceSyncEvent& event, const InventoryS
   plan.candidate = live;
   auto& candidate = plan.candidate;
   DeviceSyncResult& result = plan.result;
-  result.resultId = event.eventId + "-result";
+  // New for every attempt: the R1 may still acknowledge the outcome of an earlier one.
+  result.resultId = "result-" + makeId();
   result.eventId = event.eventId;
   result.deviceId = event.deviceId;
   result.status = "failed";

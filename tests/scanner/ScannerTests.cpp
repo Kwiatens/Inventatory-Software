@@ -910,7 +910,7 @@ void testScannerEventPlanWritesNothing() {
   assert(inventoryCommitDiff(before, live).empty());
   assert(plan.candidate.findById("part-a")->quantity == 3);
   assert(plan.result.status == "completed" && plan.result.eventId == "plan-adjust" &&
-         plan.result.resultId == "plan-adjust-result" && plan.result.deviceId == "device-a");
+         !plan.result.resultId.empty() && plan.result.deviceId == "device-a");
   assert(plan.result.requestedDelta == -2 && plan.result.appliedDelta == -2 && plan.result.quantity == 3);
   assert(plan.followUp.itemId == "part-a" && !plan.followUp.created);
 
@@ -1279,6 +1279,38 @@ struct ScanInboxFixture {
     store = move(step.committed);
   }
 };
+
+// The R1 can acknowledge a failure after the user has already retried it on the desktop. That
+// acknowledgment must not hide the new outcome.
+void testScannerRetriedResultSurvivesOldAcknowledgment() {
+  ScanInboxFixture fixture("inventatory-retried-result");
+  const DeviceSyncEvent scan{"scan-1", "inventory.adjust", "0002", 1, ""};
+  fixture.sync({scan});
+  fixture.applyNext();
+  const auto failure = fixture.sync({}).results;
+  assert(failure.size() == 1 && failure.front().status == "failed");
+  const auto listed = loadDeviceSyncEventRecords(fixture.path);
+  assert(listed.size() == 1 && deviceSyncEventFailed(listed.front()));
+
+  // The user gives the part that code and retries. The scan now applies.
+  fixture.store.items().front().machineCode = "0002";
+  assert(fixture.store.save(fixture.path));
+  size_t retried = 0;
+  assert(retryFailedDeviceSyncEvents(fixture.path, retried) && retried == 1);
+  assert(!deviceSyncEventFailed(loadDeviceSyncEventRecords(fixture.path).front()));
+  fixture.applyNext();
+
+  const auto success = fixture.sync({}, {failure.front().resultId}).results;
+  assert(success.size() == 1 && success.front().status == "completed" && success.front().quantity == 6);
+  assert(success.front().eventId == "scan-1" && success.front().resultId != failure.front().resultId);
+  assert(fixture.sync({}, {success.front().resultId}).results.empty());
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+
+  // The longest event id a device may send still leaves an id the desktop accepts back.
+  const auto plan = planScannerEvent({string(96, 'e'), "inventory.adjust", "0001", 1, "device-a"}, fixture.store);
+  assert(plan.result.resultId.size() <= 96);
+}
 
 // An R1 that never heard the answer sends its scan again, however much later that is.
 void testScannerRepeatedScanAppliesOnce() {
@@ -2545,6 +2577,8 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerReceiveResultsAndLookups", testScannerReceiveResultsAndLookups);
   tests.add("scanner", "ScannerPreviewNamesTheAdjustedPart", testScannerPreviewNamesTheAdjustedPart);
   tests.add("scanner", "ScannerLongNameLookupReadsOneRow", testScannerLongNameLookupReadsOneRow);
+  tests.add("scanner", "ScannerRetriedResultSurvivesOldAcknowledgment",
+            testScannerRetriedResultSurvivesOldAcknowledgment);
   tests.add("scanner", "ScannerRepeatedScanAppliesOnce", testScannerRepeatedScanAppliesOnce);
   tests.add("scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping);
   tests.add("scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad);

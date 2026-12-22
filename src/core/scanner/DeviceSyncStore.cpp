@@ -262,6 +262,10 @@ vector<DeviceSyncEventRecord> loadDeviceSyncEventRecords(const filesystem::path&
   return records;
 }
 
+bool deviceSyncEventFailed(const DeviceSyncEventRecord& record) {
+  return record.state == "completed" && record.resultStatus == "failed";
+}
+
 bool retryFailedDeviceSyncEvents(const filesystem::path& databasePath, size_t& retriedCount) {
   return changeFailedEvents(databasePath, retriedCount, R"SQL(
       UPDATE inventatory_device_events
