@@ -798,6 +798,7 @@ class App {
   bool saveScannerConfigChecked(bool notify = false);
   bool savePendingAppSettings();
   bool hasPendingPersistence() const;
+  static constexpr const char* kPrinterCheckMessage = "Checking printer queues...";
   void refreshPrinterState();
   void publishConfiguredPrinter();
   bool enqueuePrinterProbe(const std::string& printerName);

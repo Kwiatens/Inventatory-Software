@@ -152,10 +152,13 @@ void App::processPrinterWork() {
           if (!result.success && printerCheck_.message.empty()) {
             printerCheck_.message = result.error.empty() ? "Printer check failed" : result.error;
           }
-          setMessage(result.success
-                         ? (printerCheck_.ok ? "Printer check complete" : "Printer needs attention")
-                         : (printerCheck_.message.empty() ? "Printer check failed" : printerCheck_.message),
-                     4);
+          // Settings shows the result too. Keep a message that came after the check started, such as a restore.
+          if (!messageVisible() || message_ == kPrinterCheckMessage) {
+            setMessage(result.success
+                           ? (printerCheck_.ok ? "Printer check complete" : "Printer needs attention")
+                           : (printerCheck_.message.empty() ? "Printer check failed" : printerCheck_.message),
+                       4);
+          }
           dirty_ = true;
           break;
         case PrinterWorkKind::Probe:
