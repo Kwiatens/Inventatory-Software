@@ -1167,6 +1167,82 @@ void testPendingDeviceEventsKeepArrivalOrder() {
   filesystem::remove(path, cleanupError);
 }
 
+// The R1 shows the looked-up name, the user confirms it, and the change follows by the same code.
+// Both must land on one part, whatever other parts carry that code as a vendor number.
+void testScannerPreviewNamesTheAdjustedPart() {
+  const auto path = testTempRoot() / "inventatory-preview-identity.db";
+  for (const bool vendorPartFirst : {true, false}) {
+    error_code cleanupError;
+    filesystem::remove(path, cleanupError);
+    auto diode = mergeTestItem("diode", "Diode", 5);
+    diode.machineCode = "0001";
+    diode.sku = "1234";
+    auto capacitor = mergeTestItem("capacitor", "Capacitor", 5);
+    capacitor.machineCode = "1234";
+    InventoryStore store;
+    store.items() = vendorPartFirst ? vector<InventoryItem>{diode, capacitor} : vector<InventoryItem>{capacitor, diode};
+    assert(store.save(path));
+
+    const auto preview = lookupDeviceItem(path, {"lookup", "1234"});
+    const auto adjusted = applyDeviceQuantity(store, {"r1-a", "event", "1234", 1});
+    assert(preview.status == "found" && preview.itemName == "Capacitor");
+    assert(adjusted.ok && adjusted.item == preview.itemName);
+    assert(store.findById("diode")->quantity == 5 && store.findById("capacitor")->quantity == 6);
+  }
+
+  // A number only a vendor uses cannot be adjusted, so it is not previewed either.
+  InventoryStore store;
+  auto terminal = mergeTestItem("terminal", "Terminal", 5);
+  terminal.machineCode = "0001";
+  terminal.sku = "5015";
+  auto left = mergeTestItem("left", "Left connector", 5);
+  left.machineCode = "0002";
+  left.digikeyPartNumber = "WM-1-ND";
+  auto right = mergeTestItem("right", "Right connector", 5);
+  right.machineCode = "0003";
+  right.sku = "wm-1-nd";
+  auto single = mergeTestItem("single", "Single connector", 5);
+  single.machineCode = "0004";
+  single.digikeyPartNumber = "WM-2-ND";
+  single.sku = "WM-2-ND";
+  store.items() = {terminal, left, right, single};
+  assert(store.save(path));
+  assert(lookupDeviceItem(path, {"lookup", "5015"}).status == "not_found");
+  assert(applyDeviceQuantity(store, {"r1-a", "event", "5015", 1}).httpStatus == 404);
+  // Two parts answer to this number, so neither name is offered.
+  assert(lookupDeviceItem(path, {"lookup", "WM-1-ND"}).status == "not_found");
+  assert(lookupDeviceItem(path, {"lookup", "wm-2-nd"}).itemName == "Single connector");
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+}
+
+// The name of a long-named part comes from its own row. Reading the whole workspace took longer
+// than the R1 waits, so this one must answer even where the workspace itself does not load.
+void testScannerLongNameLookupReadsOneRow() {
+  const auto path = testTempRoot() / "inventatory-long-name-lookup.db";
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+  auto item = mergeTestItem("long", "CAP CER 100NF 50V X7R 0603 AUTOMOTIVE GRADE SOFT TERMINATION", 5);
+  item.machineCode = "0001";
+  item.category = "Ceramic Capacitors";
+  InventoryStore store;
+  store.items() = {item};
+  assert(store.save(path));
+  assert(ensureInventoryCommitHistory(path, store));
+  const auto expected = deviceItemName(store.items().front());
+  assert(!expected.empty() && expected.size() <= kDeviceItemNameLimit);
+  {
+    SqliteConnection connection;
+    assert(openDatabase(path, connection));
+    assert(execSql(connection, "UPDATE inventatory_inventory_commits SET committed_at=-1"));
+  }
+  InventoryStore unreadable;
+  assert(!unreadable.load(path));
+  const auto lookup = lookupDeviceItem(path, {"lookup", "0001"});
+  assert(lookup.status == "found" && lookup.itemName == expected);
+  filesystem::remove(path, cleanupError);
+}
+
 void testDeviceQuantityDeltaClamping() {
   DeviceQuantityRequest request;
   InventoryStore store;
@@ -2389,6 +2465,8 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerEventPlanWritesNothing", testScannerEventPlanWritesNothing);
   tests.add("scanner", "InventorySaveRetryRecordsChangeOnce", testInventorySaveRetryRecordsChangeOnce);
   tests.add("scanner", "ScannerReceiveResultsAndLookups", testScannerReceiveResultsAndLookups);
+  tests.add("scanner", "ScannerPreviewNamesTheAdjustedPart", testScannerPreviewNamesTheAdjustedPart);
+  tests.add("scanner", "ScannerLongNameLookupReadsOneRow", testScannerLongNameLookupReadsOneRow);
   tests.add("scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping);
   tests.add("scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad);
   tests.add("scanner", "HttpWorkspaceIsolationAndPortSelection", testHttpWorkspaceIsolationAndPortSelection);

@@ -7,6 +7,7 @@
 
 #include "core/inventory/InventoryInternals.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/storage/InventoryStorageInternal.h"
 
 #include <algorithm>
 #include <ctime>
@@ -307,32 +308,44 @@ DeviceLookupResult lookupDeviceItem(const filesystem::path& databasePath, const 
     return result;
   }
 
-  SqliteStatement statement;
-  constexpr char kLookupSql[] =
-      "SELECT id, part_name FROM inventatory_items "
-      "WHERE machine_code=? COLLATE NOCASE OR digikey_part_number=? COLLATE NOCASE "
-      "OR sku=? COLLATE NOCASE LIMIT 1";
-  if (sqliteApi().prepare_v2(connection.db, kLookupSql, -1, &statement.stmt, nullptr) != SQLITE_OK) {
-    result.status = "unavailable";
-    return result;
-  }
-  sqliteApi().bind_text(statement.stmt, 1, code.c_str(), -1, SQLITE_TRANSIENT);
-  sqliteApi().bind_text(statement.stmt, 2, code.c_str(), -1, SQLITE_TRANSIENT);
-  sqliteApi().bind_text(statement.stmt, 3, code.c_str(), -1, SQLITE_TRANSIENT);
-  if (sqliteApi().step(statement.stmt) == SQLITE_ROW) {
-    result.status = "found";
-    const auto itemId = sqliteText(statement.stmt, 0);
-    result.itemName = sqliteText(statement.stmt, 1);
-    // Finish the read before loading the item on its own connection.
-    sqliteApi().reset(statement.stmt);
-    if (result.itemName.size() > kDeviceItemNameLimit) {
-      InventoryStore store;
-      const auto* item = store.load(databasePath) ? store.findById(itemId) : nullptr;
-      if (item != nullptr) result.itemName = deviceItemName(*item);
+  // The name shown here is what the user confirms, so it must be the part the scan will change.
+  // applyDeviceQuantity() resolves a number by machine code only; a vendor number made of digits
+  // must not name another part.
+  const auto machineCode = normalizeMachineCode(code);
+  const char* sql = machineCode.empty()
+      ? "SELECT id, part_name FROM inventatory_items "
+        "WHERE digikey_part_number=?1 COLLATE NOCASE OR sku=?1 COLLATE NOCASE LIMIT 2"
+      : "SELECT id, part_name FROM inventatory_items WHERE machine_code=?1 LIMIT 2";
+  const auto& wanted = machineCode.empty() ? code : machineCode;
+  string itemId;
+  {
+    SqliteStatement statement;
+    if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) {
+      result.status = "unavailable";
+      return result;
     }
-    return result;
+    sqliteApi().bind_text(statement.stmt, 1, wanted.c_str(), -1, SQLITE_TRANSIENT);
+    auto step = sqliteApi().step(statement.stmt);
+    if (step == SQLITE_ROW) {
+      itemId = sqliteText(statement.stmt, 0);
+      result.itemName = sqliteText(statement.stmt, 1);
+      step = sqliteApi().step(statement.stmt);
+    }
+    if (step != SQLITE_DONE || itemId.empty()) {
+      // Nothing matched, two parts did, or the read failed: no name is safe to show.
+      result.itemName.clear();
+      result.status = step == SQLITE_DONE || step == SQLITE_ROW ? "not_found" : "unavailable";
+      return result;
+    }
   }
-  result.status = "not_found";
+  result.status = "found";
+  if (result.itemName.size() > kDeviceItemNameLimit) {
+    // One row only: the R1 waits 600 ms, less than loading a workspace with a long history takes.
+    vector<InventoryItem> items;
+    if (loadItemsFromInventatoryTable(connection, items, itemId) && items.size() == 1) {
+      result.itemName = deviceItemName(items.front());
+    }
+  }
   return result;
 }
 

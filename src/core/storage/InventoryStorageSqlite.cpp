@@ -38,7 +38,8 @@ bool loadRacks(SqliteConnection& connection, vector<InventatoryRack>& racks) {
   return stepResult == SQLITE_DONE;
 }
 
-bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<InventoryItem>& items) {
+bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<InventoryItem>& items,
+                                   const string& itemId) {
   SqliteStatement statement;
   const char* sql = R"SQL(
     SELECT id, part_name, manufacturer, category, quantity, reorder_threshold, location,
@@ -48,11 +49,12 @@ bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<Inventor
            label_override, vendor_provider, vendor_product_number, vendor_manufacturer_part_number,
            vendor_category_id, vendor_category_path, vendor_title, vendor_detailed_description,
            vendor_parameters, vendor_product_url, vendor_locale, vendor_sources
-    FROM inventatory_items
+    FROM inventatory_items WHERE ?1='' OR id=?1
     ORDER BY part_name COLLATE NOCASE ASC
   )SQL";
 
-  if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) {
+  if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK ||
+      sqliteApi().bind_text(statement.stmt, 1, itemId.c_str(), -1, SQLITE_TRANSIENT) != SQLITE_OK) {
     return false;
   }
 
