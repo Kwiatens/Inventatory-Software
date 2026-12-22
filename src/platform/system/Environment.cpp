@@ -67,12 +67,19 @@ std::optional<std::string> environmentValue(const char* name) {
 #endif
 }
 
-#ifndef _WIN32
 std::filesystem::path homeDirectory() {
-  if (const auto home = environmentValue("HOME"); home.has_value() && !home->empty()) return std::filesystem::path(*home);
+#ifdef _WIN32
+  constexpr const char* kVariable = "USERPROFILE";
+#else
+  constexpr const char* kVariable = "HOME";
+#endif
+  if (const auto home = environmentValue(kVariable); home.has_value() && !home->empty()) {
+    return std::filesystem::u8path(*home);
+  }
   return std::filesystem::current_path();
 }
 
+#ifndef _WIN32
 namespace {
 
 std::filesystem::path xdgHome(const char* variable, const char* fallback) {
