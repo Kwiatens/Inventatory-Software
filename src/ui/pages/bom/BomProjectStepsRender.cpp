@@ -325,9 +325,10 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
     const bool selected = candidateIndex == bomConfirmSelection_;
     const auto place = bomItemPlace(*item, store_.racks());
     const auto difference = match.candidates[candidateIndex].valueDifference;
+    const bool matched = match.candidates[candidateIndex].matched;
     ftxui::Elements cells{tableCell(item->partName, nameWidth, selected ? uiFocusColor() : uiPrimaryText(), true)};
     if (nearValues) {
-      cells.push_back(tableCell(valueDifferenceText(difference), kDifferenceWidth,
+      cells.push_back(tableCell(matched ? valueDifferenceText(difference) : string("Yours"), kDifferenceWidth,
                                 difference == 0.0 ? uiSecondaryText() : uiWarnColor()));
     }
     cells.push_back(tableCell(itemPackage(*item), packageWidth, uiSecondaryText()));
