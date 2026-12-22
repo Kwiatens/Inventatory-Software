@@ -12894,6 +12894,64 @@ void testBackupEmptyWorkspaceAndInvalidSources() {
   filesystem::remove_all(failedBundle, cleanupError);
 }
 
+void testBackupAndRestoreCheckFreeSpace() {
+  const auto root = testTempRoot() / ("inventatory-transfer-space-" + to_string(getpid()));
+  error_code cleanupError;
+  filesystem::remove_all(root, cleanupError);
+  const auto data = root / "data";
+  const auto settingsPath = root / "settings.conf";
+  const auto bundle = root / "backups" / "bundle";
+  filesystem::create_directories(data);
+  filesystem::create_directories(bundle.parent_path());
+  const auto entries = [](const filesystem::path& folder) {
+    return distance(filesystem::directory_iterator(folder), filesystem::directory_iterator{});
+  };
+  InventoryStore store;
+  store.items().push_back(mergeTestItem("space-item", "Space item", 5));
+  assert(store.save(data / "inventory.db"));
+  AppSettings settings;
+  settings.dataDirectory = data;
+  assert(saveAppSettings(settingsPath, settings));
+
+  // One byte short is refused before anything is written. Exactly enough goes through.
+  uintmax_t available = 0;
+  InventoryTransferTestHooks hooks;
+  hooks.availableBytes = [&](const filesystem::path&) { return available; };
+  TransferSpace space;
+  string error;
+  assert(inventatoryBackupSpace(data, bundle, space, error, &hooks));
+  assert(space.payload == filesystem::file_size(data / "inventory.db"));
+  assert(space.required > space.payload && filesystem::equivalent(space.folder, bundle.parent_path()));
+  available = space.required - 1U;
+  assert(!createInventatoryBackup(data, settingsPath, bundle, "1.0.0", error, &hooks));
+  assert(error.find("Not enough free space") == 0);
+  assert(entries(bundle.parent_path()) == 0);
+  available = space.required;
+  assert(createInventatoryBackup(data, settingsPath, bundle, "1.0.0", error, &hooks));
+
+  // A restore also makes a safety backup of the current workspace, on the same disk here.
+  store.items().front().quantity = 9;
+  assert(store.save(data / "inventory.db"));
+  TransferSpace restore;
+  assert(inventatoryRestoreSpace(bundle, data, restore, error, &hooks));
+  assert(inventatoryBackupSpace(data, root, space, error, &hooks));
+  assert(restore.payload > space.payload && restore.required > space.required);
+  available = restore.required - 1U;
+  assert(inventatoryRestoreSpace(bundle, data, restore, error, &hooks) && !restore.enough());
+
+  // With no room for the staged files, the current workspace is untouched and nothing is left behind.
+  const auto before = entries(root);
+  available = 1U;
+  assert(!restoreInventatoryBackup(bundle, data, settingsPath, error, &hooks));
+  assert(error.find("Not enough free space") == 0 && entries(root) == before);
+  InventoryStore current;
+  assert(current.load(data / "inventory.db") && current.items().front().quantity == 9);
+  available = restore.required;
+  assert(restoreInventatoryBackup(bundle, data, settingsPath, error, &hooks));
+  assert(current.load(data / "inventory.db") && current.items().front().quantity == 5);
+  filesystem::remove_all(root, cleanupError);
+}
+
 void testBackupBundleEnumerationFailure() {
   namespace transferDetail = inventatory::inventory_transfer_detail;
   const auto root = testTempRoot() / ("inventatory-transfer-enumerate-test-" + to_string(getpid()));
@@ -16899,6 +16957,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("digikey", "DigiKeySearchProducts", testDigiKeySearchProducts);
   tests.add("transfer", "BackupExportAndRestoreWorkflow", testBackupExportAndRestoreWorkflow);
   tests.add("transfer", "BackupEmptyWorkspaceAndInvalidSources", testBackupEmptyWorkspaceAndInvalidSources);
+  tests.add("transfer", "BackupAndRestoreCheckFreeSpace", testBackupAndRestoreCheckFreeSpace);
   tests.add("transfer", "BackupBundleEnumerationFailure", testBackupBundleEnumerationFailure);
   tests.add("history", "InventoryHistoryPersistenceRoundTrip", testInventoryHistoryPersistenceRoundTrip);
   tests.add("transfer", "BackupBundleDetectsSameSizeCorruption", testBackupBundleDetectsSameSizeCorruption);

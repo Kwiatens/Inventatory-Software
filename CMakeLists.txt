@@ -285,6 +285,7 @@ add_library(inventatory_shared OBJECT
   src/core/transfer/InventoryRestore.cpp
   src/core/transfer/InventoryTransferManifest.cpp
   src/core/transfer/InventoryTransferOps.cpp
+  src/core/transfer/InventoryTransferSpace.cpp
   src/core/transfer/InventoryTransferRecovery.cpp
   src/core/transfer/InventoryTransferValidation.cpp
   src/core/inventory/InventoryScan.cpp

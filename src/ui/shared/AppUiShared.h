@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "core/text/ByteText.h"
 #include "app/settings/AppSettings.h"
 #include "core/inventory/Inventory.h"
 #include "core/inventory/ParameterLookup.h"
@@ -158,7 +159,6 @@ string ellipsize(const string& value, size_t maxLength);
 // with each new count, never animated, so the number beside it is what changes.
 string uiProgressBar(size_t done, size_t total, size_t cells = 10);
 // Plain bytes for a size, such as "640 KB" or "1.5 MB".
-string formatBytes(uint64_t bytes);
 
 // One line of progress for a long transfer in the bottom message row: a label, then a bar with its
 // percentage when `hasBar` is set, then a muted detail.

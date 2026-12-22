@@ -7,6 +7,7 @@
 
 #include "core/inventory/Inventory.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -24,7 +25,29 @@ struct InventoryTransferTestHooks {
   std::function<bool(const std::filesystem::path&, std::string&)> removeAll;
   std::function<bool(const std::filesystem::path&, const std::filesystem::path&, std::string&)> replaceFile;
   std::function<bool(const std::filesystem::path&, const AppSettings&, std::string&)> saveSettings;
+  std::function<std::uintmax_t(const std::filesystem::path&)> availableBytes;
 };
+
+// Disk space for a backup or restore: the files copied, what must be free for all copies that
+// exist at the same time plus a margin, and what is free in `folder`.
+struct TransferSpace {
+  std::filesystem::path folder;
+  std::uintmax_t payload = 0;
+  std::uintmax_t required = 0;
+  std::uintmax_t available = 0;
+  bool enough() const { return available >= required; }
+};
+// Above this the user confirms the size first. It was the former hard limit of a backup.
+inline constexpr std::uintmax_t kLargeTransferBytes = 512U * 1024U * 1024U;
+
+bool inventatoryBackupSpace(const std::filesystem::path& dataDirectory,
+                            const std::filesystem::path& destinationDirectory, TransferSpace& space,
+                            std::string& error, const InventoryTransferTestHooks* testHooks = nullptr);
+// Covers the safety backup of the current workspace as well as the restored files.
+bool inventatoryRestoreSpace(const std::filesystem::path& backupDirectory,
+                             const std::filesystem::path& dataDirectory, TransferSpace& space,
+                             std::string& error, const InventoryTransferTestHooks* testHooks = nullptr);
+std::string transferSpaceError(const TransferSpace& space);
 
 // Secrets are not included in the bundle; scanner pairing is re-established on restore.
 bool createInventatoryBackup(const std::filesystem::path& dataDirectory,

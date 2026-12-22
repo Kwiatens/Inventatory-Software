@@ -1390,6 +1390,7 @@ class App {
   std::string configuredPrinterSnapshot_;
   std::string settingsConfirmAction_;
   std::filesystem::path pendingRestoreBackupPath_;
+  std::filesystem::path pendingLargeBackupParent_;
   std::optional<Page> pendingPageAfterSettings_;
   time_t settingsConfirmUntil_ = 0;
   std::future<UpdateCheckResult> updateCheckFuture_;

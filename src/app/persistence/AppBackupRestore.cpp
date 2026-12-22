@@ -6,6 +6,7 @@
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 
+#include "core/text/ByteText.h"
 #include "platform/security/CredentialStore.h"
 
 #include <algorithm>
@@ -38,12 +39,41 @@ bool App::exportInventory() {
 
 bool App::backupData() {
   filesystem::path parent;
-  if (!openFolderDialog(parent, "Choose a folder for the Inventatory backup")) {
+  const bool confirmed = settingsConfirmAction_ == "large-backup" && time(nullptr) <= settingsConfirmUntil_ &&
+                         !pendingLargeBackupParent_.empty();
+  if (confirmed) {
+    parent = pendingLargeBackupParent_;
+  } else if (!openFolderDialog(parent, "Choose a folder for the Inventatory backup")) {
     setMessage("Backup cancelled", 2);
     return false;
   }
   if (parent.empty()) {
     setMessage("No backup folder selected", 3);
+    return false;
+  }
+  pendingLargeBackupParent_.clear();
+  if (confirmed) {
+    settingsConfirmAction_.clear();
+    settingsConfirmUntil_ = 0;
+  }
+  TransferSpace space;
+  string spaceError;
+  if (!inventatoryBackupSpace(dataPath_, parent, space, spaceError)) {
+    setMessage("Backup failed: " + spaceError, 5);
+    return false;
+  }
+  if (!space.enough()) {
+    setMessage("Backup failed: " + transferSpaceError(space), 7);
+    return false;
+  }
+  if (!confirmed && space.payload >= kLargeTransferBytes) {
+    pendingLargeBackupParent_ = parent;
+    settingsConfirmAction_ = "large-backup";
+    settingsConfirmUntil_ = time(nullptr) + 10;
+    setMessage("This backup takes about " + formatBytes(space.payload) + " in " + parent.u8string() +
+                   ". Press Back up again within 10 seconds to start",
+               10);
+    dirty_ = true;
     return false;
   }
 
@@ -82,18 +112,36 @@ bool App::restoreData() {
       setMessage("Restore cancelled", 2);
       return false;
     }
+    TransferSpace space;
     string validationError;
+    if (!inventatoryRestoreSpace(selectedBackup, dataPath_, space, validationError)) {
+      setMessage("Restore refused: " + validationError, 6);
+      return false;
+    }
+    if (!space.enough()) {
+      setMessage("Restore refused: " + transferSpaceError(space), 7);
+      return false;
+    }
     if (!validateInventatoryBackup(selectedBackup, validationError)) {
       setMessage("Restore refused: " + validationError, 6);
       return false;
     }
     pendingRestoreBackupPath_ = selectedBackup;
     settingsConfirmAction_ = "restore-backup";
+    const bool large = space.payload >= kLargeTransferBytes;
     const auto scans = outstandingScansText();
-    settingsConfirmUntil_ = now + (scans.empty() ? 5 : 10);
-    setMessage(scans.empty() ? "Press Restore again within 5 seconds to replace current data"
-                             : scans + ", or press Restore again within 10 seconds to replace current data anyway",
-               scans.empty() ? 5 : 10);
+    const int seconds = large || !scans.empty() ? 10 : 5;
+    // Counted from here: checking a large bundle takes longer than the user gets to confirm.
+    settingsConfirmUntil_ = time(nullptr) + seconds;
+    if (!scans.empty()) {
+      setMessage(scans + ", or press Restore again within 10 seconds to replace current data anyway", seconds);
+    } else if (large) {
+      setMessage("This restore takes about " + formatBytes(space.payload) + " in " + space.folder.u8string() +
+                     ". Press Restore again within 10 seconds to replace current data",
+                 seconds);
+    } else {
+      setMessage("Press Restore again within 5 seconds to replace current data", seconds);
+    }
     dirty_ = true;
     return false;
   }
