@@ -9,6 +9,7 @@
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
+#include "core/bom/BomProjectStore.h"
 #include "core/inventory/Inventory.h"
 #include "app/common/AppActionSupport.h"
 #include "app/persistence/InventorySaveStep.h"
@@ -1035,6 +1036,41 @@ void testInventoryFullDiskRetry() {
   assert(diskQuantity(fixture.path, "part-a") == 5 && loadInventoryMovements(fixture.path).empty());
   assert(saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, fixture.retryDraft).inventorySaved);
   assert(diskQuantity(fixture.path, "part-a") == 9 && loadInventoryMovements(fixture.path).size() == 1);
+  filesystem::remove(fixture.path);
+}
+
+void testBuildSavesStockAndProjectTogether() {
+  auto fixture = makeFailedSaveScanFixture("build-one-save");
+  assert(fixture.saved.load(fixture.path));
+  BomProject project;
+  project.id = "board";
+  project.name = "Board";
+  assert(saveBomProjects(fixture.path, {project}));
+  const auto lastBuilt = [&] {
+    vector<BomProject> projects;
+    assert(loadBomProjects(fixture.path, projects) && projects.size() == 1U);
+    return projects.front().lastBuilt;
+  };
+  auto draft = fixture.retryDraft;
+  draft.source = "bom_build";
+  draft.reference = draft.builtProjectId = project.id;
+  draft.builtAt = 1710000200;
+
+  // The write fails after the stock rows are in place: neither half may stay.
+  const auto original = sqliteApi().prepare_v2;
+  sqliteApi().prepare_v2 = [](sqlite3* db, const char* sql, int bytes, sqlite3_stmt** statement, const char** tail) {
+    if (string(sql).rfind("UPDATE inventatory_bom_projects", 0) == 0) return SQLITE_IOERR;
+    return sqlite3_prepare_v2(db, sql, bytes, statement, tail);
+  };
+  const auto failed = saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, draft);
+  sqliteApi().prepare_v2 = original;
+  assert(!failed.inventorySaved);
+  assert(diskQuantity(fixture.path, "part-a") == 5 && loadInventoryMovements(fixture.path).empty() && lastBuilt() == 0);
+
+  // The retry writes both once.
+  assert(saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, draft).inventorySaved);
+  assert(diskQuantity(fixture.path, "part-a") == 9 && loadInventoryMovements(fixture.path).size() == 1 &&
+         lastBuilt() == draft.builtAt);
   filesystem::remove(fixture.path);
 }
 
@@ -2674,6 +2710,7 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerEventWaitsForFailedSave", testScannerEventWaitsForFailedSave);
   tests.add("scanner", "InventoryRetryDeadline", testInventoryRetryDeadline);
   tests.add("scanner", "InventoryLockAndRecovery", testInventoryLockAndRecovery);
+  tests.add("scanner", "BuildSavesStockAndProjectTogether", testBuildSavesStockAndProjectTogether);
   tests.add("scanner", "InventoryFullDiskRetry", testInventoryFullDiskRetry);
   tests.add("scanner", "InventoryReplacementDuringRetry", testInventoryReplacementDuringRetry);
   tests.add("scanner", "ScannerEventDiscardedEditKeepsScan", testScannerEventDiscardedEditKeepsScan);

@@ -111,6 +111,9 @@ void App::finishBomBuild(bool subtractFromStock) {
   int parts = 0;
   int pieces = 0;
   bool stockSaved = true;
+  // Only a build with every line covered counts as built; a partial kit leaves the project open.
+  const bool complete = bomBuildReady(bomAnalysis_);
+  auto* project = activeBomProject();
 
   if (subtractFromStock) {
     // Deduct nothing unless every pick still matches: same item, unchanged, enough units.
@@ -150,14 +153,19 @@ void App::finishBomBuild(bool subtractFromStock) {
       pieces += taken;
     }
     // A failed save keeps the deduction in memory for retry; the walkthrough still closes below.
-    stockSaved = saveState("bom_build", activeBomProjectId_);
+    InventoryCommitDraft draft;
+    draft.source = "bom_build";
+    draft.reference = activeBomProjectId_;
+    if (project != nullptr && complete && pieces > 0) {
+      draft.builtProjectId = project->id;
+      draft.builtAt = now;
+    }
+    stockSaved = saveInventoryState(draft);
   }
 
-  // Only a build with every line covered counts as built; a partial kit leaves the project open.
-  auto* project = activeBomProject();
-  const bool complete = bomBuildReady(bomAnalysis_);
+  // With no stock taken, the project is all there is to save.
   bool projectSaved = true;
-  if (project != nullptr && complete) {
+  if (project != nullptr && complete && pieces == 0) {
     const auto previousLastBuilt = project->lastBuilt;
     project->lastBuilt = time(nullptr);
     if (!saveBomProjects()) {

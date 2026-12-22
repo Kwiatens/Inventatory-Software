@@ -291,6 +291,18 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
     return rollback();
   }
 
+  if (commitDraft != nullptr && !commitDraft->builtProjectId.empty()) {
+    // A project whose own save is still pending has no row yet; that save writes the time.
+    SqliteStatement built;
+    if (sqliteApi().prepare_v2(connection.db, "UPDATE inventatory_bom_projects SET last_built=? WHERE id=?", -1,
+                               &built.stmt, nullptr) != SQLITE_OK) {
+      return rollback();
+    }
+    sqliteApi().bind_int64(built.stmt, 1, static_cast<sqlite3_int64>(commitDraft->builtAt));
+    sqliteApi().bind_text(built.stmt, 2, commitDraft->builtProjectId.c_str(), -1, SQLITE_TRANSIENT);
+    if (sqliteApi().step(built.stmt) != SQLITE_DONE) return rollback();
+  }
+
   if (deviceEvent != nullptr) {
     SqliteStatement eventStatement;
     const char* eventSql = R"SQL(

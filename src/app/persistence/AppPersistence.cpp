@@ -249,10 +249,16 @@ bool App::reloadInventoryState() {
   return true;
 }
 
-bool App::saveInventoryState(const InventoryCommitDraft& draft) {
+bool App::saveInventoryState(const InventoryCommitDraft& requested) {
   if (inventoryRecoveryRequired_) {
     persistenceError_ = inventoryRecoveryDetail_ + ". Recovery is required before Inventatory can save.";
     return false;
+  }
+  auto draft = requested;
+  // A later edit also saves a build that is still waiting, so it keeps the build's mark. An undo takes it back.
+  if (pendingCommitDraftValid_ && draft.builtProjectId.empty() && draft.source != "undo") {
+    draft.builtProjectId = pendingCommitDraft_.builtProjectId;
+    draft.builtAt = pendingCommitDraft_.builtAt;
   }
   // Keep the original draft while retrying. Secondary settings failures never reapply stock.
   const auto inventoryStep = saveInventoryChanges(inventoryPath_, store_, persistedStore_, persistedStoreValid_, draft);
@@ -278,6 +284,11 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
     inventoryWriteBlocked_ = scannerWaitingForSave_ = false;
     persistedStore_ = store_;
     persistedStoreValid_ = true;
+    if (needsCommit && !draft.builtProjectId.empty()) {
+      for (auto& project : bomProjects_) {
+        if (project.id == draft.builtProjectId) project.lastBuilt = draft.builtAt;
+      }
+    }
     refreshInventoryMovements();
     refreshInventoryCommits(needsCommit);
     // Scanner events are held back while unsaved inventory changes exist; look again now.
