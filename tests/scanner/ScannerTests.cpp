@@ -1243,6 +1243,84 @@ void testScannerLongNameLookupReadsOneRow() {
   filesystem::remove(path, cleanupError);
 }
 
+// A workspace with one part (code 0001, stock 5) that takes scans from one device.
+struct ScanInboxFixture {
+  filesystem::path path;
+  InventoryStore store;
+  ScannerRetryState retry;
+  DeviceSyncRequest request;
+
+  explicit ScanInboxFixture(const string& name) : path(testTempRoot() / (name + ".db")) {
+    error_code cleanupError;
+    filesystem::remove(path, cleanupError);
+    auto item = mergeTestItem("part", "Part", 5);
+    item.machineCode = "0001";
+    store.items() = {item};
+    assert(store.save(path));
+    assert(ensureInventoryCommitHistory(path, store));
+    request.protocolVersion = 1;
+    request.requestId = name;
+    request.deviceId = "device-a";
+  }
+
+  DeviceSyncResponse sync(const vector<DeviceSyncEvent>& events, const vector<string>& acks = {}) {
+    request.events = events;
+    request.resultAcks = acks;
+    DeviceSyncResponse response;
+    string error;
+    assert(acceptDeviceSyncEvents(path, request, response, error));
+    assert(response.acceptedEventIds.size() == events.size());
+    return response;
+  }
+
+  void applyNext() {
+    auto step = runScannerEventStep(path, store, &store, retry, chrono::steady_clock::now(), 1);
+    assert(step.outcome == ScannerEventOutcome::Committed);
+    store = move(step.committed);
+  }
+};
+
+// An R1 that never heard the answer sends its scan again, however much later that is.
+void testScannerRepeatedScanAppliesOnce() {
+  ScanInboxFixture fixture("inventatory-repeated-scan");
+  const DeviceSyncEvent first{"scan-0", "inventory.adjust", "0001", 1, ""};
+  fixture.sync({first});
+  fixture.applyNext();
+  const auto acknowledged = fixture.sync({}).results.front().resultId;
+  fixture.sync({}, {acknowledged});
+  {
+    // 300 later scans, all answered: more than the desktop used to remember.
+    SqliteConnection connection;
+    assert(openDatabase(fixture.path, connection));
+    assert(execSql(connection, R"SQL(
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<300)
+        INSERT INTO inventatory_device_events (event_id, device_id, event_type, event_code, event_value,
+          state, result_id, result_status, result_acknowledged, received_at, completed_at)
+        SELECT 'later-'||i, 'device-a', 'inventory.adjust', '0001', 1, 'completed', 'later-result-'||i,
+          'completed', 1, unixepoch()+i, unixepoch()+i FROM n)SQL"));
+  }
+  fixture.sync({});
+  fixture.sync({first});
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
+  assert(loadInventoryMovements(fixture.path).size() == 1);
+  assert(diskQuantity(fixture.path, "part") == 6);
+
+  // A discarded scan stays discarded too, and is no longer listed.
+  const DeviceSyncEvent unknown{"scan-unknown", "inventory.adjust", "0002", 1, ""};
+  fixture.sync({unknown});
+  fixture.applyNext();
+  size_t discarded = 0;
+  assert(discardFailedDeviceSyncEvents(fixture.path, discarded) && discarded == 1);
+  assert(findEventRecord(loadDeviceSyncEventRecords(fixture.path, 1000), "scan-unknown") == nullptr);
+  const auto repeated = fixture.sync({unknown});
+  assert(repeated.results.empty() && repeated.pendingCount == 0);
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
+  size_t retried = 0;
+  assert(retryFailedDeviceSyncEvents(fixture.path, retried) && retried == 0);
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+}
+
 void testDeviceQuantityDeltaClamping() {
   DeviceQuantityRequest request;
   InventoryStore store;
@@ -2467,6 +2545,7 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerReceiveResultsAndLookups", testScannerReceiveResultsAndLookups);
   tests.add("scanner", "ScannerPreviewNamesTheAdjustedPart", testScannerPreviewNamesTheAdjustedPart);
   tests.add("scanner", "ScannerLongNameLookupReadsOneRow", testScannerLongNameLookupReadsOneRow);
+  tests.add("scanner", "ScannerRepeatedScanAppliesOnce", testScannerRepeatedScanAppliesOnce);
   tests.add("scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping);
   tests.add("scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad);
   tests.add("scanner", "HttpWorkspaceIsolationAndPortSelection", testHttpWorkspaceIsolationAndPortSelection);

@@ -73,22 +73,6 @@ bool acknowledgeResult(SqliteConnection& connection, const string& deviceId, con
   return sqliteApi().step(statement.stmt) == SQLITE_DONE;
 }
 
-bool pruneAcknowledgedResults(SqliteConnection& connection, const string& deviceId) {
-  SqliteStatement statement;
-  const char* sql = R"SQL(
-    DELETE FROM inventatory_device_events
-    WHERE device_id=? AND event_id IN (
-      SELECT event_id FROM inventatory_device_events
-      WHERE device_id=? AND state='completed' AND result_acknowledged=1
-      ORDER BY completed_at DESC LIMIT -1 OFFSET 256
-    )
-  )SQL";
-  if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
-  sqliteApi().bind_text(statement.stmt, 1, deviceId.c_str(), -1, SQLITE_TRANSIENT);
-  sqliteApi().bind_text(statement.stmt, 2, deviceId.c_str(), -1, SQLITE_TRANSIENT);
-  return sqliteApi().step(statement.stmt) == SQLITE_DONE;
-}
-
 bool loadReceivedEventDeviceId(SqliteConnection& connection, const string& eventId, string& deviceId) {
   SqliteStatement statement;
   const char* sql = "SELECT device_id FROM inventatory_device_events "
@@ -174,9 +158,9 @@ bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSy
     return false;
   }
 
+  // Event rows are never deleted: the row is what makes a scan sent again, however late, a repeat.
   bool ok = true;
   for (const auto& resultId : request.resultAcks) ok = acknowledgeResult(connection, request.deviceId, resultId) && ok;
-  ok = pruneAcknowledgedResults(connection, request.deviceId) && ok;
   bool headConflict = false;
   for (size_t index = 0; index < request.events.size(); ++index) {
     const auto& event = request.events[index];
@@ -250,8 +234,9 @@ vector<DeviceSyncEventRecord> loadDeviceSyncEventRecords(const filesystem::path&
   const char* sql = R"SQL(
     SELECT event_id, device_id, event_type, event_code, event_value, state,
            result_status, result_code, result_message, received_at, completed_at, result_acknowledged
-    FROM inventatory_device_events
-    ORDER BY CASE WHEN state='received' THEN 0 ELSE 1 END, received_at DESC, event_id DESC LIMIT ?
+    FROM inventatory_device_events WHERE result_status<>'discarded'
+    ORDER BY CASE WHEN state='received' THEN 0 WHEN result_status='failed' THEN 1 ELSE 2 END,
+             received_at DESC, event_id DESC LIMIT ?
   )SQL";
   if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) return records;
   sqliteApi().bind_int(statement.stmt, 1, boundedSqliteLimit(limit));
@@ -289,8 +274,10 @@ bool retryFailedDeviceSyncEvents(const filesystem::path& databasePath, size_t& r
 }
 
 bool discardFailedDeviceSyncEvents(const filesystem::path& databasePath, size_t& discardedCount) {
+  // The row stays, so the R1 sending the same scan again does not bring it back.
   return changeFailedEvents(databasePath, discardedCount,
-                            "DELETE FROM inventatory_device_events WHERE state='completed' AND result_status='failed'");
+                            "UPDATE inventatory_device_events SET result_status='discarded', result_acknowledged=1 "
+                            "WHERE state='completed' AND result_status='failed'");
 }
 
 DeviceLookupResult lookupDeviceItem(const filesystem::path& databasePath, const DeviceLookupRequest& request) {
