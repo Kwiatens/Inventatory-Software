@@ -181,7 +181,10 @@ ftxui::Element App::renderOnboardingContent() const {
     case OnboardingStep::DataFolder:
       rows.push_back(uiHeaderText("Inventory data folder", uiTitleColor()));
       rows.push_back(styledText("Current folder: " + dataPath_.u8string(), uiSecondaryText()));
-      rows.push_back(onboardingPrompt("Enter use this folder   B choose another"));
+      if (inputMode_ != InputMode::PathEntry) {
+        rows.push_back(onboardingPrompt("Enter use this folder   B choose another"));
+      }
+      for (auto& row : pathPromptRows()) rows.push_back(move(row));
       break;
     case OnboardingStep::Currency: {
       rows.push_back(uiHeaderText("Which currency should prices use?", uiTitleColor()));
@@ -314,10 +317,11 @@ void App::handleOnboardingKey(const KeyEvent& key) {
     case OnboardingStep::DataFolder:
       if (ch == 'b') {
         settingsDraft_ = settings_;
-        if (stageInventatoryFolder() && saveSettingsDraft()) {
+        stageInventatoryFolder([this] {
+          if (!saveSettingsDraft()) return;
           settingsDraft_ = settings_;
           setMessage("Data folder updated", 3);
-        }
+        });
       } else if (key.type == KeyType::Enter) {
         advanceOnboarding();
       }

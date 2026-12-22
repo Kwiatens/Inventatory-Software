@@ -95,6 +95,7 @@ ftxui::Element App::renderUi() const {
         styledText(inventoryRecoveryDetail_, uiTitleColor()),
         styledText("The active workspace was preserved and Inventatory is locked to prevent data loss.", uiMutedColor()),
         styledText("Press D to choose another Inventatory folder, or Esc to exit.", uiAccentColor()),
+        ftxui::vbox(pathPromptRows()),
         ftxui::filler(),
     }) | ftxui::border | ftxui::bgcolor(uiCanvasBg());
   }
@@ -264,7 +265,7 @@ ftxui::Element App::renderSearchBarUi() const {
                              inputMode_ == InputMode::QuantityAdjust || inputMode_ == InputMode::StocktakeCount ||
                              inputMode_ == InputMode::BomReceive || inputMode_ == InputMode::BomPartSearch ||
                              inputMode_ == InputMode::HistorySearch ||
-                             inputMode_ == InputMode::HistoryCheckpoint ||
+                             inputMode_ == InputMode::HistoryCheckpoint || inputMode_ == InputMode::PathEntry ||
                              inputMode_ == InputMode::ExitConfirmation);
 
   const auto activeBg = inputMode_ == InputMode::Search || inputMode_ == InputMode::ClosestSearch ||
@@ -293,6 +294,8 @@ ftxui::Element App::renderSearchBarUi() const {
   } else if (inputMode_ == InputMode::ExitConfirmation) {
     contextTitle = "Unsaved settings";
     contextText = activePrompt();
+  } else if (inputMode_ == InputMode::PathEntry) {
+    contextText = pathPromptText();
   } else if (showsPrompt) {
     contextText = activePrompt() + inputBuffer_ + "_";
   } else {

@@ -240,12 +240,14 @@ void App::prepareScanFirmwareCourier() {
 }
 
 void App::loadScanFirmwareFile() {
-  // A file from disk passes the same checks as a downloaded release before it is kept or offered.
   filesystem::path selectedPath;
-  if (!openFirmwareFileDialog(selectedPath)) {
-    setMessage("Firmware file selection cancelled", 2);
-    return;
-  }
+  const auto result = openFirmwareFileDialog(selectedPath);
+  choosePath(result, selectedPath, {PathKind::OpenFile, "Firmware file", "Firmware file selection cancelled",
+                                    [this](const filesystem::path& path) { loadScanFirmwareFrom(path); }, {}});
+}
+
+void App::loadScanFirmwareFrom(const filesystem::path& selectedPath) {
+  // A file from disk passes the same checks as a downloaded release before it is kept or offered.
   ScanFirmwarePackage package;
   string error;
   if (!loadScanFirmwarePackage(selectedPath, trustedScanFirmwareKeys(), package, error)) {

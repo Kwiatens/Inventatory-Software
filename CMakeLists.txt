@@ -141,6 +141,7 @@ add_executable(inventatory
   src/app/mouser/AppMouserActions.cpp
   src/app/vendor/AppVendorOffers.cpp
   src/app/import/AppImportActions.cpp
+  src/app/shell/AppPathPrompt.cpp
   src/app/bom/AppBomPartPicker.cpp
   src/app/bom/AppBomSteps.cpp
   src/app/bom/AppBomActions.cpp

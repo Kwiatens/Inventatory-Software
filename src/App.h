@@ -339,6 +339,7 @@ class App {
     HistorySearch,
     HistoryCheckpoint,
     HistoryConfirm,
+    PathEntry,  // a typed file or folder path, when no file dialog can open
     ExitConfirmation,
     ActionSheet,
   };
@@ -598,6 +599,21 @@ class App {
   void handleEditMenuKey(const KeyEvent& key);
   void handleEditValueKey(const KeyEvent& key);
   void handleRackValueKey(const KeyEvent& key);
+  // Folder may name a new folder, which is created after a second Enter.
+  enum class PathKind { OpenFile, SaveFile, Folder, ExistingFolder };
+  struct PathPrompt {
+    PathKind kind = PathKind::OpenFile;
+    std::string label;
+    std::string cancelled;
+    std::function<void(const std::filesystem::path&)> chosen;
+    std::string extension;  // added to a saved file typed without one
+  };
+  // Hands on the dialog's path, or asks for a typed one when no dialog could open.
+  void choosePath(PathDialogResult result, const std::filesystem::path& selected, PathPrompt prompt);
+  void handlePathEntryKey(const KeyEvent& key);
+  std::string pathPromptText() const;
+  // The prompt and its message for screens without the search bar: first setup and recovery.
+  ftxui::Elements pathPromptRows() const;
   void handleStockFilterKey(const KeyEvent& key);
   void focusStockFilterOption(int row, int option);
   void activateStockFilterOption(int row, int option);
@@ -729,6 +745,7 @@ class App {
   void processScanFirmwareTransfer();
   void prepareScanFirmwareCourier();
   void loadScanFirmwareFile();
+  void loadScanFirmwareFrom(const std::filesystem::path& selectedPath);
   // Shows a finished credential test, unless the workspace changed while it ran.
   void finishSupplierTest(std::future<SupplierTestResult>& testFuture, const std::string& supplier);
   void beginTmeRefresh();
@@ -859,12 +876,13 @@ class App {
   void moveSelection(int delta);
   void changePage(Page page);
   static Page pageFor(app_navigation::PrimaryPage page);
-  bool chooseInventatoryFolder();
+  void chooseInventatoryFolder();
+  bool openInventatoryFolder(const std::filesystem::path& selectedPath);
   void openSettings(SettingsCategory category = SettingsCategory::General);
   bool settingsDraftHasChanges() const;
   bool saveSettingsDraft();
   void cancelSettingsDraft();
-  bool stageInventatoryFolder();
+  void stageInventatoryFolder(std::function<void()> staged = {});
   bool testStagedPrinter();
   bool testStagedDigiKey();
   bool testStagedTme();
@@ -1011,14 +1029,18 @@ class App {
   void beginBomBuild();
   void advanceBomBuild(int delta);
   void finishBomBuild(bool subtractFromStock);
-  bool exportBomShortages();
+  void exportBomShortages();
+  bool writeBomShortages(const std::filesystem::path& target);
   static bool providerEnabled(const AppSettings& settings, const std::string& provider);
   // The vendors to offer in the picker: the enabled ones.
   std::vector<std::string> bomVendorChoices() const;
   bool saveBomProjects();
-  bool exportInventory();
-  bool backupData();
-  bool restoreData();
+  void exportInventory();
+  void backupData();
+  bool backupDataTo(const std::filesystem::path& parent, bool confirmed);
+  void restoreData();
+  void stageRestore(const std::filesystem::path& selectedBackup);
+  bool restoreDataFrom(const std::filesystem::path& selectedBackup);
   void retrySaveState();
   BomPickPlan bomPickPlan() const;
   // Pieces taken for one pick; defaults to the full committed amount.
@@ -1047,6 +1069,13 @@ class App {
   void cycleBomStore();
   std::vector<const BomPurchase*> bomPurchasesIn(BomLineState state) const;
   void saveBomCartFiles();
+  struct BomCartFile {
+    std::filesystem::path target;
+    std::string store;
+    std::string text;
+  };
+  // Saves files[next] and the ones after it; each may need its own typed path.
+  void saveBomCartFile(std::vector<BomCartFile> files, size_t next, int leftOut);
   void openBomOrderPage(bool next);
   void markBomOrdered(bool confirmed);
   void beginBomReceive();
@@ -1103,6 +1132,8 @@ class App {
   std::string searchQueryBeforeEdit_;
   std::string closestSearchQuery_;
   std::string inputBuffer_;
+  PathPrompt pathPrompt_;
+  std::filesystem::path pathPromptConfirm_;  // waiting for a second Enter to create or replace it
   StockDateFilter stockDateFilter_ = StockDateFilter::All;
   StockSortOrder stockSortOrder_ = StockSortOrder::Az;
   bool stocktakeActive_ = false;

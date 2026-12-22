@@ -19,38 +19,41 @@ namespace inventatory {
 using namespace std;
 using namespace app_actions;
 
-bool App::exportInventory() {
+void App::exportInventory() {
   filesystem::path target;
   const string filter = string("CSV files (*.csv)") + '\0' + "*.csv" + '\0' +
                         "All files (*.*)" + '\0' + "*.*" + '\0';
-  if (!saveFileDialog(target, "Export Inventatory inventory", filter, "csv")) {
-    setMessage("Inventory export cancelled", 2);
-    return false;
-  }
-
-  string error;
-  if (!exportInventoryCsv(store_, target, error)) {
-    setMessage("Inventory export failed: " + error, 5);
-    return false;
-  }
-  setMessage("Exported " + to_string(store_.items().size()) + " inventory parts to " + target.filename().u8string(), 5);
-  return true;
+  const auto result = saveFileDialog(target, "Export Inventatory inventory", filter, "csv");
+  choosePath(result, target,
+             {PathKind::SaveFile, "Save inventory as", "Inventory export cancelled",
+              [this](const filesystem::path& path) {
+                string error;
+                if (!exportInventoryCsv(store_, path, error)) {
+                  setMessage("Inventory export failed: " + error, 5);
+                  return;
+                }
+                setMessage("Exported " + to_string(store_.items().size()) + " inventory parts to " +
+                               path.filename().u8string(),
+                           5);
+              },
+              "csv"});
 }
 
-bool App::backupData() {
-  filesystem::path parent;
+void App::backupData() {
   const bool confirmed = settingsConfirmAction_ == "large-backup" && time(nullptr) <= settingsConfirmUntil_ &&
                          !pendingLargeBackupParent_.empty();
   if (confirmed) {
-    parent = pendingLargeBackupParent_;
-  } else if (!openFolderDialog(parent, "Choose a folder for the Inventatory backup")) {
-    setMessage("Backup cancelled", 2);
-    return false;
+    const auto parent = pendingLargeBackupParent_;
+    backupDataTo(parent, true);
+    return;
   }
-  if (parent.empty()) {
-    setMessage("No backup folder selected", 3);
-    return false;
-  }
+  filesystem::path parent;
+  const auto result = openFolderDialog(parent, "Choose a folder for the Inventatory backup");
+  choosePath(result, parent, {PathKind::Folder, "Backup folder", "Backup cancelled",
+                              [this](const filesystem::path& path) { backupDataTo(path, false); }, {}});
+}
+
+bool App::backupDataTo(const filesystem::path& parent, bool confirmed) {
   pendingLargeBackupParent_.clear();
   if (confirmed) {
     settingsConfirmAction_.clear();
@@ -101,51 +104,55 @@ bool App::backupData() {
   return true;
 }
 
-bool App::restoreData() {
+void App::restoreData() {
   const auto now = time(nullptr);
-  filesystem::path selectedBackup;
   if (settingsConfirmAction_ == "restore-backup" && now <= settingsConfirmUntil_ &&
       !pendingRestoreBackupPath_.empty()) {
-    selectedBackup = pendingRestoreBackupPath_;
-  } else {
-    if (!openFolderDialog(selectedBackup, "Choose an Inventatory backup bundle")) {
-      setMessage("Restore cancelled", 2);
-      return false;
-    }
-    TransferSpace space;
-    string validationError;
-    if (!inventatoryRestoreSpace(selectedBackup, dataPath_, space, validationError)) {
-      setMessage("Restore refused: " + validationError, 6);
-      return false;
-    }
-    if (!space.enough()) {
-      setMessage("Restore refused: " + transferSpaceError(space), 7);
-      return false;
-    }
-    if (!validateInventatoryBackup(selectedBackup, validationError)) {
-      setMessage("Restore refused: " + validationError, 6);
-      return false;
-    }
-    pendingRestoreBackupPath_ = selectedBackup;
-    settingsConfirmAction_ = "restore-backup";
-    const bool large = space.payload >= kLargeTransferBytes;
-    const auto scans = outstandingScansText();
-    const int seconds = large || !scans.empty() ? 10 : 5;
-    // Counted from here: checking a large bundle takes longer than the user gets to confirm.
-    settingsConfirmUntil_ = time(nullptr) + seconds;
-    if (!scans.empty()) {
-      setMessage(scans + ", or press Restore again within 10 seconds to replace current data anyway", seconds);
-    } else if (large) {
-      setMessage("This restore takes about " + formatBytes(space.payload) + " in " + space.folder.u8string() +
-                     ". Press Restore again within 10 seconds to replace current data",
-                 seconds);
-    } else {
-      setMessage("Press Restore again within 5 seconds to replace current data", seconds);
-    }
-    dirty_ = true;
-    return false;
+    const auto selectedBackup = pendingRestoreBackupPath_;
+    restoreDataFrom(selectedBackup);
+    return;
   }
+  filesystem::path selectedBackup;
+  const auto result = openFolderDialog(selectedBackup, "Choose an Inventatory backup bundle");
+  choosePath(result, selectedBackup, {PathKind::ExistingFolder, "Backup to restore", "Restore cancelled",
+                                      [this](const filesystem::path& path) { stageRestore(path); }, {}});
+}
 
+void App::stageRestore(const filesystem::path& selectedBackup) {
+  TransferSpace space;
+  string validationError;
+  if (!inventatoryRestoreSpace(selectedBackup, dataPath_, space, validationError)) {
+    setMessage("Restore refused: " + validationError, 6);
+    return;
+  }
+  if (!space.enough()) {
+    setMessage("Restore refused: " + transferSpaceError(space), 7);
+    return;
+  }
+  if (!validateInventatoryBackup(selectedBackup, validationError)) {
+    setMessage("Restore refused: " + validationError, 6);
+    return;
+  }
+  pendingRestoreBackupPath_ = selectedBackup;
+  settingsConfirmAction_ = "restore-backup";
+  const bool large = space.payload >= kLargeTransferBytes;
+  const auto scans = outstandingScansText();
+  const int seconds = large || !scans.empty() ? 10 : 5;
+  // Counted from here: checking a large bundle takes longer than the user gets to confirm.
+  settingsConfirmUntil_ = time(nullptr) + seconds;
+  if (!scans.empty()) {
+    setMessage(scans + ", or press Restore again within 10 seconds to replace current data anyway", seconds);
+  } else if (large) {
+    setMessage("This restore takes about " + formatBytes(space.payload) + " in " + space.folder.u8string() +
+                   ". Press Restore again within 10 seconds to replace current data",
+               seconds);
+  } else {
+    setMessage("Press Restore again within 5 seconds to replace current data", seconds);
+  }
+  dirty_ = true;
+}
+
+bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   settingsConfirmAction_.clear();
   settingsConfirmUntil_ = 0;
   pendingRestoreBackupPath_.clear();

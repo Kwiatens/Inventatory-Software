@@ -201,22 +201,20 @@ void App::finishBomBuild(bool subtractFromStock) {
   setMessage(message, 6);
 }
 
-bool App::exportBomShortages() {
-  if (!bomAnalysisValid_) {
-    return false;
-  }
-  const auto* project = activeBomProject();
-  if (project == nullptr) {
-    return false;
-  }
+void App::exportBomShortages() {
+  if (!bomAnalysisValid_ || activeBomProject() == nullptr) return;
 
   filesystem::path target = dataPath_ / "Inventatory-BOM-shortages.csv";
   const string filter = string("CSV files (*.csv)") + '\0' + "*.csv" + '\0' +
                         "All files (*.*)" + '\0' + "*.*" + '\0';
-  if (!saveFileDialog(target, "Export BOM shortages", filter, "csv")) {
-    setMessage("Shortage export cancelled", 2);
-    return false;
-  }
+  const auto result = saveFileDialog(target, "Export BOM shortages", filter, "csv");
+  choosePath(result, target, {PathKind::SaveFile, "Save shortages as", "Shortage export cancelled",
+                              [this](const filesystem::path& path) { writeBomShortages(path); }, "csv"});
+}
+
+bool App::writeBomShortages(const filesystem::path& target) {
+  const auto* project = activeBomProject();
+  if (!bomAnalysisValid_ || project == nullptr) return false;
 
   // Write atomically so a full disk never leaves a truncated export or reports success.
   const BomPurchaseFinder finder = [this](const BomLine& line, const BomMatch& match, uint64_t toBuy) {

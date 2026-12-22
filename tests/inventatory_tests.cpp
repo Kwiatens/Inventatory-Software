@@ -10376,6 +10376,15 @@ void testKicadBomParsing() {
 }
 
 void testDroppedPathParsing() {
+#ifndef _WIN32
+  const filesystem::path typedHome = "/home/a";
+  assert(parseTypedPath(" ~/Inventory/ ", typedHome).value() == filesystem::path("/home/a/Inventory"));
+  assert(parseTypedPath("~", typedHome).value() == typedHome);
+  assert(parseTypedPath("/", typedHome).value() == filesystem::path("/"));
+  assert(parseTypedPath("'/mnt/My disk/x.csv'", typedHome).value() == filesystem::path("/mnt/My disk/x.csv"));
+  assert(parseTypedPath("file:///mnt/My%20disk", typedHome).value() == filesystem::path("/mnt/My disk"));
+  assert(!parseTypedPath("Inventory", typedHome) && !parseTypedPath("", typedHome) && !parseTypedPath("~/x", {}));
+#endif
   assert(parseDroppedPath("/home/a/BOM.csv").value() == filesystem::path("/home/a/BOM.csv"));
   assert(parseDroppedPath("'/home/a/My BOM.csv' \n").value() == filesystem::path("/home/a/My BOM.csv"));
   assert(parseDroppedPath("\"/home/a/b.csv\"").value() == filesystem::path("/home/a/b.csv"));
