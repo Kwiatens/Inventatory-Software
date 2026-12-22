@@ -48,8 +48,8 @@ void App::backupData() {
     return;
   }
   filesystem::path parent;
-  const auto result = openFolderDialog(parent, "Choose a folder for the Inventatory backup");
-  choosePath(result, parent, {PathKind::Folder, "Backup folder", "Backup cancelled",
+  const auto result = openFolderDialog(parent, "Choose where to save the backup. Inventatory makes its own folder there");
+  choosePath(result, parent, {PathKind::Folder, "Save the backup in", "Backup cancelled",
                               [this](const filesystem::path& path) { backupDataTo(path, false); }, {}});
 }
 
@@ -100,7 +100,7 @@ bool App::backupDataTo(const filesystem::path& parent, bool confirmed) {
     setMessage("Backup failed: " + error, 5);
     return false;
   }
-  setMessage("Backup created in " + destination.filename().u8string(), 6);
+  setMessage("Backup saved in " + destination.u8string(), 8);
   return true;
 }
 

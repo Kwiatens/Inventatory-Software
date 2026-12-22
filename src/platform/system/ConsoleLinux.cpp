@@ -333,7 +333,9 @@ PathDialogResult saveFileDialog(filesystem::path& selectedPath, const string& ti
 }
 
 PathDialogResult openFolderDialog(filesystem::path& selectedPath, const string& title) {
-  return runFileChooser({{"zenity", "--file-selection", "--directory", "--title=" + title},
+  // Without a folder, zenity opens on its recent files. The slash makes it open inside the home folder.
+  return runFileChooser({{"zenity", "--file-selection", "--directory", "--title=" + title,
+                          "--filename=" + (homeDirectory() / "").string()},
                          {"kdialog", "--title", title, "--getexistingdirectory", homeDirectory().string()}},
                         selectedPath);
 }
