@@ -1520,8 +1520,8 @@ void testRestoreHoldsScansAlreadyWaiting() {
   assert(loadPendingDeviceSyncEvents(fixture.path, 4).size() == 1);
   assert(holdDeviceScansForReview(fixture.path, DeviceScanHold::NewAndWaitingScans));
   assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
-  const auto held = findEventRecord(loadDeviceSyncEventRecords(fixture.path), "scan-1");
-  assert(deviceSyncEventHeld(*held) && diskQuantity(fixture.path, "part") == before);
+  const auto records = loadDeviceSyncEventRecords(fixture.path);
+  assert(deviceSyncEventHeld(*findEventRecord(records, "scan-1")) && diskQuantity(fixture.path, "part") == before);
   size_t count = 0;
   assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "", count) && count == 1);
   fixture.applyNext();

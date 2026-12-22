@@ -356,7 +356,6 @@ void testHistoryPageLayoutData() {
   assert(minimum[0] + minimum[1] + 1 == 98);
 }
 
-#ifndef _WIN32
 // A workspace with one stocked item and its commit history.
 void createTransferTestWorkspace(const filesystem::path& folder) {
   filesystem::create_directories(folder);
@@ -374,6 +373,7 @@ void createTransferTestWorkspace(const filesystem::path& folder) {
   assert(ensureInventoryCommitHistory(folder / "inventory.db", store));
 }
 
+#ifndef _WIN32
 void testBackupAndRestoreThroughDataFolderLinks() {
   const auto root = testTempRoot() / ("inventatory-transfer-link-test-" + to_string(getpid()));
   error_code ignored;
