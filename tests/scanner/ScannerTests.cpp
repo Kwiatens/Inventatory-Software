@@ -1353,6 +1353,34 @@ void testScannerRepeatedScanAppliesOnce() {
   filesystem::remove(fixture.path, cleanupError);
 }
 
+// One refused scan ends the batch, so nothing behind it is applied while it still sits in the R1's queue.
+void testScannerBatchStopsAtRefusedScan() {
+  ScanInboxFixture fixture("inventatory-refused-in-batch");
+  fixture.sync({{"scan-2", "inventory.adjust", "0001", 1, ""}});
+  fixture.applyNext();
+  const DeviceSyncEvent before{"scan-1", "inventory.adjust", "0001", 1, ""};
+  const DeviceSyncEvent clash{"scan-2", "inventory.adjust", "0001", 7, ""};
+  const DeviceSyncEvent after{"scan-3", "inventory.adjust", "0001", 1, ""};
+  fixture.request.events = {before, clash, after};
+  fixture.request.resultAcks.clear();
+  DeviceSyncResponse response;
+  string error;
+  assert(acceptDeviceSyncEvents(fixture.path, fixture.request, response, error));
+  assert(response.acceptedEventIds == vector<string>{"scan-1"});
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).size() == 1);
+
+  // The clash is now the device's head and refuses the request, so the R1 can say it is blocked.
+  fixture.request.events = {clash, after};
+  assert(!acceptDeviceSyncEvents(fixture.path, fixture.request, response, error) && !error.empty());
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).size() == 1);
+
+  // Once the user drops it on the R1, the scan behind it goes through.
+  assert(fixture.sync({after}).acceptedEventIds.size() == 1);
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).size() == 2);
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+}
+
 void testDeviceQuantityDeltaClamping() {
   DeviceQuantityRequest request;
   InventoryStore store;
@@ -2580,6 +2608,7 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerRetriedResultSurvivesOldAcknowledgment",
             testScannerRetriedResultSurvivesOldAcknowledgment);
   tests.add("scanner", "ScannerRepeatedScanAppliesOnce", testScannerRepeatedScanAppliesOnce);
+  tests.add("scanner", "ScannerBatchStopsAtRefusedScan", testScannerBatchStopsAtRefusedScan);
   tests.add("scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping);
   tests.add("scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad);
   tests.add("scanner", "HttpWorkspaceIsolationAndPortSelection", testHttpWorkspaceIsolationAndPortSelection);

@@ -166,10 +166,11 @@ bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSy
     const auto& event = request.events[index];
     const auto identity = storedEventIdentity(connection, request.deviceId, event);
     if (identity == StoredEventIdentity::Different) {
-      // A clash on the head event refuses the request: nothing may be accepted ahead of it.
-      // A clash further back is skipped, and the device raises it as its next head.
-      if (index == 0) headConflict = true;
-      continue;
+      // A clash on the head event refuses the request. One further back ends the batch: the device
+      // removes accepted scans from the front only, so one applied behind it would stay queued there.
+      // The clash becomes the device's next head.
+      headConflict = index == 0;
+      break;
     }
     if (identity == StoredEventIdentity::Failed) ok = false;
     if (identity == StoredEventIdentity::Unused) ok = insertEvent(connection, request.deviceId, event) && ok;
