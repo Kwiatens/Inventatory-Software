@@ -7,7 +7,8 @@
 //
 // Only the main loop reads or writes it; a part search hands its answer over through a future in App.
 // It is made from the open inventory: the analysis, the waiting orders and the parts to pick name its
-// items and projects, so it means nothing for another one. Opening a project resets most of it.
+// items and projects. So it starts over when another inventory is loaded, in App::startPagesOver().
+// Opening a project or a step resets only what that view uses.
 // The projects themselves are saved data, not page state, and stay in App beside the inventory.
 
 #include "core/bom/BomMatch.h"

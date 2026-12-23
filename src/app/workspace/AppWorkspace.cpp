@@ -131,45 +131,6 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
 
   printerQueues_.clear();
   printerCheck_ = {};
-  inventoryMovements_.clear();
-  deviceEventRecords_.clear();
-  import_.candidates.clear();
-  import_.acceptedItemIds.clear();
-  import_.sourcePath.clear();
-  import_.originalStore = {};
-  import_.stagedStore = {};
-  import_.mergeNotices.clear();
-  import_.stageActive = false;
-  import_.commitPending = false;
-  workingCopy_ = {};
-  undoSnapshot_ = {};
-  import_.editingCandidate = false;
-  import_.editIndex = 0;
-  import_.selection = 0;
-  import_.syncPrompt = false;
-  bomProjects_.clear();
-  bomProjectsDirty_ = false;
-  projects_.activeProjectId.clear();
-  projects_.orderOpened.clear();
-  projects_.analysisValid = false;
-  projects_.analysis = {};
-  projects_.file = {};
-  projects_.view = BomView::List;
-  projects_.projectSelection = 0;
-  projects_.splitSelection = 0;
-  projects_.buildStep = 0;
-  projects_.deductPrompt = false;
-  // A part search still running belongs to the old workspace: wait for it and drop its answer.
-  closeBomPartPicker();
-  if (bomPickerFuture_.valid()) {
-    bomPickerFuture_.wait();
-    bomPickerFuture_ = {};
-  }
-  // Clear the old workspace first, so loadState() creates an empty database rather than
-  // saving the previous inventory into the new folder.
-  store_ = {};
-  inventorySaver_.reset();
-  selectedPosition_ = 0;
   searchQuery_.clear();
   inputBuffer_.clear();
   inputMode_ = InputMode::None;
@@ -186,7 +147,7 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
     else activateWorkspaceContext(oldPaths);
     inventatoryScanConfig_ = {};
     loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
-    loadState();
+    loadState(true);
     if (!rollbackSaved) {
       appSettingsSavePending_ = true;
       persistenceError_ = "Unable to restore the previous application settings; press R to retry saving.";

@@ -281,7 +281,7 @@ bool App::saveSettingsDraft() {
       }
       inventatoryScanConfig_ = {};
       loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
-      loadState();
+      loadState(true);
       restartOldService();
       setMessage(rollbackSaved
                      ? "The selected workspace could not be activated; the previous workspace was restored"

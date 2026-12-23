@@ -473,7 +473,14 @@ class App {
     WorkspaceGeneration workspaceGeneration = 0;
   };
 
-  void loadState();
+  // Loads the inventory in the open data folder: at startup, after a restore and after a change of
+  // folder. When it cannot be read, the inventory in memory and its pages stay as they were. With
+  // `sameInventory` the pages stay too: a change of folder failed, and the old folder is read again.
+  void loadState(bool sameInventory = false);
+  // Every page forgets the inventory it was showing. Only loadState() calls it, once another inventory is
+  // in store_, and no other place resets pages for that reason. A new field that names items, racks or
+  // projects belongs in it. Search text and filters stay.
+  void startPagesOver();
   // Saves inventory.db (InventorySaver::save()), then printer, scanner and application settings
   // and activity history. True only when all of them were saved. False does not by itself mean
   // the stock change is unsaved: when only a later file failed, inventory.db already holds it,

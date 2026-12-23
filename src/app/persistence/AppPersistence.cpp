@@ -25,7 +25,33 @@ namespace inventatory {
 using namespace std;
 using namespace app_actions;
 
-void App::loadState() {
+// The restored or newly opened inventory can hold the same project and part ids as the one before it, so
+// state left on a page would act on it: an old order could still be received into the new stock.
+void App::startPagesOver() {
+  projects_ = {};
+  import_ = {};
+
+  selectedPosition_ = 0;
+  cancelDeleteConfirmation();
+  workingCopy_ = {};
+  undoSnapshot_ = {};
+  stocktakeActive_ = false;
+  stocktakeCommitPending_ = false;
+  stocktakeSessionId_.clear();
+  stocktakeCounts_.clear();
+
+  rackSelection_ = 0;
+  rackRow_ = 0;
+  rackColumn_ = 0;
+  rackCursorMemory_.clear();
+  cancelRackDeletion();
+  movingRackItemId_.clear();
+  movingRackSource_.clear();
+
+  historySelection_ = 0;
+}
+
+void App::loadState(bool sameInventory) {
   inventorySaver_.reset();
   activitySavePending_ = false;
   scannerConfigSavePending_ = false;
@@ -60,6 +86,7 @@ void App::loadState() {
   // A missing database is an empty workspace. Activate the candidate only after an existing one
   // loads, so a failed switch keeps the in-memory inventory and an empty target cannot inherit it.
   store_ = move(loadedStore);
+  if (!sameInventory) startPagesOver();
   if (inventoryLoaded && inventoryFileExists) {
     for (auto& item : store_.items()) {
       if (app_actions::repairTmeName(item)) inventoryNormalized = true;
