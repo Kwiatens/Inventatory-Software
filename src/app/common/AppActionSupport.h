@@ -28,7 +28,6 @@ namespace inventatory {
 
 namespace app_actions {
 
-constexpr std::size_t kDeviceStatusQueueLimit = 256;
 constexpr std::uintmax_t kMaximumImportBytes = 25U * 1024U * 1024U;
 constexpr const char* kInventatoryScanTokenCredential = "inventatory-scanner-pairing-token";
 

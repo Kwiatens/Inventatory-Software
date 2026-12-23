@@ -29,31 +29,22 @@ namespace inventatory {
 
 using namespace std;
 
-shared_ptr<const WorkspaceContext> App::currentWorkspaceContext() const {
-  lock_guard<mutex> lock(workspaceMutex_);
-  return workspaceContext_;
-}
-
 void App::activateWorkspaceContext(const InventatoryDataPaths& paths) {
-  {
-    lock_guard<mutex> lock(workspaceMutex_);
-    const auto previousGeneration = workspaceContext_ == nullptr ? 0 : workspaceContext_->generation;
-    auto context = make_shared<WorkspaceContext>();
-    context->paths = paths;
-    context->generation = advanceWorkspaceGeneration(previousGeneration);
-    workspaceContext_ = move(context);
-    dataPath_ = paths.dataDirectory;
-    inventoryPath_ = paths.inventory;
-    printerPath_ = paths.printer;
-    activityPath_ = paths.activity;
-    inventatoryScanConfigPath_ = paths.scanConfig;
-    quickLabelsPath_ = paths.dataDirectory / "quick_labels.conf";
-  }
-  clearQuickLabelPrintCache();
+  const auto previousGeneration = workspaceContext_ == nullptr ? 0 : workspaceContext_->generation;
+  auto context = make_shared<WorkspaceContext>();
+  context->paths = paths;
+  context->generation = advanceWorkspaceGeneration(previousGeneration);
+  workspaceContext_ = move(context);
+  dataPath_ = paths.dataDirectory;
+  inventoryPath_ = paths.inventory;
+  printerPath_ = paths.printer;
+  activityPath_ = paths.activity;
+  inventatoryScanConfigPath_ = paths.scanConfig;
+  quickLabelsPath_ = paths.dataDirectory / "quick_labels.conf";
+  scannerLink_.openWorkspace(workspaceContext_);
 }
 
 bool App::workspaceIsCurrent(WorkspaceGeneration generation) const {
-  lock_guard<mutex> lock(workspaceMutex_);
   return workspaceContext_ != nullptr && workspaceGenerationMatches(workspaceContext_->generation, generation);
 }
 
@@ -71,11 +62,6 @@ bool finishWorker(Future& future, const optional<chrono::steady_clock::time_poin
 }
 
 }  // namespace
-
-void App::cancelPendingDeviceRequests() {
-  lock_guard<mutex> lock(deviceQueueMutex_);
-  deviceStatusQueue_.clear();
-}
 
 void App::stopWorkspaceBoundWork() { stopWorkspaceBoundWorkUntil(nullopt); }
 
@@ -121,7 +107,7 @@ bool App::stopWorkspaceBoundWorkUntil(optional<chrono::steady_clock::time_point>
     bomPickerFuture_ = {};
   }
 
-  cancelPendingDeviceRequests();
+  scannerLink_.dropContacts();
   return allFinished;
 }
 
@@ -178,6 +164,17 @@ void App::requestUserExit() {
   }
 }
 
+// The server's threads get the link and nothing else of the App.
+bool App::startScannerServer() {
+  server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
+                               inventatoryScanReplayStatePath(dataPath_));
+  prepareScanFirmwareCourier();
+  scannerLink_.setQuickLabels(settings_.quickLabelPresets, settings_.quickLabelRevision);
+  return server_.start(settings_.deviceServicePort,
+                       [link = &scannerLink_](const DeviceSyncRequest& request, DeviceSyncResponse& response,
+                                              string& error) { return link->handleSync(request, response, error); });
+}
+
 DeviceServiceRestart App::restartDeviceService() {
   mdnsService_.stop();
   server_.stop();
@@ -188,13 +185,7 @@ DeviceServiceRestart App::restartDeviceService() {
                6);
     return DeviceServiceRestart::DisabledUntilPaired;
   }
-  server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
-                               inventatoryScanReplayStatePath(dataPath_));
-  prepareScanFirmwareCourier();
-  if (!server_.start(settings_.deviceServicePort,
-                     [this](const DeviceSyncRequest& request, DeviceSyncResponse& response, string& error) {
-                       return handleDeviceSync(request, response, error);
-                     })) {
+  if (!startScannerServer()) {
     setMessage("Inventatory Scanner R1 service failed to restart; terminal still works", 6);
     return DeviceServiceRestart::Failed;
   }

@@ -127,7 +127,7 @@ int App::run() {
 
   // Stop producers before the final save, so no late callback mutates the store after the snapshot.
   // Drop parked device reports first.
-  cancelPendingDeviceRequests();
+  scannerLink_.dropContacts();
   mdnsService_.stop();
   server_.stop();
   // Update work is cancelled rather than waited for, within the same deadline.

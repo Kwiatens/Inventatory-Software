@@ -15,7 +15,6 @@
 #include <algorithm>
 #include <ctime>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -23,106 +22,6 @@ namespace inventatory {
 
 using namespace std;
 using namespace app_actions;
-
-void App::storeQuickLabelPrintResult(const DeviceQuickLabelPrintResult& result,
-                                     const QuickLabelPrintCacheIdentity& identity) {
-  if (result.requestId.empty() || identity.workspaceGeneration == 0 ||
-      identity.request.requestId != result.requestId) {
-    return;
-  }
-  lock_guard<mutex> lock(quickLabelMutex_);
-  const auto known = quickLabelPrintResults_.find(result.requestId);
-  const bool wasKnown = known != quickLabelPrintResults_.end();
-  if (known != quickLabelPrintResults_.end()) {
-    // A late result from an older operation must not overwrite a newer one with the same id.
-    if (!quickLabelPrintCacheIdentityMatches(known->second.identity, identity)) return;
-  }
-  quickLabelPrintResults_[result.requestId] = {identity, result};
-  if (!wasKnown &&
-      find(quickLabelPrintOrder_.begin(), quickLabelPrintOrder_.end(), result.requestId) ==
-          quickLabelPrintOrder_.end()) {
-    quickLabelPrintOrder_.push_back(result.requestId);
-  }
-  while (quickLabelPrintOrder_.size() > 64) {
-    const auto evict = find_if(quickLabelPrintOrder_.begin(), quickLabelPrintOrder_.end(), [&](const string& id) {
-      const auto entry = quickLabelPrintResults_.find(id);
-      return entry == quickLabelPrintResults_.end() || entry->second.result.status != "pending";
-    });
-    if (evict == quickLabelPrintOrder_.end()) break;
-    quickLabelPrintResults_.erase(*evict);
-    quickLabelPrintOrder_.erase(evict);
-  }
-}
-
-void App::clearQuickLabelPrintCache() {
-  lock_guard<mutex> lock(quickLabelMutex_);
-  quickLabelPrintResults_.clear();
-  quickLabelPrintOrder_.clear();
-}
-
-bool App::printDeviceQuickLabel(const DeviceQuickLabelPrintRequest& request, const string& deviceId,
-                                WorkspaceGeneration workspaceGeneration,
-                                DeviceQuickLabelPrintResult& result) {
-  result.requestId = request.requestId;
-  string text;
-  string printerName;
-  QuickLabelPrintCacheIdentity identity;
-  identity.request = request;
-  identity.deviceId = deviceId;
-  identity.workspaceGeneration = workspaceGeneration;
-  {
-    lock_guard<mutex> lock(quickLabelMutex_);
-    const auto known = quickLabelPrintResults_.find(request.requestId);
-    if (request.presetIndex >= 1 && request.presetIndex <= static_cast<int>(settings_.quickLabelPresets.size())) {
-      identity.labelText = settings_.quickLabelPresets[static_cast<size_t>(request.presetIndex - 1)];
-    }
-    if (known != quickLabelPrintResults_.end()) {
-      if (quickLabelPrintCacheIdentityMatches(known->second.identity, identity)) {
-        result = known->second.result;
-        return result.status == "completed";
-      }
-      // Request id reused for another operation: drop the old entry but keep its order slot.
-      quickLabelPrintResults_.erase(known);
-    }
-    if (request.revision != settings_.quickLabelRevision) {
-      result = {request.requestId, "failed", "stale_presets", "Refresh quick labels"};
-    } else if (request.presetIndex < 1 || request.presetIndex > static_cast<int>(settings_.quickLabelPresets.size())) {
-      result = {request.requestId, "failed", "missing_preset", "Quick label not found"};
-    } else {
-      text = settings_.quickLabelPresets[static_cast<size_t>(request.presetIndex - 1)];
-    }
-    // Worker thread: read the printer snapshot the UI publishes, not the UI-owned service.
-    printerName = configuredPrinterSnapshot_;
-  }
-
-  if (!result.status.empty()) {
-    storeQuickLabelPrintResult(result, identity);
-    return false;
-  }
-
-  if (trim(printerName).empty()) {
-    result = {request.requestId, "failed", "printer_unconfigured", "No printer configured"};
-  } else {
-    const auto context = currentWorkspaceContext();
-    if (context == nullptr) {
-      result = {request.requestId, "failed", "workspace_unavailable", "Workspace is changing"};
-    } else {
-      result = {request.requestId, "pending", "queued", "Label queued; poll with the same requestId"};
-      PrinterJob job;
-      job.kind = PrinterJobKind::PrintWire;
-      job.workspaceGeneration = context->generation;
-      job.printerName = move(printerName);
-      job.text = move(text);
-      job.quickLabel = identity;
-      if (!printerJobs_.add(move(job))) {
-        result = {request.requestId, "failed", "printer_queue_full", "Printer queue is full"};
-      }
-    }
-  }
-
-  storeQuickLabelPrintResult(result, identity);
-  return result.status == "completed";
-}
 
 void App::addQuickLabelPreset() {
   if (settingsDraft_.quickLabelPresets.size() >= kQuickLabelPresetLimit) {

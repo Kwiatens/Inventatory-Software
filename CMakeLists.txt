@@ -208,6 +208,7 @@ add_library(inventatory_shared OBJECT
   src/app/labels/PrinterJobs.cpp
   src/app/persistence/InventorySaver.cpp
   src/app/scanner/ScannerEventStep.cpp
+  src/app/scanner/ScannerLink.cpp
   src/app/shell/AppBootstrap.cpp
   src/core/settings/AppSettings.cpp
   src/core/settings/AppSettingsAppearance.cpp
@@ -351,6 +352,7 @@ add_executable(inventatory_tests
   tests/inventatory_tests.cpp
   tests/history/HistoryRowsTests.cpp
   tests/printer/PrinterJobsTests.cpp
+  tests/scanner/ScannerLinkTests.cpp
   tests/scanner/ScannerTests.cpp
 )
 target_include_directories(inventatory_tests PRIVATE tests)

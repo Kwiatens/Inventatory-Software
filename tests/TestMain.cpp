@@ -17,6 +17,7 @@ constexpr void (*kTestFiles[])(TestList&) = {
     registerHistoryTests,
     registerPrinterTests,
     registerScannerTests,
+    registerScannerLinkTests,
 };
 
 std::string testLabel(const TestCase& test) { return test.area + "/" + test.name; }

@@ -227,10 +227,7 @@ bool App::saveSettingsDraft() {
       !saveQuickLabels(quickLabelsPath(settingsDraft_.dataDirectory), settingsDraft_.quickLabelPresets,
                        settingsDraft_.quickLabelRevision)) {
     const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
-    {
-      lock_guard<mutex> lock(quickLabelMutex_);
-      settings_ = oldSettings;
-    }
+    settings_ = oldSettings;
     // Keep the draft so the user can retry or pick another folder without re-entering it.
     settingsDirty_ = true;
     if (startupChanged) {
@@ -299,11 +296,7 @@ bool App::saveSettingsDraft() {
   if (quickLabelsChanged && !dataChanged &&
       !saveQuickLabels(quickLabelsPath_, settingsDraft_.quickLabelPresets, settingsDraft_.quickLabelRevision)) {
     const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
-    {
-      // The bridge is still serving here: its workers read the quick-label presets under this lock.
-      lock_guard<mutex> lock(quickLabelMutex_);
-      settings_ = oldSettings;
-    }
+    settings_ = oldSettings;
     // Keep the draft so the user can retry.
     settingsDirty_ = true;
     if (startupChanged) {
@@ -319,10 +312,9 @@ bool App::saveSettingsDraft() {
     return false;
   }
 
-  {
-    lock_guard<mutex> lock(quickLabelMutex_);
-    settings_ = settingsDraft_;
-  }
+  settings_ = settingsDraft_;
+  // The server keeps running when only labels changed, so it is told here.
+  scannerLink_.setQuickLabels(settings_.quickLabelPresets, settings_.quickLabelRevision);
   applyUiAppearance(settings_.appearance);
   if (stagedDigiKeySecretChanged_) hasStoredDigiKeySecret_ = !stagedDigiKeySecret_.empty();
   if (stagedTmeTokenChanged_) hasStoredTmeToken_ = !stagedTmeToken_.empty();

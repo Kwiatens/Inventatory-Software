@@ -26,6 +26,7 @@
 #include "app/labels/PrinterJobs.h"
 #include "app/labels/QuickLabelPrint.h"
 #include "app/scanner/ScannerEventStep.h"
+#include "app/scanner/ScannerLink.h"
 #include "app/persistence/InventorySaver.h"
 #include "app/workspace/WorkspaceContext.h"
 #include "import/digikey/DigiKeyCsvImport.h"
@@ -399,11 +400,6 @@ class App {
     bool valid = false;
   };
 
-  struct QueuedDeviceStatus {
-    DeviceStatusReport report;
-    WorkspaceGeneration workspaceGeneration = 0;
-  };
-
   struct DigiKeyRefreshResult {
     std::string itemId;
     std::optional<DigiKeyProductDetails> details;
@@ -452,11 +448,6 @@ class App {
     MouserLookupOutcome outcome = MouserLookupOutcome::Failed;
     std::string error;
     WorkspaceGeneration workspaceGeneration = 0;
-  };
-
-  struct QuickLabelPrintCacheEntry {
-    QuickLabelPrintCacheIdentity identity;
-    DeviceQuickLabelPrintResult result;
   };
 
   struct ImportSyncBatchResult {
@@ -626,6 +617,7 @@ class App {
   void completeSettingsExit(bool saveChanges);
   void releasePageState(Page leaving);
   bool workspaceBlockedByTerminalSize() const;
+  bool startScannerServer();
   DeviceServiceRestart restartDeviceService();
   void processBackgroundWork();
   void processPrinterWork();
@@ -710,13 +702,13 @@ class App {
   void stopWorkspaceBoundWork();
   // Shutdown variant: waits until `deadline`. False if a worker outlived it; state is untouched.
   bool stopWorkspaceBoundWorkUntil(std::optional<std::chrono::steady_clock::time_point> deadline);
-  // Clears the queued device status requests.
-  void cancelPendingDeviceRequests();
   void stopPrinterWork();
   void finishPrinterJob(const PrinterJobResult& result);
   // Records the durable effects of a print job that finished before stopPrinterWork() cancelled it.
   void recordStoppedPrinterJob(const PrinterJobResult& result);
-  std::shared_ptr<const WorkspaceContext> currentWorkspaceContext() const;
+  // The open data folder. Pass its generation to background work, and check the result with
+  // workspaceIsCurrent().
+  const std::shared_ptr<const WorkspaceContext>& currentWorkspaceContext() const { return workspaceContext_; }
   void activateWorkspaceContext(const InventatoryDataPaths& paths);
   bool workspaceIsCurrent(WorkspaceGeneration generation) const;
   bool saveActivitiesChecked(bool notify = true);
@@ -736,11 +728,6 @@ class App {
   void openPrinterSetup();
   bool printSelectedLabel();
   bool printWireLabel(const std::string& text);
-  bool printDeviceQuickLabel(const DeviceQuickLabelPrintRequest& request, const std::string& deviceId,
-                             WorkspaceGeneration workspaceGeneration, DeviceQuickLabelPrintResult& result);
-  void storeQuickLabelPrintResult(const DeviceQuickLabelPrintResult& result,
-                                  const QuickLabelPrintCacheIdentity& identity);
-  void clearQuickLabelPrintCache();
   void addQuickLabelPreset();
   void deleteQuickLabelPreset();
   void moveQuickLabelPreset(int direction);
@@ -776,9 +763,7 @@ class App {
   void processBleProvisioning();
   void finishBleProvisioning(BleProvisionResult result);
   inline bool bleProvisionRunning() const { return bleProvisionFuture_.valid(); }
-  void enqueueDeviceStatus(const DeviceStatusReport& report, WorkspaceGeneration workspaceGeneration);
   void processDeviceRequests();
-  bool handleDeviceSync(const DeviceSyncRequest& request, DeviceSyncResponse& response, std::string& error);
   void processDeviceSyncEvents();
   void refreshDeviceEventRecords();
   // Names the scans not in stock yet, on the scanner or in the inbox. Empty when there are none.
@@ -1040,8 +1025,10 @@ class App {
   LabelPrinterService printerService_;
   std::vector<PrinterQueueInfo> printerQueues_;
   PrinterCheckResult printerCheck_;
-  // Declared before server_, so the courier outlives the server that reads it.
+  // Declared before server_, so they outlive the server threads that use them.
+  PrinterJobs printerJobs_;
   ScanFirmwareCourier scanFirmware_;
+  ScannerLink scannerLink_{printerJobs_, scanFirmware_};
   LocalHttpServer server_;
   BackgroundController& backgroundController_;
   bool startInBackground_ = false;
@@ -1128,8 +1115,6 @@ class App {
   mutable ftxui::Box historyDetailPanelBounds_;
   InventoryRevertMode pendingHistoryRevertMode_ = InventoryRevertMode::Snapshot;
   InventatoryScanConfig inventatoryScanConfig_;
-  std::mutex deviceQueueMutex_;
-  std::vector<QueuedDeviceStatus> deviceStatusQueue_;
   std::vector<DeviceSyncEventRecord> deviceEventRecords_;
   time_t deviceLastSeen_ = 0;
   std::string deviceFirmwareVersion_;
@@ -1139,8 +1124,6 @@ class App {
   std::atomic<bool> backgroundQuitRequested_{false};
   std::atomic<bool> foregroundRequested_{false};
   bool workAbandoned_ = false;
-  std::atomic<bool> deviceSyncEventsHint_{true};
-  std::atomic<bool> deviceEventsArrived_{false};  // the shown scan list is out of date
   std::chrono::steady_clock::time_point lastDeviceSyncEventPoll_{};
   // UI thread only: back-off after the oldest device event could not be committed.
   ScannerRetryState deviceSyncRetry_;
@@ -1290,7 +1273,6 @@ class App {
   std::string rackDeleteConfirmationRackId_;
   time_t rackDeleteConfirmationUntil_ = 0;
   size_t printerSelection_ = 0;
-  PrinterJobs printerJobs_;
   size_t bleSetupSelection_ = 0;
   std::string bleWifiSsid_;
   std::string bleWifiPassword_;
@@ -1336,12 +1318,6 @@ class App {
   bool hasStoredMouserKey_ = false;
   // MOUSER_API_KEY overrides the stored key; read once at startup.
   bool mouserKeyFromEnvironment_ = false;
-  std::unordered_map<std::string, QuickLabelPrintCacheEntry> quickLabelPrintResults_;
-  std::deque<std::string> quickLabelPrintOrder_;
-  // quickLabelMutex_ guards the quick-label presets, the print-result cache and
-  // configuredPrinterSnapshot_, the only printer state device worker threads read.
-  mutable std::mutex quickLabelMutex_;
-  std::string configuredPrinterSnapshot_;
   std::string settingsConfirmAction_;
   std::filesystem::path pendingRestoreBackupPath_;
   std::filesystem::path pendingLargeBackupParent_;
@@ -1356,7 +1332,6 @@ class App {
   std::future<SupplierTestResult> digiKeyTestFuture_;
   std::future<SupplierTestResult> tmeTestFuture_;
   std::future<SupplierTestResult> mouserTestFuture_;
-  mutable std::mutex workspaceMutex_;
   std::shared_ptr<const WorkspaceContext> workspaceContext_;
   bool updateCheckFailed_ = false;
   UpdateWizardStep updateStep_ = UpdateWizardStep::Preparing;

@@ -12,7 +12,6 @@
 #include "ui/shared/AppUiShared.h"
 
 #include <algorithm>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -156,9 +155,7 @@ bool App::enqueuePrinterProbe(const string& printerName) {
 }
 
 void App::publishConfiguredPrinter() {
-  const string name = printerService_.configuredPrinter();
-  lock_guard<mutex> lock(quickLabelMutex_);
-  configuredPrinterSnapshot_ = name;
+  scannerLink_.setPrinter(printerService_.configuredPrinter());
 }
 
 void App::processPrinterWork() {
@@ -217,8 +214,7 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
         logActivity("print", "wire label printed");
         const bool saved = saveActivitiesChecked(false);
         if (result.job.quickLabel.has_value()) {
-          storeQuickLabelPrintResult({result.job.quickLabel->request.requestId, "completed", "", "Label sent"},
-                                     *result.job.quickLabel);
+          scannerLink_.quickLabelEnded(*result.job.quickLabel, true, {});
           setMessage(saved ? "Quick label sent" : "Quick label sent; activity not saved, press R to retry",
                      saved ? 3 : 6);
         } else {
@@ -228,8 +224,7 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
       } else {
         const auto error = result.error.empty() ? string("Printer failed") : result.error;
         if (result.job.quickLabel.has_value()) {
-          storeQuickLabelPrintResult({result.job.quickLabel->request.requestId, "failed", "printer_failed", error},
-                                     *result.job.quickLabel);
+          scannerLink_.quickLabelEnded(*result.job.quickLabel, false, error);
           setMessage("Quick label failed: " + error, 4);
         } else {
           setMessage(error, 4);
@@ -267,14 +262,9 @@ void App::recordStoppedPrinterJob(const PrinterJobResult& result) {
       break;
     case PrinterJobKind::PrintWire:
       if (sent && workspaceCurrent) logActivity("print", "wire label printed");
-      if (!result.job.quickLabel.has_value()) break;
-      if (sent) {
-        storeQuickLabelPrintResult({result.job.quickLabel->request.requestId, "completed", "", "Label sent"},
-                                   *result.job.quickLabel);
-      } else {
-        const auto error = result.error.empty() ? string("Printer failed") : result.error;
-        storeQuickLabelPrintResult({result.job.quickLabel->request.requestId, "failed", "printer_failed", error},
-                                   *result.job.quickLabel);
+      if (result.job.quickLabel.has_value()) {
+        scannerLink_.quickLabelEnded(*result.job.quickLabel, sent,
+                                     result.error.empty() ? string("Printer failed") : result.error);
       }
       break;
     case PrinterJobKind::Refresh:
@@ -287,22 +277,9 @@ void App::recordStoppedPrinterJob(const PrinterJobResult& result) {
 void App::stopPrinterWork() {
   const auto stopped = printerJobs_.stop();
   if (stopped.finished) recordStoppedPrinterJob(*stopped.finished);
-  const string interruptedRequestId = stopped.interrupted && stopped.interrupted->quickLabel
-                                          ? stopped.interrupted->quickLabel->request.requestId
-                                          : string();
-  lock_guard<mutex> lock(quickLabelMutex_);
-  for (auto& entry : quickLabelPrintResults_) {
-    if (entry.second.result.status != "pending") continue;
-    entry.second.result.status = "failed";
-    if (!interruptedRequestId.empty() && entry.first == interruptedRequestId) {
-      // The print may have reached the printer. "failed" is terminal: no re-send.
-      entry.second.result.code = "cancelled";
-      entry.second.result.message = "Printing was cancelled before the label was confirmed";
-    } else {
-      entry.second.result.code = "workspace_changed";
-      entry.second.result.message = "Printing was cancelled while the workspace changed";
-    }
-  }
+  scannerLink_.printingStopped(stopped.interrupted && stopped.interrupted->quickLabel
+                                   ? stopped.interrupted->quickLabel->request.requestId
+                                   : string());
 }
 
 }  // namespace inventatory

@@ -270,7 +270,7 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
       refreshInventoryCommits(true);
     }
     // Scanner events are held back while unsaved inventory changes exist; look again now.
-    deviceSyncEventsHint_.store(true);
+    scannerLink_.inboxHint().store(true);
   }
   if (!printerService_.saveConfig(printerPath_)) saveFailures.push_back("printer settings");
   if (scannerConfigSavePending_ && !saveScannerConfigChecked(false)) saveFailures.push_back("scanner settings");
