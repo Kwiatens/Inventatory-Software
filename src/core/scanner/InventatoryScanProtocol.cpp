@@ -93,7 +93,7 @@ bool parseDeviceSyncRequestJson(const string& body, DeviceSyncRequest& request, 
     return false;
   }
   if (requestId->size() > 96 || deviceId->size() > 96 || firmwareVersion->size() > 32 || mode->size() > 32 ||
-      *queueDepth < 0 || *queueDepth > 16) {
+      *queueDepth < 0 || *queueDepth > kInventatoryScanQueueLimit) {
     error = "Sync envelope field is out of range";
     return false;
   }

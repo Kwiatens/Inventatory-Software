@@ -18,6 +18,8 @@
 namespace inventatory {
 
 constexpr int kInventatoryScanTransportProtocolVersion = 1;
+// Scans one R1 can hold while the PC is away (OutboxStore::kCapacity in the firmware).
+constexpr int kInventatoryScanQueueLimit = 128;
 
 // Matches the Scan R1 firmware's kMaxHttpBodyBytes. The firmware holds a second copy
 // while checking the MAC, so every valid response must fit.
