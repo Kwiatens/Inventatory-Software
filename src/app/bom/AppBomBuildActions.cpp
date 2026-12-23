@@ -70,9 +70,8 @@ void App::advanceBomBuild(int delta) {
   projects_.mapScroll = 0;
   const auto plan = bomPickPlan();
   if (plan.empty()) {
-    projects_.view = BomView::Overview;
     projects_.deductPrompt = false;
-    dirty_ = true;
+    openBomOverview();
     return;
   }
 
@@ -87,9 +86,8 @@ void App::advanceBomBuild(int delta) {
 
   const auto next = static_cast<int>(projects_.buildStep) + delta;
   if (next < 0) {
-    projects_.view = BomView::Overview;
     projects_.buildStep = 0;
-    dirty_ = true;
+    openBomOverview();
     return;
   }
   if (next >= static_cast<int>(plan.stops.size())) {
@@ -167,7 +165,7 @@ void App::finishBomBuild(bool subtractFromStock) {
   if (project != nullptr && complete && pieces == 0) {
     const auto previousLastBuilt = project->lastBuilt;
     project->lastBuilt = time(nullptr);
-    if (!saveBomProjects()) {
+    if (!saveBomProject(project->id)) {
       project->lastBuilt = previousLastBuilt;
       projectSaved = false;
     }

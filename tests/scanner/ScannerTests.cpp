@@ -1047,7 +1047,7 @@ void testBuildSavesStockAndProjectTogether() {
   BomProject project;
   project.id = "board";
   project.name = "Board";
-  assert(saveBomProjects(fixture.path, {project}));
+  assert(saveBomProjects(fixture.path, {project}, {project.id}));
   const auto lastBuilt = [&] {
     vector<BomProject> projects;
     assert(loadBomProjects(fixture.path, projects) && projects.size() == 1U);
@@ -1303,7 +1303,7 @@ void testInventorySaverKeepsTheBuildMark() {
   const auto now = chrono::steady_clock::now();
   BomProject project;
   project.id = project.name = "board";
-  assert(saveBomProjects(path, {project}));
+  assert(saveBomProjects(path, {project}, {project.id}));
   auto build = draftFrom("bom_build");
   build.reference = build.builtProjectId = project.id;
   build.builtAt = 1710000200;

@@ -40,8 +40,7 @@ void App::handleBomProjectKey(const KeyEvent& key) {
       projects_.buildStep = 0;
       projects_.commits.clear();
       projects_.commitTaken.clear();
-      projects_.view = BomView::Overview;
-      dirty_ = true;
+      openBomOverview();
     }
     return;  // Registered actions (y, n, +, -, Backspace) are dispatched first.
   }
@@ -54,9 +53,8 @@ void App::handleBomProjectKey(const KeyEvent& key) {
     } else if (key.type == KeyType::Right) {
       advanceBomBuild(1);
     } else if (key.type == KeyType::Escape) {
-      projects_.view = BomView::Overview;
       projects_.buildStep = 0;
-      dirty_ = true;
+      openBomOverview();
     }
     return;
   }

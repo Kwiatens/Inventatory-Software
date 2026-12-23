@@ -289,10 +289,10 @@ string serializeBomMap(const map<string, string>& values) {
   return serializeParametersForStorage(parameters);
 }
 
-bool insertProject(SqliteConnection& connection, const BomProject& project) {
+bool writeProject(SqliteConnection& connection, const BomProject& project) {
   SqliteStatement statement;
   const char* sql = R"SQL(
-    INSERT INTO inventatory_bom_projects
+    INSERT OR REPLACE INTO inventatory_bom_projects
       (id, name, source_path, boards, created_at, last_opened, last_built, bom_text, overrides, enrichment)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   )SQL";
@@ -312,6 +312,16 @@ bool insertProject(SqliteConnection& connection, const BomProject& project) {
   sqliteApi().bind_text(statement.stmt, 8, project.bomText.c_str(), -1, SQLITE_TRANSIENT);
   sqliteApi().bind_text(statement.stmt, 9, overrides.c_str(), -1, SQLITE_TRANSIENT);
   sqliteApi().bind_text(statement.stmt, 10, enrichment.c_str(), -1, SQLITE_TRANSIENT);
+  return sqliteApi().step(statement.stmt) == SQLITE_DONE;
+}
+
+bool deleteProject(SqliteConnection& connection, const string& id) {
+  SqliteStatement statement;
+  if (sqliteApi().prepare_v2(connection.db, "DELETE FROM inventatory_bom_projects WHERE id=?", -1, &statement.stmt,
+                             nullptr) != SQLITE_OK) {
+    return false;
+  }
+  sqliteApi().bind_text(statement.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
   return sqliteApi().step(statement.stmt) == SQLITE_DONE;
 }
 
@@ -391,20 +401,19 @@ bool validateBomProjects(SqliteConnection& connection, string* error) {
   return true;
 }
 
-bool saveBomProjects(const filesystem::path& databasePath, const vector<BomProject>& projects) {
+bool saveBomProjects(const filesystem::path& databasePath, const vector<BomProject>& projects,
+                     const set<string>& changedIds) {
   SqliteConnection connection;
   if (!openDatabase(databasePath, connection) || !ensureInventoryDatabaseSchema(connection) ||
       !execSql(connection, "BEGIN IMMEDIATE TRANSACTION")) {
     return false;
   }
 
-  // Small table, rewritten wholesale like the other stores.
-  bool ok = execSql(connection, "DELETE FROM inventatory_bom_projects");
-  for (const auto& project : projects) {
-    if (!ok) {
-      break;
-    }
-    ok = insertProject(connection, project);
+  bool ok = true;
+  for (const auto& id : changedIds) {
+    const auto project = find_if(projects.begin(), projects.end(), [&](const BomProject& item) { return item.id == id; });
+    ok = project == projects.end() ? deleteProject(connection, id) : writeProject(connection, *project);
+    if (!ok) break;
   }
 
   if (!ok || !execSql(connection, "COMMIT")) {

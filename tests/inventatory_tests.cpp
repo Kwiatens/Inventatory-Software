@@ -11933,7 +11933,7 @@ void testProjectStorePersistence() {
   project.overrides = {{"100nf|c06031608metric", "cap-100nf-0603"}, {"a=b;c", "weird|id"}};
   project.enrichment = {{"100uf|cpradiald50mmp250mm", "493-13399-ND"}};
 
-  assert(saveBomProjects(path, {project}));
+  assert(saveBomProjects(path, {project}, {project.id}));
   vector<BomProject> loaded;
   assert(loadBomProjects(path, loaded));
   assert(loaded.size() == 1);
@@ -11953,11 +11953,47 @@ void testProjectStorePersistence() {
   loaded.clear();
   assert(!loadBomProjects(path, loaded));
 
-  // Saving is a full snapshot, so an empty list clears the table.
-  assert(saveBomProjects(path, {}));
+  // A changed project that is no longer in the list is deleted, even when its row cannot be read.
+  assert(saveBomProjects(path, {}, {project.id}));
   vector<BomProject> empty;
   assert(loadBomProjects(path, empty));
   assert(empty.empty());
+
+  filesystem::remove(path, cleanupError);
+}
+
+void testProjectSaveKeepsOtherRows() {
+  const auto path = testTempRoot() / "inventatory-bom-projects-two-writers.db";
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+  const auto named = [](const string& id, int boards, time_t opened) {
+    BomProject project;
+    project.id = id;
+    project.name = id;
+    project.boards = boards;
+    project.createdAt = 1710000000;
+    project.lastOpened = opened;
+    project.bomText = kicadBom;
+    return project;
+  };
+  vector<BomProject> open = {named("mine", 1, 1710000300), named("forgotten", 1, 1710000200)};
+  assert(saveBomProjects(path, open, {"mine", "forgotten"}));
+
+  // Another program adds a project and changes one that is not being edited here.
+  assert(saveBomProjects(path, {named("added", 5, 1710000100), named("forgotten", 9, 1710000200)}, {"added", "forgotten"}));
+
+  open[0].boards = 4;
+  assert(saveBomProjects(path, open, {"mine"}));
+  vector<BomProject> loaded;
+  assert(loadBomProjects(path, loaded) && loaded.size() == 3U);
+  assert(loaded[0].id == "mine" && loaded[0].boards == 4);
+  assert(loaded[1].id == "forgotten" && loaded[1].boards == 9);
+  assert(loaded[2].id == "added" && loaded[2].boards == 5);
+
+  open.pop_back();
+  assert(saveBomProjects(path, open, {"forgotten"}));
+  assert(loadBomProjects(path, loaded) && loaded.size() == 2U);
+  assert(loaded[0].id == "mine" && loaded[1].id == "added");
 
   filesystem::remove(path, cleanupError);
 }
@@ -16612,7 +16648,7 @@ void testBomMouserSuggestionStorage() {
                         {"mouser", verifiedMouserEntry},
                         {"mouser-check", mouserEntry},
                         {"none", kBomEnrichmentNoMatch}};
-  assert(saveBomProjects(path, {project}));
+  assert(saveBomProjects(path, {project}, {project.id}));
   vector<BomProject> loaded;
   assert(loadBomProjects(path, loaded));
   assert(loaded.size() == 1);
@@ -17119,6 +17155,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("bom", "BomSuggestionVerification", testBomSuggestionVerification);
   tests.add("bom", "PickPlanRoute", testBomPickPlanRoute);
   tests.add("bom", "ProjectStorePersistence", testProjectStorePersistence);
+  tests.add("bom", "ProjectSaveKeepsOtherRows", testProjectSaveKeepsOtherRows);
   tests.add("bom", "EnrichmentCacheRules", testEnrichmentCacheRules);
   tests.add("bom", "BomMouserSuggestionStorage", testBomMouserSuggestionStorage);
   tests.add("bom", "BomMouserLineMatching", testBomMouserLineMatching);

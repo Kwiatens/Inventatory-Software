@@ -62,6 +62,10 @@ void App::changePage(Page page) {
     }
     projects_.deleteConfirmationProjectId.clear();
     projects_.deleteConfirmationUntil = 0;
+  } else if (projects_.analysisValid) {
+    // Stock may have changed on another page since the project was last compared with it.
+    refreshBomAnalysis();
+    if (projects_.view == BomView::Confirm) showBomStepLine();  // its cursor points into the new candidates
   }
   dirty_ = true;
 }

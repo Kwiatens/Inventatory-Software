@@ -487,7 +487,7 @@ vector<App::Action> App::currentActions() const {
             break;
         }
       }
-      if (bomProjectsDirty_) {
+      if (!unsavedBomProjects_.empty()) {
         add("retry project save", "Data", "R", chr('R'), [self] { self->retrySaveState(); });
       }
       if (!projects_.deductPrompt && projects_.view != BomView::Build) {

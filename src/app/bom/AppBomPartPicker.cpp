@@ -304,7 +304,7 @@ void App::useBomPickerSelection() {
   if (saveVendorOffers(vendorOfferDatabasePath(dataPath_), projects_.picker.store, part, entry.candidate.offers)) {
     offerCacheValid_ = false;
   }
-  saveBomProjects();
+  saveBomProject(project->id);
   refreshBomProgress();
   setMessage("Chose " + part + " for " + projects_.picker.designation, 3, UiMessageSeverity::Success);
   advanceBomStep(true);

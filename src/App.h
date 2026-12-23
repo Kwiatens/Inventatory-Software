@@ -947,7 +947,10 @@ class App {
   static bool providerEnabled(const AppSettings& settings, const std::string& provider);
   // The vendors to offer in the picker: the enabled ones.
   std::vector<std::string> bomVendorChoices() const;
-  bool saveBomProjects();
+  // Saves the project with this id, or its removal once it has left bomProjects_, together with every
+  // project an earlier save could not write.
+  bool saveBomProject(const std::string& id);
+  bool saveUnsavedBomProjects();
   void exportInventory();
   void backupData();
   bool backupDataTo(const std::filesystem::path& parent, bool confirmed);
@@ -1148,7 +1151,7 @@ class App {
   WorkspaceGeneration importSyncGeneration_ = 0;
   // The saved projects, loaded with the inventory. What the page shows of them is in projects_.
   std::vector<BomProject> bomProjects_;
-  bool bomProjectsDirty_ = false;
+  std::set<std::string> unsavedBomProjects_;  // ids whose last save failed; R saves them again
   ProjectsPage projects_;
   std::future<BomPartPickerSearch> bomPickerFuture_;
   std::deque<std::pair<std::string, std::string>> scanDigiKeyEnrichmentQueue_;

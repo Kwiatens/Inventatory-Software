@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -46,7 +47,10 @@ struct BomProject {
 };
 
 bool loadBomProjects(const filesystem::path& databasePath, vector<BomProject>& projects);
-bool saveBomProjects(const filesystem::path& databasePath, const vector<BomProject>& projects);
+// Writes the projects named in `changedIds` and deletes those of them that `projects` no longer has. Every
+// other row stays as it is: another program may have added it since the projects were loaded.
+bool saveBomProjects(const filesystem::path& databasePath, const vector<BomProject>& projects,
+                     const std::set<string>& changedIds);
 // Read-only check of persisted BOM rows, used to validate a backup before activation.
 bool validateBomProjects(SqliteConnection& connection, string* error = nullptr);
 

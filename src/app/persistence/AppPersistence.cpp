@@ -117,7 +117,7 @@ void App::loadState(bool sameInventory) {
     return;
   }
   bomProjects_ = move(loadedBomProjects);
-  bomProjectsDirty_ = false;
+  unsavedBomProjects_.clear();
   refreshDeviceEventRecords();
   refreshInventoryMovements();
   const bool commitHistoryReady = ensureInventoryCommitHistory(inventoryPath_, store_);
@@ -299,6 +299,8 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
   if (scannerConfigSavePending_ && !saveScannerConfigChecked(false)) saveFailures.push_back("scanner settings");
   if (!savePendingAppSettings()) saveFailures.push_back("application settings");
   if (!saveActivitiesChecked(false)) saveFailures.push_back("activity history");
+  // Restore, a folder change and quitting all save here first, so a project change that is still unsaved stops them.
+  if (!saveUnsavedBomProjects()) saveFailures.push_back("BOM projects");
   persistenceError_ = saveFailures.empty()
                           ? string()
                           : "Could not save " + join(saveFailures, ',') + "; changes remain in memory.";
@@ -374,8 +376,8 @@ bool App::saveActivitiesChecked(bool notify) {
 }
 
 bool App::hasPendingPersistence() const {
-  return inventorySaver_.waiting() || activitySavePending_ || scannerCredentialSavePending_ ||
-         scannerConfigSavePending_ || appSettingsSavePending_ ||
+  return inventorySaver_.waiting() || !unsavedBomProjects_.empty() || activitySavePending_ ||
+         scannerCredentialSavePending_ || scannerConfigSavePending_ || appSettingsSavePending_ ||
          !persistenceError_.empty();
 }
 
@@ -389,7 +391,7 @@ bool App::saveState(const string& movementSource, const string& movementReferenc
 
 void App::retrySaveState() {
   const bool stateSaved = saveInventoryState(inventorySaver_.retryDraft());
-  const bool projectsSaved = !bomProjectsDirty_ || saveBomProjects();
+  const bool projectsSaved = unsavedBomProjects_.empty();
   const bool appSettingsSaved = savePendingAppSettings();
   const bool scannerSaved = !scannerConfigSavePending_ || saveScannerConfigChecked(false);
   const bool scannerCredentialSaved = !scannerCredentialSavePending_ || saveScannerCredentialChecked(false);

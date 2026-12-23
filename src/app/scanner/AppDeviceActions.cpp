@@ -172,6 +172,11 @@ void App::processDeviceSyncEvents() {
   refreshInventoryMovements();
   // Skip the full history check: validating it per scanned event would grow with each scan.
   refreshInventoryCommits(true);
+  // A step or Find in racks keeps its rows until it ends, so nothing moves under the user's cursor.
+  if (page_ == Page::Projects && projects_.analysisValid &&
+      (projects_.view == BomView::Overview || projects_.view == BomView::Lines)) {
+    refreshBomAnalysis();
+  }
   if (result.status == "failed") {
     logActivity("device error", result.message);
   } else {
