@@ -71,7 +71,7 @@ ftxui::Element App::renderBomProjectUi() const {
     return fullLine(" Project changes are not saved yet. Press R to retry.", uiDangerColor(), uiDangerBg());
   };
 
-  if (bomView_ == BomView::List || !bomAnalysisValid_) {
+  if (projects_.view == BomView::List || !projects_.analysisValid) {
     auto importButton = target(uiButton("Import BOM", "i", bomProjects_.empty() ? UiButtonKind::Primary : UiButtonKind::Normal),
                                "bom.import", UiTargetKind::Button, [self] { self->beginCsvImport(); });
     if (bomProjects_.empty()) {
@@ -106,7 +106,7 @@ ftxui::Element App::renderBomProjectUi() const {
                                 ftxui::filler()}));
     for (size_t index = 0; index < bomProjects_.size(); ++index) {
       const auto& project = bomProjects_[index];
-      const bool selected = index == min(bomProjectSelection_, bomProjects_.size() - 1);
+      const bool selected = index == min(projects_.projectSelection, bomProjects_.size() - 1);
       const auto bg = selected ? uiSelectionBg() : surface;
       // Renders at 10 Hz, so count newlines rather than re-parsing the stored BOM.
       const auto lineCount = count(project.bomText.begin(), project.bomText.end(), '\n');
@@ -122,7 +122,7 @@ ftxui::Element App::renderBomProjectUi() const {
                  ftxui::bgcolor(bg);
       if (selected) row = row | ftxui::select;
       rows.push_back(target(row, "bom.project." + project.id, UiTargetKind::Row, [self, index] {
-        self->bomProjectSelection_ = index;
+        self->projects_.projectSelection = index;
         self->openSelectedBomProject();
       }));
     }
@@ -138,12 +138,12 @@ ftxui::Element App::renderBomProjectUi() const {
   const auto* project = activeBomProject();
   const auto projectName = project == nullptr ? string("Project") : project->name;
 
-  if (bomView_ == BomView::Build) {
+  if (projects_.view == BomView::Build) {
     const auto plan = bomPickPlan();
     if (plan.empty()) return ftxui::text("");
-    const auto stopIndex = min(bomBuildStep_, plan.stops.size() - 1);
+    const auto stopIndex = min(projects_.buildStep, plan.stops.size() - 1);
 
-    if (bomDeductPrompt_) {
+    if (projects_.deductPrompt) {
       int planned = 0;
       int taken = 0;
       vector<string> lowAfter;
@@ -191,7 +191,7 @@ ftxui::Element App::renderBomProjectUi() const {
       size_t rowIndex = 0;
       size_t pickCount = 0;
       for (const auto& stop : plan.stops) pickCount += stop.picks.size();
-      const auto selection = pickCount == 0 ? size_t(0) : min(bomFinishSelection_, pickCount - 1);
+      const auto selection = pickCount == 0 ? size_t(0) : min(projects_.finishSelection, pickCount - 1);
       for (const auto& stop : plan.stops) {
         for (const auto& pick : stop.picks) {
           const auto* item = store_.findById(pick.itemId);
@@ -224,7 +224,7 @@ ftxui::Element App::renderBomProjectUi() const {
                      ftxui::bgcolor(bg);
           if (selected) row = row | ftxui::select;
           rows.push_back(target(row, "bom.finish.row." + to_string(rowIndex), UiTargetKind::Row, [self, rowIndex] {
-            self->bomFinishSelection_ = rowIndex;
+            self->projects_.finishSelection = rowIndex;
             self->dirty_ = true;
           }));
           ++rowIndex;
@@ -310,7 +310,7 @@ ftxui::Element App::renderBomProjectUi() const {
     StorageGridRequest request;
     request.letters = stopRack != nullptr ? storageGridRows(*stopRack) : kRackGridSize;
     request.numbers = stopRack != nullptr ? storageGridColumns(*stopRack) : kRackGridSize;
-    request.scroll = bomMapScroll_;
+    request.scroll = projects_.mapScroll;
     for (const auto& pick : stop.picks) {
       const auto slot = toUpper(trim(pick.slot));
       if (isValidRackSlot(slot)) request.focus.push_back({slot.front() - 'A', stoi(slot.substr(1)) - 1});
@@ -325,7 +325,7 @@ ftxui::Element App::renderBomProjectUi() const {
     {
       auto unscrolled = request;
       unscrolled.scroll = 0;
-      bomMapScroll_ = fit.numberStart - fitStorageGrid(unscrolled).numberStart;
+      projects_.mapScroll = fit.numberStart - fitStorageGrid(unscrolled).numberStart;
     }
     const int letterStart = fit.letterStart;
     const int numberStart = fit.numberStart;
@@ -429,7 +429,7 @@ ftxui::Element App::renderBomProjectUi() const {
 
   // Every step screen uses the full width. Their columns grow with it, and the detail column takes the rest.
   ftxui::Element screen;
-  switch (bomView_) {
+  switch (projects_.view) {
     case BomView::Lines: screen = renderBomLines(screenWidth); break;
     case BomView::StartNotice: screen = renderBomStartNotice(screenWidth); break;
     case BomView::Confirm: screen = renderBomConfirm(screenWidth); break;

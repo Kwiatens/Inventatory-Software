@@ -20,33 +20,33 @@ using namespace std;
 
 
 void App::handleBomProjectKey(const KeyEvent& key) {
-  if (bomDeductPrompt_) {
+  if (projects_.deductPrompt) {
     if (key.type == KeyType::Enter) {
       // Enter walks the racks, so a key repeat lands here. Only the explicit `y` may change stock.
       setMessage("Press y to take these parts out of stock, or n to leave stock as it is", 4);
       return;
     }
     if (key.type == KeyType::Up || (key.type == KeyType::Character && key.ch == 'k')) {
-      if (bomFinishSelection_ > 0) --bomFinishSelection_;
+      if (projects_.finishSelection > 0) --projects_.finishSelection;
       dirty_ = true;
     } else if (key.type == KeyType::Down || (key.type == KeyType::Character && key.ch == 'j')) {
       size_t picks = 0;
       for (const auto& stop : bomPickPlan().stops) picks += stop.picks.size();
-      if (bomFinishSelection_ + 1 < picks) ++bomFinishSelection_;
+      if (projects_.finishSelection + 1 < picks) ++projects_.finishSelection;
       dirty_ = true;
     } else if (key.type == KeyType::Escape) {
       // Leaving the finish screen changes nothing; the project stays open.
-      bomDeductPrompt_ = false;
-      bomBuildStep_ = 0;
-      bomCommits_.clear();
-      bomCommitTaken_.clear();
-      bomView_ = BomView::Overview;
+      projects_.deductPrompt = false;
+      projects_.buildStep = 0;
+      projects_.commits.clear();
+      projects_.commitTaken.clear();
+      projects_.view = BomView::Overview;
       dirty_ = true;
     }
     return;  // Registered actions (y, n, +, -, Backspace) are dispatched first.
   }
 
-  if (bomView_ == BomView::Build) {
+  if (projects_.view == BomView::Build) {
     if (key.type == KeyType::Enter) {
       advanceBomBuild(1);
     } else if (key.type == KeyType::Backspace || key.type == KeyType::Left) {
@@ -54,15 +54,15 @@ void App::handleBomProjectKey(const KeyEvent& key) {
     } else if (key.type == KeyType::Right) {
       advanceBomBuild(1);
     } else if (key.type == KeyType::Escape) {
-      bomView_ = BomView::Overview;
-      bomBuildStep_ = 0;
+      projects_.view = BomView::Overview;
+      projects_.buildStep = 0;
       dirty_ = true;
     }
     return;
   }
 
   // Accelerator keys dispatch from the action registry first; only navigation is handled here.
-  if (bomView_ == BomView::List || !bomAnalysisValid_) {
+  if (projects_.view == BomView::List || !projects_.analysisValid) {
     if (key.type == KeyType::Character) {
       const auto ch = asciiToLower(static_cast<unsigned char>(key.ch));
       if (ch == 'j') {
@@ -96,12 +96,12 @@ void App::handleBomProjectKey(const KeyEvent& key) {
   } else if (key.type == KeyType::PageUp || key.type == KeyType::PageDown) {
     moveBomViewSelection(key.type == KeyType::PageDown ? 10 : -10);
   } else if (key.type == KeyType::Character && (key.ch == '=' || key.ch == '_') &&
-             (bomView_ == BomView::Overview || bomView_ == BomView::Lines)) {
+             (projects_.view == BomView::Overview || projects_.view == BomView::Lines)) {
     // '=' and '_' are the unshifted twins of the registered '+' and '-'.
     adjustBomBoards(key.ch == '=' ? 1 : -1);
   } else if (key.type == KeyType::Escape) {
-    if (bomView_ == BomView::Overview) {
-      bomView_ = BomView::List;
+    if (projects_.view == BomView::Overview) {
+      projects_.view = BomView::List;
       dirty_ = true;
     } else {
       openBomOverview();

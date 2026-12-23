@@ -83,32 +83,32 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
     return;
   }
 
-  importCandidates_ = result.candidates;
-  importOriginalStore_ = store_;
-  importStagedStore_ = store_;
-  importMergeNotices_.clear();
-  importStageActive_ = true;
-  importCommitPending_ = false;
-  importAcceptedItemIds_.clear();
-  importSourcePath_ = selectedPath;
-  importSelection_ = 0;
-  importSyncPrompt_ = false;
-  importCreatedCount_ = 0;
-  importMergedCount_ = 0;
-  importSkippedCount_ = 0;
-  importSyncedCount_ = 0;
-  importSyncFailedCount_ = 0;
-  importSyncFailedItemIds_.clear();
-  importSyncTotal_ = 0;
-  importSyncCompleted_ = 0;
+  import_.candidates = result.candidates;
+  import_.originalStore = store_;
+  import_.stagedStore = store_;
+  import_.mergeNotices.clear();
+  import_.stageActive = true;
+  import_.commitPending = false;
+  import_.acceptedItemIds.clear();
+  import_.sourcePath = selectedPath;
+  import_.selection = 0;
+  import_.syncPrompt = false;
+  import_.createdCount = 0;
+  import_.mergedCount = 0;
+  import_.skippedCount = 0;
+  import_.syncedCount = 0;
+  import_.syncFailedCount = 0;
+  import_.syncFailedItemIds.clear();
+  import_.syncTotal = 0;
+  import_.syncCompleted = 0;
   importSyncRunning_ = false;
-  importSyncHasRun_ = false;
+  import_.syncHasRun = false;
   importSyncCancelRequested_ = false;
-  editingImportCandidate_ = false;
+  import_.editingCandidate = false;
   inputMode_ = InputMode::None;
   page_ = Page::Import;
 
-  string summary = "Loaded " + to_string(importCandidates_.size()) + " CSV rows for review";
+  string summary = "Loaded " + to_string(import_.candidates.size()) + " CSV rows for review";
   if (!result.warnings.empty()) {
     summary += ", " + to_string(result.warnings.size()) + " rows skipped";
   }
@@ -116,84 +116,84 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
 }
 
 void App::cancelImportSession() {
-  if (!importStageActive_ && !importCommitPending_) return;
-  if (importCommitPending_) {
+  if (!import_.stageActive && !import_.commitPending) return;
+  if (import_.commitPending) {
     // store_ holds the staged copy for the save retry; restore the old view on cancel.
-    store_ = importOriginalStore_;
+    store_ = import_.originalStore;
   }
-  importCandidates_.clear();
-  importAcceptedItemIds_.clear();
-  importSourcePath_.clear();
-  importOriginalStore_ = {};
-  importStagedStore_ = {};
-  importMergeNotices_.clear();
-  importStageActive_ = false;
-  importCommitPending_ = false;
-  importSelection_ = 0;
-  importSyncPrompt_ = false;
-  importSyncHasRun_ = false;
-  importSyncFailedItemIds_.clear();
-  editingImportCandidate_ = false;
+  import_.candidates.clear();
+  import_.acceptedItemIds.clear();
+  import_.sourcePath.clear();
+  import_.originalStore = {};
+  import_.stagedStore = {};
+  import_.mergeNotices.clear();
+  import_.stageActive = false;
+  import_.commitPending = false;
+  import_.selection = 0;
+  import_.syncPrompt = false;
+  import_.syncHasRun = false;
+  import_.syncFailedItemIds.clear();
+  import_.editingCandidate = false;
   inputMode_ = InputMode::None;
   dirty_ = true;
 }
 
 bool App::commitImportStage() {
-  if (!importStageActive_) return true;
-  if (!importCommitPending_) {
+  if (!import_.stageActive) return true;
+  if (!import_.commitPending) {
     // The scanner changes store_ during review, so replay only this import's changes, by item id.
     // A retry after a failed save must not replay again: store_ already holds the merged result.
-    importMergeNotices_.clear();
-    auto merged = mergeInventoryChanges(importOriginalStore_, importStagedStore_, store_, QuantityMerge::ApplyDelta,
-                                        &importMergeNotices_);
-    importOriginalStore_ = move(store_);  // Restored by cancelImportSession if saving keeps failing
+    import_.mergeNotices.clear();
+    auto merged = mergeInventoryChanges(import_.originalStore, import_.stagedStore, store_, QuantityMerge::ApplyDelta,
+                                        &import_.mergeNotices);
+    import_.originalStore = move(store_);  // Restored by cancelImportSession if saving keeps failing
     store_ = move(merged);
   }
-  if (!saveState("import", importSourcePath_.filename().u8string())) {
-    importCommitPending_ = true;
+  if (!saveState("import", import_.sourcePath.filename().u8string())) {
+    import_.commitPending = true;
     setMessage("Import is staged but not saved. Press R to retry or Q to cancel.", 7, UiMessageSeverity::Error);
     dirty_ = true;
     return false;
   }
-  importStageActive_ = false;
-  importCommitPending_ = false;
-  if (!importMergeNotices_.empty()) {
-    for (const auto& notice : importMergeNotices_) logActivity("import conflict", notice);
-    setMessage("Import saved. " + importMergeNotices_.front() +
-                   (importMergeNotices_.size() > 1
-                        ? " (+" + to_string(importMergeNotices_.size() - 1) + " more in Activity)"
+  import_.stageActive = false;
+  import_.commitPending = false;
+  if (!import_.mergeNotices.empty()) {
+    for (const auto& notice : import_.mergeNotices) logActivity("import conflict", notice);
+    setMessage("Import saved. " + import_.mergeNotices.front() +
+                   (import_.mergeNotices.size() > 1
+                        ? " (+" + to_string(import_.mergeNotices.size() - 1) + " more in Activity)"
                         : string()),
                8, UiMessageSeverity::Warning);
-    importMergeNotices_.clear();
+    import_.mergeNotices.clear();
   }
   return true;
 }
 
 CsvImportCandidate* App::currentImportCandidate() {
-  if (importCandidates_.empty()) {
+  if (import_.candidates.empty()) {
     return nullptr;
   }
-  importSelection_ = min(importSelection_, importCandidates_.size() - 1);
-  return &importCandidates_[importSelection_];
+  import_.selection = min(import_.selection, import_.candidates.size() - 1);
+  return &import_.candidates[import_.selection];
 }
 
 const CsvImportCandidate* App::currentImportCandidate() const {
-  if (importCandidates_.empty()) {
+  if (import_.candidates.empty()) {
     return nullptr;
   }
-  const auto index = min(importSelection_, importCandidates_.size() - 1);
-  return &importCandidates_[index];
+  const auto index = min(import_.selection, import_.candidates.size() - 1);
+  return &import_.candidates[index];
 }
 
 void App::moveImportSelection(int delta) {
-  if (importCandidates_.empty()) {
-    importSelection_ = 0;
+  if (import_.candidates.empty()) {
+    import_.selection = 0;
     dirty_ = true;
     return;
   }
 
-  const auto current = static_cast<int>(min(importSelection_, importCandidates_.size() - 1));
-  importSelection_ = static_cast<size_t>(clamp(current + delta, 0, static_cast<int>(importCandidates_.size() - 1)));
+  const auto current = static_cast<int>(min(import_.selection, import_.candidates.size() - 1));
+  import_.selection = static_cast<size_t>(clamp(current + delta, 0, static_cast<int>(import_.candidates.size() - 1)));
   dirty_ = true;
 }
 
@@ -206,7 +206,7 @@ void App::acceptImportCandidate() {
 
   string acceptedId;
   if (candidate->hasConflict) {
-      auto* existing = importStagedStore_.findById(candidate->existingItemId);
+      auto* existing = import_.stagedStore.findById(candidate->existingItemId);
     if (existing != nullptr) {
       captureUndoSnapshot();
       existing->quantity = candidate->item.quantity > 0 &&
@@ -220,27 +220,27 @@ void App::acceptImportCandidate() {
         existing->rackSlot = candidate->item.rackSlot;
         existing->rackAssignment = candidate->item.rackAssignment;
       }
-      reconcileRackAssignment(importStagedStore_, *existing);
+      reconcileRackAssignment(import_.stagedStore, *existing);
       acceptedId = existing->id;
-      ++importMergedCount_;
+      ++import_.mergedCount;
     }
   }
 
   if (acceptedId.empty()) {
     captureUndoSnapshot();
-    importStagedStore_.items().push_back(candidate->item);
-    reconcileRackAssignment(importStagedStore_, importStagedStore_.items().back());
-    acceptedId = importStagedStore_.items().back().id;
-    ++importCreatedCount_;
+    import_.stagedStore.items().push_back(candidate->item);
+    reconcileRackAssignment(import_.stagedStore, import_.stagedStore.items().back());
+    acceptedId = import_.stagedStore.items().back().id;
+    ++import_.createdCount;
   }
 
-  importAcceptedItemIds_.push_back(acceptedId);
-  importCandidates_.erase(importCandidates_.begin() + static_cast<ptrdiff_t>(importSelection_));
-  if (importSelection_ >= importCandidates_.size() && !importCandidates_.empty()) {
-    importSelection_ = importCandidates_.size() - 1;
+  import_.acceptedItemIds.push_back(acceptedId);
+  import_.candidates.erase(import_.candidates.begin() + static_cast<ptrdiff_t>(import_.selection));
+  if (import_.selection >= import_.candidates.size() && !import_.candidates.empty()) {
+    import_.selection = import_.candidates.size() - 1;
   }
 
-  if (importCandidates_.empty()) {
+  if (import_.candidates.empty()) {
     finishImportReview();
   } else {
     setMessage("Accepted import row", 2, UiMessageSeverity::Success);
@@ -249,18 +249,18 @@ void App::acceptImportCandidate() {
 }
 
 void App::skipImportCandidate() {
-  if (importCandidates_.empty()) {
+  if (import_.candidates.empty()) {
     finishImportReview();
     return;
   }
 
-  importCandidates_.erase(importCandidates_.begin() + static_cast<ptrdiff_t>(importSelection_));
-  ++importSkippedCount_;
-  if (importSelection_ >= importCandidates_.size() && !importCandidates_.empty()) {
-    importSelection_ = importCandidates_.size() - 1;
+  import_.candidates.erase(import_.candidates.begin() + static_cast<ptrdiff_t>(import_.selection));
+  ++import_.skippedCount;
+  if (import_.selection >= import_.candidates.size() && !import_.candidates.empty()) {
+    import_.selection = import_.candidates.size() - 1;
   }
 
-  if (importCandidates_.empty()) {
+  if (import_.candidates.empty()) {
     finishImportReview();
   } else {
     setMessage("Skipped import row", 2, UiMessageSeverity::Info);
@@ -269,13 +269,13 @@ void App::skipImportCandidate() {
 }
 
 void App::finishImportReview() {
-  if (importStageActive_ && !commitImportStage()) return;
-  if (importCommitPending_) return;
-  if (importAcceptedItemIds_.empty()) {
+  if (import_.stageActive && !commitImportStage()) return;
+  if (import_.commitPending) return;
+  if (import_.acceptedItemIds.empty()) {
     finishCsvImport(false);
     return;
   }
-  importSyncPrompt_ = !importAcceptedItemIds_.empty();
+  import_.syncPrompt = !import_.acceptedItemIds.empty();
   page_ = Page::Import;
   inputMode_ = InputMode::None;
   dirty_ = true;
@@ -287,47 +287,47 @@ void App::beginImportSync(bool retryFailed) {
     return;
   }
 
-  const auto itemIds = retryFailed ? importSyncFailedItemIds_ : importAcceptedItemIds_;
+  const auto itemIds = retryFailed ? import_.syncFailedItemIds : import_.acceptedItemIds;
   if (itemIds.empty()) {
     setMessage(retryFailed ? "There are no failed DigiKey rows to retry" : "No accepted rows need DigiKey sync", 3);
     return;
   }
 
-  importSyncTotal_ = itemIds.size();
-  importSyncCompleted_ = 0;
-  importSyncFailedCount_ = 0;
-  importSyncFailedItemIds_.clear();
+  import_.syncTotal = itemIds.size();
+  import_.syncCompleted = 0;
+  import_.syncFailedCount = 0;
+  import_.syncFailedItemIds.clear();
   importSyncCancelRequested_ = false;
-  importSyncHasRun_ = false;
+  import_.syncHasRun = false;
 
   vector<pair<string, string>> requests;
   for (const auto& itemId : itemIds) {
     const auto* item = store_.findById(itemId);
     if (item == nullptr) {
-      importSyncFailedItemIds_.push_back(itemId);
-      ++importSyncFailedCount_;
+      import_.syncFailedItemIds.push_back(itemId);
+      ++import_.syncFailedCount;
       continue;
     }
     // A part that came from another vendor is never synced with DigiKey.
     const auto origin = originProvider(*item);
     if (!origin.empty() && origin != "digikey") {
-      importSyncFailedItemIds_.push_back(itemId);
-      ++importSyncFailedCount_;
+      import_.syncFailedItemIds.push_back(itemId);
+      ++import_.syncFailedCount;
       continue;
     }
     const auto lookup = !trim(item->digikeyPartNumber).empty() ? item->digikeyPartNumber : item->sku;
     if (trim(lookup).empty()) {
-      importSyncFailedItemIds_.push_back(itemId);
-      ++importSyncFailedCount_;
+      import_.syncFailedItemIds.push_back(itemId);
+      ++import_.syncFailedCount;
       continue;
     }
     requests.emplace_back(itemId, lookup);
   }
 
   if (requests.empty()) {
-    importSyncCompleted_ = importSyncTotal_;
-    importSyncHasRun_ = true;
-    importSyncPrompt_ = true;
+    import_.syncCompleted = import_.syncTotal;
+    import_.syncHasRun = true;
+    import_.syncPrompt = true;
     setMessage("No accepted rows had a DigiKey identifier; press Enter to finish", 5);
     return;
   }
@@ -370,7 +370,7 @@ void App::beginImportSync(bool retryFailed) {
     return batch;
   });
   importSyncRunning_ = true;
-  importSyncPrompt_ = false;
+  import_.syncPrompt = false;
   setMessage("DigiKey sync is running in the background; the terminal remains available", 5);
   dirty_ = true;
 }
@@ -381,38 +381,38 @@ void App::processImportSync() {
   const auto batch = importSyncFuture_.get();
   if (!workspaceIsCurrent(batch.workspaceGeneration)) {
     importSyncRunning_ = false;
-    importSyncHasRun_ = false;
+    import_.syncHasRun = false;
     importSyncCancelFlag_.reset();
-    importSyncPrompt_ = false;
-    importSyncFailedItemIds_.clear();
+    import_.syncPrompt = false;
+    import_.syncFailedItemIds.clear();
     setMessage("DigiKey sync result discarded because the workspace changed", 5);
     dirty_ = true;
     return;
   }
   const bool cancelled = importSyncCancelRequested_;
-  importSyncCompleted_ = min(importSyncTotal_, batch.results.size() + batch.failedItemIds.size() +
-                                             importSyncFailedItemIds_.size());
+  import_.syncCompleted = min(import_.syncTotal, batch.results.size() + batch.failedItemIds.size() +
+                                                   import_.syncFailedItemIds.size());
   if (cancelled) {
-    for (const auto& result : batch.results) importSyncFailedItemIds_.push_back(result.first);
-    importSyncFailedItemIds_.insert(importSyncFailedItemIds_.end(), batch.failedItemIds.begin(), batch.failedItemIds.end());
-    importSyncFailedCount_ += static_cast<int>(batch.results.size() + batch.failedItemIds.size());
+    for (const auto& result : batch.results) import_.syncFailedItemIds.push_back(result.first);
+    import_.syncFailedItemIds.insert(import_.syncFailedItemIds.end(), batch.failedItemIds.begin(), batch.failedItemIds.end());
+    import_.syncFailedCount += static_cast<int>(batch.results.size() + batch.failedItemIds.size());
   } else {
     for (const auto& result : batch.results) {
       if (auto* item = store_.findById(result.first); item != nullptr && result.second.has_value()) {
         mergeDigiKeyMetadata(*item, *result.second);
         reconcileRackAssignment(store_, *item);
-        ++importSyncedCount_;
+        ++import_.syncedCount;
       } else {
-        importSyncFailedItemIds_.push_back(result.first);
-        ++importSyncFailedCount_;
+        import_.syncFailedItemIds.push_back(result.first);
+        ++import_.syncFailedCount;
       }
     }
-    importSyncFailedItemIds_.insert(importSyncFailedItemIds_.end(), batch.failedItemIds.begin(), batch.failedItemIds.end());
-    importSyncFailedCount_ += static_cast<int>(batch.failedItemIds.size());
+    import_.syncFailedItemIds.insert(import_.syncFailedItemIds.end(), batch.failedItemIds.begin(), batch.failedItemIds.end());
+    import_.syncFailedCount += static_cast<int>(batch.failedItemIds.size());
   }
 
   importSyncRunning_ = false;
-  importSyncHasRun_ = true;
+  import_.syncHasRun = true;
   importSyncCancelFlag_.reset();
   if (!cancelled && !batch.results.empty() && !saveState("digikey", "import sync", "DigiKey enrichment batch")) {
     setMessage("DigiKey metadata is in memory; press R to retry saving", 6, UiMessageSeverity::Error);
@@ -422,15 +422,15 @@ void App::processImportSync() {
   } else {
     const auto message = cancelled ? "DigiKey sync cancelled; press R to retry failed rows"
                                    : "DigiKey sync finished; press R to retry failed rows or Enter to finish";
-    setMessage(message, 6, cancelled || !importSyncFailedItemIds_.empty() ? UiMessageSeverity::Warning
-                                                                            : UiMessageSeverity::Success);
+    setMessage(message, 6, cancelled || !import_.syncFailedItemIds.empty() ? UiMessageSeverity::Warning
+                                                                           : UiMessageSeverity::Success);
   }
-  importSyncPrompt_ = true;
+  import_.syncPrompt = true;
   dirty_ = true;
 }
 
 void App::retryImportSync() {
-  if (importSyncFailedItemIds_.empty()) {
+  if (import_.syncFailedItemIds.empty()) {
     setMessage("There are no failed DigiKey rows to retry", 3, UiMessageSeverity::Warning);
     return;
   }
@@ -449,30 +449,30 @@ void App::finishCsvImport(bool syncWithDigiKey) {
 
   const auto summary = importCompletionMessage();
   logActivity("import", summary);
-  importCandidates_.clear();
-  importAcceptedItemIds_.clear();
-  importSourcePath_.clear();
-  importSelection_ = 0;
-  importSyncPrompt_ = false;
-  importSyncHasRun_ = false;
-  importSyncFailedItemIds_.clear();
-  importSyncTotal_ = 0;
-  importSyncCompleted_ = 0;
+  import_.candidates.clear();
+  import_.acceptedItemIds.clear();
+  import_.sourcePath.clear();
+  import_.selection = 0;
+  import_.syncPrompt = false;
+  import_.syncHasRun = false;
+  import_.syncFailedItemIds.clear();
+  import_.syncTotal = 0;
+  import_.syncCompleted = 0;
   importSyncCancelRequested_ = false;
-  editingImportCandidate_ = false;
-  importStageActive_ = false;
-  importCommitPending_ = false;
-  importOriginalStore_ = {};
-  importStagedStore_ = {};
-  importMergeNotices_.clear();
+  import_.editingCandidate = false;
+  import_.stageActive = false;
+  import_.commitPending = false;
+  import_.originalStore = {};
+  import_.stagedStore = {};
+  import_.mergeNotices.clear();
   changePage(Page::Stock);
-  setMessage(summary, 8, importSyncFailedCount_ > 0 ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
+  setMessage(summary, 8, import_.syncFailedCount > 0 ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
 }
 
 string App::importCompletionMessage() const {
-  return "CSV import complete: " + to_string(importCreatedCount_) + " new, " +
-         to_string(importMergedCount_) + " merged, " + to_string(importSkippedCount_) + " skipped, " +
-         to_string(importSyncedCount_) + " synced, " + to_string(importSyncFailedCount_) + " sync failed";
+  return "CSV import complete: " + to_string(import_.createdCount) + " new, " +
+         to_string(import_.mergedCount) + " merged, " + to_string(import_.skippedCount) + " skipped, " +
+         to_string(import_.syncedCount) + " synced, " + to_string(import_.syncFailedCount) + " sync failed";
 }
 
 }  // namespace inventatory

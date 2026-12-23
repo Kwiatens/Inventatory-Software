@@ -58,7 +58,7 @@ bool App::undoLastInventoryChange() {
   syncSelectionToFilter();
   syncRackSelection();
   // Stock changed, so the open BOM project is compared again.
-  if (bomAnalysisValid_) refreshBomAnalysis();
+  if (projects_.analysisValid) refreshBomAnalysis();
   if (saved) {
     setMessage("Undid commit #" + to_string(targetSequence), 4, UiMessageSeverity::Success);
   }

@@ -64,28 +64,28 @@ bool orderBeats(const VendorOffer& offer, const OfferCost& cost, const VendorOff
 }  // namespace
 
 size_t App::bomMatchIndex(const string& lineKey) const {
-  if (!bomAnalysisValid_) return string::npos;
-  for (size_t index = 0; index < bomAnalysis_.matches.size(); ++index) {
-    if (bomLineKey(bomAnalysis_.lines[bomAnalysis_.matches[index].lineIndex]) == lineKey) return index;
+  if (!projects_.analysisValid) return string::npos;
+  for (size_t index = 0; index < projects_.analysis.matches.size(); ++index) {
+    if (bomLineKey(projects_.analysis.lines[projects_.analysis.matches[index].lineIndex]) == lineKey) return index;
   }
   return string::npos;
 }
 
 void App::refreshBomProgress() {
-  bomProgress_ = {};
-  bomPurchases_.clear();
-  bomOrderCost_.clear();
-  bomOrderStores_.clear();
+  projects_.progress = {};
+  projects_.purchases.clear();
+  projects_.orderCost.clear();
+  projects_.orderStores.clear();
   const auto* project = activeBomProject();
-  if (project == nullptr || !bomAnalysisValid_) return;
-  bomProgress_ = bomProjectProgress(bomAnalysis_, project->enrichment, store_);
+  if (project == nullptr || !projects_.analysisValid) return;
+  projects_.progress = bomProjectProgress(projects_.analysis, project->enrichment, store_);
 
   const auto databasePath = vendorOfferDatabasePath(dataPath_);
   map<string, int64_t> totals;
   set<string> stores;
-  for (size_t index = 0; index < bomAnalysis_.matches.size(); ++index) {
-    const auto& match = bomAnalysis_.matches[index];
-    const auto key = bomLineKey(bomAnalysis_.lines[match.lineIndex]);
+  for (size_t index = 0; index < projects_.analysis.matches.size(); ++index) {
+    const auto& match = projects_.analysis.matches[index];
+    const auto key = bomLineKey(projects_.analysis.lines[match.lineIndex]);
     const auto state = bomLineState(match, key, project->enrichment);
     if (state == BomLineState::InStock || state == BomLineState::ToConfirm) continue;
     BomPurchase purchase;
@@ -121,21 +121,21 @@ void App::refreshBomProgress() {
       stores.insert(purchase.provider);
       if (purchase.cost.has_value()) totals[purchase.offer->currency] += purchase.cost->totalMicros;
     }
-    bomPurchases_.push_back(move(purchase));
+    projects_.purchases.push_back(move(purchase));
   }
   for (const auto& [currency, total] : totals) {
-    bomOrderCost_ += (bomOrderCost_.empty() ? "" : " + ") + formatMicros(total) + " " + currency;
+    projects_.orderCost += (projects_.orderCost.empty() ? "" : " + ") + formatMicros(total) + " " + currency;
   }
-  bomOrderStores_ = storeList(stores);
+  projects_.orderStores = storeList(stores);
 
   // Where each ordered part will go, received in list order into a copy of stock so slots never collide.
-  if (none_of(bomPurchases_.begin(), bomPurchases_.end(),
+  if (none_of(projects_.purchases.begin(), projects_.purchases.end(),
               [](const BomPurchase& purchase) { return purchase.state == BomLineState::Ordered; })) {
     return;
   }
   InventoryStore preview = store_;
   auto overrides = project->overrides;
-  for (auto& purchase : bomPurchases_) {
+  for (auto& purchase : projects_.purchases) {
     if (purchase.state != BomLineState::Ordered) continue;
     string itemId;
     const auto quantity = static_cast<int>(min<uint64_t>(purchase.order->quantity, numeric_limits<int>::max()));
@@ -150,12 +150,12 @@ void App::refreshBomProgress() {
 
 void App::applyBomChoicesFromOtherProjects() {
   auto* project = activeBomProject();
-  if (project == nullptr || !bomAnalysisValid_) return;
+  if (project == nullptr || !projects_.analysisValid) return;
   // A part the user chose for the same line in another project is the choice here too.
   bool reused = false;
-  for (const auto& match : bomAnalysis_.matches) {
+  for (const auto& match : projects_.analysis.matches) {
     if (match.sufficient) continue;
-    const auto key = bomLineKey(bomAnalysis_.lines[match.lineIndex]);
+    const auto key = bomLineKey(projects_.analysis.lines[match.lineIndex]);
     const auto current = project->enrichment.find(key);
     if (current != project->enrichment.end() && bomEnrichmentChosen(current->second)) continue;
     if (const auto elsewhere = bomChosenElsewhere(bomProjects_, project->id, key); !elsewhere.empty()) {
@@ -168,50 +168,54 @@ void App::applyBomChoicesFromOtherProjects() {
 }
 
 void App::openBomOverview() {
-  bomStepFromBrowse_ = false;
+  projects_.stepFromBrowse = false;
   closeBomPartPicker();
-  bomOrderConfirm_ = false;
-  bomView_ = BomView::Overview;
+  projects_.orderConfirm = false;
+  projects_.view = BomView::Overview;
   dirty_ = true;
 }
 
 void App::openBomStep(size_t step, const string& atLineKey) {
   auto* project = activeBomProject();
-  if (project == nullptr || !bomAnalysisValid_) return;
+  if (project == nullptr || !projects_.analysisValid) return;
   step = min(step, kLastStep);
-  bomStepFromBrowse_ = false;
-  bomOverviewSelection_ = step;
-  bomStepKeys_.clear();
-  bomStepPosition_ = 0;
-  bomStepDone_ = 0;
-  bomStepSkipped_ = 0;
+  projects_.stepFromBrowse = false;
+  projects_.overviewSelection = step;
+  projects_.stepKeys.clear();
+  projects_.stepPosition = 0;
+  projects_.stepDone = 0;
+  projects_.stepSkipped = 0;
   const auto positionAt = [&](const string& key) {
-    const auto found = find(bomStepKeys_.begin(), bomStepKeys_.end(), key);
-    if (found != bomStepKeys_.end()) bomStepPosition_ = static_cast<size_t>(distance(bomStepKeys_.begin(), found));
+    const auto found = find(projects_.stepKeys.begin(), projects_.stepKeys.end(), key);
+    if (found != projects_.stepKeys.end()) {
+      projects_.stepPosition = static_cast<size_t>(distance(projects_.stepKeys.begin(), found));
+    }
   };
 
   if (step == 0) {
-    for (const auto& match : bomAnalysis_.matches) {
-      if (match.needsConfirmation()) bomStepKeys_.push_back(bomLineKey(bomAnalysis_.lines[match.lineIndex]));
+    for (const auto& match : projects_.analysis.matches) {
+      if (match.needsConfirmation()) {
+        projects_.stepKeys.push_back(bomLineKey(projects_.analysis.lines[match.lineIndex]));
+      }
     }
-    if (bomStepKeys_.empty()) {
+    if (projects_.stepKeys.empty()) {
       setMessage("Nothing to confirm", 2);
       return;
     }
     positionAt(atLineKey);
-    bomView_ = BomView::Confirm;
+    projects_.view = BomView::Confirm;
     showBomStepLine();
     return;
   }
 
   if (step == 1) {
     string firstToChoose;
-    for (const auto& purchase : bomPurchases_) {
+    for (const auto& purchase : projects_.purchases) {
       if (purchase.state != BomLineState::ToChoose && purchase.state != BomLineState::Chosen) continue;
-      bomStepKeys_.push_back(purchase.lineKey);
+      projects_.stepKeys.push_back(purchase.lineKey);
       if (firstToChoose.empty() && purchase.state == BomLineState::ToChoose) firstToChoose = purchase.lineKey;
     }
-    if (bomStepKeys_.empty()) {
+    if (projects_.stepKeys.empty()) {
       setMessage("Nothing to buy: every part is in stock or ordered", 3);
       return;
     }
@@ -221,7 +225,7 @@ void App::openBomStep(size_t step, const string& atLineKey) {
       project->enrichment[kBomPreferredVendorKey] = bomProjectStore();
       saveBomProjects();
     }
-    bomView_ = BomView::Choose;
+    projects_.view = BomView::Choose;
     showBomStepLine();
     return;
   }
@@ -237,21 +241,21 @@ void App::openBomStep(size_t step, const string& atLineKey) {
     if (rows[index]->lineKey == atLineKey) selection = index;
   }
   if (step == 2) {
-    bomOrderSelection_ = selection;
-    bomOrderConfirm_ = false;
-    bomView_ = BomView::Order;
+    projects_.orderSelection = selection;
+    projects_.orderConfirm = false;
+    projects_.view = BomView::Order;
   } else {
-    bomReceiveSelection_ = selection;
-    bomView_ = BomView::Receive;
+    projects_.receiveSelection = selection;
+    projects_.view = BomView::Receive;
   }
   dirty_ = true;
 }
 
 void App::openBomLine(size_t matchIndex) {
   const auto* project = activeBomProject();
-  if (project == nullptr || matchIndex >= bomAnalysis_.matches.size()) return;
-  const auto& match = bomAnalysis_.matches[matchIndex];
-  const auto& line = bomAnalysis_.lines[match.lineIndex];
+  if (project == nullptr || matchIndex >= projects_.analysis.matches.size()) return;
+  const auto& match = projects_.analysis.matches[matchIndex];
+  const auto& line = projects_.analysis.lines[match.lineIndex];
   const auto key = bomLineKey(line);
   switch (bomLineState(match, key, project->enrichment)) {
     case BomLineState::InStock: {
@@ -268,7 +272,7 @@ void App::openBomLine(size_t matchIndex) {
 }
 
 void App::openFirstOpenBomStep() {
-  const auto& progress = bomProgress_;
+  const auto& progress = projects_.progress;
   if (progress.toConfirm > 0) return openBomStep(0);
   if (progress.toChoose > 0) return openBomStep(1);
   if (progress.chosen > 0) return openBomStep(2);
@@ -277,22 +281,22 @@ void App::openFirstOpenBomStep() {
 }
 
 void App::requestBomFindInRacks() {
-  if (!bomAnalysisValid_) return;
+  if (!projects_.analysisValid) return;
   refreshBomAnalysis();
   // Starting with gaps is allowed, but never without saying what is left out and what can get it.
-  if (bomProgress_.notCovered() > 0 && bomView_ != BomView::StartNotice) {
+  if (projects_.progress.notCovered() > 0 && projects_.view != BomView::StartNotice) {
     closeBomPartPicker();
-    bomView_ = BomView::StartNotice;
+    projects_.view = BomView::StartNotice;
     dirty_ = true;
     return;
   }
   beginBomBuild();
-  if (bomView_ != BomView::Build) openBomOverview();
+  if (projects_.view != BomView::Build) openBomOverview();
 }
 
-vector<const App::BomPurchase*> App::bomPurchasesIn(BomLineState state) const {
+vector<const BomPurchase*> App::bomPurchasesIn(BomLineState state) const {
   vector<const BomPurchase*> rows;
-  for (const auto& purchase : bomPurchases_) {
+  for (const auto& purchase : projects_.purchases) {
     if (purchase.state == state) rows.push_back(&purchase);
   }
   return rows;
@@ -306,17 +310,18 @@ void App::moveBomViewSelection(int delta) {
     }
     selection = static_cast<size_t>(clamp(static_cast<int>(min(selection, count - 1)) + delta, 0, static_cast<int>(count) - 1));
   };
-  switch (bomView_) {
-    case BomView::Overview: clampMove(bomOverviewSelection_, kLastStep + 1); break;
+  switch (projects_.view) {
+    case BomView::Overview: clampMove(projects_.overviewSelection, kLastStep + 1); break;
     case BomView::Confirm: {
-      const auto index = bomStepPosition_ < bomStepKeys_.size() ? bomMatchIndex(bomStepKeys_[bomStepPosition_]) : string::npos;
-      clampMove(bomConfirmSelection_, index == string::npos ? 0 : bomAnalysis_.matches[index].candidates.size());
+      const auto index = projects_.stepPosition < projects_.stepKeys.size() ? bomMatchIndex(projects_.stepKeys[projects_.stepPosition]) : string::npos;
+      clampMove(projects_.confirmSelection,
+                index == string::npos ? 0 : projects_.analysis.matches[index].candidates.size());
       break;
     }
     case BomView::Choose: moveBomPickerSelection(delta); return;
-    case BomView::Browse: clampMove(bomBrowseSelection_, bomStepKeys_.size()); break;
-    case BomView::Order: clampMove(bomOrderSelection_, bomPurchasesIn(BomLineState::Chosen).size()); break;
-    case BomView::Receive: clampMove(bomReceiveSelection_, bomPurchasesIn(BomLineState::Ordered).size()); break;
+    case BomView::Browse: clampMove(projects_.browseSelection, projects_.stepKeys.size()); break;
+    case BomView::Order: clampMove(projects_.orderSelection, bomPurchasesIn(BomLineState::Chosen).size()); break;
+    case BomView::Receive: clampMove(projects_.receiveSelection, bomPurchasesIn(BomLineState::Ordered).size()); break;
     default: moveBomSelection(delta); return;
   }
   dirty_ = true;
@@ -326,101 +331,103 @@ void App::showBomStepLine() {
   const auto* project = activeBomProject();
   if (project == nullptr) return;
   // Lines answered elsewhere since the step opened are passed over.
-  while (bomStepPosition_ < bomStepKeys_.size()) {
-    const auto index = bomMatchIndex(bomStepKeys_[bomStepPosition_]);
+  while (projects_.stepPosition < projects_.stepKeys.size()) {
+    const auto index = bomMatchIndex(projects_.stepKeys[projects_.stepPosition]);
     if (index != string::npos) {
-      const auto state = bomLineState(bomAnalysis_.matches[index], bomStepKeys_[bomStepPosition_], project->enrichment);
-      const bool belongs = bomView_ == BomView::Confirm ? state == BomLineState::ToConfirm
-                                                         : state == BomLineState::ToChoose || state == BomLineState::Chosen;
+      const auto state = bomLineState(projects_.analysis.matches[index], projects_.stepKeys[projects_.stepPosition],
+                                      project->enrichment);
+      const bool belongs = projects_.view == BomView::Confirm
+                               ? state == BomLineState::ToConfirm
+                               : state == BomLineState::ToChoose || state == BomLineState::Chosen;
       if (belongs) break;
     }
-    ++bomStepPosition_;
+    ++projects_.stepPosition;
   }
-  if (bomStepPosition_ >= bomStepKeys_.size()) {
-    const bool confirming = bomView_ == BomView::Confirm;
-    string summary = to_string(bomStepDone_) + (confirming ? " answered" : " chosen");
-    if (bomStepSkipped_ > 0) summary += ", " + to_string(bomStepSkipped_) + " skipped";
+  if (projects_.stepPosition >= projects_.stepKeys.size()) {
+    const bool confirming = projects_.view == BomView::Confirm;
+    string summary = to_string(projects_.stepDone) + (confirming ? " answered" : " chosen");
+    if (projects_.stepSkipped > 0) summary += ", " + to_string(projects_.stepSkipped) + " skipped";
     openBomOverview();
-    bomOverviewSelection_ = confirming ? 1 : 2;
+    projects_.overviewSelection = confirming ? 1 : 2;
     setMessage(summary, 3, UiMessageSeverity::Success);
     return;
   }
 
-  const auto key = bomStepKeys_[bomStepPosition_];
-  const auto& match = bomAnalysis_.matches[bomMatchIndex(key)];
-  const auto& line = bomAnalysis_.lines[match.lineIndex];
-  if (bomView_ == BomView::Confirm) {
-    bomConfirmSelection_ = match.chosen;
+  const auto key = projects_.stepKeys[projects_.stepPosition];
+  const auto& match = projects_.analysis.matches[bomMatchIndex(key)];
+  const auto& line = projects_.analysis.lines[match.lineIndex];
+  if (projects_.view == BomView::Confirm) {
+    projects_.confirmSelection = match.chosen;
     dirty_ = true;
     return;
   }
 
-  bomPicker_ = {};
-  bomPicker_.open = true;
-  bomPicker_.projectId = project->id;
-  bomPicker_.lineKey = key;
-  bomPicker_.designation = lineName(line);
-  bomPicker_.quantity = max<uint64_t>(1, bomQuantityToBuy(match));
-  bomPicker_.store = bomProjectStore();
-  bomPicker_.query = bomPickerQuery(line);
+  projects_.picker = {};
+  projects_.picker.open = true;
+  projects_.picker.projectId = project->id;
+  projects_.picker.lineKey = key;
+  projects_.picker.designation = lineName(line);
+  projects_.picker.quantity = max<uint64_t>(1, bomQuantityToBuy(match));
+  projects_.picker.store = bomProjectStore();
+  projects_.picker.query = bomPickerQuery(line);
   dirty_ = true;
-  if (!bomPickerSearchable(bomPicker_.store)) {
-    bomPicker_.status = "Search is not available for " + vendorDisplayName(bomPicker_.store) + " yet. Press v to change the store.";
-    bomPicker_.statusWarns = true;
+  if (!bomPickerSearchable(projects_.picker.store)) {
+    projects_.picker.status = "Search is not available for " + vendorDisplayName(projects_.picker.store) + " yet. Press v to change the store.";
+    projects_.picker.statusWarns = true;
     return;
   }
   // A chosen part is kept without a search, so stepping through spends no requests.
   if (bomLineState(match, key, project->enrichment) == BomLineState::Chosen) {
-    bomPicker_.status = "Chosen: " + bomEnrichmentPart(project->enrichment.at(key)) +
-                        ". Press Enter to keep it, or / to search for another part.";
+    projects_.picker.status = "Chosen: " + bomEnrichmentPart(project->enrichment.at(key)) +
+                              ". Press Enter to keep it, or / to search for another part.";
     return;
   }
   startBomPartPickerSearch(line, "");
 }
 
 void App::openBomBrowse() {
-  if (bomView_ != BomView::Confirm && bomView_ != BomView::Choose) return;
-  if (bomStepKeys_.empty()) return;
-  bomBrowseReturn_ = bomView_;
-  bomBrowseSelection_ = min(bomStepPosition_, bomStepKeys_.size() - 1);
-  bomView_ = BomView::Browse;
+  if (projects_.view != BomView::Confirm && projects_.view != BomView::Choose) return;
+  if (projects_.stepKeys.empty()) return;
+  projects_.browseReturn = projects_.view;
+  projects_.browseSelection = min(projects_.stepPosition, projects_.stepKeys.size() - 1);
+  projects_.view = BomView::Browse;
   dirty_ = true;
 }
 
 void App::pickBomBrowseLine(size_t position) {
   const auto* project = activeBomProject();
-  if (project == nullptr || position >= bomStepKeys_.size()) return;
-  const auto index = bomMatchIndex(bomStepKeys_[position]);
+  if (project == nullptr || position >= projects_.stepKeys.size()) return;
+  const auto index = bomMatchIndex(projects_.stepKeys[position]);
   if (index == string::npos) return;
-  const auto state = bomLineState(bomAnalysis_.matches[index], bomStepKeys_[position], project->enrichment);
-  const bool confirming = bomBrowseReturn_ == BomView::Confirm;
+  const auto state = bomLineState(projects_.analysis.matches[index], projects_.stepKeys[position], project->enrichment);
+  const bool confirming = projects_.browseReturn == BomView::Confirm;
   const bool belongs = confirming ? state == BomLineState::ToConfirm
                                   : state == BomLineState::ToChoose || state == BomLineState::Chosen;
   if (!belongs) {
     setMessage("That part is already done", 2);
     return;
   }
-  bomStepPosition_ = position;
-  bomView_ = bomBrowseReturn_;
-  bomStepFromBrowse_ = true;
+  projects_.stepPosition = position;
+  projects_.view = projects_.browseReturn;
+  projects_.stepFromBrowse = true;
   showBomStepLine();
 }
 
 void App::advanceBomStep(bool done) {
-  ++(done ? bomStepDone_ : bomStepSkipped_);
-  ++bomStepPosition_;
+  ++(done ? projects_.stepDone : projects_.stepSkipped);
+  ++projects_.stepPosition;
   showBomStepLine();
 }
 
 void App::useBomConfirmCandidate() {
   auto* project = activeBomProject();
-  if (project == nullptr || bomStepPosition_ >= bomStepKeys_.size()) return;
-  const auto key = bomStepKeys_[bomStepPosition_];
+  if (project == nullptr || projects_.stepPosition >= projects_.stepKeys.size()) return;
+  const auto key = projects_.stepKeys[projects_.stepPosition];
   const auto index = bomMatchIndex(key);
   if (index == string::npos) return;
-  const auto& match = bomAnalysis_.matches[index];
-  if (bomConfirmSelection_ >= match.candidates.size()) return;
-  const auto* item = store_.findById(match.candidates[bomConfirmSelection_].itemId);
+  const auto& match = projects_.analysis.matches[index];
+  if (projects_.confirmSelection >= match.candidates.size()) return;
+  const auto* item = store_.findById(match.candidates[projects_.confirmSelection].itemId);
   if (item == nullptr) {
     setMessage("That stock part is gone. Choose again.", 3);
     refreshBomAnalysis();
@@ -428,9 +435,9 @@ void App::useBomConfirmCandidate() {
     return;
   }
   const auto name = item->partName;
-  const auto line = lineName(bomAnalysis_.lines[match.lineIndex]);
+  const auto line = lineName(projects_.analysis.lines[match.lineIndex]);
   project->overrides[key] = encodeBomConfirmation({item->id, bomItemFingerprint(*item)});
-  bomSuggestions_.erase(key);
+  projects_.suggestions.erase(key);
   refreshBomAnalysis();
   const bool saved = saveBomProjects();
   setMessage(saved ? name + " is used for " + line : "Confirmation changed in memory; press R to retry saving the project",
@@ -440,13 +447,13 @@ void App::useBomConfirmCandidate() {
 
 void App::markBomLineNotInStock() {
   auto* project = activeBomProject();
-  if (project == nullptr || bomStepPosition_ >= bomStepKeys_.size()) return;
-  const auto key = bomStepKeys_[bomStepPosition_];
+  if (project == nullptr || projects_.stepPosition >= projects_.stepKeys.size()) return;
+  const auto key = projects_.stepKeys[projects_.stepPosition];
   const auto index = bomMatchIndex(key);
   if (index == string::npos) return;
-  const auto line = lineName(bomAnalysis_.lines[bomAnalysis_.matches[index].lineIndex]);
+  const auto line = lineName(projects_.analysis.lines[projects_.analysis.matches[index].lineIndex]);
   project->overrides[key] = kBomNotInStock;
-  bomSuggestions_.erase(key);
+  projects_.suggestions.erase(key);
   refreshBomAnalysis();
   saveBomProjects();
   setMessage(line + " goes to the parts to buy", 3);
@@ -482,7 +489,7 @@ void App::cycleBomStore() {
   project->enrichment[kBomPreferredVendorKey] = next;
   saveBomProjects();
   setMessage("Buying from " + vendorDisplayName(next), 2);
-  if (bomView_ == BomView::Choose) showBomStepLine();
+  if (projects_.view == BomView::Choose) showBomStepLine();
   dirty_ = true;
 }
 
@@ -510,7 +517,7 @@ void App::saveBomCartFiles() {
       if (provider == kVendorProviderTme) {
         text += number + ";" + quantity + "\n";
       } else if (provider == kVendorProviderDigiKey) {
-        const auto& line = bomAnalysis_.lines[bomAnalysis_.matches[row->matchIndex].lineIndex];
+        const auto& line = projects_.analysis.lines[projects_.analysis.matches[row->matchIndex].lineIndex];
         text += quantity + "," + csvTextCell(number) + "," + csvTextCell(joinedDesignators(line)) + "\n";
       } else {
         text += csvTextCell(number) + "," + quantity + "\n";
@@ -561,15 +568,15 @@ void App::saveBomCartFile(vector<BomCartFile> files, size_t next, int leftOut) {
 void App::openBomOrderPage(bool next) {
   const auto rows = bomPurchasesIn(BomLineState::Chosen);
   if (rows.empty()) return;
-  size_t index = min(bomOrderSelection_, rows.size() - 1);
+  size_t index = min(projects_.orderSelection, rows.size() - 1);
   if (next) {
-    const auto found = find_if(rows.begin(), rows.end(), [&](const BomPurchase* row) { return bomOrderOpened_.count(row->lineKey) == 0; });
+    const auto found = find_if(rows.begin(), rows.end(), [&](const BomPurchase* row) { return projects_.orderOpened.count(row->lineKey) == 0; });
     if (found == rows.end()) {
       setMessage("Every page is open. Press m once the order is placed.", 3);
       return;
     }
     index = static_cast<size_t>(distance(rows.begin(), found));
-    bomOrderSelection_ = index;
+    projects_.orderSelection = index;
   }
   const auto& row = *rows[index];
   const auto url = row.offer.has_value() ? vendorPurchaseUrl(*row.offer) : string();
@@ -578,7 +585,7 @@ void App::openBomOrderPage(bool next) {
     return;
   }
   openCurrentUrl(url, vendorDisplayName(row.provider) + " " + row.part);
-  bomOrderOpened_.insert(row.lineKey);
+  projects_.orderOpened.insert(row.lineKey);
   dirty_ = true;
 }
 
@@ -587,7 +594,7 @@ void App::markBomOrdered(bool confirmed) {
   const auto rows = bomPurchasesIn(BomLineState::Chosen);
   if (project == nullptr || rows.empty()) return;
   if (!confirmed) {
-    bomOrderConfirm_ = true;
+    projects_.orderConfirm = true;
     dirty_ = true;
     return;
   }
@@ -597,19 +604,19 @@ void App::markBomOrdered(bool confirmed) {
     project->enrichment[bomOrderKey(row->lineKey)] = encodeBomOrder({row->provider, row->part, quantity, now});
   }
   const auto count = static_cast<int>(rows.size());
-  bomOrderConfirm_ = false;
+  projects_.orderConfirm = false;
   saveBomProjects();
   refreshBomProgress();
   openBomOverview();
-  bomOverviewSelection_ = kLastStep;
+  projects_.overviewSelection = kLastStep;
   setMessage(voiceCount(count, "part is", "parts are") + " marked as ordered. Receive " + string(count == 1 ? "it" : "them") + " when " + string(count == 1 ? "it arrives." : "they arrive."), 4,
              UiMessageSeverity::Success);
 }
 
 string App::applyBomReceipt(InventoryStore& store, map<string, string>& overrides, const BomPurchase& purchase,
                             int quantity, string* itemId) const {
-  const auto& match = bomAnalysis_.matches[purchase.matchIndex];
-  const auto& line = bomAnalysis_.lines[match.lineIndex];
+  const auto& match = projects_.analysis.matches[purchase.matchIndex];
+  const auto& line = projects_.analysis.lines[match.lineIndex];
   const auto sku = purchase.offer.has_value() ? trim(purchase.offer->sku) : string();
   const auto same = [](const string& lhs, const string& rhs) { return !rhs.empty() && toLower(trim(lhs)) == toLower(rhs); };
   // The stock part the line already uses, else one with the same part number, else a new one.
@@ -657,8 +664,8 @@ string App::applyBomReceipt(InventoryStore& store, map<string, string>& override
 void App::beginBomReceive() {
   const auto rows = bomPurchasesIn(BomLineState::Ordered);
   if (rows.empty()) return;
-  const auto& row = *rows[min(bomReceiveSelection_, rows.size() - 1)];
-  bomReceiveLineKey_ = row.lineKey;
+  const auto& row = *rows[min(projects_.receiveSelection, rows.size() - 1)];
+  projects_.receiveLineKey = row.lineKey;
   inputBuffer_ = to_string(row.order.has_value() ? row.order->quantity : row.toBuy);
   inputReplaceOnType_ = true;
   inputMode_ = InputMode::BomReceive;
@@ -677,7 +684,7 @@ void App::handleBomReceiveKey(const KeyEvent& key) {
   }
   if (key.type == KeyType::Escape) {
     inputBuffer_.clear();
-    bomReceiveLineKey_.clear();
+    projects_.receiveLineKey.clear();
     inputMode_ = InputMode::None;
     dirty_ = true;
     return;
@@ -696,11 +703,11 @@ void App::handleBomReceiveKey(const KeyEvent& key) {
     return;
   }
   auto* project = activeBomProject();
-  const auto found = find_if(bomPurchases_.begin(), bomPurchases_.end(), [&](const BomPurchase& purchase) {
-    return purchase.lineKey == bomReceiveLineKey_ && purchase.state == BomLineState::Ordered;
+  const auto found = find_if(projects_.purchases.begin(), projects_.purchases.end(), [&](const BomPurchase& purchase) {
+    return purchase.lineKey == projects_.receiveLineKey && purchase.state == BomLineState::Ordered;
   });
-  bomReceiveLineKey_.clear();
-  if (project == nullptr || found == bomPurchases_.end()) {
+  projects_.receiveLineKey.clear();
+  if (project == nullptr || found == projects_.purchases.end()) {
     setMessage("That order is no longer waiting", 3);
     return;
   }
@@ -712,7 +719,7 @@ void App::handleBomReceiveKey(const KeyEvent& key) {
   const auto* item = store_.findById(itemId);
   const auto name = item == nullptr ? purchase.part : item->partName;
   logActivity("receipt", name + " received " + to_string(received) + " for " + project->name);
-  const bool saved = saveState("stock_receipt", activeBomProjectId_);
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
   saveBomProjects();
   refreshBomAnalysis();
   setMessage(saved ? "Received " + to_string(received) + " of " + name + (place.empty() ? "." : ". Put them in " + place + ".")
@@ -739,7 +746,7 @@ void App::receiveAllBomOrders() {
     logActivity("receipt", name + " received " + to_string(quantity) + " for " + project->name);
     if (!place.empty()) places += (places.empty() ? "" : ", ") + name + " in " + place;
   }
-  const bool saved = saveState("stock_receipt", activeBomProjectId_);
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
   saveBomProjects();
   refreshBomAnalysis();
   openBomOverview();

@@ -37,11 +37,11 @@ void App::changePage(Page page) {
     setMessage("Finish or cancel the stocktake before leaving Stock", 5);
     return;
   }
-  if (page != page_ && page_ == Page::Import && importCommitPending_) {
+  if (page != page_ && page_ == Page::Import && import_.commitPending) {
     setMessage("Import is not saved yet. Press R to retry or Q to cancel it.", 6);
     return;
   }
-  if (page != page_ && page_ == Page::Import && importStageActive_) {
+  if (page != page_ && page_ == Page::Import && import_.stageActive) {
     if (!confirmImportDiscard()) return;
     cancelImportSession();
   }
@@ -69,13 +69,13 @@ void App::changePage(Page page) {
   }
   if (page != Page::Projects) {
     // Leaving the page abandons an unfinished BOM walkthrough.
-    bomDeductPrompt_ = false;
-    if (bomView_ == BomView::Build) {
-      bomView_ = BomView::Overview;
-      bomBuildStep_ = 0;
+    projects_.deductPrompt = false;
+    if (projects_.view == BomView::Build) {
+      projects_.view = BomView::Overview;
+      projects_.buildStep = 0;
     }
-    bomDeleteConfirmationProjectId_.clear();
-    bomDeleteConfirmationUntil_ = 0;
+    projects_.deleteConfirmationProjectId.clear();
+    projects_.deleteConfirmationUntil = 0;
   }
   dirty_ = true;
 }

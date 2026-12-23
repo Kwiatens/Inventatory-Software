@@ -22,7 +22,9 @@
 #include "app/settings/AppSettings.h"
 #include "app/shell/AppBootstrap.h"
 #include "app/shell/AppNavigation.h"
+#include "app/bom/ProjectsPage.h"
 #include "app/common/SupplierRefresh.h"
+#include "app/import/ImportReview.h"
 #include "app/labels/PrinterJobs.h"
 #include "app/labels/QuickLabelPrint.h"
 #include "app/scanner/ScannerEventStep.h"
@@ -154,11 +156,6 @@ struct BomPartPickerSearch {
   std::string error;
   std::vector<VendorCandidate> candidates;
 };
-// The steps a manual search has made of the steps it expects. The worker writes them; the page reads them.
-struct BomPickerProgress {
-  std::atomic<size_t> done{0};
-  std::atomic<size_t> total{0};
-};
 // Bytes of a Scan R1 firmware download from GitHub. The worker writes them; the bottom row reads them.
 struct ScanFirmwareDownloadProgress {
   std::atomic<std::uint64_t> downloaded{0};
@@ -187,10 +184,6 @@ class App {
     Onboarding,
     Update,
   };
-
-  // Projects page views. A project opens on its Overview: Find in racks, what is in stock, and the steps
-  // that get the rest. Each step is its own view; Lines is the full table.
-  enum class BomView { List, Overview, Lines, StartNotice, Confirm, Choose, Order, Receive, Build, Browse };
 
   enum class ScanSetupStep {
     Introduction,
@@ -964,7 +957,6 @@ class App {
   int bomPickTaken(const BomPick& pick) const;
   void adjustBomPickTaken(int delta);
   // Project page steps (AppBomSteps.cpp).
-  struct BomPurchase;
   void refreshBomProgress();
   void applyBomChoicesFromOtherProjects();
   void openBomOverview();
@@ -1016,11 +1008,6 @@ class App {
   // The live inventory: what the user sees and edits. inventorySaver_ gets it to disk.
   InventoryStore store_;
   InventorySaver inventorySaver_;
-  // Snapshot at review start; once commit starts it holds the pre-commit store, restored on cancel.
-  InventoryStore importOriginalStore_;
-  InventoryStore importStagedStore_;
-  // Conflicts from merging the staged import over scanner changes made during review.
-  std::vector<std::string> importMergeNotices_;
   std::vector<ActivityEntry> activities_;
   LabelPrinterService printerService_;
   std::vector<PrinterQueueInfo> printerQueues_;
@@ -1094,12 +1081,7 @@ class App {
   std::string movingRackItemId_;
   std::string movingRackSource_;
   std::string rackFilter_;
-  std::vector<CsvImportCandidate> importCandidates_;
-  std::vector<std::string> importAcceptedItemIds_;
-  std::filesystem::path importSourcePath_;
-  bool importStageActive_ = false;
-  std::time_t importDiscardArmedUntil_ = 0;
-  bool importCommitPending_ = false;
+  ImportReview import_;
   std::vector<InventoryMovement> inventoryMovements_;
   std::vector<InventoryCommit> inventoryCommits_;
   std::string historySearchQuery_;
@@ -1130,7 +1112,6 @@ class App {
   bool dirty_ = true;  // UI thread only: something on screen changed, draw it on the next tick
   WorkingCopy workingCopy_;
   UndoSnapshot undoSnapshot_;
-  bool editingImportCandidate_ = false;
   bool editMoreDetails_ = false;   // the part form shows its less used fields
   bool editDiscardArmed_ = false;  // Esc was pressed once on a form with unsaved changes
   // The container form on the Racks page: name, rows (numbers down), columns (letters across), category.
@@ -1144,14 +1125,6 @@ class App {
   std::string storagePendingSlot_;  // a slot typed after the new name ("Tray2 A2"), or empty
   std::string suggestionBase_;      // what was typed before Tab started stepping through suggestions
   int suggestionIndex_ = -1;        // the suggestion Tab put in the field, or -1
-  size_t importEditIndex_ = 0;
-  size_t importSelection_ = 0;
-  bool importSyncPrompt_ = false;
-  int importCreatedCount_ = 0;
-  int importMergedCount_ = 0;
-  int importSkippedCount_ = 0;
-  int importSyncedCount_ = 0;
-  int importSyncFailedCount_ = 0;
   std::future<ImportSyncBatchResult> importSyncFuture_;
   std::future<VendorLookupBatch> vendorLookupFuture_;
   std::future<OfferRefreshResult> offerRefreshFuture_;
@@ -1171,89 +1144,13 @@ class App {
   std::string vendorLookupQuery_;
   size_t vendorCandidateIndex_ = 0;
   std::shared_ptr<std::atomic<bool>> importSyncCancelFlag_;
-  std::vector<std::string> importSyncFailedItemIds_;
-  size_t importSyncTotal_ = 0;
-  size_t importSyncCompleted_ = 0;
   bool importSyncRunning_ = false;
-  bool importSyncHasRun_ = false;
   bool importSyncCancelRequested_ = false;
   WorkspaceGeneration importSyncGeneration_ = 0;
+  // The saved projects, loaded with the inventory. What the page shows of them is in projects_.
   std::vector<BomProject> bomProjects_;
-  std::string activeBomProjectId_;
-  size_t bomProjectSelection_ = 0;
-  BomView bomView_ = BomView::List;
-  bool bomAnalysisValid_ = false;
-  BomAnalysis bomAnalysis_;
-  KicadBomFile bomFile_;
-  size_t bomSplitSelection_ = 0;
-  // The comparison table owns wheel/key navigation.
-  mutable ftxui::Box bomTableBounds_;
-  size_t bomBuildStep_ = 0;
-  // Rows the Find in racks map is scrolled past the picks it centres on. Reset at each stop.
-  mutable int bomMapScroll_ = 0;
-  bool bomDeductPrompt_ = false;
-  // One BOM line that stock does not cover: what is chosen or ordered for it, and what it costs now.
-  struct BomPurchase {
-    size_t matchIndex = 0;
-    std::string lineKey;
-    BomLineState state = BomLineState::ToChoose;
-    std::string provider;  // the chosen or ordered part's store
-    std::string part;
-    std::uint64_t toBuy = 0;
-    std::optional<VendorOffer> offer;  // the chosen part's offer that can be bought now
-    std::optional<OfferCost> cost;
-    std::optional<BomOrder> order;
-    std::string stockPart;  // Receive: "adds to <name>" or "new: <name>"
-    std::string goesTo;     // Receive: where the part will be put
-  };
-  BomProjectProgress bomProgress_;
-  std::vector<BomPurchase> bomPurchases_;
-  std::string bomOrderCost_;    // the chosen parts' total, "14.20 EUR"
-  std::string bomOrderStores_;  // their stores, "TME"
-  size_t bomOverviewSelection_ = 0;
-  // The lines a Confirm or Choose step walks, fixed when it opens so answers do not reorder it.
-  std::vector<std::string> bomStepKeys_;
-  size_t bomStepPosition_ = 0;
-  size_t bomStepDone_ = 0;
-  size_t bomStepSkipped_ = 0;
-  size_t bomConfirmSelection_ = 0;
-  // The all-parts list opened from a Confirm or Choose step: the step it returns to and the row under the cursor.
-  BomView bomBrowseReturn_ = BomView::Confirm;
-  size_t bomBrowseSelection_ = 0;
-  bool bomStepFromBrowse_ = false;  // the step was entered from the all-parts list, so Esc goes back to it
-  size_t bomOrderSelection_ = 0;
-  std::set<std::string> bomOrderOpened_;  // line keys whose store page was opened this session
-  bool bomOrderConfirm_ = false;
-  size_t bomReceiveSelection_ = 0;
-  std::string bomReceiveLineKey_;
-  // Picks frozen when the walkthrough began; finish deducts only if stock still matches.
-  // Taken amounts are indexed by commit, so re-sorting the analysis cannot move them.
-  std::vector<BomPickCommit> bomCommits_;
-  std::vector<int> bomCommitTaken_;
-  // Unconfirmed "next match" picks (bomLineKey -> item id); they never confirm on their own.
-  std::map<std::string, std::string> bomSuggestions_;
-  size_t bomFinishSelection_ = 0;
-  std::string bomDeleteConfirmationProjectId_;
-  time_t bomDeleteConfirmationUntil_ = 0;
   bool bomProjectsDirty_ = false;
-  struct BomPartPicker {
-    bool open = false;
-    std::string projectId;
-    std::string lineKey;
-    std::string designation;
-    std::string query;    // the words searched: the typed words, or the line's first search
-    std::string reading;  // what the typed words name, "0.28 ohm"; empty when they name no value
-    std::string store;    // the vendor key the picker searches: DigiKey or TME
-    std::uint64_t quantity = 1;
-    std::vector<BomPickerEntry> entries;
-    size_t selection = 0;
-    std::string status;        // an error, a summary of the answer, or empty
-    bool statusWarns = false;  // the status says something went wrong or nothing was found
-    std::shared_ptr<BomPickerProgress> progress;
-    std::chrono::steady_clock::time_point searchStarted{};
-    std::optional<std::string> pendingSearch;  // words to search once the search still running ends
-  };
-  BomPartPicker bomPicker_;
+  ProjectsPage projects_;
   std::future<BomPartPickerSearch> bomPickerFuture_;
   std::deque<std::pair<std::string, std::string>> scanDigiKeyEnrichmentQueue_;
   std::future<ScanDigiKeyEnrichmentResult> scanDigiKeyEnrichmentFuture_;

@@ -93,12 +93,12 @@ string partCount(int count) { return voiceCount(count, "part", "parts"); }
 ftxui::Element App::renderBomOverview(int screenWidth) const {
   auto self = const_cast<App*>(this);
   const auto* project = activeBomProject();
-  const auto& progress = bomProgress_;
+  const auto& progress = projects_.progress;
   auto buttons = buttonGroup({
       target(uiButton("Find in racks", "f", UiButtonKind::Primary), "bom.find-in-racks", UiTargetKind::Button,
              [self] { self->requestBomFindInRacks(); }),
       target(uiButton("All lines", "t"), "bom.lines", UiTargetKind::Button, [self] {
-        self->bomView_ = BomView::Lines;
+        self->projects_.view = BomView::Lines;
         self->dirty_ = true;
       }),
   });
@@ -107,7 +107,7 @@ ftxui::Element App::renderBomOverview(int screenWidth) const {
 
   ftxui::Elements body;
   body.push_back(ftxui::hbox({ftxui::text(" "), cell("Boards", kGutter - 1, uiMutedText()),
-                              uiHeaderText(to_string(bomAnalysis_.boards), uiPrimaryText()), ftxui::filler(),
+                              uiHeaderText(to_string(projects_.analysis.boards), uiPrimaryText()), ftxui::filler(),
                               target(uiButton("-"), "bom.boards.less", UiTargetKind::Button, [self] { self->adjustBomBoards(-1); }),
                               ftxui::text(" "),
                               target(uiButton("+"), "bom.boards.more", UiTargetKind::Button, [self] { self->adjustBomBoards(1); }),
@@ -141,7 +141,7 @@ ftxui::Element App::renderBomOverview(int screenWidth) const {
     body.push_back(ftxui::hbox({ftxui::text("   "), styledText("Nothing to sort out. Every part is in stock.", uiSuccessColor()),
                                 ftxui::filler()}));
   } else {
-    const auto steps = bomProjectSteps(progress, bomOrderCost_, bomOrderStores_);
+    const auto steps = bomProjectSteps(progress, projects_.orderCost, projects_.orderStores);
     // The count sits right after the longest sentence, not at the far edge of the screen.
     auto nameColumn = tableColumn(12), sentenceColumn = tableColumn(10), countColumnFit = tableColumn(5);
     for (const auto& step : steps) {
@@ -155,14 +155,14 @@ ftxui::Element App::renderBomOverview(int screenWidth) const {
     const int countColumn = widths[2];
     for (size_t index = 0; index < steps.size(); ++index) {
       const auto& step = steps[index];
-      const bool selected = index == min<size_t>(bomOverviewSelection_, steps.size() - 1);
+      const bool selected = index == min<size_t>(projects_.overviewSelection, steps.size() - 1);
       const auto countColor = step.open ? uiWarnColor() : step.count == "Done" ? uiSuccessColor() : uiMutedText();
       auto row = selectableRow({tableCell(step.name, nameWidth, selected ? uiFocusColor() : uiPrimaryText(), true),
                                 tableCell(step.sentence, sentenceWidth, step.open ? uiSecondaryText() : uiMutedText()),
                                 tableCell(step.count, countColumn, countColor)},
                                selected);
       body.push_back(target(move(row), "bom.step." + to_string(index), UiTargetKind::Row, [self, index] {
-        self->bomOverviewSelection_ = index;
+        self->projects_.overviewSelection = index;
         self->openBomStep(index);
       }));
     }
@@ -173,12 +173,12 @@ ftxui::Element App::renderBomOverview(int screenWidth) const {
 ftxui::Element App::renderBomStartNotice(int screenWidth) const {
   auto self = const_cast<App*>(this);
   const auto* project = activeBomProject();
-  const auto& progress = bomProgress_;
+  const auto& progress = projects_.progress;
   auto buttons = buttonGroup({
       target(uiButton("Get them first", "s"), "bom.start.sort", UiTargetKind::Button, [self] { self->openFirstOpenBomStep(); }),
       target(uiButton("Start anyway", "Enter", UiButtonKind::Primary), "bom.start.anyway", UiTargetKind::Button, [self] {
         self->beginBomBuild();
-        if (self->bomView_ != BomView::Build) self->openBomOverview();
+        if (self->projects_.view != BomView::Build) self->openBomOverview();
       }),
   });
   const auto missing = progress.notCovered();
@@ -198,9 +198,9 @@ ftxui::Element App::renderBomStartNotice(int screenWidth) const {
     ftxui::Color color;
   };
   vector<Row> rows;
-  for (const auto& match : bomAnalysis_.matches) {
+  for (const auto& match : projects_.analysis.matches) {
     if (match.sufficient) continue;
-    const auto& line = bomAnalysis_.lines[match.lineIndex];
+    const auto& line = projects_.analysis.lines[match.lineIndex];
     string where;
     for (const auto& designator : line.designators) where += (where.empty() ? "" : " ") + designator;
     Row row{where, line.designation, packageFromFootprint(line.footprint), "Not in stock", uiWarnColor()};
@@ -267,10 +267,10 @@ ftxui::Element App::renderBomStartNotice(int screenWidth) const {
 
 ftxui::Element App::renderBomConfirm(int screenWidth) const {
   auto self = const_cast<App*>(this);
-  const auto index = bomStepPosition_ < bomStepKeys_.size() ? bomMatchIndex(bomStepKeys_[bomStepPosition_]) : string::npos;
+  const auto index = projects_.stepPosition < projects_.stepKeys.size() ? bomMatchIndex(projects_.stepKeys[projects_.stepPosition]) : string::npos;
   if (index == string::npos) return ftxui::text("");
-  const auto& match = bomAnalysis_.matches[index];
-  const auto& line = bomAnalysis_.lines[match.lineIndex];
+  const auto& match = projects_.analysis.matches[index];
+  const auto& line = projects_.analysis.lines[match.lineIndex];
   auto buttons = buttonGroup({
       target(uiButton("Use this part", "Enter", UiButtonKind::Primary), "bom.confirm.use", UiTargetKind::Button,
              [self] { self->useBomConfirmCandidate(); }),
@@ -280,7 +280,7 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
   });
   const string who = line.designators.empty() ? lineName(line) : line.designators.front();
   auto header = uiPageHeader(uiHeaderText("Confirm matches", uiPrimaryText()),
-                             styledText("Part " + to_string(bomStepPosition_ + 1) + " of " + to_string(bomStepKeys_.size()) +
+                             styledText("Part " + to_string(projects_.stepPosition + 1) + " of " + to_string(projects_.stepKeys.size()) +
                                             ". Is one of these in stock the right part for " + who + "?",
                                         uiMutedText()),
                              move(buttons));
@@ -329,7 +329,7 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
   for (size_t candidateIndex = 0; candidateIndex < match.candidates.size(); ++candidateIndex) {
     const auto* item = store_.findById(match.candidates[candidateIndex].itemId);
     if (item == nullptr) continue;
-    const bool selected = candidateIndex == bomConfirmSelection_;
+    const bool selected = candidateIndex == projects_.confirmSelection;
     const auto place = bomItemPlace(*item, store_.racks());
     const auto difference = match.candidates[candidateIndex].valueDifference;
     const bool matched = match.candidates[candidateIndex].matched;
@@ -349,7 +349,7 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
     cells.push_back(tableCell(to_string(item->quantity), haveWidth, uiPrimaryText(), false, true));
     auto row = selectableRow(move(cells), selected);
     body.push_back(target(move(row), "bom.confirm.row." + to_string(candidateIndex), UiTargetKind::Row, [self, candidateIndex] {
-      self->bomConfirmSelection_ = candidateIndex;
+      self->projects_.confirmSelection = candidateIndex;
       self->dirty_ = true;
     }));
   }
@@ -357,25 +357,25 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
     body.push_back(ftxui::text(" "));
     body.push_back(ftxui::hbox({ftxui::text(" "), styledText(reason, uiWarnColor()), ftxui::filler()}));
   }
-  return ftxui::vbox({move(header), ftxui::vbox(move(body)) | ftxui::yframe | ftxui::flex | ftxui::reflect(bomTableBounds_)});
+  return ftxui::vbox({move(header), ftxui::vbox(move(body)) | ftxui::yframe | ftxui::flex | ftxui::reflect(projects_.tableBounds)});
 }
 
 ftxui::Element App::renderBomChoose(int screenWidth) const {
   auto self = const_cast<App*>(this);
-  const auto index = bomStepPosition_ < bomStepKeys_.size() ? bomMatchIndex(bomStepKeys_[bomStepPosition_]) : string::npos;
+  const auto index = projects_.stepPosition < projects_.stepKeys.size() ? bomMatchIndex(projects_.stepKeys[projects_.stepPosition]) : string::npos;
   if (index == string::npos) return ftxui::text("");
-  const auto& match = bomAnalysis_.matches[index];
-  const auto& line = bomAnalysis_.lines[match.lineIndex];
+  const auto& match = projects_.analysis.matches[index];
+  const auto& line = projects_.analysis.lines[match.lineIndex];
   const auto* project = activeBomProject();
-  const auto found = project == nullptr ? map<string, string>::const_iterator{} : project->enrichment.find(bomPicker_.lineKey);
+  const auto found = project == nullptr ? map<string, string>::const_iterator{} : project->enrichment.find(projects_.picker.lineKey);
   const string chosenPart = project != nullptr && found != project->enrichment.end() && bomEnrichmentChosen(found->second)
                                 ? bomEnrichmentPart(found->second)
                                 : string();
-  const bool keepOnly = bomPicker_.entries.empty() && !chosenPart.empty() && !bomPickerFuture_.valid();
-  const string storeName = vendorDisplayName(bomPicker_.store);
+  const bool keepOnly = projects_.picker.entries.empty() && !chosenPart.empty() && !bomPickerFuture_.valid();
+  const string storeName = vendorDisplayName(projects_.picker.store);
 
   ftxui::Elements buttonList;
-  if (!bomPicker_.entries.empty()) {
+  if (!projects_.picker.entries.empty()) {
     buttonList.push_back(target(uiButton("Use this part", "Enter", UiButtonKind::Primary), "bom.choose.use", UiTargetKind::Button,
                                 [self] { self->useBomPickerSelection(); }));
   } else if (keepOnly) {
@@ -386,8 +386,8 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
   buttonList.push_back(target(uiButton("Skip", "s"), "bom.choose.skip", UiTargetKind::Button, [self] { self->advanceBomStep(false); }));
   buttonList.push_back(target(uiButton("All parts", "a"), "bom.choose.browse", UiTargetKind::Button, [self] { self->openBomBrowse(); }));
   auto header = uiPageHeader(uiHeaderText("Choose parts to buy", uiPrimaryText()),
-                             styledText("Part " + to_string(bomStepPosition_ + 1) + " of " + to_string(bomStepKeys_.size()) + ". " +
-                                            lineLabel(line) + ", need " + to_string(bomPicker_.quantity) + ".",
+                             styledText("Part " + to_string(projects_.stepPosition + 1) + " of " + to_string(projects_.stepKeys.size()) + ". " +
+                                            lineLabel(line) + ", need " + to_string(projects_.picker.quantity) + ".",
                                         uiMutedText()),
                              buttonGroup(move(buttonList)));
 
@@ -398,9 +398,9 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
                               ftxui::text("  "),
                               target(uiButton("Change store", "v"), "bom.choose.store", UiTargetKind::Button, [self] { self->cycleBomStore(); }),
                               ftxui::filler()}));
-  const bool searchable = bomPickerSearchable(bomPicker_.store);
-  const string searchText = searchable ? asciiVendorText(bomPicker_.query) +
-                                             (bomPicker_.reading.empty() ? string() : ", read as " + asciiVendorText(bomPicker_.reading))
+  const bool searchable = bomPickerSearchable(projects_.picker.store);
+  const string searchText = searchable ? asciiVendorText(projects_.picker.query) +
+                                             (projects_.picker.reading.empty() ? string() : ", read as " + asciiVendorText(projects_.picker.reading))
                                        : "Not available for " + storeName + " yet";
   body.push_back(ftxui::hbox({ftxui::text(" "), cell("Searched for", kGutter - 1, uiMutedText()),
                               cell(searchText, valueWidth, searchable ? uiPrimaryText() : uiMutedText()), ftxui::text("  "),
@@ -409,7 +409,7 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
                                          : ftxui::text(""),
                               ftxui::filler()}));
   // A store whose answers are less reliable says so, wrapped to the screen, for as long as it is the store.
-  if (const auto note = bomPickerStoreNote(bomPicker_.store); !note.empty()) {
+  if (const auto note = bomPickerStoreNote(projects_.picker.store); !note.empty()) {
     body.push_back(ftxui::hbox({ftxui::text(" "), ftxui::paragraphAlignLeft(note) | ftxui::color(uiWarnColor()) | ftxui::flex}));
   }
   body.push_back(ftxui::text(" "));
@@ -418,16 +418,17 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
     return ftxui::hbox({ftxui::text(" "), styledText(text, color), ftxui::filler()});
   };
   if (bomPickerFuture_.valid()) {
-    const auto done = bomPicker_.progress ? bomPicker_.progress->done.load() : size_t{0};
-    const auto total = bomPicker_.progress ? bomPicker_.progress->total.load() : size_t{0};
-    const auto seconds = chrono::duration_cast<chrono::seconds>(chrono::steady_clock::now() - bomPicker_.searchStarted).count();
+    const auto done = projects_.picker.progress ? projects_.picker.progress->done.load() : size_t{0};
+    const auto total = projects_.picker.progress ? projects_.picker.progress->total.load() : size_t{0};
+    const auto seconds = chrono::duration_cast<chrono::seconds>(chrono::steady_clock::now() - projects_.picker.searchStarted).count();
     body.push_back(statusRow("Searching " + storeName + ", " + to_string(done) + " of " + to_string(total) + " done, " +
                                  to_string(seconds) + " s",
                              uiLinkColor()));
     return ftxui::vbox({move(header), ftxui::vbox(move(body)) | ftxui::flex});
   }
-  if (bomPicker_.entries.empty()) {
-    body.push_back(statusRow(bomPicker_.status, bomPicker_.statusWarns ? uiWarnColor() : uiSecondaryText()));
+  if (projects_.picker.entries.empty()) {
+    body.push_back(statusRow(projects_.picker.status,
+                             projects_.picker.statusWarns ? uiWarnColor() : uiSecondaryText()));
     return ftxui::vbox({move(header), ftxui::vbox(move(body)) | ftxui::flex});
   }
 
@@ -447,9 +448,9 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
   orderColumn.fit("Order");
   costColumn.fit("Cost");
   tagColumn.fit("End of life");  // the longest tag
-  for (const auto& entry : bomPicker_.entries) {
+  for (const auto& entry : projects_.picker.entries) {
     const auto& candidate = entry.candidate;
-    const auto cost = vendorCandidateCost(candidate, bomPicker_.quantity);
+    const auto cost = vendorCandidateCost(candidate, projects_.picker.quantity);
     const string currency = candidate.offers.empty() ? string() : " " + candidate.offers.front().currency;
     partColumn.fit(asciiVendorText(candidate.manufacturerPartNumber));
     makerColumn.fit(asciiVendorText(candidate.manufacturer));
@@ -479,13 +480,13 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
   }
   ftxui::Elements rows;
   rows.push_back(ftxui::hbox({ftxui::text("   "), ftxui::hbox(move(headerCells)), ftxui::filler()}));
-  const auto mayNotFit = count_if(bomPicker_.entries.begin(), bomPicker_.entries.end(), [](const BomPickerEntry& entry) { return !entry.fits; });
+  const auto mayNotFit = count_if(projects_.picker.entries.begin(), projects_.picker.entries.end(), [](const BomPickerEntry& entry) { return !entry.fits; });
   bool bestShown = false;
-  for (size_t entryIndex = 0; entryIndex < bomPicker_.entries.size(); ++entryIndex) {
-    const auto& entry = bomPicker_.entries[entryIndex];
+  for (size_t entryIndex = 0; entryIndex < projects_.picker.entries.size(); ++entryIndex) {
+    const auto& entry = projects_.picker.entries[entryIndex];
     const auto& candidate = entry.candidate;
     // Parts the checks cannot confirm come last, under their own heading.
-    if (!entry.fits && (entryIndex == 0 || bomPicker_.entries[entryIndex - 1].fits)) {
+    if (!entry.fits && (entryIndex == 0 || projects_.picker.entries[entryIndex - 1].fits)) {
       rows.push_back(ftxui::text(" "));
       rows.push_back(ftxui::hbox({ftxui::text(" "),
                                   ftxui::paragraphAlignLeft("The next " + to_string(mayNotFit) + (mayNotFit == 1 ? " part" : " parts") +
@@ -493,8 +494,8 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
                                       ftxui::color(uiWarnColor()) | ftxui::bold | ftxui::flex}));
       rows.push_back(ftxui::text(" "));
     }
-    const bool selected = entryIndex == bomPicker_.selection;
-    const auto cost = vendorCandidateCost(candidate, bomPicker_.quantity);
+    const bool selected = entryIndex == projects_.picker.selection;
+    const auto cost = vendorCandidateCost(candidate, projects_.picker.quantity);
     const string currency = candidate.offers.empty() ? string() : " " + candidate.offers.front().currency;
     // A part the maker has stopped making is never marked Best, so the picker does not recommend it.
     const bool endOfLife = candidateEndOfLife(candidate);
@@ -520,15 +521,15 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
     cells.push_back(tableCell(tag, tagWidth, tagColor));
     rows.push_back(target(selectableRow(move(cells), selected), "bom.choose.row." + to_string(entryIndex), UiTargetKind::Row,
                           [self, entryIndex] {
-                            self->bomPicker_.selection = entryIndex;
+                            self->projects_.picker.selection = entryIndex;
                             self->dirty_ = true;
                           }));
   }
 
   // The selected part in full, since the table cuts long names to fit its columns.
   ftxui::Elements panel;
-  if (bomPicker_.selection < bomPicker_.entries.size()) {
-    const auto& entry = bomPicker_.entries[bomPicker_.selection];
+  if (projects_.picker.selection < projects_.picker.entries.size()) {
+    const auto& entry = projects_.picker.entries[projects_.picker.selection];
     const auto& candidate = entry.candidate;
     const int textWidth = max(20, screenWidth - kGutter - 2);
     const auto panelRow = [&](const string& label, const string& text, ftxui::Color color) {
@@ -542,7 +543,7 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
     if (const auto details = pickerDetails(candidate); details != asciiVendorText(candidate.description)) {
       panelRow("", details, uiSecondaryText());
     }
-    const auto cost = vendorCandidateCost(candidate, bomPicker_.quantity);
+    const auto cost = vendorCandidateCost(candidate, projects_.picker.quantity);
     const string currency = candidate.offers.empty() ? string() : " " + candidate.offers.front().currency;
     string buying = to_string(vendorCandidateStock(candidate)) + " in stock at " + storeName + ".";
     if (cost.has_value()) {
@@ -556,9 +557,9 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
     if (!entry.fits) panelRow("", "The checks cannot confirm this part fits the BOM line. Check it in the store first.", uiWarnColor());
   }
   panel.push_back(ftxui::text(" "));
-  panel.push_back(statusRow(bomPicker_.status, uiMutedText()));
+  panel.push_back(statusRow(projects_.picker.status, uiMutedText()));
   return ftxui::vbox({move(header), ftxui::vbox(move(body)),
-                      ftxui::vbox(move(rows)) | ftxui::yframe | ftxui::vscroll_indicator | ftxui::flex | ftxui::reflect(bomTableBounds_),
+                      ftxui::vbox(move(rows)) | ftxui::yframe | ftxui::vscroll_indicator | ftxui::flex | ftxui::reflect(projects_.tableBounds),
                       ftxui::vbox(move(panel))});
 }
 
@@ -572,10 +573,11 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
       target(uiButton("Mark ordered", "m"), "bom.order.mark", UiTargetKind::Button, [self] { self->markBomOrdered(false); }),
   });
   const auto count = static_cast<int>(rows.size());
-  string line2 = partCount(count) + " to order" + (bomOrderStores_.empty() ? string() : " at " + bomOrderStores_) +
-                 (bomOrderCost_.empty() ? string() : ", about " + bomOrderCost_) + ".";
-  auto sub = bomOrderConfirm_ ? styledText("Mark " + partCount(count) + " as ordered? Press y to confirm or n to cancel.", uiWarnColor())
-                              : styledText(line2, uiMutedText());
+  string line2 = partCount(count) + " to order" +
+                 (projects_.orderStores.empty() ? string() : " at " + projects_.orderStores) +
+                 (projects_.orderCost.empty() ? string() : ", about " + projects_.orderCost) + ".";
+  auto sub = projects_.orderConfirm ? styledText("Mark " + partCount(count) + " as ordered? Press y to confirm or n to cancel.", uiWarnColor())
+                                    : styledText(line2, uiMutedText());
   auto header = uiPageHeader(uiHeaderText("Order", uiPrimaryText()), move(sub), move(buttons));
 
   auto partColumn = tableColumn(14), numberColumn = tableColumn(14), storeColumn = tableColumn(8), orderColumn = tableColumn(8),
@@ -587,7 +589,7 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
   costColumn.fit("Not buyable now");
   pageColumn.fit("Opened");
   for (const auto* row : rows) {
-    partColumn.fit(lineName(bomAnalysis_.lines[bomAnalysis_.matches[row->matchIndex].lineIndex]));
+    partColumn.fit(lineName(projects_.analysis.lines[projects_.analysis.matches[row->matchIndex].lineIndex]));
     numberColumn.fit(row->part);
     storeColumn.fit(vendorDisplayName(row->provider));
     if (row->cost.has_value() && row->offer.has_value()) {
@@ -595,7 +597,7 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
       costColumn.fit(formatMicros(row->cost->totalMicros) + " " + row->offer->currency);
     }
   }
-  costColumn.fit(bomOrderCost_);
+  costColumn.fit(projects_.orderCost);
   const auto widths = fitColumns({partColumn, numberColumn, storeColumn, orderColumn, costColumn, pageColumn}, screenWidth - 5);
   const int partWidth = widths[0];
   const int numberWidth = widths[1];
@@ -611,8 +613,8 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
                                ftxui::filler()}));
   for (size_t index = 0; index < rows.size(); ++index) {
     const auto& row = *rows[index];
-    const auto& line = bomAnalysis_.lines[bomAnalysis_.matches[row.matchIndex].lineIndex];
-    const bool selected = index == min(bomOrderSelection_, rows.size() - 1);
+    const auto& line = projects_.analysis.lines[projects_.analysis.matches[row.matchIndex].lineIndex];
+    const bool selected = index == min(projects_.orderSelection, rows.size() - 1);
     const bool buyable = row.cost.has_value() && row.offer.has_value();
     auto tableRow = selectableRow(
         {tableCell(lineName(line), partWidth, selected ? uiFocusColor() : uiPrimaryText(), true),
@@ -620,18 +622,18 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
          tableCell(buyable ? to_string(row.cost->orderQuantity) + " pcs" : string(), orderWidth, uiPrimaryText(), false, true),
          tableCell(buyable ? formatMicros(row.cost->totalMicros) + " " + row.offer->currency : string("Not buyable now"), costWidth,
                    buyable ? uiPrimaryText() : uiWarnColor(), buyable, true),
-         tableCell(bomOrderOpened_.count(row.lineKey) > 0 ? "Opened" : "", pageWidth, uiSuccessColor())},
+         tableCell(projects_.orderOpened.count(row.lineKey) > 0 ? "Opened" : "", pageWidth, uiSuccessColor())},
                                   selected);
     table.push_back(target(move(tableRow), "bom.order.row." + to_string(index), UiTargetKind::Row, [self, index] {
-      self->bomOrderSelection_ = index;
+      self->projects_.orderSelection = index;
       self->dirty_ = true;
     }));
   }
   table.push_back(ftxui::text(" "));
   table.push_back(ftxui::hbox({ftxui::text("   "), tableCell("Total", partWidth + numberWidth + storeWidth + orderWidth, uiSecondaryText()),
-                               tableCell(bomOrderCost_.empty() ? string("-") : bomOrderCost_, costWidth, uiPrimaryText(), true, true),
+                               tableCell(projects_.orderCost.empty() ? string("-") : projects_.orderCost, costWidth, uiPrimaryText(), true, true),
                                ftxui::filler()}));
-  return ftxui::vbox({move(header), ftxui::vbox(move(table)) | ftxui::yframe | ftxui::flex | ftxui::reflect(bomTableBounds_)});
+  return ftxui::vbox({move(header), ftxui::vbox(move(table)) | ftxui::yframe | ftxui::flex | ftxui::reflect(projects_.tableBounds)});
 }
 
 ftxui::Element App::renderBomReceive(int screenWidth) const {
@@ -661,7 +663,7 @@ ftxui::Element App::renderBomReceive(int screenWidth) const {
   stockColumn.fit("Stock part");
   whereColumn.fit("Goes to");
   for (const auto* row : rows) {
-    partColumn.fit(lineName(bomAnalysis_.lines[bomAnalysis_.matches[row->matchIndex].lineIndex]));
+    partColumn.fit(lineName(projects_.analysis.lines[projects_.analysis.matches[row->matchIndex].lineIndex]));
     numberColumn.fit(row->part);
     orderedColumn.fit(to_string(row->order.has_value() ? row->order->quantity : row->toBuy) + " pcs");
     stockColumn.fit(row->stockPart);
@@ -681,8 +683,8 @@ ftxui::Element App::renderBomReceive(int screenWidth) const {
                                ftxui::filler()}));
   for (size_t index = 0; index < rows.size(); ++index) {
     const auto& row = *rows[index];
-    const auto& line = bomAnalysis_.lines[bomAnalysis_.matches[row.matchIndex].lineIndex];
-    const bool selected = index == min(bomReceiveSelection_, rows.size() - 1);
+    const auto& line = projects_.analysis.lines[projects_.analysis.matches[row.matchIndex].lineIndex];
+    const bool selected = index == min(projects_.receiveSelection, rows.size() - 1);
     auto tableRow = selectableRow({tableCell(lineName(line), partWidth, selected ? uiFocusColor() : uiPrimaryText(), true),
                                    tableCell(row.part, numberWidth, uiSecondaryText()),
                                    tableCell(to_string(row.order.has_value() ? row.order->quantity : row.toBuy) + " pcs", orderedWidth,
@@ -691,11 +693,11 @@ ftxui::Element App::renderBomReceive(int screenWidth) const {
                                    tableCell(row.goesTo, whereWidth, row.goesTo == "No location" ? uiMutedText() : uiLinkColor())},
                                   selected);
     table.push_back(target(move(tableRow), "bom.receive.row." + to_string(index), UiTargetKind::Row, [self, index] {
-      self->bomReceiveSelection_ = index;
+      self->projects_.receiveSelection = index;
       self->dirty_ = true;
     }));
   }
-  return ftxui::vbox({move(header), ftxui::vbox(move(table)) | ftxui::yframe | ftxui::flex | ftxui::reflect(bomTableBounds_)});
+  return ftxui::vbox({move(header), ftxui::vbox(move(table)) | ftxui::yframe | ftxui::flex | ftxui::reflect(projects_.tableBounds)});
 }
 
 ftxui::Element App::renderBomLines(int screenWidth) const {
@@ -704,7 +706,7 @@ ftxui::Element App::renderBomLines(int screenWidth) const {
   auto buttons = buttonGroup({target(uiButton("Find in racks", "f", UiButtonKind::Primary), "bom.find-in-racks",
                                      UiTargetKind::Button, [self] { self->requestBomFindInRacks(); })});
   auto header = uiPageHeader(uiHeaderText((project == nullptr ? string("Project") : project->name) + ": all lines", uiPrimaryText()),
-                             styledText(partCount(bomProgress_.lines) + " for " + voiceCount(bomAnalysis_.boards, "board", "boards") + ".",
+                             styledText(partCount(projects_.progress.lines) + " for " + voiceCount(projects_.analysis.boards, "board", "boards") + ".",
                                         uiMutedText()),
                              move(buttons));
 
@@ -728,8 +730,8 @@ ftxui::Element App::renderBomLines(int screenWidth) const {
   needColumn.fit("Need");
   haveColumn.fit("Have");
   stateColumn.fit("State");
-  for (const auto& match : bomAnalysis_.matches) {
-    const auto& line = bomAnalysis_.lines[match.lineIndex];
+  for (const auto& match : projects_.analysis.matches) {
+    const auto& line = projects_.analysis.lines[match.lineIndex];
     const auto state = project == nullptr ? BomLineState::ToChoose : bomLineState(match, bomLineKey(line), project->enrichment);
     ++groupCounts[groupOf(state)];
     const auto* item = store_.findById(match.chosenItemId());
@@ -775,9 +777,9 @@ ftxui::Element App::renderBomLines(int screenWidth) const {
                                ftxui::filler()}));
 
   int previousGroup = -1;
-  for (size_t index = 0; index < bomAnalysis_.matches.size(); ++index) {
-    const auto& match = bomAnalysis_.matches[index];
-    const auto& line = bomAnalysis_.lines[match.lineIndex];
+  for (size_t index = 0; index < projects_.analysis.matches.size(); ++index) {
+    const auto& match = projects_.analysis.matches[index];
+    const auto& line = projects_.analysis.lines[match.lineIndex];
     const auto& [state, where, stateText, stateColor] = lineCells[index];
     const int group = groupOf(state);
     if (group != previousGroup) {
@@ -785,7 +787,7 @@ ftxui::Element App::renderBomLines(int screenWidth) const {
                                group == 0 ? uiSuccessColor() : group == 1 ? uiWarnColor() : uiDangerColor(), groupCounts[group]));
       previousGroup = group;
     }
-    const bool selected = index == min(bomSplitSelection_, bomAnalysis_.matches.size() - 1);
+    const bool selected = index == min(projects_.splitSelection, projects_.analysis.matches.size() - 1);
     auto row = selectableRow({tableCell(line.designation, partWidth, selected ? uiFocusColor() : uiPrimaryText(), true),
                               tableCell(packageFromFootprint(line.footprint), packageWidth, uiSecondaryText()),
                               tableCell(where, whereWidth, where == "-" || where == "No location" ? uiMutedText() : uiLinkColor()),
@@ -795,18 +797,18 @@ ftxui::Element App::renderBomLines(int screenWidth) const {
                               tableCell(stateText, stateWidth, stateColor)},
                              selected);
     table.push_back(target(move(row), "bom.line." + to_string(index), UiTargetKind::Row, [self, index] {
-      self->bomSplitSelection_ = index;
+      self->projects_.splitSelection = index;
       self->dirty_ = true;
     }));
   }
   return ftxui::vbox({move(header), ftxui::vbox(move(table)) | ftxui::yframe | ftxui::vscroll_indicator | ftxui::flex |
-                                        ftxui::reflect(bomTableBounds_)});
+                                        ftxui::reflect(projects_.tableBounds)});
 }
 
 ftxui::Element App::renderBomBrowse(int screenWidth) const {
   auto self = const_cast<App*>(this);
   const auto* project = activeBomProject();
-  const bool confirming = bomBrowseReturn_ == BomView::Confirm;
+  const bool confirming = projects_.browseReturn == BomView::Confirm;
   size_t open = 0;
   struct Row {
     string part, package, detail, mark;
@@ -818,11 +820,11 @@ ftxui::Element App::renderBomBrowse(int screenWidth) const {
   partColumn.fit("Part");
   packageColumn.fit("Package");
   detailColumn.fit("State");
-  for (const auto& key : bomStepKeys_) {
+  for (const auto& key : projects_.stepKeys) {
     const auto index = bomMatchIndex(key);
     if (index == string::npos || project == nullptr) continue;
-    const auto& match = bomAnalysis_.matches[index];
-    const auto& line = bomAnalysis_.lines[match.lineIndex];
+    const auto& match = projects_.analysis.matches[index];
+    const auto& line = projects_.analysis.lines[match.lineIndex];
     const auto state = bomLineState(match, key, project->enrichment);
     Row row{lineName(line), packageFromFootprint(line.footprint), "", "[x]", uiSuccessColor(), false};
     if (confirming) {
@@ -854,23 +856,23 @@ ftxui::Element App::renderBomBrowse(int screenWidth) const {
   table.push_back(ftxui::hbox({ftxui::text("      "), tableCell("Part", widths[0], uiMutedText()),
                                tableCell("Package", widths[1], uiMutedText()), tableCell("State", widths[2], uiMutedText()),
                                ftxui::filler()}));
-  const auto selection = rows.empty() ? size_t{0} : min(bomBrowseSelection_, rows.size() - 1);
+  const auto selection = rows.empty() ? size_t{0} : min(projects_.browseSelection, rows.size() - 1);
   for (size_t index = 0; index < rows.size(); ++index) {
     const auto& row = rows[index];
     const bool selected = index == selection;
-    const bool current = index == bomStepPosition_;
+    const bool current = index == projects_.stepPosition;
     auto line = selectableRow({styledText(row.mark + " ", row.color),
                                tableCell(row.part, widths[0], selected ? uiFocusColor() : row.todo ? uiPrimaryText() : uiMutedText(), true),
                                tableCell(row.package, widths[1], uiSecondaryText()),
                                tableCell(row.detail + (current ? "  (here)" : ""), widths[2], row.color)},
                               selected);
     table.push_back(target(move(line), "bom.browse.row." + to_string(index), UiTargetKind::Row, [self, index] {
-      self->bomBrowseSelection_ = index;
+      self->projects_.browseSelection = index;
       self->pickBomBrowseLine(index);
     }));
   }
   return ftxui::vbox({move(header), ftxui::vbox(move(table)) | ftxui::yframe | ftxui::vscroll_indicator | ftxui::flex |
-                                        ftxui::reflect(bomTableBounds_)});
+                                        ftxui::reflect(projects_.tableBounds)});
 }
 
 }  // namespace inventatory
