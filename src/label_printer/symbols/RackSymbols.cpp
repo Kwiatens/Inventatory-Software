@@ -15,15 +15,6 @@ using namespace std;
 
 namespace {
 
-string normalizedType(const string& value) {
-  string normalized;
-  for (const auto character : value) {
-    const auto ch = static_cast<unsigned char>(character);
-    if (isalnum(ch)) normalized.push_back(static_cast<char>(asciiToLower(ch)));
-  }
-  return normalized;
-}
-
 const RackSymbolSet* findSet(const char* key) {
   for (size_t index = 0; index < kRackSymbolSetCount; ++index) {
     if (strcmp(kRackSymbolSets[index].key, key) == 0) return &kRackSymbolSets[index];
@@ -55,7 +46,7 @@ string rackSymbolKey(const string& componentType) {
       {"fuses", "fuse"},                  {"connector", "connector"},
       {"connectors", "connector"},
   };
-  const auto normalized = normalizedType(componentType);
+  const auto normalized = normalizeKey(componentType);
   for (const auto& alias : aliases) {
     if (normalized == alias.type) return alias.key;
   }
@@ -73,7 +64,7 @@ const char* symbolStandardKey(SymbolStandard standard) {
 }
 
 bool parseSymbolStandard(const string& text, SymbolStandard& standard) {
-  const auto normalized = normalizedType(text);
+  const auto normalized = normalizeKey(text);
   if (normalized == "eu") {
     standard = SymbolStandard::Eu;
     return true;

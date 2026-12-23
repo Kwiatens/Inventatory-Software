@@ -95,9 +95,9 @@ bool shortNameCutsWords(const string& shortName, const string& fullName) {
     if (word.back() == '.') return true;  // marked as cut: "Conv.", "Ref."
     const bool acronym = none_of(word.begin(), word.end(), [](char ch) { return ch >= 'a' && ch <= 'z'; });
     if (acronym) continue;
-    const auto lowered = asciiLower(word);
+    const auto lowered = toLower(word);
     for (const auto& full : fullWords) {
-      const auto fullLowered = asciiLower(full);
+      const auto fullLowered = toLower(full);
       if (fullLowered.size() > lowered.size() && fullLowered.compare(0, lowered.size(), lowered) == 0) return true;
     }
   }

@@ -14,31 +14,6 @@ using namespace std;
 
 namespace {
 
-// Lower-case letters and digits only, so "Max. off-state voltage" and "max off state voltage" are one key.
-string vocabularyKey(const string& text) {
-  string key;
-  for (const unsigned char character : text) {
-    if (isalnum(character)) key += static_cast<char>(asciiToLower(character));
-  }
-  return key;
-}
-
-// Lower-case words of the category name, split at punctuation.
-vector<string> categoryWords(const string& categoryName) {
-  vector<string> words;
-  string current;
-  for (const unsigned char character : categoryName) {
-    if (isalnum(character)) {
-      current += static_cast<char>(asciiToLower(character));
-    } else if (!current.empty()) {
-      words.push_back(current);
-      current.clear();
-    }
-  }
-  if (!current.empty()) words.push_back(current);
-  return words;
-}
-
 // A keyword of four letters or fewer must match a whole word or its plural: "led" is not in
 // "handled". Longer keywords match inside a word, so "resistor" matches "microswitches".
 bool wordMatches(const string& word, const string& keyword) {
@@ -141,7 +116,7 @@ const vector<pair<string, string>>& parameterNames() {
 }  // namespace
 
 string tmeCategoryFamily(const string& categoryName) {
-  const auto words = categoryWords(categoryName);
+  const auto words = normalizedWords(categoryName);
   for (const auto& rule : familyRules()) {
     for (const auto* keyword : rule.keywords) {
       for (const auto& word : words) {
@@ -173,10 +148,9 @@ string tmeParameterValue(const string& value) {
 }
 
 vector<Parameter> tmeParameters(const string& name, const string& value, const string& family) {
-  const auto key = vocabularyKey(name);
+  const auto key = normalizeKey(name);
   const auto text = tmeParameterValue(value);
-  string lowered = text;
-  for (auto& character : lowered) character = static_cast<char>(asciiToLower(static_cast<unsigned char>(character)));
+  const string lowered = toLower(text);
   if (key == "typeoftransistor") {
     // The value names the device: a MOSFET's channel, or a bipolar transistor's polarity.
     if (lowered.find("mosfet") != string::npos) {
@@ -198,8 +172,7 @@ vector<Parameter> tmeParameters(const string& name, const string& value, const s
       entry.erase(entry.find_last_not_of(' ') + 1);
       const auto space = entry.find(' ');
       if (space != string::npos) {
-        string kind = entry.substr(space + 1);
-        for (auto& character : kind) character = static_cast<char>(asciiToLower(static_cast<unsigned char>(character)));
+        const string kind = toLower(entry.substr(space + 1));
         const auto size = entry.substr(0, space);
         if (kind == "flash") parameters.push_back({"Program Memory Size", size});
         if (kind == "sram") parameters.push_back({"RAM Size", size});
@@ -240,7 +213,7 @@ string tmeListName(const string& description) {
     if (pendingSpace) name += ' ';
     pendingSpace = false;
     // Only ASCII is changed, so "Ø5x11mm" and "±10%" keep their UTF-8 bytes.
-    name += character < 0x80 ? static_cast<char>(asciiToUpper(character)) : static_cast<char>(character);
+    name += static_cast<char>(asciiToUpper(character));
   }
   return name;
 }
@@ -252,9 +225,7 @@ string lowerTrimmed(const string& text) {
   size_t end = text.size();
   while (begin < end && isspace(static_cast<unsigned char>(text[begin]))) ++begin;
   while (end > begin && isspace(static_cast<unsigned char>(text[end - 1]))) --end;
-  string result = text.substr(begin, end - begin);
-  for (char& character : result) character = static_cast<char>(asciiToLower(static_cast<unsigned char>(character)));
-  return result;
+  return toLower(text.substr(begin, end - begin));
 }
 
 }  // namespace
@@ -302,7 +273,7 @@ string tmeReadableName(const string& description, const vector<Parameter>& param
 }
 
 string tmeParameterName(const string& name, const string& family) {
-  const auto key = vocabularyKey(name);
+  const auto key = normalizeKey(name);
   // A protection part's off-state maximum is its reverse standoff voltage; a rectifier's is Vr.
   if (key == "maxoffstatevoltage") {
     return family == "Circuit Protection" ? "Voltage - Reverse Standoff (Typ)" : "Voltage - DC Reverse (Vr) (Max)";

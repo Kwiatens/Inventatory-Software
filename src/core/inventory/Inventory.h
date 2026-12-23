@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/parts/PhysicalValue.h"
+#include "core/text/AsciiText.h"
 
 #include <ctime>
 #include <cstdint>
@@ -212,8 +213,6 @@ struct ScanResolution {
 };
 
 string trim(const string& value);
-string toLower(string value);
-string toUpper(string value);
 string nowTimestampString(time_t value);
 string makeId();
 string inventatoryCategoryPrefix(const string& category);

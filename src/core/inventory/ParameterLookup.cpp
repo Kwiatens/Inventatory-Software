@@ -11,38 +11,11 @@ namespace inventatory {
 
 using namespace std;
 
-string normalizeKey(string value) {
-  string normalized;
-  normalized.reserve(value.size());
-  for (unsigned char ch : value) {
-    if (isalnum(ch)) {
-      normalized.push_back(static_cast<char>(asciiToLower(ch)));
-    }
-  }
-  return normalized;
-}
-
-// Lower-case words of a parameter name; punctuation separates them.
-vector<string> parameterNameWords(const string& name) {
-  vector<string> words;
-  string word;
-  for (const unsigned char ch : name) {
-    if (isalnum(ch)) {
-      word.push_back(static_cast<char>(asciiToLower(ch)));
-    } else if (!word.empty()) {
-      words.push_back(word);
-      word.clear();
-    }
-  }
-  if (!word.empty()) words.push_back(word);
-  return words;
-}
-
 // Names match when one's words lead the other's: "Package" matches "Package / Case",
 // but "Color" does not match "Lens Color".
 bool parameterLabelMatches(const string& lhs, const string& rhs) {
-  const auto left = parameterNameWords(lhs);
-  const auto right = parameterNameWords(rhs);
+  const auto left = normalizedWords(lhs);
+  const auto right = normalizedWords(rhs);
   if (left.empty() || right.empty()) return false;
   const auto& shorter = left.size() <= right.size() ? left : right;
   const auto& longer = left.size() <= right.size() ? right : left;

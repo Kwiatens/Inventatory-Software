@@ -4,6 +4,7 @@
 // Inventatory - bounded JSON parsing and encoding for Scan R1 messages.
 
 #include "core/scanner/InventatoryScanProtocolPrivate.h"
+#include "core/text/HexText.h"
 #include "core/text/Utf8.h"
 
 #include <cctype>

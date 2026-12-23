@@ -4,6 +4,7 @@
 // Inventatory - Appearance settings formatting and parsing.
 
 #include "core/settings/AppSettings.h"
+#include "core/text/HexText.h"
 
 #include <cctype>
 #include <iomanip>
@@ -12,17 +13,6 @@
 namespace inventatory {
 
 using namespace std;
-
-namespace {
-
-int hexDigit(char value) {
-  if (value >= '0' && value <= '9') return value - '0';
-  if (value >= 'a' && value <= 'f') return value - 'a' + 10;
-  if (value >= 'A' && value <= 'F') return value - 'A' + 10;
-  return -1;
-}
-
-}  // namespace
 
 const char* appearanceColorKey(AppearanceColorRole role) {
   switch (role) {

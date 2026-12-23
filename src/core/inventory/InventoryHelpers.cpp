@@ -145,20 +145,6 @@ string trim(const string& value) {
   return string(begin, end);
 }
 
-string toLower(string value) {
-  transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-    return static_cast<char>(asciiToLower(ch));
-  });
-  return value;
-}
-
-string toUpper(string value) {
-  transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-    return static_cast<char>(asciiToUpper(ch));
-  });
-  return value;
-}
-
 string nowTimestampString(time_t value) {
   tm tm{};
 #ifdef _WIN32

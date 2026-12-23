@@ -5,6 +5,7 @@
 
 #include "platform/scanner/ScanFirmwareCourier.h"
 
+#include "core/text/HexText.h"
 #include "platform/system/UpdateService.h"
 
 #include <algorithm>
@@ -46,7 +47,7 @@ int ScanFirmwareCourier::offer(const ScanFirmwareOfferRequest& request, string& 
   lock_guard<mutex> lock(mutex_);
   const bool sameDevice = request.product == kScanFirmwareProduct && request.hardware == kScanFirmwareHardware;
   if (sameDevice && offeredTo(request.version, request.securityCounter)) {
-    body = scanFirmwareOfferJson(scanFirmwareHex(package_->header));
+    body = scanFirmwareOfferJson(hexText(package_->header));
   } else {
     body = scanFirmwareOfferJson({});
   }

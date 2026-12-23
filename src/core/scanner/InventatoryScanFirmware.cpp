@@ -6,6 +6,7 @@
 #include "core/scanner/InventatoryScanFirmware.h"
 
 #include "core/scanner/InventatoryScanProtocolPrivate.h"
+#include "core/text/HexText.h"
 
 #include <algorithm>
 #include <fstream>
@@ -94,7 +95,7 @@ bool scanFirmwareKeyFromHex(const string& publicKeyHex, ScanFirmwareKey& key) {
   }
   const auto digest = scanFirmwareSha256(publicKey);
   if (digest.size() != kSha256Size) return false;
-  key.id = scanFirmwareHex(digest.substr(0, kKeyIdSize));
+  key.id = hexText(digest.substr(0, kKeyIdSize));
   key.publicKey = publicKey;
   return true;
 }
@@ -128,7 +129,7 @@ bool parseScanFirmwarePackage(const string& package, const vector<ScanFirmwareKe
     return false;
   }
 
-  const auto keyId = scanFirmwareHex(header.substr(kKeyIdOffset, kKeyIdSize));
+  const auto keyId = hexText(header.substr(kKeyIdOffset, kKeyIdSize));
   const ScanFirmwareKey* trusted = nullptr;
   for (const auto& key : keys) {
     if (key.id == keyId) trusted = &key;
@@ -169,7 +170,7 @@ bool parseScanFirmwarePackage(const string& package, const vector<ScanFirmwareKe
   result.version = version;
   result.securityCounter = readLittleEndian32(header, kCounterOffset);
   result.keyId = keyId;
-  result.imageSha256 = scanFirmwareHex(imageHash);
+  result.imageSha256 = hexText(imageHash);
   result.header = header;
   result.image = image;
   return true;
@@ -241,18 +242,6 @@ bool parseScanFirmwareStatusJson(const string& body, ScanFirmwareStatusReport& r
 string scanFirmwareOfferJson(const string& packageHex) {
   if (packageHex.empty()) return R"({"available":false})";
   return R"({"available":true,"package":")" + packageHex + R"("})";
-}
-
-string scanFirmwareHex(const string& bytes) {
-  static constexpr char kDigits[] = "0123456789abcdef";
-  string hex;
-  hex.reserve(bytes.size() * 2U);
-  for (const char ch : bytes) {
-    const auto value = static_cast<unsigned char>(ch);
-    hex.push_back(kDigits[value >> 4U]);
-    hex.push_back(kDigits[value & 0x0fU]);
-  }
-  return hex;
 }
 
 string scanFirmwareReasonText(const string& reason) {

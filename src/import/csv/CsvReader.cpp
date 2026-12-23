@@ -334,22 +334,10 @@ vector<vector<string>> parseCsvBackslashQuotes(const string& text, char delimite
   return scanCsv(text, delimiter, error, (numeric_limits<size_t>::max)(), true, rowLines);
 }
 
-string normalizeHeader(string value) {
-  value = toLower(trim(value));
-  string normalized;
-  normalized.reserve(value.size());
-  for (unsigned char ch : value) {
-    if (isalnum(ch)) {
-      normalized.push_back(static_cast<char>(ch));
-    }
-  }
-  return normalized;
-}
-
 bool anyHeaderMatches(const string& header, initializer_list<const char*> aliases) {
-  const auto normalized = normalizeHeader(header);
+  const auto normalized = normalizeKey(header);
   for (const auto* alias : aliases) {
-    if (normalized == normalizeHeader(alias)) {
+    if (normalized == normalizeKey(alias)) {
       return true;
     }
   }

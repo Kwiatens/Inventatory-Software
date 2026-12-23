@@ -59,10 +59,7 @@ size_t receiveHeader(char* data, size_t size, size_t count, void* context) {
   std::string line(data, bytes);
   const auto colon = line.find(':');
   if (colon == std::string::npos) return bytes;
-  std::string name = line.substr(0, colon);
-  std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) {
-    return static_cast<char>(asciiToLower(ch));
-  });
+  const std::string name = toLower(line.substr(0, colon));
   readRateLimitHeader(name, line.substr(colon + 1U), response->rate);
   if (name != "retry-after") return bytes;
   std::string value = trim(line.substr(colon + 1U));

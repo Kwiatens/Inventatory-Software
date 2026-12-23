@@ -4,6 +4,7 @@
 // Inventatory - Inventatory Scanner R1 transport authentication helpers.
 
 #include "core/scanner/InventatoryScanProtocol.h"
+#include "core/text/HexText.h"
 
 #include <array>
 #include <filesystem>
@@ -32,24 +33,6 @@ namespace inventatory {
 using namespace std;
 
 namespace {
-
-int hexDigit(char ch) {
-  if (ch >= '0' && ch <= '9') return ch - '0';
-  if (ch >= 'a' && ch <= 'f') return 10 + (ch - 'a');
-  if (ch >= 'A' && ch <= 'F') return 10 + (ch - 'A');
-  return -1;
-}
-
-string hexBytes(const unsigned char* bytes, size_t size) {
-  static constexpr char kHex[] = "0123456789abcdef";
-  string out;
-  out.reserve(size * 2U);
-  for (size_t index = 0; index < size; ++index) {
-    out.push_back(kHex[(bytes[index] >> 4U) & 0x0fU]);
-    out.push_back(kHex[bytes[index] & 0x0fU]);
-  }
-  return out;
-}
 
 bool decodeToken(const string& token, array<unsigned char, 32>& bytes) {
   if (token.size() != bytes.size() * 2U) return false;
@@ -118,18 +101,7 @@ string transportMac(const string& token, const char* direction, const string& in
       !hmacSha256(key.data(), key.size(), input, mac)) {
     return {};
   }
-  return hexBytes(mac.data(), mac.size());
-}
-
-string hexToken(const array<unsigned char, 32>& bytes) {
-  static constexpr char kHex[] = "0123456789abcdef";
-  string result;
-  result.reserve(bytes.size() * 2);
-  for (const auto byte : bytes) {
-    result.push_back(kHex[(byte >> 4U) & 0x0fU]);
-    result.push_back(kHex[byte & 0x0fU]);
-  }
-  return result;
+  return hexText(mac.data(), mac.size());
 }
 
 }  // namespace
@@ -138,10 +110,10 @@ string generateInventatoryScanToken() {
   array<unsigned char, 32> bytes{};
 #ifdef _WIN32
   if (BCryptGenRandom(nullptr, bytes.data(), static_cast<ULONG>(bytes.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0) {
-    return hexToken(bytes);
+    return hexText(bytes.data(), bytes.size());
   }
 #else
-  if (RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) == 1) return hexToken(bytes);
+  if (RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) == 1) return hexText(bytes.data(), bytes.size());
 #endif
   return {};
 }

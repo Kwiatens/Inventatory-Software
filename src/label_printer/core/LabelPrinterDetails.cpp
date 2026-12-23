@@ -634,19 +634,12 @@ string mainLabelValue(const InventoryItem& item) {
   // The name may be the title in TME's readable form ("Fuse: PTC; 100mA" as "FUSE PTC 100MA", or a
   // connector as "Female 40 Pin Connector 2.54mm"), so letters and digits are compared, and the TME
   // form of the title is accepted too.
-  const auto letters = [](const string& text) {
-    string key;
-    for (const unsigned char character : text) {
-      if (isalnum(character)) key += static_cast<char>(asciiToLower(character));
-    }
-    return key;
-  };
   const auto partNumber = trim(item.vendorMetadata.manufacturerPartNumber);
-  const auto name = letters(item.partName);
+  const auto name = normalizeKey(item.partName);
   const bool namedBySupplier =
-      name == letters(item.vendorMetadata.title) ||
+      name == normalizeKey(item.vendorMetadata.title) ||
       (toLower(trim(item.vendorMetadata.provider)) == "tme" &&
-       name == letters(tmeReadableName(item.vendorMetadata.title, item.parameters)));
+       name == normalizeKey(tmeReadableName(item.vendorMetadata.title, item.parameters)));
   if (!partNumber.empty() && namedBySupplier) {
     return partNumber;
   }

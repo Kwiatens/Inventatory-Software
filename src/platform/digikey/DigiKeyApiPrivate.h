@@ -114,7 +114,6 @@ optional<string> readStringPath(const JsonPtr& root, initializer_list<const char
 optional<string> readFirstMember(const JsonPtr& root, initializer_list<const char*> keys);
 vector<string> extractCategoryPath(const JsonPtr& product);
 
-string normalizeParameterKey(const string& value);
 using value_text::looksLikeFrequencyValue;
 using value_text::looksLikeInductanceValue;
 optional<string> readParameterText(const JsonPtr& entry, const string& label);

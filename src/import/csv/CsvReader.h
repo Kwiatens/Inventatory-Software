@@ -52,9 +52,6 @@ vector<vector<string>> parseCsv(const string& text, char delimiter, string& erro
 vector<vector<string>> parseCsvBackslashQuotes(const string& text, char delimiter, string& error,
                                                vector<size_t>* rowLines = nullptr);
 
-// Lowercases and drops non-alphanumerics, so "Digi-Key Part #" matches "digikey part number".
-string normalizeHeader(string value);
-
 bool anyHeaderMatches(const string& header, initializer_list<const char*> aliases);
 
 // Index of the first header cell matching any alias, or -1.

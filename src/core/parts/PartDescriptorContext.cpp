@@ -16,17 +16,6 @@ namespace inventatory::part_descriptor_detail {
 
 using namespace std;
 
-string normalizedKey(const string& value) {
-  string key;
-  key.reserve(value.size());
-  for (const auto ch : value) {
-    if (isalnum(static_cast<unsigned char>(ch))) {
-      key.push_back(static_cast<char>(asciiToLower(static_cast<unsigned char>(ch))));
-    }
-  }
-  return key;
-}
-
 vector<string> splitCategoryPath(const string& value) {
   vector<string> categories;
   size_t start = 0;
@@ -84,9 +73,9 @@ LabelContext makeContext(const InventoryItem& item) {
 
 bool hasExactCategory(const LabelContext& context, initializer_list<const char*> names) {
   for (const auto& category : context.categories) {
-    const auto categoryKey = normalizedKey(category);
+    const auto categoryKey = normalizeKey(category);
     for (const auto* name : names) {
-      if (categoryKey == normalizedKey(name)) {
+      if (categoryKey == normalizeKey(name)) {
         return true;
       }
     }
@@ -96,9 +85,9 @@ bool hasExactCategory(const LabelContext& context, initializer_list<const char*>
 
 bool hasCategoryPhrase(const LabelContext& context, initializer_list<const char*> phrases) {
   for (const auto& category : context.categories) {
-    const auto categoryKey = normalizedKey(category);
+    const auto categoryKey = normalizeKey(category);
     for (const auto* phrase : phrases) {
-      const auto phraseKey = normalizedKey(phrase);
+      const auto phraseKey = normalizeKey(phrase);
       if (!phraseKey.empty() && categoryKey.find(phraseKey) != string::npos) {
         return true;
       }
@@ -110,10 +99,10 @@ bool hasCategoryPhrase(const LabelContext& context, initializer_list<const char*
 bool hasParameter(const LabelContext& context, initializer_list<const char*> names,
                   initializer_list<const char*> valueFragments) {
   for (const auto& parameter : context.parameters) {
-    const auto parameterName = normalizedKey(parameter.name);
+    const auto parameterName = normalizeKey(parameter.name);
     bool nameMatched = false;
     for (const auto* name : names) {
-      if (parameterName == normalizedKey(name)) {
+      if (parameterName == normalizeKey(name)) {
         nameMatched = true;
         break;
       }
@@ -124,9 +113,9 @@ bool hasParameter(const LabelContext& context, initializer_list<const char*> nam
     if (valueFragments.size() == 0) {
       return true;
     }
-    const auto parameterValue = normalizedKey(parameter.value);
+    const auto parameterValue = normalizeKey(parameter.value);
     for (const auto* fragment : valueFragments) {
-      if (parameterValue.find(normalizedKey(fragment)) != string::npos) {
+      if (parameterValue.find(normalizeKey(fragment)) != string::npos) {
         return true;
       }
     }
@@ -138,21 +127,21 @@ bool hasParameter(const LabelContext& context, initializer_list<const char*> nam
 // describes a controller, not a transceiver.
 bool hasSingleBusInterface(const LabelContext& context, initializer_list<const char*> buses) {
   for (const auto& parameter : context.parameters) {
-    if (normalizedKey(parameter.name) != normalizedKey("Interface") || parameter.value.find(',') != string::npos) {
+    if (normalizeKey(parameter.name) != normalizeKey("Interface") || parameter.value.find(',') != string::npos) {
       continue;
     }
-    const auto value = normalizedKey(parameter.value);
+    const auto value = normalizeKey(parameter.value);
     for (const auto* bus : buses) {
-      if (value == normalizedKey(bus)) return true;
+      if (value == normalizeKey(bus)) return true;
     }
   }
   return false;
 }
 
 bool guardedTitleHas(const LabelContext& context, initializer_list<const char*> fragments) {
-  const auto titleKey = normalizedKey(context.title);
+  const auto titleKey = normalizeKey(context.title);
   for (const auto* fragment : fragments) {
-    if (titleKey.find(normalizedKey(fragment)) != string::npos) {
+    if (titleKey.find(normalizeKey(fragment)) != string::npos) {
       return true;
     }
   }

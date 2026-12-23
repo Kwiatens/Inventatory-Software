@@ -4,6 +4,8 @@
 // Inventatory - Bounded DigiKey JSON parser and structural accessors.
 
 #include "platform/digikey/DigiKeyApiPrivate.h"
+#include "core/text/HexText.h"
+#include "core/text/Utf8.h"
 
 #include <algorithm>
 #include <cctype>
@@ -247,12 +249,6 @@ class JsonParser {
           if (!append(' ')) return false;
           break;
         case 'u': {
-          const auto hexDigit = [](char value) -> int {
-            if (value >= '0' && value <= '9') return value - '0';
-            if (value >= 'a' && value <= 'f') return value - 'a' + 10;
-            if (value >= 'A' && value <= 'F') return value - 'A' + 10;
-            return -1;
-          };
           auto readCodeUnit = [&](unsigned& codeUnit) {
             if (text_.size() - pos_ < 4U) return false;
             codeUnit = 0;
@@ -294,26 +290,10 @@ class JsonParser {
           // Escaped control characters (C1 too) become spaces, so no terminal sequence gets through.
           if (codePoint < 0x20U || (codePoint >= 0x7FU && codePoint <= 0x9FU)) codePoint = 0x20U;
 
-          if (codePoint <= 0x7FU) {
-            if (!append(static_cast<char>(codePoint))) return false;
-          } else if (codePoint <= 0x7FFU) {
-            if (!append(static_cast<char>(0xC0U | (codePoint >> 6U))) ||
-                !append(static_cast<char>(0x80U | (codePoint & 0x3FU)))) {
-              return false;
-            }
-          } else if (codePoint <= 0xFFFFU) {
-            if (!append(static_cast<char>(0xE0U | (codePoint >> 12U))) ||
-                !append(static_cast<char>(0x80U | ((codePoint >> 6U) & 0x3FU))) ||
-                !append(static_cast<char>(0x80U | (codePoint & 0x3FU)))) {
-              return false;
-            }
-          } else {
-            if (!append(static_cast<char>(0xF0U | (codePoint >> 18U))) ||
-                !append(static_cast<char>(0x80U | ((codePoint >> 12U) & 0x3FU))) ||
-                !append(static_cast<char>(0x80U | ((codePoint >> 6U) & 0x3FU))) ||
-                !append(static_cast<char>(0x80U | (codePoint & 0x3FU)))) {
-              return false;
-            }
+          std::string encoded;
+          appendUtf8(encoded, codePoint);
+          for (const char byte : encoded) {
+            if (!append(byte)) return false;
           }
           break;
         }

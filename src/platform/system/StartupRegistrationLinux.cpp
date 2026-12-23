@@ -6,6 +6,7 @@
 #include "platform/system/StartupRegistration.h"
 
 #include "core/storage/AtomicFile.h"
+#include "core/text/HexText.h"
 #include "platform/system/AppIconsLinux.h"
 #include "platform/system/ChildProcess.h"
 #include "platform/system/Environment.h"
@@ -143,20 +144,14 @@ std::string systemdQuoted(const std::string& value) {
 std::string systemdUnquote(const std::string& quoted) {
   std::string decoded;
   if (quoted.size() < 2U || quoted.front() != '"') return decoded;
-  const auto hexValue = [](char ch) {
-    if (ch >= '0' && ch <= '9') return ch - '0';
-    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
-    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
-    return -1;
-  };
   for (size_t index = 1; index < quoted.size(); ++index) {
     const char ch = quoted[index];
     if (ch == '"') return decoded;
     if (ch == '\\' && index + 1U < quoted.size()) {
       const char next = quoted[++index];
-      if (next == 'x' && index + 2U < quoted.size() && hexValue(quoted[index + 1U]) >= 0 &&
-          hexValue(quoted[index + 2U]) >= 0) {
-        decoded.push_back(static_cast<char>(hexValue(quoted[index + 1U]) * 16 + hexValue(quoted[index + 2U])));
+      if (next == 'x' && index + 2U < quoted.size() && hexDigit(quoted[index + 1U]) >= 0 &&
+          hexDigit(quoted[index + 2U]) >= 0) {
+        decoded.push_back(static_cast<char>(hexDigit(quoted[index + 1U]) * 16 + hexDigit(quoted[index + 2U])));
         index += 2U;
       } else {
         decoded.push_back(next);

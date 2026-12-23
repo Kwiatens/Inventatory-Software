@@ -242,8 +242,7 @@ bool ensureTerminalAttached(int argc, char* argv[]) {
   }
 
   const char* desktopEnv = getenv("XDG_CURRENT_DESKTOP");
-  string desktopLower = desktopEnv ? desktopEnv : "";
-  for (auto& ch : desktopLower) ch = static_cast<char>(asciiToLower(static_cast<unsigned char>(ch)));
+  const string desktopLower = toLower(desktopEnv ? desktopEnv : "");
   const bool prefersKde = desktopLower.find("kde") != string::npos || desktopLower.find("plasma") != string::npos;
   const bool prefersGnome = desktopLower.find("gnome") != string::npos || desktopLower.find("unity") != string::npos;
 

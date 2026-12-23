@@ -6,6 +6,7 @@
 
 // TestSupport.h comes first: it keeps assert() active in Release builds.
 #include "support/TestSupport.h"
+#include "core/text/HexText.h"
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
@@ -2767,7 +2768,7 @@ void testScanFirmwarePackageChecks() {
   assert(parsed.keyId == trusted[0].id);
   assert(parsed.header.size() == kScanFirmwarePackageHeaderSize);
   assert(parsed.image.size() == 120U);
-  assert(parsed.imageSha256 == scanFirmwareHex(scanFirmwareSha256(parsed.image)));
+  assert(parsed.imageSha256 == hexText(scanFirmwareSha256(parsed.image)));
 
   // Each altered copy must be refused with a reason. Header and image bytes are covered by the
   // signature or the signed image hash; the reserved byte and magic are checked before the signature.
@@ -2880,7 +2881,7 @@ void testScanFirmwareCourierAnswers() {
   assert(!courier.offersTo("0.3.0"));  // Newer scanner: nothing waits.
 
   assert(courier.offer(request, body) == 200);
-  assert(body == scanFirmwareOfferJson(scanFirmwareHex(parsed.header)));
+  assert(body == scanFirmwareOfferJson(hexText(parsed.header)));
   assert(body.rfind(R"({"available":true,"package":")", 0) == 0);
   request.version = "0.2.0";
   assert(courier.offer(request, body) == 200 && body == R"({"available":false})");
@@ -2990,7 +2991,7 @@ void testScanFirmwareRoutesAuthenticated() {
   const auto offer = sendLocalHttpRequest(port, signedRequest(1, "offer", offerBody));
   assert(offer.rfind("HTTP/1.1 200 OK", 0) == 0);
   const auto offerAnswer = bodyOf(offer);
-  assert(offerAnswer == scanFirmwareOfferJson(scanFirmwareHex(parsed.header)));
+  assert(offerAnswer == scanFirmwareOfferJson(hexText(parsed.header)));
   assert(offer.find("X-Inventatory-Mac: " + deviceResponseMac(token, 1, 200, offerAnswer)) != string::npos);
 
   // Signed chunk: raw image bytes, octet-stream, MAC over the raw bytes.

@@ -172,17 +172,6 @@ optional<double> parseNumberWithMultiplier(const string& body, NumberNotation no
   return result;
 }
 
-string compactKey(const string& value) {
-  string compact;
-  compact.reserve(value.size());
-  for (unsigned char ch : value) {
-    if (isalnum(ch)) {
-      compact.push_back(static_cast<char>(asciiToLower(ch)));
-    }
-  }
-  return compact;
-}
-
 // Unit spellings that DigiKey-style descriptions put in their own word.
 bool isStandaloneUnitWord(const string& word) {
   static const unordered_set<string> kUnitWords = {"ohm", "ohms", "hz",  "khz", "mhz", "f",  "uf", "nf",
@@ -257,7 +246,7 @@ optional<string> itemPackage(const InventoryItem& item) {
     return package;
   }
   // Fall back to a chip code sitting in the description.
-  const auto compact = compactKey(item.partName);
+  const auto compact = normalizeKey(item.partName);
   for (const auto* code : kChipCodes) {
     if (compact.find(code) != string::npos) {
       return string(code);
@@ -267,8 +256,8 @@ optional<string> itemPackage(const InventoryItem& item) {
 }
 
 bool samePartNumber(const string& lhs, const string& rhs) {
-  const auto left = compactKey(lhs);
-  return !left.empty() && left == compactKey(rhs);
+  const auto left = normalizeKey(lhs);
+  return !left.empty() && left == normalizeKey(rhs);
 }
 
 bool partNumberWordIn(const string& text, const string& needle) {
@@ -277,7 +266,7 @@ bool partNumberWordIn(const string& text, const string& needle) {
   }
   string word;
   const auto wordMatches = [&] {
-    const bool matches = !word.empty() && compactKey(word) == needle;
+    const bool matches = !word.empty() && normalizeKey(word) == needle;
     word.clear();
     return matches;
   };
@@ -292,7 +281,7 @@ bool partNumberWordIn(const string& text, const string& needle) {
 }
 
 bool partNameHasToken(const InventoryItem& item, const string& designation) {
-  const auto needle = compactKey(designation);
+  const auto needle = normalizeKey(designation);
   if (needle.size() < 4) {
     return false;
   }
@@ -329,12 +318,12 @@ CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& 
 // The DigiKey part number an item holds, from either field that can carry it.
 string digiKeyNumberOf(const InventoryItem& item) {
   if (!item.digikeyPartNumber.empty()) return item.digikeyPartNumber;
-  if (compactKey(item.vendorMetadata.provider) == "digikey") return item.vendorMetadata.providerProductNumber;
+  if (normalizeKey(item.vendorMetadata.provider) == "digikey") return item.vendorMetadata.providerProductNumber;
   return {};
 }
 
 bool isDigiKeySupplier(const BomLine& line) {
-  return compactKey(line.supplier) == "digikey";
+  return normalizeKey(line.supplier) == "digikey";
 }
 
 }  // namespace
@@ -357,13 +346,13 @@ CandidateScore scoreItem(const InventoryItem& item, const BomLine& line, const s
   if (!line.supplierPartNumber.empty() && !isDigiKeySupplier(line)) {
     // A TME symbol or Mouser number counts as the item's source or as a vendor record
     // kept beside another source.
-    const bool tmeLine = compactKey(line.supplier) == "tme";
-    const bool mouserLine = compactKey(line.supplier) == "mouser";
+    const bool tmeLine = normalizeKey(line.supplier) == "tme";
+    const bool mouserLine = normalizeKey(line.supplier) == "mouser";
     if (samePartNumber(line.supplierPartNumber, item.sku) ||
         (tmeLine && samePartNumber(line.supplierPartNumber, tmeProductSymbol(item))) ||
         (mouserLine && samePartNumber(line.supplierPartNumber, mouserPartNumberOf(item))) ||
         (!item.vendorMetadata.provider.empty() &&
-         compactKey(item.vendorMetadata.provider) == compactKey(line.supplier) &&
+         normalizeKey(item.vendorMetadata.provider) == normalizeKey(line.supplier) &&
          samePartNumber(line.supplierPartNumber, item.vendorMetadata.providerProductNumber))) {
       return {100, true};
     }

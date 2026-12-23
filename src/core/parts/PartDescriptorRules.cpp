@@ -360,7 +360,7 @@ PartDescriptor parentFamily(const LabelContext& context) {
 }
 
 bool isGenericCategory(const string& category) {
-  const auto key = normalizedKey(category);
+  const auto key = normalizeKey(category);
   for (const auto* generic : {"", "productindex", "products", "components", "electroniccomponents", "misc", "other", "unknown", "uncategorized"}) {
     if (key == generic) {
       return true;

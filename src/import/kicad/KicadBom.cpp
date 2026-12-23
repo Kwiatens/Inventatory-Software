@@ -73,19 +73,11 @@ bool isNonOrderableDesignator(const string& designator, const string& footprint)
     return true;
   }
 
-  const auto loweredFootprint = toLower(footprint);
+  const auto compact = normalizeKey(footprint);
   static const initializer_list<const char*> kFootprints = {"testpoint", "mountinghole", "fiducial", "logo",
                                                             "netie", "solderjumper"};
-  return any_of(kFootprints.begin(), kFootprints.end(), [&](const char* needle) {
-    string compact;
-    compact.reserve(loweredFootprint.size());
-    for (unsigned char ch : loweredFootprint) {
-      if (isalnum(ch)) {
-        compact.push_back(static_cast<char>(ch));
-      }
-    }
-    return compact.find(needle) != string::npos;
-  });
+  return any_of(kFootprints.begin(), kFootprints.end(),
+                [&](const char* needle) { return compact.find(needle) != string::npos; });
 }
 
 KicadBomFile parseKicadBomText(const string& text, const string& projectName) {

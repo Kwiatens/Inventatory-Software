@@ -65,7 +65,7 @@ optional<string> extractComponentPackageFromText(const string& text) {
 }
 
 bool looksLikeInductorText(const string& text) {
-  const auto normalized = normalizeParameterKey(text);
+  const auto normalized = normalizeKey(text);
   return normalized.find("inductor") != string::npos || normalized.find("fixedind") != string::npos ||
          normalized.find("choke") != string::npos || normalized.find("coil") != string::npos;
 }
@@ -137,7 +137,7 @@ void upsertExtractedInductance(vector<Parameter>& parameters, const string& valu
   }
 
   for (auto& parameter : parameters) {
-    const auto label = normalizeParameterKey(parameter.name);
+    const auto label = normalizeKey(parameter.name);
     if (label.find("inductance") != string::npos) {
       if (!looksLikeInductanceValue(parameter.value)) {
         parameter.value = trimmed;

@@ -9,6 +9,7 @@
 #include "core/bom/BomProjectStore.h"
 #include "core/storage/AtomicFile.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/text/HexText.h"
 #include "label_printer/core/LabelPrinter.h"
 
 #include <algorithm>
@@ -311,22 +312,12 @@ bool atomicWriteText(const filesystem::path& target, const string& text, const T
   return true;
 }
 
-string hexEncode(const string& value) {
-  return hexBytes(reinterpret_cast<const unsigned char*>(value.data()), value.size());
-}
-
 bool hexDecode(const string& value, string& result) {
   if (value.size() % 2 != 0) return false;
   result.clear();
   for (size_t index = 0; index < value.size(); index += 2) {
-    const auto decode = [](unsigned char ch) -> int {
-      if (ch >= '0' && ch <= '9') return ch - '0';
-      if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
-      if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
-      return -1;
-    };
-    const int high = decode(static_cast<unsigned char>(value[index]));
-    const int low = decode(static_cast<unsigned char>(value[index + 1]));
+    const int high = hexDigit(value[index]);
+    const int low = hexDigit(value[index + 1]);
     if (high < 0 || low < 0) return false;
     result.push_back(static_cast<char>((high << 4) | low));
   }
@@ -342,11 +333,11 @@ bool writeRestoreJournal(const filesystem::path& path, const RestoreJournal& jou
                          string& error) {
   ostringstream output;
   output << "inventatory_restore_journal\t1\n"
-         << "destination\t" << hexEncode(journal.destination.u8string()) << '\n'
-         << "staging\t" << hexEncode(journal.staging.u8string()) << '\n'
-         << "old_data\t" << hexEncode(journal.oldData.u8string()) << '\n'
-         << "settings\t" << hexEncode(journal.settings.u8string()) << '\n'
-         << "settings_backup\t" << hexEncode(journal.settingsBackup.u8string()) << '\n'
+         << "destination\t" << hexText(journal.destination.u8string()) << '\n'
+         << "staging\t" << hexText(journal.staging.u8string()) << '\n'
+         << "old_data\t" << hexText(journal.oldData.u8string()) << '\n'
+         << "settings\t" << hexText(journal.settings.u8string()) << '\n'
+         << "settings_backup\t" << hexText(journal.settingsBackup.u8string()) << '\n'
          << "destination_existed\t" << (journal.destinationExisted ? "1" : "0") << '\n'
          << "settings_existed\t" << (journal.settingsExisted ? "1" : "0") << '\n'
          << "state\t" << journal.state << '\n';

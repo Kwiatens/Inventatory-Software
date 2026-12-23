@@ -13,7 +13,6 @@
 namespace inventatory {
 
 // Name-based lookup of part parameters, shared by BOM matching and the item-detail view.
-std::string normalizeKey(std::string value);
 bool parameterLabelMatches(const std::string& lhs, const std::string& rhs);
 bool looksLikePackagingValue(const std::string& value);
 const Parameter* findParameter(const std::vector<Parameter>& parameters, std::initializer_list<const char*> names);

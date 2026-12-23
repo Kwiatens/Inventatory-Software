@@ -68,18 +68,11 @@ bool setError(string* error, string message) {
   return false;
 }
 
-string upperCase(string value) {
-  for (auto& character : value) {
-    character = static_cast<char>(asciiToUpper(static_cast<unsigned char>(character)));
-  }
-  return value;
-}
-
 // Upper-cased envelope status: "OK" or "SUCCESS" when good, empty when absent.
 string envelopeStatus(const JsonPtr& root) {
   auto status = readStringPath(root, {"status"});
   if (!status.has_value()) status = readStringPath(root, {"Status"});
-  return upperCase(trim(status.value_or("")));
+  return toUpper(trim(status.value_or("")));
 }
 
 // Fails on a status other than OK or SUCCESS, quoting TME's status and message.
@@ -170,9 +163,9 @@ const JsonValue::Array* detailElements(const JsonPtr& root) {
 // Element for the symbol. Records for other symbols are never used.
 const JsonPtr* elementFor(const JsonValue::Array* elements, const string& symbol) {
   if (elements == nullptr) return nullptr;
-  const auto wanted = upperCase(trim(symbol));
+  const auto wanted = toUpper(trim(symbol));
   for (const auto& element : *elements) {
-    if (upperCase(firstText(element, {"symbol"})) == wanted) return &element;
+    if (toUpper(firstText(element, {"symbol"})) == wanted) return &element;
   }
   return nullptr;
 }
@@ -242,7 +235,7 @@ TmeConfig loadTmeConfig() {
 }
 
 bool isTmeAuthorizationStatus(const string& status) {
-  const auto upper = upperCase(status);
+  const auto upper = toUpper(status);
   return upper.find("AUTH") != string::npos || upper.find("SIGN") != string::npos ||
          upper.find("TOKEN") != string::npos || upper.find("ACCESS") != string::npos ||
          upper.find("FORBIDDEN") != string::npos;
@@ -256,42 +249,23 @@ bool tmeHttpResponseUsable(uint32_t statusCode, const string& body, string* erro
   return setError(error, "TME returned an error (HTTP " + to_string(statusCode) + ")");
 }
 
-// Part number without case or punctuation: the form TME and distributors agree on.
-string partNumberKey(const string& partNumber) {
-  string key;
-  for (const unsigned char character : partNumber) {
-    if (isalnum(character)) key += static_cast<char>(asciiToUpper(character));
-  }
-  return key;
-}
-
 // Manufacturer name without company suffixes, so "Littelfuse Inc." and "LITTELFUSE" match.
 // Empty for a placeholder such as "Unknown".
 string manufacturerKey(const string& manufacturer) {
   static const char* const suffixes[] = {"inc", "incorporated", "corp", "corporation", "co", "ltd", "limited", "llc",
                                          "gmbh", "sa", "plc", "the"};
   string words;
-  string word;
-  const auto flush = [&]() {
-    if (!word.empty() && find(begin(suffixes), end(suffixes), word) == end(suffixes)) words += word + " ";
-    word.clear();
-  };
-  for (const unsigned char character : manufacturer) {
-    if (isalnum(character)) {
-      word += static_cast<char>(asciiToLower(character));
-    } else {
-      flush();
-    }
+  for (const auto& word : normalizedWords(manufacturer)) {
+    if (find(begin(suffixes), end(suffixes), word) == end(suffixes)) words += word + " ";
   }
-  flush();
   if (words.empty() || words == "unknown ") return {};
   return words;
 }
 
 bool tmePartNumberMatches(const string& partNumber, const TmeProductDetails& product) {
-  const auto wanted = partNumberKey(partNumber);
+  const auto wanted = normalizeKey(partNumber);
   if (wanted.empty()) return false;
-  const auto equalsWanted = [&](const string& stored) { return partNumberKey(stored) == wanted; };
+  const auto equalsWanted = [&](const string& stored) { return normalizeKey(stored) == wanted; };
   if (equalsWanted(product.vendorMetadata.manufacturerPartNumber)) return true;
   return any_of(product.manufacturerPartNumbers.begin(), product.manufacturerPartNumbers.end(), equalsWanted);
 }
@@ -312,13 +286,13 @@ size_t chooseTmeCandidate(const vector<TmeProductDetails>& matches, const string
   }
   // Among one maker's products, the one whose own symbol is the part number is the part; others are
   // alternative symbols or packagings. An exact symbol beats a match that ignores punctuation.
-  const auto wanted = upperCase(trim(partNumber));
-  const auto symbolKey = partNumberKey(partNumber);
+  const auto wanted = toUpper(trim(partNumber));
+  const auto symbolKey = normalizeKey(partNumber);
   for (const bool exact : {true, false}) {
     vector<size_t> bySymbol;
     for (const auto index : candidates) {
       const auto& symbol = matches[index].vendorMetadata.providerProductNumber;
-      if (exact ? upperCase(trim(symbol)) == wanted : partNumberKey(symbol) == symbolKey) bySymbol.push_back(index);
+      if (exact ? toUpper(trim(symbol)) == wanted : normalizeKey(symbol) == symbolKey) bySymbol.push_back(index);
     }
     if (bySymbol.size() == 1) return bySymbol.front();
     if (!bySymbol.empty()) break;
@@ -473,7 +447,7 @@ bool parseTmeDocumentResponse(const string& body, const string& symbol, TmeProdu
   if (documents == nullptr) return true;
   // The datasheet is the PDF document of type DTE.
   for (const auto& document : *documents) {
-    if (upperCase(firstText(document, {"type"})) != "DTE") continue;
+    if (toUpper(firstText(document, {"type"})) != "DTE") continue;
     auto url = firstText(document, {"url"});
     if (url.rfind("//", 0) == 0) url = "https:" + url;
     const auto lower = toLower(url);
@@ -491,8 +465,8 @@ bool parseTmeDocumentResponse(const string& body, const string& symbol, TmeProdu
 // level, an unknown type or a gross price without a rate gives no offer at all.
 optional<VendorOffer> readTmeOffer(const JsonPtr& prices, const JsonValue::Array& levels,
                                    const TmeProductDetails& product) {
-  const auto currency = upperCase(trim(firstText(prices, {"currency"})));
-  const auto type = upperCase(trim(firstText(prices, {"type"})));
+  const auto currency = toUpper(trim(firstText(prices, {"currency"})));
+  const auto type = toUpper(trim(firstText(prices, {"type"})));
   if (!isCurrencyCode(currency) || (type != "GROSS" && type != "NET")) return nullopt;
   string rate;
   if (type == "GROSS") {
@@ -782,7 +756,7 @@ optional<TmeProductDetails> TmeApiClient::lookupByPartNumber(const string& partN
   if (!queryMatches(identifier, matches)) return nullopt;
   // TME stores some part numbers without punctuation (ERJ6ENF2002V for ERJ-6ENF2002V). Retry in that
   // form when nothing matches as written.
-  const auto compact = partNumberKey(identifier);
+  const auto compact = toUpper(normalizeKey(identifier));
   if (matches.empty() && !compact.empty() && compact != identifier) {
     if (!queryMatches(compact, matches)) return nullopt;
   }

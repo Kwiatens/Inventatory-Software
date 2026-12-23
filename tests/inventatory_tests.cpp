@@ -44,6 +44,7 @@
 #include "core/transfer/InventoryTransferPrivate.h"
 #include "core/transfer/CsvExport.h"
 #include "core/text/AsciiFold.h"
+#include "core/text/HexText.h"
 #ifdef near
 #undef near
 #endif
@@ -1491,7 +1492,7 @@ vector<string> installedUtf8Locales() {
   char line[256];
   while (fgets(line, sizeof line, pipe) != nullptr) {
     const string name = trim(line);
-    const auto lowered = asciiLower(name);
+    const auto lowered = toLower(name);
     if (lowered.find("utf8") != string::npos || lowered.find("utf-8") != string::npos) names.push_back(name);
   }
   pclose(pipe);
@@ -7608,8 +7609,8 @@ void testCategoryHeadersAndPartDescriptors() {
     // The full name prints when the short one cuts words and the full one fits; otherwise the short one.
     const auto zpl = service.buildZpl(candidate);
     const bool printsFull = !plan.categoryHeaderFull.empty() &&
-                            zpl.find("^FR^FD" + asciiUpper(plan.categoryHeaderFull) + "^FS") != string::npos;
-    assert(printsFull || zpl.find("^FR^FD" + asciiUpper(expected) + "^FS") != string::npos);
+                            zpl.find("^FR^FD" + toUpper(plan.categoryHeaderFull) + "^FS") != string::npos;
+    assert(printsFull || zpl.find("^FR^FD" + toUpper(expected) + "^FS") != string::npos);
     return plan;
   };
 
@@ -11902,6 +11903,36 @@ void testProjectSaveKeepsOtherRows() {
   assert(loaded[0].id == "mine" && loaded[1].id == "added");
 
   filesystem::remove(path, cleanupError);
+}
+
+void testTextKeysAndHex() {
+  // Part numbers and names are compared by letters and digits. Anything outside ASCII is dropped.
+  assert(normalizeKey(" RC0603FR-0710KL ") == "rc0603fr0710kl" && normalizeKey(u8"10kΩ ±1%") == "10k1");
+  assert(normalizeKey("- / -").empty());
+  assert((normalizedWords("IC BUF 5.5V SC70-5") == vector<string>{"ic", "buf", "5", "5v", "sc70", "5"}));
+  assert(normalizedWords(" ,;").empty());
+
+  assert(hexText(string("\x00\x7F\xFF", 3)) == "007fff");
+  assert(hexDigit('9') == 9 && hexDigit('a') == 10 && hexDigit('F') == 15 && hexDigit('g') == -1);
+  assert(isSha256Text(string(64, 'A')) && !isSha256Text(string(63, 'a')) && !isSha256Text(string(63, 'a') + "g"));
+
+  // The checksum written into backups: the published SHA-256 values for "abc" and for no bytes at all.
+  const auto path = testTempRoot() / "inventatory-sha256.bin";
+  string hash;
+  string error;
+  { ofstream(path, ios::binary) << "abc"; }
+  assert(inventory_transfer_detail::sha256File(path, hash, error));
+  assert(hash == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  { ofstream(path, ios::binary | ios::trunc); }
+  assert(inventory_transfer_detail::sha256File(path, hash, error));
+  assert(hash == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  // One byte more than the read buffer, so the file is read in two pieces.
+  { ofstream(path, ios::binary | ios::trunc) << string(64U * 1024U + 1U, 'a'); }
+  assert(inventory_transfer_detail::sha256File(path, hash, error));
+  assert(hash == "008ffc88d3c96a9f307524eb361e47c5222a887fc45fa0c1fb8d429c5c23b430");
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+  assert(!inventory_transfer_detail::sha256File(path, hash, error) && !error.empty());
 }
 
 void testShortageExport() {
@@ -16847,6 +16878,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("bom", "PickPlanRoute", testBomPickPlanRoute);
   tests.add("bom", "ProjectStorePersistence", testProjectStorePersistence);
   tests.add("bom", "ProjectSaveKeepsOtherRows", testProjectSaveKeepsOtherRows);
+  tests.add("inventory", "TextKeysAndHex", testTextKeysAndHex);
   tests.add("bom", "ShortageExport", testShortageExport);
   tests.add("bom", "StoredPartFormats", testStoredPartFormats);
   tests.add("bom", "BomMouserLineMatching", testBomMouserLineMatching);

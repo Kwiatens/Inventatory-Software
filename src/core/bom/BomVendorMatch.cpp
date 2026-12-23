@@ -53,15 +53,6 @@ double decimalOf(const string& text) {
   return value;
 }
 
-// Upper-case letters and digits only: "MCP2515-I/SO" -> "MCP2515ISO".
-string normPart(const string& value) {
-  string out;
-  for (const unsigned char ch : value) {
-    if (isalnum(ch) != 0) out.push_back(static_cast<char>(asciiToUpper(ch)));
-  }
-  return out;
-}
-
 bool containsInsensitive(const string& text, const string& needle) {
   return !needle.empty() && toLower(text).find(toLower(needle)) != string::npos;
 }
@@ -214,7 +205,7 @@ bool looksLikeMpn(const string& token) {
   if (t.find(' ') != string::npos) return false;
   static const regex molex(R"(^\d{5,}-\d{3,}$)");
   if (regex_match(t, molex)) return true;
-  const auto n = normPart(t);
+  const auto n = normalizeKey(t);
   if (n.size() < 4) return false;
   if (none_of(n.begin(), n.end(), [](unsigned char ch) { return isalpha(ch) != 0; }) ||
       none_of(n.begin(), n.end(), [](unsigned char ch) { return isdigit(ch) != 0; })) {
@@ -247,10 +238,10 @@ vector<string> footprintTokens(const string& footprint) {
 }
 
 void addUnique(vector<string>& tokens, const string& token) {
-  const auto n = normPart(token);
+  const auto n = normalizeKey(token);
   if (n.empty()) return;
   for (const auto& existing : tokens) {
-    if (normPart(existing) == n) return;
+    if (normalizeKey(existing) == n) return;
   }
   tokens.push_back(trim(token));
 }
@@ -398,8 +389,8 @@ bool valueFits(const BomPartSpec& spec, double target, const VendorCandidate& ca
 
 // True when a vendor's part number is the one searched for, give or take what vendors add to it.
 bool partNumberFits(const string& token, const string& mpn) {
-  const auto a = normPart(token);
-  const auto b = normPart(mpn);
+  const auto a = normalizeKey(token);
+  const auto b = normalizeKey(mpn);
   if (a.empty() || b.empty()) return false;
   if (a == b) return true;
   // Letters alone are a series code, such as SKRK: any variant fits the footprint.
@@ -411,7 +402,7 @@ bool partNumberFits(const string& token, const string& mpn) {
   if (startsWith(a, b) && a.size() - b.size() <= 3 && b.size() >= 5) return true;
   // Microchip puts its tape-and-reel T inside the number: MCP1700-3302E -> MCP1700T-3302E/TT.
   for (size_t at = 4; at < b.size(); ++at) {
-    if (b[at] != 'T') continue;
+    if (b[at] != 't') continue;
     const auto without = b.substr(0, at) + b.substr(at + 1);
     if (startsWith(without, a) && b.size() - a.size() <= 9) return true;
   }

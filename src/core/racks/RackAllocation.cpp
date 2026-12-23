@@ -34,14 +34,8 @@ bool containsAny(const string& text, initializer_list<const char*> values) {
   return any_of(values.begin(), values.end(), [&](const char* value) { return containsInsensitive(text, value); });
 }
 
-string normalizedRackType(string value) {
-  value = toLower(trim(value));
-  value.erase(remove_if(value.begin(), value.end(), [](unsigned char ch) { return !isalnum(ch); }), value.end());
-  return value;
-}
-
 bool sameRackType(const string& lhs, const string& rhs) {
-  return normalizedRackType(lhs) == normalizedRackType(rhs);
+  return normalizeKey(lhs) == normalizeKey(rhs);
 }
 
 // True when the word stands alone in the text, so "led" is an LED and not the end of "controlled".

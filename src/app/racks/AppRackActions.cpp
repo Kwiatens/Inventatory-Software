@@ -140,8 +140,7 @@ void App::renameSelectedRack(const string& value) {
     setMessage("Organizer renamed to " + name, 2);
     return;
   }
-  auto code = trim(value);
-  transform(code.begin(), code.end(), code.begin(), [](unsigned char ch) { return static_cast<char>(asciiToUpper(ch)); });
+  const auto code = toUpper(trim(value));
   if (rackNumberFromCode(code) <= 0 || code != "R" + to_string(rackNumberFromCode(code))) {
     setMessage("Rack code must look like R12", 3);
     return;

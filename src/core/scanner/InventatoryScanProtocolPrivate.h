@@ -17,7 +17,6 @@ namespace inventatory::scan_protocol_detail {
 inline constexpr std::size_t kMaxJsonNestingDepth = 32;
 inline constexpr std::size_t kMaxJsonBodyBytes = 64U * 1024U;
 
-int hexDigit(char ch);
 std::optional<std::size_t> jsonMemberValuePosition(const std::string& body, const std::string& key);
 std::string jsonEscape(const std::string& value);
 bool jsonObjectIsComplete(const std::string& body);

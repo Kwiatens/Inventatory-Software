@@ -18,7 +18,6 @@ struct LabelContext {
   std::vector<Parameter> parameters;
 };
 
-std::string normalizedKey(const std::string& value);
 std::vector<std::string> splitCategoryPath(const std::string& value);
 void appendCategoryPath(std::vector<std::string>& target, const std::string& value);
 LabelContext makeContext(const InventoryItem& item);

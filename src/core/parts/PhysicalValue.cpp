@@ -146,9 +146,7 @@ PhysicalValueType unitType(const string& unit) {
 
   size_t length = 0;
   while (length < unit.size() && isalpha(static_cast<unsigned char>(unit[length])) != 0) ++length;
-  string word = unit.substr(0, length);
-  std::transform(word.begin(), word.end(), word.begin(),
-                 [](unsigned char character) { return static_cast<char>(asciiToLower(character)); });
+  const string word = toLower(unit.substr(0, length));
   if (word == "ohm" || word == "ohms" || word == "r") return PhysicalValueType::Resistance;
   if (word == "hz" || word == "hertz") return PhysicalValueType::Frequency;
   if (word == "f" || word == "farad" || word == "farads") return PhysicalValueType::Capacitance;
@@ -351,10 +349,7 @@ const char* physicalValueMatchBandName(PhysicalValueMatchBand band) {
 }
 
 PhysicalValueType parameterNameToType(const std::string& name) {
-  string lower = trimValue(name);
-  std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char character) {
-    return static_cast<char>(asciiToLower(character));
-  });
+  string lower = toLower(trimValue(name));
 
   const auto paren = lower.find('(');
   if (paren != string::npos) {
@@ -384,19 +379,8 @@ namespace value_text {
 
 namespace {
 
-string lowercaseAlphanumerics(const string& value) {
-  string normalized;
-  normalized.reserve(value.size());
-  for (const unsigned char ch : value) {
-    if (isalnum(ch)) normalized.push_back(static_cast<char>(asciiToLower(ch)));
-  }
-  return normalized;
-}
-
 string canonicalInductanceUnit(string unit) {
-  std::transform(unit.begin(), unit.end(), unit.begin(), [](unsigned char ch) {
-    return static_cast<char>(asciiToLower(ch));
-  });
+  unit = toLower(unit);
   if (unit == "uh") return "uH";
   if (unit == "nh") return "nH";
   if (unit == "mh") return "mH";
@@ -414,8 +398,6 @@ bool isAsciiWordChar(char ch) {
 bool isRegexSpace(char ch) {
   return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\v' || ch == '\f' || ch == '\r';
 }
-
-char asciiLower(char ch) { return (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch; }
 
 // Matches \d+(?:\.\d+)?|\d+[rR]\d+ \s* [munp]?h \b, case-insensitively, at `start`.
 // A greedy forward pass matches the regex result. Returns the number (with any 'R') and the unit.
@@ -437,11 +419,11 @@ std::optional<std::pair<string, string>> matchInductanceAt(const string& text, s
   size_t unitStart = numberEnd;
   while (unitStart < size && isRegexSpace(text[unitStart])) ++unitStart;
   size_t unitLength = 0;
-  if (unitStart + 1 < size && (asciiLower(text[unitStart]) == 'm' || asciiLower(text[unitStart]) == 'u' ||
-                               asciiLower(text[unitStart]) == 'n' || asciiLower(text[unitStart]) == 'p') &&
-      asciiLower(text[unitStart + 1]) == 'h') {
+  if (unitStart + 1 < size && (asciiToLower(text[unitStart]) == 'm' || asciiToLower(text[unitStart]) == 'u' ||
+                               asciiToLower(text[unitStart]) == 'n' || asciiToLower(text[unitStart]) == 'p') &&
+      asciiToLower(text[unitStart + 1]) == 'h') {
     unitLength = 2;
-  } else if (unitStart < size && asciiLower(text[unitStart]) == 'h') {
+  } else if (unitStart < size && asciiToLower(text[unitStart]) == 'h') {
     unitLength = 1;
   } else {
     return std::nullopt;
@@ -455,11 +437,11 @@ std::optional<std::pair<string, string>> matchInductanceAt(const string& text, s
 }  // namespace
 
 bool looksLikeFrequencyValue(const string& value) {
-  return lowercaseAlphanumerics(value).find("hz") != string::npos;
+  return normalizeKey(value).find("hz") != string::npos;
 }
 
 bool looksLikeInductanceValue(const string& value) {
-  const auto normalized = lowercaseAlphanumerics(value);
+  const auto normalized = normalizeKey(value);
   if (normalized.empty() || normalized.find("hz") != string::npos) return false;
   if (normalized.find("uh") != string::npos || normalized.find("nh") != string::npos ||
       normalized.find("ph") != string::npos || normalized.find("henry") != string::npos) {

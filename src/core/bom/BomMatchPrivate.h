@@ -28,7 +28,6 @@ enum class NumberNotation {
   Reactive,    // explicit F, H or Hz unit
 };
 std::optional<double> parseNumberWithMultiplier(const std::string& body, NumberNotation notation);
-std::string compactKey(const std::string& value);
 std::optional<double> itemValueFor(const InventoryItem& item, ValueKind kind);
 
 struct ItemValueCache {
