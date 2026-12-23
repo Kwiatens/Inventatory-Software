@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - inventory selection, search, messaging, and undo actions.
+// Inventatory - inventory selection, search, undo and delete confirmation.
 
 #include "App.h"
 #include "app/common/AppActionSupport.h"
@@ -55,31 +55,6 @@ bool App::undoLastInventoryChange() {
     setMessage("Undid commit #" + to_string(targetSequence), 4, UiMessageSeverity::Success);
   }
   return saved;
-}
-
-void App::setMessage(string text, int seconds) {
-  setMessage(move(text), seconds, kLegacyMessageSeverity);
-}
-
-void App::setMessage(string text, int seconds, UiMessageSeverity severity) {
-  message_ = move(text);
-  messageSeverity_ = severity;
-  messageUntil_ = time(nullptr) + seconds;
-  messageFlashStartedAt_ = uiAnimationTicks();
-  dirty_ = true;
-}
-
-bool App::messageVisible() const {
-  return !message_.empty() && time(nullptr) <= messageUntil_;
-}
-
-void App::clearMessageIfExpired() {
-  if (!messageVisible() && !message_.empty()) {
-    message_.clear();
-    messageSeverity_ = kLegacyMessageSeverity;
-    messageFlashStartedAt_ = -1;
-    dirty_ = true;
-  }
 }
 
 string App::stockDateFilterName(StockDateFilter filter) const {
@@ -391,6 +366,18 @@ void App::confirmDeleteSelectedItem() {
   syncSelectionToFilter();
   page_ = Page::Stock;
   setMessage(itemName + " deleted", 2, UiMessageSeverity::Success);
+}
+
+void App::openCurrentUrl(const string& url, const string& label) {
+  if (trim(url).empty()) {
+    setMessage("No " + label + " link stored for this item", 3);
+    return;
+  }
+  if (openUrl(url)) {
+    setMessage("Opened " + label + " link", 2);
+  } else {
+    setMessage("Unable to open " + label + " link", 3);
+  }
 }
 
 }  // namespace inventatory

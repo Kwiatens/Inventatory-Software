@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Application shell rendering and foreground/background loops.
+// Inventatory - start, main loop and shutdown.
 
 #include "App.h"
 
-#include "core/vendor/VendorRateLimits.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/security/CredentialStore.h"
 #include "platform/system/StartupRegistration.h"
@@ -329,12 +328,6 @@ void App::runInteractiveLoop() {
   running_ = false;
   if (ticker.joinable()) {
     ticker.join();
-  }
-}
-
-void App::processVendorNotices() {
-  for (const auto& notice : VendorRateLimits::instance().takeNotices()) {
-    setMessage(notice.text, 10, notice.limitReached ? UiMessageSeverity::Error : UiMessageSeverity::Warning);
   }
 }
 

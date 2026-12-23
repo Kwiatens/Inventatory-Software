@@ -120,6 +120,8 @@ add_executable(inventatory
   src/app/AppUpdate.cpp
   src/app/shell/AppInput.cpp
   src/app/shell/AppInputModes.cpp
+  src/app/shell/AppMessages.cpp
+  src/app/shell/AppPages.cpp
   src/app/shell/AppRuntime.cpp
   src/app/shell/AppShell.cpp
   src/app/shell/AppShellRender.cpp
@@ -144,7 +146,6 @@ add_executable(inventatory
   src/app/shell/AppPathPrompt.cpp
   src/app/bom/AppBomPartPicker.cpp
   src/app/bom/AppBomSteps.cpp
-  src/app/bom/AppBomActions.cpp
   src/app/bom/AppBomProjectActions.cpp
   src/app/bom/AppBomBuildActions.cpp
   src/platform/scanner/MdnsService.cpp
@@ -154,6 +155,7 @@ add_executable(inventatory
   src/ui/pages/stock/StockPageList.cpp
   src/ui/pages/stock/StockPageDetail.cpp
   src/ui/pages/stock/StockPageInput.cpp
+  src/ui/pages/stock/StockPageFilters.cpp
   src/ui/pages/stock/StockPageStocktake.cpp
   src/ui/pages/racks/RackManagementPage.cpp
   src/ui/pages/printer/PrinterSetupPage.cpp
