@@ -3,6 +3,8 @@
 This file is the operating guide for coding agents. Other sources:
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): build dependencies and contribution rules.
+- [docs/architecture.md](docs/architecture.md): who owns what, the threads, and three workflows from
+  start to end.
 - [docs/ui-guide.md](docs/ui-guide.md): binding rules for anything rendered.
 - [docs/scanner-transport-security.md](docs/scanner-transport-security.md): the Scan R1
   transport protocol.
@@ -11,6 +13,8 @@ This file is the operating guide for coding agents. Other sources:
 
 - `src/app.cpp` is the shell, `App.h` holds the application state, and `src/app/` holds
   the workflows. Do not split `App` or add a new state scheme for an ordinary feature.
+  State that only one job may touch has its own class, such as `InventorySaver`. Page state that names
+  items, racks or projects starts over in `App::startPagesOver()`.
 - `src/ui/pages/` is page-local rendering and input. `src/ui/shared/` holds shared roles
   and formatting.
 - `src/core/` owns models, SQLite, restore and the scanner protocol. Never duplicate a
@@ -21,10 +25,12 @@ This file is the operating guide for coding agents. Other sources:
 
 ## Threading
 
+- Only the main loop touches `App`. A background job gets a copy of its input and returns a value that
+  the main loop collects. It never captures `this`.
+- The scanner's server threads get `ScannerLink` and nothing else. What a scanner may ask for is put
+  there by the main loop.
 - Document the owning thread of any new shared state. Use scoped locks.
 - Never hold a mutex across a callback, network or printer I/O, or a long SQLite call.
-- Settings, data directory, restore, scanner and quick-label state are reached from both
-  the foreground and background callbacks. Check both paths.
 
 ## Persistence, backup and restore
 
