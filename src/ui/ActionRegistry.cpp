@@ -49,8 +49,6 @@ vector<App::Action> App::currentActions() const {
     actions.push_back(Action{move(id), move(label), move(group), move(keyHint), trigger, move(run)});
   };
 
-  const bool hasItem = selectedItem() != nullptr;
-
   auto reloadInventory = [self] {
     return self->reloadInventoryState();
   };
@@ -103,7 +101,7 @@ vector<App::Action> App::currentActions() const {
       add("quit", "System", "q", chr('q'), [self] { self->requestUserExit(); });
       break;
 
-    case Page::Stock:
+    case Page::Stock: {
       if (stocktake_.active) {
         add("count selected part", "Stocktake", "Enter", special(KeyType::Enter),
             [self] { self->beginStocktakeCount(); });
@@ -111,6 +109,9 @@ vector<App::Action> App::currentActions() const {
         add("cancel stocktake", "Stocktake", "q", chr('q'), [self] { self->cancelStocktake(); });
         break;
       }
+      // Asked once: finding the selected part searches and sorts the whole inventory.
+      const auto* selected = selectedItem();
+      const bool hasItem = selected != nullptr;
       if (closestSearchActive_) {
         add("edit closest target", "Search", "F", chr('F'), [self] { self->startClosestSearch(); });
         add("close closest search", "Search", "Esc", special(KeyType::Escape),
@@ -130,11 +131,11 @@ vector<App::Action> App::currentActions() const {
       if (hasItem) add("datasheet", "Links", "d", chr('d'), openDatasheet);
       if (hasItem) add("product", "Links", "o", chr('o'), openProduct);
       if (hasItem) add("DigiKey", "Links", "g", chr('g'), openDigiKey);
-      if (const auto* selected = self->selectedItem(); selected != nullptr && !tmeProductSymbol(*selected).empty()) {
+      if (hasItem && !tmeProductSymbol(*selected).empty()) {
         add("TME", "Links", "l", chr('l'), openTme);
       }
       // 'm' is racks, so Mouser takes 's', a letter of its name.
-      if (const auto* selected = self->selectedItem(); selected != nullptr && !mouserPartNumberOf(*selected).empty()) {
+      if (hasItem && !mouserPartNumberOf(*selected).empty()) {
         add("Mouser", "Links", "s", chr('s'), openMouser);
       }
       if (hasItem) add("check prices", "Links", "c", chr('c'), [self] { self->beginOfferRefresh(); });
@@ -167,6 +168,7 @@ vector<App::Action> App::currentActions() const {
       add("retry save", "Data", "R", chr('R'), [self] { self->retrySaveState(); });
       add("quit", "System", "q", chr('q'), [self] { self->requestUserExit(); });
       break;
+    }
 
     case Page::Racks:
       // 'v' (not space): space is the global action-sheet key.
