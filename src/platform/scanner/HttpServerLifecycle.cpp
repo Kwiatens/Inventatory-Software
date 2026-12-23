@@ -47,6 +47,7 @@ bool LocalHttpServer::start(uint16_t preferredPort, SyncCallback onSync) {
     onSync_ = move(onSync);
   }
 
+  // Another program may hold the port, so the next ones are tried as well, 20 in all.
   const unsigned int lastCandidate = min(65535U, static_cast<unsigned int>(preferredPort) + 19U);
   const auto availableAddresses = privateLocalAddresses();
   const string bindAddress = availableAddresses.empty() ? "127.0.0.1" : availableAddresses.front();

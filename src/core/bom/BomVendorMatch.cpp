@@ -267,6 +267,7 @@ RankKey rankKey(const VendorCandidate& candidate, uint64_t quantity, const RankK
   const auto stock = vendorCandidateStock(candidate);
   RankKey key = {usable(candidate) ? 0.0 : 1.0, stock >= quantity ? 0.0 : 1.0};
   key.insert(key.end(), extra.begin(), extra.end());
+  // Ten times the order, and at least 100, counts as plenty. Such a part comes before one that may sell out.
   key.push_back(stock >= max<uint64_t>(quantity * 10, 100) ? 0.0 : 1.0);
   key.push_back(costKey(candidate, quantity));
   key.push_back(-static_cast<double>(stock));

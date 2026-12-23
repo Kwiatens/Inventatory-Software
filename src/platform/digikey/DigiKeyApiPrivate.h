@@ -30,6 +30,7 @@ using std::string;
 using std::vector;
 using std::wstring;
 
+// Bounds for one request and its answer, so a broken answer cannot fill the memory.
 inline constexpr std::size_t kMaximumDigiKeyResponseBytes = 4U * 1024U * 1024U;
 inline constexpr unsigned kMaximumJsonDepth = 64;
 inline constexpr std::size_t kMaximumJsonContainerEntries = 100000;

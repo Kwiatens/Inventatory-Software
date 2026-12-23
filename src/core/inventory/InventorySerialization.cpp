@@ -23,6 +23,7 @@ namespace {
 
 constexpr const char* kStructuredStoragePrefix = "v1:";
 constexpr const char* kLegacyStructuredStoragePrefix = "v2:";
+// The same limits hold for writing and reading, so the app never writes a file it would refuse to load.
 constexpr size_t kMaxActivityFileBytes = 16U * 1024U * 1024U;
 constexpr size_t kMaxActivityLineBytes = 64U * 1024U;
 constexpr size_t kMaxActivityKindBytes = 256U;

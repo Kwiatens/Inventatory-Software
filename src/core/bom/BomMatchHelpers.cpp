@@ -292,7 +292,17 @@ namespace {
 
 // Parsing "4k7" and "4700" can differ in the last digits; anything larger is another value.
 constexpr double kSameValue = 1e-6;
+// Up to 1% away is offered as a near value, such as 12.1k for a 12k line.
 constexpr double kNearValue = 0.01;
+
+// The scores. A part is listed from kBomMatchThreshold (60) up, and a value match counts by itself from 90 up.
+//   100  a part number of the line is one of the item's own
+//    85  a part number of the line is a word in the item's name
+//    90  same value, same package
+//    70  same value, one of the packages unknown
+//    68  near value, same package
+//    62  near value, one of the packages unknown
+//    30  another package, so it is not listed
 
 CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& bomPackage,
                                        optional<double> bomValue, optional<double> candidateValue) {

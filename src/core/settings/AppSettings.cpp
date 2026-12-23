@@ -20,9 +20,10 @@ using namespace std;
 
 namespace {
 
+// Larger than the app ever writes. A file beyond these limits is damaged, and is refused instead of loaded.
 constexpr size_t kMaxSettingsFileBytes = 64U * 1024U;
 constexpr size_t kMaxQuickLabelsFileBytes = 16U * 1024U;
-constexpr size_t kMaxDataDirectoryBytes = 32767U;
+constexpr size_t kMaxDataDirectoryBytes = 32767U;  // the longest path Windows accepts
 constexpr size_t kMaxPrinterQueueBytes = 1024U;
 constexpr size_t kMaxVersionBytes = 128U;
 constexpr size_t kMaxUrlBytes = 4096U;

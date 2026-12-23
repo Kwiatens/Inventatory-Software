@@ -36,7 +36,7 @@ bool isTmeLabelIdentifier(const string& value, bool allowAsterisk) {
 }
 
 bool parseTmeQuantity(const string& value, int& quantity) {
-  if (value.empty() || value.size() > 6) return false;
+  if (value.empty() || value.size() > 6) return false;  // six digits always fit in an int
   for (const char character : value) {
     if (!isdigit(static_cast<unsigned char>(character))) return false;
   }

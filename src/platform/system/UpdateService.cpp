@@ -41,6 +41,7 @@ namespace inventatory {
 namespace {
 
 constexpr std::int64_t kUpdateCheckIntervalSeconds = 24 * 60 * 60;
+// Far above what a release needs. Anything larger is refused, so a wrong answer cannot fill the memory or the disk.
 constexpr size_t kMaximumReleaseMetadataBytes = 1U * 1024U * 1024U;
 constexpr size_t kMaximumReleaseNotesBytes = 64U * 1024U;
 constexpr std::uint64_t kMaximumUpdateAssetBytes = 512ULL * 1024ULL * 1024ULL;

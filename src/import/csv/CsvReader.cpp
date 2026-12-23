@@ -19,6 +19,7 @@ using namespace std;
 
 namespace {
 
+// Far beyond a real order or parts list. They stop a wrong file before it fills the memory.
 constexpr size_t kMaximumCsvRows = 100000;
 constexpr size_t kMaximumCsvFieldsPerRow = 512;
 constexpr size_t kMaximumCsvFieldBytes = 1024U * 1024U;
