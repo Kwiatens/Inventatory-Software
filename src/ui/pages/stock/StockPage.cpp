@@ -218,7 +218,7 @@ ftxui::Element App::renderStockUi() const {
 
   const auto* item = store_.findById(deleteConfirmationItemId_);
   return uiDeleteConfirmation(move(page), screenWidth, "Delete item", "part",
-                              item == nullptr ? string("this part") : item->partName, deleteConfirmationSecondsLeft());
+                              item == nullptr ? string("this part") : item->partName, 0);
 }
 
 // Borderless panel on the raised surface. Each row is a segmented control; every choice applies at once.

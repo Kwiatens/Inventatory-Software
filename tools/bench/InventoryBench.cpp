@@ -375,7 +375,7 @@ int scenarioEdit(const fs::path& templateDb, const fs::path& workDir, size_t rep
   return 0;
 }
 
-// The same one-part change written three ways, to split the live write from movements and history.
+// The same one-part change written with and without movements and history.
 int scenarioWriteVariants(const fs::path& templateDb, const fs::path& workDir, size_t repeats) {
   std::mt19937_64 random(13);
   for (size_t sample = 0; sample < repeats * 5; ++sample) {
@@ -385,8 +385,6 @@ int scenarioWriteVariants(const fs::path& templateDb, const fs::path& workDir, s
     changeOneQuantity(live, random);
     const auto movements = inventoryMovementDiff(saved, live, "manual");
     timed("write-variants", "live_rows_only", sample, [&] { return live.save(path); });
-    path = freshCopy(templateDb, workDir, "variants.db");
-    timed("write-variants", "live_rows_and_movement", sample, [&] { return live.saveWithMovements(path, movements); });
     path = freshCopy(templateDb, workDir, "variants.db");
     InventoryCommitDraft draft;
     draft.source = "manual";

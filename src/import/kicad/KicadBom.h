@@ -43,7 +43,6 @@ struct KicadBomFile {
 bool isNonOrderableDesignator(const string& designator, const string& footprint);
 
 KicadBomFile parseKicadBomText(const string& text, const string& projectName);
-KicadBomFile loadKicadBomFile(const filesystem::path& path);
 
 // Human-friendly project name derived from a BOM filename stem.
 string projectNameFromPath(const filesystem::path& path);

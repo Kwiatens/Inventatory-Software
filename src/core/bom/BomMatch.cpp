@@ -405,17 +405,6 @@ optional<BomConfirmation> decodeBomConfirmation(const string& value) {
   return confirmation;
 }
 
-bool bomSuggestionFitsLine(const BomLine& line, const InventoryItem& suggestion) {
-  const auto bomPackage = packageFromFootprint(line.footprint);
-  ValueKind bomKind = ValueKind::None;
-  const auto bomValue = parseElectricalValue(line.designation, bomKind);
-  const auto scored = scoreItem(suggestion, line, bomPackage, bomValue, bomKind, precomputeItemValues(suggestion));
-  // A line naming a part is verified only by that part.
-  // Otherwise value and package verify it, as for stock.
-  if (carriesPartIdentifier(line)) return scored.identity;
-  return scored.score >= 90;
-}
-
 BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& items, int boards,
                        const map<string, string>& confirmations, const map<string, string>& suggestions) {
   BomAnalysis analysis;

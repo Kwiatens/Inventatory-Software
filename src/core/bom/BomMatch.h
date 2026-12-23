@@ -119,9 +119,6 @@ string encodeBomConfirmation(const BomConfirmation& confirmation);
 // Nullopt for incomplete values, including the bare item ids that older versions stored.
 optional<BomConfirmation> decodeBomConfirmation(const string& value);
 
-// Same part number, or same value and package: the rules that accept stock automatically.
-bool bomSuggestionFitsLine(const BomLine& line, const InventoryItem& suggestion);
-
 // Browsable while short, but completable only when every line has enough confirmed stock.
 bool bomBuildReady(const BomAnalysis& analysis);
 

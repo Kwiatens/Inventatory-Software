@@ -114,29 +114,22 @@ bool decodeCsvBytes(const string& bytes, string& utf8, string& error) {
   return true;
 }
 
-bool readCsvFile(const filesystem::path& path, const string& kind, string& utf8, string& error) {
-  error_code fileError;
-  const auto size = filesystem::file_size(path, fileError);
-  if (fileError) {
-    error = "Unable to inspect " + kind + " file";
-    return false;
-  }
-  if (size > kMaximumCsvInputBytes) {
-    error = kind + " import exceeds the 25 MiB safety limit";
-    return false;
-  }
+bool readCsvFile(const filesystem::path& path, string& utf8, string& error) {
   ifstream input(path, ios::binary);
   if (!input) {
-    error = "Unable to open " + kind + " file";
+    error = "Unable to open " + path.filename().u8string();
+    return false;
+  }
+  error_code fileError;
+  if (const auto size = filesystem::file_size(path, fileError); fileError || size > kMaximumCsvInputBytes) {
+    error = "CSV import exceeds the 25 MiB safety limit";
     return false;
   }
   ostringstream buffer;
   buffer << input.rdbuf();
-  if (input.bad()) {
-    error = "Unable to read " + kind + " file";
-    return false;
-  }
-  return decodeCsvBytes(buffer.str(), utf8, error);
+  if (decodeCsvBytes(buffer.str(), utf8, error)) return true;
+  error = "CSV import failed: " + error;
+  return false;
 }
 
 char sniffDelimiter(const string& text) {

@@ -183,21 +183,6 @@ bool LabelPrinterService::hasConfiguredPrinter() const {
   return !trim(configuredPrinter_).empty();
 }
 
-optional<PrinterQueueInfo> LabelPrinterService::configuredPrinterInfo() const {
-  if (!hasConfiguredPrinter()) {
-    return nullopt;
-  }
-
-  const auto printers = enumeratePrinters();
-  const auto needle = toLower(trim(configuredPrinter_));
-  for (const auto& printer : printers) {
-    if (toLower(trim(printer.name)) == needle) {
-      return printer;
-    }
-  }
-  return nullopt;
-}
-
 PrinterCheckResult LabelPrinterService::probeConfiguredPrinter() const {
   if (backend_ == nullptr) {
     return {false, "Printer backend unavailable"};

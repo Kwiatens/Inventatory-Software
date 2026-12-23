@@ -175,11 +175,4 @@ string projectNameFromPath(const filesystem::path& path) {
   return trimmed.empty() ? string("Untitled project") : trimmed;
 }
 
-KicadBomFile loadKicadBomFile(const filesystem::path& path) {
-  string decoded;
-  KicadBomFile bom;
-  if (!readCsvFile(path, "BOM", decoded, bom.error)) return bom;
-  return parseKicadBomText(decoded, projectNameFromPath(path));
-}
-
 }  // namespace inventatory

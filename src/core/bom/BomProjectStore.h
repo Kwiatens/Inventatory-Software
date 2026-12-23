@@ -43,7 +43,7 @@ struct BomProject {
   time_t lastBuilt = 0;
   string bomText;
   map<string, string> overrides;   // bomLineKey -> chosen item id
-  map<string, string> enrichment;  // bomLineKey -> suggested supplier part, stored as bomEnrichmentEntry writes it
+  map<string, string> enrichment;  // bomLineKey -> the part to buy, see kBomEnrichmentVerified
 };
 
 bool loadBomProjects(const filesystem::path& databasePath, vector<BomProject>& projects);
@@ -54,60 +54,33 @@ bool saveBomProjects(const filesystem::path& databasePath, const vector<BomProje
 // Read-only check of persisted BOM rows, used to validate a backup before activation.
 bool validateBomProjects(SqliteConnection& connection, string* error = nullptr);
 
-// How a supplier suggestion lookup for one BOM line ended.
-enum class BomLookupOutcome {
-  Found,    // a supplier returned a part
-  NoMatch,  // the suppliers answered and have nothing for this line
-  Failed,   // transport, credential, rate-limit or parse failure
-};
-
-// Enrichment value for a line the suppliers answered with no match.
-inline constexpr const char* kBomEnrichmentNoMatch = "(no match)";
-
-// Marks a suggestion whose supplier record fits its BOM line; without it, it is unverified.
-inline constexpr const char* kBomEnrichmentVerified = "verified\x1e";
-
-// Marks a suggestion from TME. No TME or Mouser prefix means DigiKey.
-inline constexpr const char* kBomEnrichmentTme = "tme\x1e";
-
-// Marks a suggestion from Mouser. Part numbers never contain the separator.
+// What is stored for a line in BomProject::enrichment: the marks below in this order, then the part number.
+// The app writes only parts the user picked (encodeBomChoice). Older versions also looked parts up by
+// themselves; the marks they left (check, note, "no match", "pick a part") are still read.
+inline constexpr const char* kBomEnrichmentVerified = "verified\x1e";  // the vendor's record fits the line
+inline constexpr const char* kBomEnrichmentChosen = "chosen\x1e";      // picked by the user
+inline constexpr const char* kBomEnrichmentCheck = "check\x1e";        // look at it before ordering
+inline constexpr const char* kBomEnrichmentNote = "note\x1f";          // "note\x1f<text>\x1e": why it is flagged or missing
+inline constexpr const char* kBomEnrichmentTme = "tme\x1e";            // no TME or Mouser mark means DigiKey
 inline constexpr const char* kBomEnrichmentMouser = "mouser\x1e";
-
-// Marks a suggestion the user should look at before ordering: a variant was chosen for them, or the
-// value moved to the nearest standard one. The note says which.
-inline constexpr const char* kBomEnrichmentCheck = "check\x1e";
-
-// Marks a part the user picked. Lookups never replace it, and other projects with the same line reuse it.
-inline constexpr const char* kBomEnrichmentChosen = "chosen\x1e";
-
-// "note\x1f<text>\x1e": why a suggestion is flagged or a line has none. The text holds neither separator.
-inline constexpr const char* kBomEnrichmentNote = "note\x1f";
-
-// Enrichment value for a line many parts fit (a header, an LED without a colour): the user picks one.
+// Instead of a part number: the vendors had nothing, or many parts fit and the user has to pick.
+inline constexpr const char* kBomEnrichmentNoMatch = "(no match)";
 inline constexpr const char* kBomEnrichmentNeedsChoice = "(pick a part)";
 
-// What is kept beside a stored suggestion. Values written before these flags read as unflagged.
 struct BomEnrichmentFlags {
   bool verified = false;
   bool check = false;
   bool chosen = false;
-  bool needsChoice = false;  // NoMatch only: store kBomEnrichmentNeedsChoice instead of kBomEnrichmentNoMatch
+  bool needsChoice = false;
   string note;
 };
 
-// nullopt when nothing may be cached. Failures are never cached, so the line is retried.
-// Set at most one of fromTme and fromMouser; neither means DigiKey.
-optional<string> bomEnrichmentEntry(BomLookupOutcome outcome, const string& suggestion, bool verified = false,
-                                    bool fromTme = false, bool fromMouser = false);
-// The same with every flag. provider is a kVendorProvider* key; empty means DigiKey.
-optional<string> bomEnrichmentEntry(BomLookupOutcome outcome, const string& suggestion, const BomEnrichmentFlags& flags,
-                                    const string& provider);
+// The stored form of a part the user picked. provider is a kVendorProvider* key.
+string encodeBomChoice(const string& part, bool fits, const string& provider);
 BomEnrichmentFlags bomEnrichmentFlags(const string& stored);
 // Part number of a stored suggestion, without prefixes. Empty for markers.
 string bomEnrichmentPart(const string& stored);
-bool bomEnrichmentVerified(const string& stored);
 bool bomEnrichmentChosen(const string& stored);
-bool bomEnrichmentNeedsChoice(const string& stored);
 // The part another project's user picked for a line with this key, as stored there; empty when none.
 string bomChosenElsewhere(const vector<BomProject>& projects, const string& exceptProjectId, const string& lineKey);
 // Vendor provider key ("digikey", "tme" or "mouser") of a stored suggestion. Empty for markers and failures.
@@ -119,21 +92,10 @@ string bomEnrichmentSupplier(const string& stored);
 // "digikey", "tme" or "mouser" prefers that vendor, "any" means the user chose no preference,
 // and empty means the project has not been asked yet.
 inline constexpr const char* kBomPreferredVendorKey = "@vendor";
-// The preference the saved suggestions were last matched against; differs from the choice until
-// a lookup run has re-checked the lines that came from another vendor.
-inline constexpr const char* kBomVendorAppliedKey = "@vendor-applied";
-// The matcher version the saved suggestions came from. Suggestions from an older matcher are looked up
-// again once, except parts the user picked.
-inline constexpr const char* kBomMatcherVersionKey = "@matcher";
-inline constexpr const char* kBomMatcherVersion = "2";
 string bomPreferredVendor(const map<string, string>& enrichment);
 // The vendor to prefer in lookups and purchases: empty for "any" or not asked.
 string bomPreferredProvider(const map<string, string>& enrichment);
 
-// True when the line already has an answer. Empty values and the legacy "-" do not count.
-bool bomEnrichmentCached(const map<string, string>& enrichment, const string& key);
-
-string bomEnrichmentExportText(const string& stored);
 // How far a stored suggestion can be trusted, in words: "verified", "check: variants: N4, N8",
 // "chosen by you", "pick a part", or the note of a line with no part. Empty when nothing is known.
 string bomSuggestionCheckText(const string& stored);

@@ -122,19 +122,6 @@ BomProjectProgress bomProjectProgress(const BomAnalysis& analysis, const map<str
   return progress;
 }
 
-string bomOverviewSummary(const BomProjectProgress& progress, int boards) {
-  const auto boardText = voiceCount(max(1, boards), "board", "boards") + ". ";
-  if (progress.lines == 0) return boardText + "This BOM has no parts.";
-  if (progress.notCovered() == 0) {
-    return boardText + (progress.lines == 1 ? "The 1 part is in stock." : "All " + parts(progress.lines) + " are in stock.");
-  }
-  if (progress.inStock == 0) {
-    return boardText + (progress.lines == 1 ? "The 1 part is not in stock yet." : "None of the " + parts(progress.lines) + " are in stock yet.");
-  }
-  return boardText + to_string(progress.inStock) + " of " + parts(progress.lines) + " are in stock. " +
-         to_string(progress.notCovered()) + (progress.notCovered() == 1 ? " is not yet." : " are not yet.");
-}
-
 vector<BomStepRow> bomProjectSteps(const BomProjectProgress& progress, const string& orderCost, const string& orderStores) {
   vector<BomStepRow> rows;
   const auto todo = [](int count) { return to_string(count) + " to do"; };

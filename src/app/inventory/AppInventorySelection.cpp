@@ -307,14 +307,6 @@ bool App::deleteConfirmationActive() const {
   return !deleteConfirmationItemId_.empty();
 }
 
-bool App::deleteConfirmationReady() const {
-  return deleteConfirmationActive();
-}
-
-int App::deleteConfirmationSecondsLeft() const {
-  return 0;
-}
-
 void App::armDeleteConfirmation() {
   const auto* item = selectedItem();
   if (item == nullptr) {
@@ -323,7 +315,6 @@ void App::armDeleteConfirmation() {
   }
 
   deleteConfirmationItemId_ = item->id;
-  deleteConfirmationUntil_ = 0;
   inputMode_ = InputMode::None;
   focusedTargetId_.clear();
   dirty_ = true;
@@ -335,12 +326,7 @@ void App::cancelDeleteConfirmation() {
   }
 
   deleteConfirmationItemId_.clear();
-  deleteConfirmationUntil_ = 0;
   dirty_ = true;
-}
-
-void App::clearDeleteConfirmationIfExpired() {
-  // No-op: the delete confirmation stays visible after the countdown ends.
 }
 
 void App::confirmDeleteSelectedItem() {

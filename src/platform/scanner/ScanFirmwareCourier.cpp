@@ -24,12 +24,6 @@ void ScanFirmwareCourier::setPackage(ScanFirmwarePackage package) {
   resetTransfer();
 }
 
-void ScanFirmwareCourier::clear() {
-  lock_guard<mutex> lock(mutex_);
-  package_.reset();
-  resetTransfer();
-}
-
 string ScanFirmwareCourier::packageVersion() const {
   lock_guard<mutex> lock(mutex_);
   return package_ ? package_->version : string();

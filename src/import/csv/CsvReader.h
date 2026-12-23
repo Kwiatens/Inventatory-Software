@@ -35,8 +35,8 @@ bool isValidUtf8(const string& text);
 // Other input must be valid UTF-8; legacy code pages are refused rather than guessed.
 bool decodeCsvBytes(const string& bytes, string& utf8, string& error);
 
-// Reads and decodes a CSV file up to kMaximumCsvInputBytes; `kind` names it in messages.
-bool readCsvFile(const std::filesystem::path& path, const string& kind, string& utf8, string& error);
+// Reads and decodes a CSV file up to kMaximumCsvInputBytes. `error` is a message for the user.
+bool readCsvFile(const std::filesystem::path& path, string& utf8, string& error);
 
 // Picks ',', ';' or '\t' from the first non-blank line. Quoted sections are ignored.
 char sniffDelimiter(const string& text);

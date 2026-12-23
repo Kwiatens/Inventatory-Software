@@ -197,43 +197,6 @@ VoiceLine bomPickNextStop(const BomPickPlan& plan, size_t stopIndex) {
           {": " + parts + " from " + voiceCount(static_cast<int>(next.picks.size()), "slot.", "slots.")}};
 }
 
-VoiceLine bomProjectSummary(const BomAnalysis& analysis, int suggestedMatches) {
-  const int lines = static_cast<int>(analysis.matches.size());
-  if (lines == 0) return {{"This BOM has no parts to place."}};
-  const auto boards = voiceCount(analysis.boards, "board", "boards");
-  if (analysis.shortCount == 0 && analysis.confirmCount == 0) {
-    return {{"You have all "}, {to_string(lines), VoiceTone::Strong}, {" parts for " + boards + "."}};
-  }
-  if (analysis.shortCount == 0) {
-    return {{"You have "}, {to_string(analysis.readyCount) + " of " + to_string(lines), VoiceTone::Strong},
-            {" parts. "}, {to_string(analysis.confirmCount), VoiceTone::Strong},
-            {analysis.confirmCount == 1 ? " needs your confirmation." : " need your confirmation."}};
-  }
-  VoiceLine line;
-  if (analysis.readyCount == 0) {
-    line = {{"None of the "}, {to_string(lines), VoiceTone::Strong}, {" parts are in stock"}};
-  } else {
-    line = {{"You have "},
-            {to_string(analysis.readyCount) + " of " + to_string(lines), VoiceTone::Strong},
-            {" parts. The other "},
-            {to_string(analysis.shortCount), VoiceTone::Danger},
-            {analysis.shortCount == 1 ? " needs ordering" : " need ordering"}};
-  }
-  if (analysis.confirmCount > 0) {
-    line.push_back({", "});
-    line.push_back({to_string(analysis.confirmCount), VoiceTone::Strong});
-    line.push_back({analysis.confirmCount == 1 ? " needs confirming" : " need confirming"});
-  }
-  if (suggestedMatches > 0) {
-    line.push_back({", "});
-    line.push_back({to_string(suggestedMatches), VoiceTone::Strong});
-    line.push_back({suggestedMatches == 1 ? " has a supplier match." : " have a supplier match."});
-  } else {
-    line.push_back({"."});
-  }
-  return line;
-}
-
 VoiceLine bomPickFinishTitle(int taken, int planned) {
   if (taken == planned) return {{"All "}, {voiceCount(planned, "piece is", "pieces are"), VoiceTone::Strong}, {" picked"}};
   return {{to_string(taken) + " of " + voiceCount(planned, "piece is", "pieces are"), VoiceTone::Strong}, {" picked"}};

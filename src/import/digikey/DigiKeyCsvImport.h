@@ -37,7 +37,6 @@ struct CsvImportResult {
 };
 
 CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryItem>& existingItems);
-CsvImportResult loadDigiKeyCsvFile(const filesystem::path& path, const vector<InventoryItem>& existingItems);
 
 void mergeImportedMetadata(InventoryItem& target, const InventoryItem& source);
 

@@ -110,8 +110,6 @@ class VendorRateLimits {
   std::string limitMessage(Vendor vendor, std::int64_t now) const;
   std::string limitMessage(Vendor vendor) const;
 
-  // One line for Settings, e.g. "Mouser: 912 of 1000 per day, 3 of 30 per minute".
-  static std::string usageLine(const VendorUsageSnapshot& snapshot);
   // The same without the vendor name, for a Settings row that is already labelled.
   static std::string usageSummary(const VendorUsageSnapshot& snapshot);
 

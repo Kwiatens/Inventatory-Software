@@ -378,54 +378,6 @@ bool reconcileRackAssignments(InventoryStore& store) {
   return changed;
 }
 
-bool setManualRackLocation(InventoryStore& store, InventoryItem& item, const string& value, string& error) {
-  const auto requested = trim(value);
-  error.clear();
-  if (requested.empty()) {
-    item.rackId.clear();
-    item.rackSlot.clear();
-    item.rackAssignment = RackAssignmentMode::Unassigned;
-    return true;
-  }
-  if (toLower(requested) == "auto") {
-    item.rackId.clear();
-    item.rackSlot.clear();
-    item.rackAssignment = RackAssignmentMode::Automatic;
-    return true;
-  }
-  const auto dash = requested.rfind('-');
-  if (dash == string::npos) {
-    error = "Use R3-E3, AUTO, or leave blank";
-    return false;
-  }
-  const auto code = toLower(trim(requested.substr(0, dash)));
-  auto slot = toLower(trim(requested.substr(dash + 1)));
-  transform(slot.begin(), slot.end(), slot.begin(), [](unsigned char ch) { return static_cast<char>(asciiToUpper(ch)); });
-  if (!isValidRackSlot(slot)) {
-    error = "A slot is a letter and a number, such as B4";
-    return false;
-  }
-  const auto rack = find_if(store.racks().begin(), store.racks().end(), [&](const InventatoryRack& candidate) {
-    return toLower(candidate.code) == code;
-  });
-  if (rack == store.racks().end()) {
-    error = "Rack " + requested.substr(0, dash) + " does not exist";
-    return false;
-  }
-  if (!rackSupportsSlot(*rack, slot)) {
-    error = rack->code + " does not contain slot " + slot;
-    return false;
-  }
-  if (slotOccupied(store, rack->id, slot, &item)) {
-    error = rack->code + "-" + slot + " is already occupied";
-    return false;
-  }
-  item.rackId = rack->id;
-  item.rackSlot = slot;
-  item.rackAssignment = RackAssignmentMode::Manual;
-  return true;
-}
-
 bool storageHasSlot(const InventatoryRack& rack, const string& slot) {
   return rackSupportsSlot(rack, slot);
 }

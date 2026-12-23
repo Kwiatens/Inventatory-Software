@@ -15,47 +15,6 @@ namespace inventatory {
 
 using namespace std;
 
-optional<string> bomEnrichmentEntry(BomLookupOutcome outcome, const string& suggestion, bool verified, bool fromTme,
-                                    bool fromMouser) {
-  switch (outcome) {
-    case BomLookupOutcome::Found: {
-      const auto trimmed = trim(suggestion);
-      // A part without a usable number gives the user nothing to act on.
-      if (trimmed.empty() || trimmed == "-") return string(kBomEnrichmentNoMatch);
-      // DigiKey parts are stored without a supplier prefix.
-      const string stored = fromTme      ? string(kBomEnrichmentTme) + trimmed
-                            : fromMouser ? string(kBomEnrichmentMouser) + trimmed
-                                         : trimmed;
-      return verified ? string(kBomEnrichmentVerified) + stored : stored;
-    }
-    case BomLookupOutcome::NoMatch:
-      return string(kBomEnrichmentNoMatch);
-    case BomLookupOutcome::Failed:
-      break;
-  }
-  return nullopt;
-}
-
-optional<string> bomEnrichmentEntry(BomLookupOutcome outcome, const string& suggestion, const BomEnrichmentFlags& flags,
-                                    const string& provider) {
-  if (outcome == BomLookupOutcome::Failed) return nullopt;
-  string note;
-  for (const char ch : flags.note) {
-    if (ch != '\x1e' && ch != '\x1f') note.push_back(ch);
-  }
-  note = trim(note);
-  const string notePrefix = note.empty() ? string() : string(kBomEnrichmentNote) + note + "\x1e";
-  if (outcome == BomLookupOutcome::NoMatch) {
-    return notePrefix + (flags.needsChoice ? kBomEnrichmentNeedsChoice : kBomEnrichmentNoMatch);
-  }
-  const auto stored = bomEnrichmentEntry(outcome, suggestion, false, provider == kVendorProviderTme,
-                                         provider == kVendorProviderMouser);
-  if (!stored.has_value() || *stored == kBomEnrichmentNoMatch) return stored;
-  // The verified mark stays first, so values written before the other flags read the same.
-  return string(flags.verified ? kBomEnrichmentVerified : "") + (flags.chosen ? kBomEnrichmentChosen : "") +
-         (flags.check ? kBomEnrichmentCheck : "") + notePrefix + *stored;
-}
-
 string bomPreferredVendor(const map<string, string>& enrichment) {
   const auto found = enrichment.find(kBomPreferredVendorKey);
   return found == enrichment.end() ? string() : trim(found->second);
@@ -65,13 +24,6 @@ string bomPreferredProvider(const map<string, string>& enrichment) {
   const auto value = bomPreferredVendor(enrichment);
   return value == kVendorProviderDigiKey || value == kVendorProviderTme || value == kVendorProviderMouser ? value
                                                                                                           : string();
-}
-
-bool bomEnrichmentCached(const map<string, string>& enrichment, const string& key) {
-  const auto found = enrichment.find(key);
-  if (found == enrichment.end()) return false;
-  const auto value = trim(found->second);
-  return !value.empty() && value != "-";
 }
 
 namespace {
@@ -102,7 +54,6 @@ string withoutFlags(const string& stored, BomEnrichmentFlags* flags = nullptr) {
   return value;
 }
 
-
 // Supplier prefix of a stored suggestion and the vendor it names. No prefix means DigiKey.
 struct SupplierPrefix {
   const char* prefix;
@@ -123,6 +74,14 @@ const SupplierPrefix* supplierPrefixOf(const string& value) {
 
 }  // namespace
 
+string encodeBomChoice(const string& part, bool fits, const string& provider) {
+  string stored = string(fits ? kBomEnrichmentVerified : "") + kBomEnrichmentChosen;
+  for (const auto& entry : kSupplierPrefixes) {
+    if (provider == entry.provider) stored += entry.prefix;
+  }
+  return stored + trim(part);
+}
+
 string bomEnrichmentPart(const string& stored) {
   auto value = withoutFlags(stored);
   if (const auto* supplier = supplierPrefixOf(value)) value = value.substr(string(supplier->prefix).size());
@@ -137,8 +96,6 @@ BomEnrichmentFlags bomEnrichmentFlags(const string& stored) {
 }
 
 bool bomEnrichmentChosen(const string& stored) { return bomEnrichmentFlags(stored).chosen && !bomEnrichmentPart(stored).empty(); }
-
-bool bomEnrichmentNeedsChoice(const string& stored) { return bomEnrichmentFlags(stored).needsChoice; }
 
 string bomChosenElsewhere(const vector<BomProject>& projects, const string& exceptProjectId, const string& lineKey) {
   for (const auto& project : projects) {
@@ -161,8 +118,6 @@ string bomEnrichmentProvider(const string& stored) {
   return supplier == nullptr ? kVendorProviderDigiKey : supplier->provider;
 }
 
-bool bomEnrichmentVerified(const string& stored) { return bomEnrichmentFlags(stored).verified; }
-
 string bomSuggestionCheckText(const string& stored) {
   const auto flags = bomEnrichmentFlags(stored);
   if (bomEnrichmentPart(stored).empty()) {
@@ -174,10 +129,6 @@ string bomSuggestionCheckText(const string& stored) {
   if (flags.check) return flags.note.empty() ? "check before ordering" : "check: " + flags.note;
   if (!flags.verified) return "check before ordering";
   return flags.note.empty() ? "verified" : "verified: " + flags.note;
-}
-
-string bomEnrichmentExportText(const string& stored) {
-  return bomEnrichmentPart(stored);
 }
 
 namespace {

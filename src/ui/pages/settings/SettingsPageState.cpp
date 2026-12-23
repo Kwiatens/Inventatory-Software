@@ -202,11 +202,6 @@ void App::finishSupplierTest(future<SupplierTestResult>& testFuture, const strin
   }
 }
 
-bool App::settingsFieldIsSecret() const {
-  // Vendor secrets are typed in the setup form, never in a Settings row.
-  return false;
-}
-
 void App::clearStagedTmeCredentials() {
   stagedTmeToken_.assign(stagedTmeToken_.size(), '\0');
   stagedTmeToken_.clear();

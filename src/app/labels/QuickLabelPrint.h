@@ -15,16 +15,6 @@
 
 namespace inventatory {
 
-// Polling reuses the request id; only completed or failed ends the exchange. Pending is retryable.
-inline bool quickLabelResultIsTerminal(const DeviceQuickLabelPrintResult& result) {
-  return result.status == "completed" || result.status == "failed";
-}
-
-inline bool quickLabelResultMatchesRequest(const DeviceQuickLabelPrintResult& result,
-                                           const std::string& requestId) {
-  return !requestId.empty() && result.requestId == requestId;
-}
-
 // A cached quick-label result is reused only for the same payload, device and workspace.
 struct QuickLabelPrintCacheIdentity {
   DeviceQuickLabelPrintRequest request;

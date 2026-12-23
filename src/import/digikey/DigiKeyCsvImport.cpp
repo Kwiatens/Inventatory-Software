@@ -384,13 +384,6 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
   return result;
 }
 
-CsvImportResult loadDigiKeyCsvFile(const filesystem::path& path, const vector<InventoryItem>& existingItems) {
-  string decoded;
-  CsvImportResult result;
-  if (!readCsvFile(path, "CSV", decoded, result.error)) return result;
-  return parseDigiKeyCsvText(decoded, existingItems);
-}
-
 void mergeImportedMetadata(InventoryItem& target, const InventoryItem& source) {
   const auto assignIfBlank = [](string& targetValue, const string& sourceValue) {
     if (trim(targetValue).empty() && !trim(sourceValue).empty()) {

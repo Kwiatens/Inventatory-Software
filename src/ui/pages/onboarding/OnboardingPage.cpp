@@ -116,19 +116,11 @@ ftxui::Element alignedOnboardingWordmark() {
 
 }  // namespace
 
-bool App::wordmarkRevealRunning() const {
-  return false;
-}
-
-ftxui::Element App::renderOnboardingWordmark() const {
-  return alignedOnboardingWordmark();
-}
-
 ftxui::Element App::renderOnboardingFrame(ftxui::Element content) const {
   auto reservedContent = ftxui::vbox({move(content), ftxui::filler()}) |
                          ftxui::size(ftxui::HEIGHT, ftxui::GREATER_THAN, kWizardReservedContentHeight);
   auto centeredContent = ftxui::vbox({
-      ftxui::hbox({ftxui::filler(), renderOnboardingWordmark(), ftxui::filler()}),
+      ftxui::hbox({ftxui::filler(), alignedOnboardingWordmark(), ftxui::filler()}),
       ftxui::text(""),
       ftxui::hbox({ftxui::filler(), move(reservedContent), ftxui::filler()}),
   });

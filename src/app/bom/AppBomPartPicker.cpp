@@ -294,12 +294,8 @@ void App::useBomPickerSelection() {
   }
   const auto& entry = projects_.picker.entries[projects_.picker.selection];
   const auto part = trim(entry.candidate.manufacturerPartNumber);
-  BomEnrichmentFlags flags;
-  flags.verified = entry.fits;
-  flags.chosen = true;
-  const auto stored = bomEnrichmentEntry(BomLookupOutcome::Found, part, flags, projects_.picker.store);
-  if (!stored.has_value() || bomEnrichmentPart(*stored).empty()) return;
-  project->enrichment[projects_.picker.lineKey] = *stored;
+  if (part.empty() || part == "-") return;  // nothing to order it by
+  project->enrichment[projects_.picker.lineKey] = encodeBomChoice(part, entry.fits, projects_.picker.store);
   // The search already carried the part's prices, so they are saved without another request.
   if (saveVendorOffers(vendorOfferDatabasePath(dataPath_), projects_.picker.store, part, entry.candidate.offers)) {
     offerCacheValid_ = false;

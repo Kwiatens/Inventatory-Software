@@ -63,22 +63,10 @@ bool App::finishBeforeImport() {
 
 void App::beginCsvImportFile(const filesystem::path& selectedPath) {
   if (finishBeforeImport()) return;
-  ifstream input(selectedPath, ios::binary);
-  if (!input) {
-    setMessage("Unable to open " + selectedPath.filename().u8string(), 6);
-    return;
-  }
-  error_code fileError;
-  if (const auto size = filesystem::file_size(selectedPath, fileError); fileError || size > kMaximumImportBytes) {
-    setMessage("CSV import exceeds the 25 MiB safety limit", 6);
-    return;
-  }
-  ostringstream buffer;
-  buffer << input.rdbuf();
   string text;
-  string encodingError;
-  if (!decodeCsvBytes(buffer.str(), text, encodingError)) {
-    setMessage("CSV import failed: " + encodingError, 7);
+  string error;
+  if (!readCsvFile(selectedPath, text, error)) {
+    setMessage(error, 7);
     return;
   }
 

@@ -568,8 +568,6 @@ class App {
   void activateSettingsRow();
   void requestSettingsDiscard();
   void cycleStagedPrinterQueue();
-  ftxui::Element renderOnboardingWordmark() const;
-  bool wordmarkRevealRunning() const;
   ftxui::Element renderOnboardingFrame(ftxui::Element content) const;
   ftxui::Element renderOnboardingContent() const;
   ftxui::Element renderOnboardingUi() const;
@@ -806,8 +804,6 @@ class App {
   // credential store cannot be read.
   bool stagedOrStoredSecret(bool staged, const std::string& stagedValue, const std::string& credentialName,
                             const std::string& description, std::string& secret);
-  // True when the field holds a secret: typed text is masked and wiped after editing.
-  bool settingsFieldIsSecret() const;
   void clearStagedTmeCredentials();
   void clearStagedMouserCredentials();
   void beginSettingsFieldEdit(int field);
@@ -822,11 +818,8 @@ class App {
   void closeAppearancePicker(bool accept);
   void armDeleteConfirmation();
   void cancelDeleteConfirmation();
-  void clearDeleteConfirmationIfExpired();
   void confirmDeleteSelectedItem();
   bool deleteConfirmationActive() const;
-  bool deleteConfirmationReady() const;
-  int deleteConfirmationSecondsLeft() const;
   void openSelectedDetail();
   void openRackManagement();
   std::vector<size_t> sortedRackIndices() const;
@@ -1168,7 +1161,6 @@ class App {
   std::vector<Action> sheetActions_;
   int sheetIndex_ = 0;
   std::string deleteConfirmationItemId_;
-  time_t deleteConfirmationUntil_ = 0;
   std::string rackDeleteConfirmationRackId_;
   time_t rackDeleteConfirmationUntil_ = 0;
   size_t printerSelection_ = 0;
@@ -1245,8 +1237,6 @@ class App {
   std::filesystem::path updateNotesPath_;
   ftxui::Box updateNotesBounds_;
   bool updateCompletionPending_ = false;
-  // Start tick of the post-update wordmark reveal; -1 when idle. Atomic: read by the ticker.
-  std::atomic<long long> wordmarkRevealStartedAt_{-1};
   bool updateInstallerLaunched_ = false;
   std::string scanFirmwareLatestVersion_;
   bool scanFirmwareChecked_ = false;

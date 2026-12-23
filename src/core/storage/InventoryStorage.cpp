@@ -116,16 +116,6 @@ bool InventoryStore::save(const filesystem::path& path) const {
   return writeItemsToInventatoryTable(connection, items, racks_);
 }
 
-bool InventoryStore::saveWithMovements(const filesystem::path& path,
-                                       const vector<InventoryMovement>& movements) const {
-  auto items = items_;
-  ensureInventoryIdentifiers(items);
-  if (!validateInventoryIdentifiers(items, racks_)) return false;
-  SqliteConnection connection;
-  if (!openDatabase(path, connection)) return false;
-  return writeItemsToInventatoryTable(connection, items, racks_, nullptr, &movements);
-}
-
 bool InventoryStore::saveWithCommit(const filesystem::path& path, const InventoryStore& previous,
                                     const InventoryCommitDraft& draft, const vector<InventoryMovement>& movements,
                                     const DeviceEventCommit* deviceEvent, InventoryCommit* committed,

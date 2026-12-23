@@ -273,7 +273,6 @@ class InventoryStore {
   // so the caller knows the database no longer matches memory.
   bool load(const filesystem::path& path, bool* normalized = nullptr);
   bool save(const filesystem::path& path) const;
-  bool saveWithMovements(const filesystem::path& path, const vector<InventoryMovement>& movements) const;
   bool saveWithCommit(const filesystem::path& path, const InventoryStore& previous,
                       const InventoryCommitDraft& draft, const vector<InventoryMovement>& movements = {},
                       const DeviceEventCommit* deviceEvent = nullptr, InventoryCommit* committed = nullptr,
@@ -335,7 +334,6 @@ string rackLocation(const InventoryItem& item, const vector<InventatoryRack>& ra
 bool isValidRackSlot(const string& slot);
 bool reconcileRackAssignment(InventoryStore& store, InventoryItem& item);
 bool reconcileRackAssignments(InventoryStore& store);
-bool setManualRackLocation(InventoryStore& store, InventoryItem& item, const string& value, string& error);
 int rackNumberFromCode(const string& code);
 string rackSlotLabel(int row, int column);
 size_t rackOccupiedSlotCount(const InventoryStore& store, const InventatoryRack& rack);
@@ -465,7 +463,6 @@ bool sameItemFields(const InventoryItem& lhs, const InventoryItem& rhs);
 // True when both are stored as the same text. That also covers a single empty tag and no tags.
 bool sameItemRecord(const InventoryItem& lhs, const InventoryItem& rhs);
 bool sameRackRecord(const InventatoryRack& lhs, const InventatoryRack& rhs);
-bool deserializeItem(const string& line, InventoryItem& item);
 // Strict read for commit snapshots: rejects truncated records, unknown trailing fields and
 // malformed values. Records written before vendor sources existed read as having none.
 bool deserializeItemStrict(const string& line, InventoryItem& item);

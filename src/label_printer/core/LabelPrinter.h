@@ -95,7 +95,6 @@ class LabelPrinterService {
   const string& configuredPrinter() const;
   bool hasConfiguredPrinter() const;
 
-  optional<PrinterQueueInfo> configuredPrinterInfo() const;
   PrinterCheckResult probeConfiguredPrinter() const;
 
   InventatoryLabelPlan buildLabelPlan(const InventoryItem& item, string rackLocation = {}) const;

@@ -17,9 +17,7 @@
 #include <limits>
 #include <locale>
 #include <regex>
-#include <set>
 #include <sstream>
-#include <tuple>
 
 namespace inventatory {
 
@@ -73,24 +71,6 @@ bool startsWith(const string& text, const string& prefix) { return text.rfind(pr
 bool closeTo(optional<double> a, double b, double tolerance) {
   if (!a.has_value()) return false;
   return fabs(*a - b) <= tolerance * max({fabs(*a), fabs(b), 1e-15});
-}
-
-// ---------- standard series ----------
-
-constexpr double kE96[] = {1.00, 1.02, 1.05, 1.07, 1.10, 1.13, 1.15, 1.18, 1.21, 1.24, 1.27, 1.30, 1.33, 1.37, 1.40,
-                           1.43, 1.47, 1.50, 1.54, 1.58, 1.62, 1.65, 1.69, 1.74, 1.78, 1.82, 1.87, 1.91, 1.96, 2.00,
-                           2.05, 2.10, 2.15, 2.21, 2.26, 2.32, 2.37, 2.43, 2.49, 2.55, 2.61, 2.67, 2.74, 2.80, 2.87,
-                           2.94, 3.01, 3.09, 3.16, 3.24, 3.32, 3.40, 3.48, 3.57, 3.65, 3.74, 3.83, 3.92, 4.02, 4.12,
-                           4.22, 4.32, 4.42, 4.53, 4.64, 4.75, 4.87, 4.99, 5.11, 5.23, 5.36, 5.49, 5.62, 5.76, 5.90,
-                           6.04, 6.19, 6.34, 6.49, 6.65, 6.81, 6.98, 7.15, 7.32, 7.50, 7.68, 7.87, 8.06, 8.25, 8.45,
-                           8.66, 8.87, 9.09, 9.31, 9.53, 9.76};
-constexpr double kE24[] = {1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.4, 2.7, 3.0,
-                           3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6, 6.2, 6.8, 7.5, 8.2, 9.1};
-
-vector<double> seriesFor(BomPartKind kind) {
-  vector<double> series(begin(kE24), end(kE24));
-  if (kind == BomPartKind::Resistor) series.insert(series.end(), begin(kE96), end(kE96));
-  return series;
 }
 
 // ---------- footprint reading ----------
@@ -189,10 +169,6 @@ optional<bool> icPackageFits(const BomPartSpec& spec, const VendorCandidate& can
     if (regex_search(text, numberFirst) || regex_search(text, familyFirst)) return true;
   }
   return false;
-}
-
-string icPackageWords(const BomPartSpec& spec) {
-  return spec.icPins > 0 ? to_string(spec.icPins) + "-" + spec.icFamily : spec.icFamily;
 }
 
 string metricOf(const string& chip) {
@@ -306,8 +282,7 @@ RankKey rankKey(const VendorCandidate& candidate, uint64_t quantity, const RankK
   return key;
 }
 
-// A part the matcher or the picker may offer for the quantity: not discontinued, and an order for it can be
-// bought now. A listed part that is out of stock, or whose order is out of proportion, is never offered.
+// Only parts that can be bought now are offered: not discontinued, in stock, and not out of proportion in price.
 bool buyableNow(const VendorCandidate& candidate, uint64_t quantity) {
   return !candidate.discontinued && vendorCandidateCost(candidate, quantity).has_value();
 }
@@ -421,71 +396,26 @@ bool valueFits(const BomPartSpec& spec, double target, const VendorCandidate& ca
   return false;
 }
 
-// How a candidate's part number relates to the one searched for. Lower is closer.
-enum class PartRelation {
-  Exact = 0,
-  OrderingVariant = 1,  // "AP63203WU-7", "LP5907MFX-3.3/NOPB": suffix after a separator or a letter
-  ShorterCode = 2,      // the BOM carries a few more letters than the vendor's number
-  GluedSuffix = 3,      // a letter glued to a final digit: "WROOM-1" -> "WROOM-1U" may be another part
-  Series = 4,           // the token is a series code: any variant fits the footprint
-};
-
-optional<PartRelation> partRelation(const string& token, const string& mpn) {
+// True when a vendor's part number is the one searched for, give or take what vendors add to it.
+bool partNumberFits(const string& token, const string& mpn) {
   const auto a = normPart(token);
   const auto b = normPart(mpn);
-  if (a.empty() || b.empty()) return nullopt;
-  if (a == b) return PartRelation::Exact;
-  const bool alphaOnly = all_of(a.begin(), a.end(), [](unsigned char ch) { return isalpha(ch) != 0; });
-  if (alphaOnly) return startsWith(b, a) ? optional<PartRelation>(PartRelation::Series) : nullopt;
-  if (startsWith(b, a) && b.size() - a.size() <= 8) {
-    const auto raw = toUpper(trim(mpn));
-    const auto wanted = toUpper(trim(token));
-    const auto tail = startsWith(raw, wanted) ? raw.substr(wanted.size()) : string();
-    const bool glued = isdigit(static_cast<unsigned char>(wanted.back())) != 0 && !tail.empty() &&
-                       isalpha(static_cast<unsigned char>(tail.front())) != 0;
-    return glued ? PartRelation::GluedSuffix : PartRelation::OrderingVariant;
-  }
-  if (startsWith(a, b) && a.size() - b.size() <= 3 && b.size() >= 5) return PartRelation::ShorterCode;
+  if (a.empty() || b.empty()) return false;
+  if (a == b) return true;
+  // Letters alone are a series code, such as SKRK: any variant fits the footprint.
+  const bool lettersOnly = all_of(a.begin(), a.end(), [](unsigned char ch) { return isalpha(ch) != 0; });
+  if (lettersOnly) return startsWith(b, a);
+  // An ordering suffix: "AP63203WU" is sold as "AP63203WU-7".
+  if (startsWith(b, a) && b.size() - a.size() <= 8) return true;
+  // The BOM carries a few more letters than the vendor's number.
+  if (startsWith(a, b) && a.size() - b.size() <= 3 && b.size() >= 5) return true;
   // Microchip puts its tape-and-reel T inside the number: MCP1700-3302E -> MCP1700T-3302E/TT.
   for (size_t at = 4; at < b.size(); ++at) {
     if (b[at] != 'T') continue;
     const auto without = b.substr(0, at) + b.substr(at + 1);
-    if (startsWith(without, a) && b.size() - a.size() <= 9) return PartRelation::OrderingVariant;
+    if (startsWith(without, a) && b.size() - a.size() <= 9) return true;
   }
-  return nullopt;
-}
-
-size_t tailLength(const string& token, const string& mpn) {
-  const auto a = normPart(token).size();
-  const auto b = normPart(mpn).size();
-  return b > a ? b - a : 0;
-}
-
-// The option a part number adds after the searched one, without packaging and plating codes:
-// "ESP32-S3-WROOM-1-N16R8" -> "N16R8", "B3B-PH-K-S" -> "", "SI2301CDS-T1-GE3" -> "".
-string optionCode(const string& token, const string& mpn) {
-  const auto raw = toUpper(trim(mpn));
-  const auto wanted = toUpper(trim(token));
-  if (!startsWith(raw, wanted)) return {};
-  // Reel, tape, plating and lead-free codes, and single letters such as JST's -S: the same part.
-  static const regex packaging(R"(^([A-Z]|T\d*|TR|RL|LF|HF|SN|LFSN|PBF|TRPBF|NOPB|E3|GE3|BE3|HE3|G\d|\d{1,3}|CT|TA|TB)$)");
-  vector<string> kept;
-  string segment;
-  const auto flush = [&]() {
-    if (!segment.empty() && !regex_match(segment, packaging)) kept.push_back(segment);
-    segment.clear();
-  };
-  for (const char ch : raw.substr(wanted.size())) {
-    if (ch == '-' || ch == '/' || ch == ',' || ch == ' ' || ch == '(' || ch == ')') {
-      flush();
-    } else {
-      segment.push_back(ch);
-    }
-  }
-  flush();
-  string code;
-  for (const auto& part : kept) code += (code.empty() ? "" : "-") + part;
-  return code;
+  return false;
 }
 
 // ---------- queries ----------
@@ -504,22 +434,6 @@ string resistorWords(double ohm) {
   if (ohm >= 1e6) return formatNumber(ohm / 1e6) + "M";
   if (ohm >= 1e3) return formatNumber(ohm / 1e3) + "K";
   return formatNumber(ohm);
-}
-
-string valueLabel(BomPartKind kind, double value) {
-  switch (kind) {
-    case BomPartKind::Resistor:
-      return value >= 1e6 ? formatNumber(value / 1e6) + "M" : value >= 1e3 ? formatNumber(value / 1e3) + "k"
-                                                                            : formatNumber(value) + "R";
-    case BomPartKind::Capacitor:
-    case BomPartKind::Electrolytic:
-      return value >= 1e-6 ? formatNumber(value * 1e6) + "uF" : value >= 1e-9 ? formatNumber(value * 1e9) + "nF"
-                                                                              : formatNumber(value * 1e12) + "pF";
-    case BomPartKind::Inductor:
-      return value >= 1e-6 ? formatNumber(value * 1e6) + "uH" : formatNumber(value * 1e9) + "nH";
-    default:
-      return formatNumber(value);
-  }
 }
 
 string frequencyWords(double hertz) {
@@ -575,199 +489,6 @@ vector<string> valueQueries(const BomPartSpec& spec, double value) {
       break;
   }
   return {};
-}
-
-// The family number without package and option letters: "TPS26601PWP" -> "TPS26601", "MCP1700-3302E" -> "MCP1700".
-string basePart(const string& token) {
-  static const regex head(R"(^([A-Za-z]*\d+[A-Za-z]?\d*))");
-  smatch m;
-  string base = regex_search(token, m, head) ? string(m[1]) : token;
-  if (base.size() > 6) {
-    static const regex trailingLetter(R"((\d)[A-Za-z]$)");
-    base = regex_replace(base, trailingLetter, "$1");
-  }
-  return normPart(base).size() >= 5 && normPart(base) != normPart(token) ? base : string();
-}
-
-string vendorName() { return "DigiKey"; }
-
-struct Searcher {
-  const BomVendorSearch& search;
-  int budget;
-  BomVendorAnswer& answer;
-  bool failed = false;
-
-  // Nullopt when the search failed or the budget is spent; the answer is then Failed or NoMatch.
-  optional<vector<VendorCandidate>> run(const string& keywords) {
-    if (failed || answer.requests >= budget) return nullopt;
-    ++answer.requests;
-    auto result = search(keywords);
-    if (!result.has_value()) failed = true;
-    return result;
-  }
-};
-
-// Value-and-package kinds: exact value first, then the nearest standard value, flagged.
-bool matchByValue(const BomPartSpec& spec, uint64_t quantity, Searcher& searcher, BomVendorAnswer& answer) {
-  if (!spec.value.has_value()) return false;
-  vector<pair<double, string>> targets = {{*spec.value, ""}};
-  const bool seriesKind = spec.kind == BomPartKind::Resistor || spec.kind == BomPartKind::Capacitor ||
-                          spec.kind == BomPartKind::Inductor || spec.kind == BomPartKind::Electrolytic;
-  if (seriesKind && *spec.value > 0) {
-    if (const auto nearest = nearestStandardValue(*spec.value, spec.kind)) {
-      const auto change = (*nearest / *spec.value - 1) * 100;
-      const string sign = change >= 0 ? "+" : "";
-      targets.push_back({*nearest, "nearest standard value " + valueLabel(spec.kind, *nearest) + " (" + sign +
-                                       fixedDigits(change, 1) + "%)"});
-    }
-  }
-  for (const auto& [target, note] : targets) {
-    for (const auto& keywords : valueQueries(spec, target)) {
-      const auto products = searcher.run(keywords);
-      if (!products.has_value()) return false;
-      vector<const VendorCandidate*> fits;
-      for (const auto& product : *products) {
-        if (valueFits(spec, target, product) && buyableNow(product, quantity)) fits.push_back(&product);
-      }
-      if (fits.empty()) continue;
-      const auto best = *min_element(fits.begin(), fits.end(), [&](const auto* lhs, const auto* rhs) {
-        return rankKey(*lhs, quantity, passivePreference(spec, *lhs)) < rankKey(*rhs, quantity, passivePreference(spec, *rhs));
-      });
-      answer.outcome = BomLookupOutcome::Found;
-      answer.part = *best;
-      answer.verified = true;
-      answer.note = note;
-      answer.check = !note.empty();
-      if (spec.kind == BomPartKind::Electrolytic && !spec.voltage.has_value()) {
-        answer.check = true;
-        const auto rated = vendorParameter(*best, "Voltage - Rated");
-        answer.note = (answer.note.empty() ? "" : answer.note + "; ") + "no voltage in BOM, chose " + (rated.empty() ? "?" : rated);
-      }
-      return true;
-    }
-  }
-  return false;
-}
-
-// Part-number lines: search each token alone, accept exact and ordering variants in the footprint's
-// package, and fall back to the token with its package, then the family number.
-bool matchByPartNumber(const BomLine& line, const BomPartSpec& spec, uint64_t quantity, Searcher& searcher,
-                       BomVendorAnswer& answer) {
-  vector<string> tokens = spec.partNumbers;
-  if (!spec.seriesCode.empty()) tokens.push_back(spec.seriesCode);
-  const bool vendorNumber = toLower(line.supplier) == "digikey" && !trim(line.supplierPartNumber).empty();
-  string otherPackageNote;
-  const auto designationToken = !tokens.empty() && normPart(tokens.front()) == normPart(line.designation);
-  for (size_t index = 0; index < tokens.size(); ++index) {
-    const auto& token = tokens[index];
-    struct Query {
-      string keywords;
-      string relateTo;  // the number candidates are compared against
-      bool onlyIfOtherPackage = false;
-    };
-    vector<Query> queries = {{token, token}};
-    if (!spec.icFamily.empty()) queries.push_back({token + " " + icPackageWords(spec), token, true});
-    if (const auto base = basePart(token); !base.empty()) queries.push_back({base, base, false});
-    bool foundPart = false;
-    for (const auto& query : queries) {
-      if (query.onlyIfOtherPackage && !foundPart) continue;
-      const auto products = searcher.run(query.keywords);
-      if (!products.has_value()) return false;
-      struct Fit {
-        const VendorCandidate* candidate;
-        PartRelation relation;
-      };
-      vector<Fit> related;
-      for (const auto& product : *products) {
-        auto relation = partRelation(query.relateTo, product.manufacturerPartNumber);
-        if (vendorNumber && !relation.has_value()) {
-          for (const auto& offer : product.offers) {
-            if (normPart(offer.sku) == normPart(line.supplierPartNumber)) relation = PartRelation::Exact;
-          }
-        }
-        // The family search only tells whether the part exists in another package.
-        if (relation.has_value() && query.relateTo != token) {
-          const auto exact = partRelation(token, product.manufacturerPartNumber);
-          if (exact.has_value()) relation = exact;
-        }
-        if (relation.has_value()) related.push_back({&product, *relation});
-      }
-      if (!related.empty()) foundPart = true;
-      vector<Fit> fits;
-      for (const auto& fit : related) {
-        if (icPackageFits(spec, *fit.candidate) != optional<bool>(false) && buyableNow(*fit.candidate, quantity)) {
-          fits.push_back(fit);
-        }
-      }
-      if (fits.empty()) {
-        if (!related.empty() && !spec.icFamily.empty()) {
-          otherPackageNote = "not sold as " + icPackageWords(spec) + " at " + vendorName() + " (" +
-                             related.front().candidate->manufacturerPartNumber + " is another package)";
-        }
-        continue;
-      }
-      // A family hit must still carry the BOM's number, not only its family.
-      if (query.relateTo != token) {
-        fits.erase(remove_if(fits.begin(), fits.end(),
-                             [&](const Fit& fit) { return !partRelation(token, fit.candidate->manufacturerPartNumber); }),
-                   fits.end());
-        if (fits.empty()) continue;
-      }
-      const auto keyOf = [&](const Fit& fit) {
-        const auto packageKnown = icPackageFits(spec, *fit.candidate).has_value() || spec.icFamily.empty();
-        return rankKey(*fit.candidate, quantity,
-                       {packageKnown ? 0.0 : 1.0, static_cast<double>(fit.relation),
-                        static_cast<double>(tailLength(token, fit.candidate->manufacturerPartNumber))});
-      };
-      const auto best = *min_element(fits.begin(), fits.end(), [&](const Fit& lhs, const Fit& rhs) { return keyOf(lhs) < keyOf(rhs); });
-      answer.outcome = BomLookupOutcome::Found;
-      answer.part = *best.candidate;
-      answer.verified = true;
-      vector<string> notes;
-      if (best.relation == PartRelation::Series) {
-        answer.check = true;
-        notes.push_back("series " + token + ": variant chosen");
-      } else if (best.relation == PartRelation::GluedSuffix &&
-                 !optionCode(token, best.candidate->manufacturerPartNumber).empty() &&
-                 (tailLength(token, best.candidate->manufacturerPartNumber) > 3 || !icPackageFits(spec, *best.candidate).value_or(false))) {
-        answer.check = true;
-        notes.push_back(best.candidate->manufacturerPartNumber + " carries more than " + token);
-      }
-      if (!spec.icFamily.empty() && !icPackageFits(spec, *best.candidate).has_value()) {
-        answer.check = true;
-        notes.push_back("package not listed");
-      }
-      // The maker sells several options of the number (flash size, grade): the user picks. Other
-      // makers' suffixes say nothing about this maker's options.
-      set<string> options;
-      for (const auto& fit : fits) {
-        if (fit.relation != PartRelation::OrderingVariant && fit.relation != PartRelation::Exact) continue;
-        if (toLower(fit.candidate->manufacturer) != toLower(best.candidate->manufacturer)) continue;
-        options.insert(optionCode(token, fit.candidate->manufacturerPartNumber));
-      }
-      if (options.size() > 1) {
-        answer.check = true;
-        string list;
-        size_t shown = 0;
-        for (const auto& option : options) {
-          if (shown++ == 4) {
-            list += ", ...";
-            break;
-          }
-          list += (list.empty() ? "" : ", ") + (option.empty() ? string("(plain)") : option);
-        }
-        notes.push_back("variants: " + list);
-      }
-      if (index > 0 && designationToken) {
-        answer.check = true;
-        notes.push_back(tokens.front() + " not found; matched the footprint's " + token);
-      }
-      for (const auto& note : notes) answer.note += (answer.note.empty() ? "" : "; ") + note;
-      return true;
-    }
-  }
-  if (!otherPackageNote.empty()) answer.note = otherPackageNote;
-  return false;
 }
 
 }  // namespace
@@ -829,27 +550,6 @@ optional<OfferCost> vendorCandidateCost(const VendorCandidate& candidate, uint64
 }
 
 bool candidateEndOfLife(const VendorCandidate& candidate) { return lifecycleIsObsolete(candidate.status); }
-
-optional<double> nearestStandardValue(double value, BomPartKind kind) {
-  if (value <= 0) return nullopt;
-  const auto series = seriesFor(kind);
-  const auto decade = floor(log10(value));
-  const auto mantissa = value / pow(10.0, decade);
-  for (const auto step : series) {
-    if (fabs(mantissa - step) / step < 0.0006 || fabs(mantissa - step * 10) / (step * 10) < 0.0006) return nullopt;
-  }
-  if (fabs(mantissa - 10.0) / 10.0 < 0.0006) return nullopt;
-  double best = 0;
-  for (int shift = -1; shift <= 1; ++shift) {
-    for (const auto step : series) {
-      const auto candidate = step * pow(10.0, decade + shift);
-      if (best == 0 || fabs(log(candidate / value)) < fabs(log(best / value))) best = candidate;
-    }
-  }
-  // Round away binary noise so 19.1k is 19100, not 19099.999.
-  const auto scale = pow(10.0, floor(log10(best)) - 3);
-  return round(best / scale) * scale;
-}
 
 BomPartSpec bomPartSpec(const BomLine& line) {
   BomPartSpec spec;
@@ -950,57 +650,6 @@ BomPartSpec bomPartSpec(const BomLine& line) {
   return spec;
 }
 
-BomVendorAnswer matchBomLineAtVendor(const BomLine& line, uint64_t quantity, const BomVendorSearch& search,
-                                     int maxRequests) {
-  BomVendorAnswer answer;
-  const auto spec = bomPartSpec(line);
-  Searcher searcher{search, maxRequests, answer};
-  quantity = max<uint64_t>(quantity, 1);
-  bool found = false;
-  switch (spec.kind) {
-    case BomPartKind::Resistor:
-    case BomPartKind::Capacitor:
-    case BomPartKind::Inductor:
-    case BomPartKind::Electrolytic:
-    case BomPartKind::Crystal:
-    case BomPartKind::Fuse:
-      found = matchByValue(spec, quantity, searcher, answer);
-      if (!found && !searcher.failed && !spec.partNumbers.empty()) {
-        found = matchByPartNumber(line, spec, quantity, searcher, answer);
-      }
-      if (!found && !searcher.failed && answer.note.empty() && !spec.value.has_value()) {
-        answer.needsChoice = true;
-      }
-      break;
-    case BomPartKind::Led:
-      if (spec.colour.empty()) {
-        answer.needsChoice = true;
-        answer.note = "no colour in BOM: pick a part";
-      } else {
-        // The colour and the chip size are the whole spec; the value only carries the search.
-        auto coloured = spec;
-        coloured.value = 1.0;
-        found = matchByValue(coloured, quantity, searcher, answer);
-      }
-      break;
-    case BomPartKind::PartNumber:
-      found = matchByPartNumber(line, spec, quantity, searcher, answer);
-      break;
-    case BomPartKind::Generic:
-      answer.needsChoice = true;
-      answer.note = "many parts fit: pick one";
-      break;
-  }
-  if (found) return answer;
-  if (searcher.failed) {
-    answer.outcome = BomLookupOutcome::Failed;
-    answer.part.reset();
-    return answer;
-  }
-  answer.outcome = BomLookupOutcome::NoMatch;
-  return answer;
-}
-
 string bomPickerQuery(const BomLine& line) {
   const auto spec = bomPartSpec(line);
   const auto fp = footprintName(line.footprint);
@@ -1023,7 +672,7 @@ bool bomPickerFits(const BomLine& line, const VendorCandidate& candidate) {
   const auto spec = bomPartSpec(line);
   if (spec.value.has_value() && valueFits(spec, *spec.value, candidate)) return true;
   for (const auto& token : spec.partNumbers) {
-    if (partRelation(token, candidate.manufacturerPartNumber).has_value() &&
+    if (partNumberFits(token, candidate.manufacturerPartNumber) &&
         icPackageFits(spec, candidate) != optional<bool>(false)) {
       return true;
     }
@@ -1108,16 +757,18 @@ optional<double> bomPickerTypedValue(const BomLine& line, const string& typed) {
 string bomPickerReading(const BomLine& line, const string& typed) {
   const auto value = bomPickerTypedValue(line, typed);
   if (!value.has_value()) return {};
-  const auto kind = bomPartSpec(line).kind;
-  switch (kind) {
+  switch (bomPartSpec(line).kind) {
     case BomPartKind::Resistor:
       if (*value >= 1e6) return formatNumber(*value / 1e6) + " Mohm";
       if (*value >= 1e3) return formatNumber(*value / 1e3) + " kohm";
       return formatNumber(*value) + " ohm";
     case BomPartKind::Capacitor:
     case BomPartKind::Electrolytic:
+      if (*value >= 1e-6) return formatNumber(*value * 1e6) + "uF";
+      if (*value >= 1e-9) return formatNumber(*value * 1e9) + "nF";
+      return formatNumber(*value * 1e12) + "pF";
     case BomPartKind::Inductor:
-      return valueLabel(kind, *value);
+      return *value >= 1e-6 ? formatNumber(*value * 1e6) + "uH" : formatNumber(*value * 1e9) + "nH";
     case BomPartKind::Crystal:
       return frequencyWords(*value);
     case BomPartKind::Fuse:
@@ -1225,11 +876,6 @@ bool bomPickerSearchable(const string& store) {
 string bomPickerStoreNote(const string& store) {
   if (store != kVendorProviderMouser) return {};
   return "Mouser gives less detail about each part than DigiKey and TME, so matching may be less accurate. Check the part before you use it.";
-}
-
-string bomPickerContext(const string& store, uint64_t quantity) {
-  return store + ", need " + voiceCount(static_cast<int>(quantity), "piece", "pieces") +
-         ". Only parts in stock at a normal price are listed.";
 }
 
 string bomPickerSummary(const string& store, size_t listed, size_t leftOut, size_t otherValue) {

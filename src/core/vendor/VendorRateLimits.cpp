@@ -318,10 +318,6 @@ string VendorRateLimits::limitMessage(Vendor vendor, int64_t now) const {
 
 string VendorRateLimits::limitMessage(Vendor vendor) const { return limitMessage(vendor, clockNow()); }
 
-string VendorRateLimits::usageLine(const VendorUsageSnapshot& snapshot) {
-  return snapshot.name + ": " + usageSummary(snapshot);
-}
-
 string VendorRateLimits::usageSummary(const VendorUsageSnapshot& snapshot) {
   string text;
   if (snapshot.windows.empty()) {

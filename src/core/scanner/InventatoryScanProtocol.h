@@ -9,10 +9,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <filesystem>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace inventatory {
@@ -66,13 +64,6 @@ struct DeviceQuantityResult {
   int requestedDelta = 0;
   int appliedDelta = 0;
   int quantity = 0;
-};
-
-// A request id replays only for the same request in the same workspace generation.
-struct DeviceQuantityCacheEntry {
-  DeviceQuantityRequest request;
-  std::uint64_t workspaceGeneration = 0;
-  DeviceQuantityResult result;
 };
 
 struct DeviceStatusReport {
@@ -232,11 +223,6 @@ std::string deviceItemName(const InventoryItem& item, const std::string& detail 
 DeviceLookupResult lookupDeviceItem(const std::filesystem::path& databasePath,
                                     const DeviceLookupRequest& request);
 DeviceQuantityResult applyDeviceQuantity(InventoryStore& store, const DeviceQuantityRequest& request);
-DeviceQuantityResult applyDeviceQuantityCached(
-    InventoryStore& store, const DeviceQuantityRequest& request,
-    std::uint64_t workspaceGeneration,
-    std::unordered_map<std::string, DeviceQuantityCacheEntry>& cache, std::deque<std::string>& order,
-    std::size_t maxEntries = 64);
 std::string statusResultJson(bool ok, const std::string& error = {});
 
 }  // namespace inventatory

@@ -70,9 +70,6 @@ struct BomProjectProgress {
 BomProjectProgress bomProjectProgress(const BomAnalysis& analysis, const std::map<std::string, std::string>& enrichment,
                                       const InventoryStore& store);
 
-// Line 2 of the project page: "2 boards. 41 of 48 parts are in stock. 7 are not yet."
-std::string bomOverviewSummary(const BomProjectProgress& progress, int boards);
-
 // One row of the project page's steps.
 struct BomStepRow {
   std::string name;      // "Confirm matches"
