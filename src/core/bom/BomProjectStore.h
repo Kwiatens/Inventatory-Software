@@ -46,7 +46,8 @@ struct BomProject {
 
 bool loadBomProjects(const filesystem::path& databasePath, vector<BomProject>& projects);
 // Writes the projects named in `changedIds` and deletes those of them that `projects` no longer has. Every
-// other row stays as it is: another program may have added it since the projects were loaded.
+// other row stays as it is: another program may have added it since the projects were loaded. False when the
+// database is gone. A new one is never made here, since it would hold these projects and nothing else.
 bool saveBomProjects(const filesystem::path& databasePath, const vector<BomProject>& projects,
                      const std::set<string>& changedIds);
 // Read-only check of persisted BOM rows, used to validate a backup before activation.

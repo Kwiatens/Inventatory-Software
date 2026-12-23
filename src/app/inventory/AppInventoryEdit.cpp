@@ -73,7 +73,7 @@ void App::adjustQuantity(int delta) {
   const bool saved = saveState();
   if (saved) {
     setMessage(item->partName + " quantity is now " + to_string(item->quantity), 2, UiMessageSeverity::Success);
-  } else {
+  } else if (inventorySaver_.waiting()) {
     setMessage("Quantity changed in memory; press R to retry saving", 5, UiMessageSeverity::Error);
   }
   dirty_ = true;
@@ -115,7 +115,7 @@ void App::setSelectedQuantityFromInput(const string& value) {
   const bool saved = saveState();
   if (saved) {
     setMessage(item->partName + " quantity set to " + to_string(item->quantity), 2, UiMessageSeverity::Success);
-  } else {
+  } else if (inventorySaver_.waiting()) {
     setMessage("Quantity changed in memory; press R to retry saving", 5, UiMessageSeverity::Error);
   }
   dirty_ = true;

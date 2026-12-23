@@ -718,12 +718,15 @@ void App::handleBomReceiveKey(const KeyEvent& key) {
   const auto* item = store_.findById(itemId);
   const auto name = item == nullptr ? purchase.part : item->partName;
   logActivity("receipt", name + " received " + to_string(received) + " for " + project->name);
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
-  saveBomProject(project->id);
   refreshBomAnalysis();
-  setMessage(saved ? "Received " + to_string(received) + " of " + name + (place.empty() ? "." : ". Put them in " + place + ".")
-                   : "The receipt is in memory; press R to retry saving",
-             saved ? 6 : 7, saved ? UiMessageSeverity::Success : UiMessageSeverity::Error);
+  if (saved) {
+    setMessage("Received " + to_string(received) + " of " + name + (place.empty() ? "." : ". Put them in " + place + "."),
+               6, UiMessageSeverity::Success);
+  } else if (inventorySaver_.waiting()) {
+    setMessage("The receipt is in memory; press R to retry saving", 7, UiMessageSeverity::Error);
+  }
   if (bomPurchasesIn(BomLineState::Ordered).empty()) openBomOverview();
 }
 
@@ -744,13 +747,16 @@ void App::receiveAllBomOrders() {
     logActivity("receipt", name + " received " + to_string(quantity) + " for " + project->name);
     if (!place.empty()) places += (places.empty() ? "" : ", ") + name + " in " + place;
   }
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
-  saveBomProject(project->id);
   openBomOverview();
-  setMessage(saved ? "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + "." +
-                         (places.empty() ? string() : " Put " + places + ".")
-                   : "The receipt is in memory; press R to retry saving",
-             saved ? 8 : 7, saved ? UiMessageSeverity::Success : UiMessageSeverity::Error);
+  if (saved) {
+    setMessage("Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + "." +
+                   (places.empty() ? string() : " Put " + places + "."),
+               8, UiMessageSeverity::Success);
+  } else if (inventorySaver_.waiting()) {
+    setMessage("The receipt is in memory; press R to retry saving", 7, UiMessageSeverity::Error);
+  }
 }
 
 }  // namespace inventatory

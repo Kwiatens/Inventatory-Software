@@ -122,6 +122,8 @@ bool App::saveUnsavedBomProjects() {
                             : inventoryRecoveryDetail_ + ". BOM projects were not changed.";
     return false;
   }
+  // The stock goes first: a received order must not be gone from the disk while its parts are only in memory.
+  if (inventorySaver_.waiting()) return false;
   if (!inventatory::saveBomProjects(inventoryPath_, bomProjects_, unsavedBomProjects_)) {
     persistenceError_ = "Could not save BOM projects; changes remain in memory.";
     setMessage(persistenceError_ + " Press R to retry.", 6);

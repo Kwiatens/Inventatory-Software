@@ -937,7 +937,7 @@ class App {
   // The vendors to offer in the picker: the enabled ones.
   std::vector<std::string> bomVendorChoices() const;
   // Saves the project with this id, or its removal once it has left bomProjects_, together with every
-  // project an earlier save could not write.
+  // project an earlier save could not write. While a stock change waits to be saved, the projects wait too.
   bool saveBomProject(const std::string& id);
   bool saveUnsavedBomProjects();
   void exportInventory();

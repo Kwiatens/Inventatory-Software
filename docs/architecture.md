@@ -72,7 +72,9 @@ the change is on disk and only History can revert it, so `InventorySaver::takeBa
    tried again 1, 3, 7, 15 and 30 seconds after the first failure. After that, and for a build, an
    import, a receipt, a stocktake or an undo, R tries again. Stock that another program has changed
    is never written over.
-4. `InventorySaver::status()` is what the bottom row shows.
+4. Projects with changes are saved after the stock, never before it (`App::saveUnsavedBomProjects()`).
+   Otherwise a received order could be gone from the disk while its parts are only in memory.
+5. `InventorySaver::status()` is what the bottom row shows.
 
 To change how saving works, read `InventorySaver.h`.
 

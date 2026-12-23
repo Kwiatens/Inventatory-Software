@@ -11840,6 +11840,7 @@ void testProjectStorePersistence() {
   project.overrides = {{"100nf|c06031608metric", "cap-100nf-0603"}, {"a=b;c", "weird|id"}};
   project.enrichment = {{"100uf|cpradiald50mmp250mm", "493-13399-ND"}};
 
+  assert(InventoryStore().save(path));
   assert(saveBomProjects(path, {project}, {project.id}));
   vector<BomProject> loaded;
   assert(loadBomProjects(path, loaded));
@@ -11884,6 +11885,10 @@ void testProjectSaveKeepsOtherRows() {
     return project;
   };
   vector<BomProject> open = {named("mine", 1, 1710000300), named("forgotten", 1, 1710000200)};
+  // The data folder was moved away: a new database would hold one project and nothing else.
+  assert(!saveBomProjects(path, open, {"mine"}) && !filesystem::exists(path));
+
+  assert(InventoryStore().save(path));
   assert(saveBomProjects(path, open, {"mine", "forgotten"}));
 
   // Another program adds a project and changes one that is not being edited here.
@@ -16436,6 +16441,7 @@ void testStoredPartFormats() {
                         {"mouser", verifiedMouserEntry},
                         {"mouser-check", mouserEntry},
                         {"none", kBomEnrichmentNoMatch}};
+  assert(InventoryStore().save(path));
   assert(saveBomProjects(path, {project}, {project.id}));
   vector<BomProject> loaded;
   assert(loadBomProjects(path, loaded));

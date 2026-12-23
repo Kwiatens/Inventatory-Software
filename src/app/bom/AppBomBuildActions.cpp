@@ -161,12 +161,8 @@ void App::finishBomBuild(bool subtractFromStock) {
   // With no stock taken, the project is all there is to save.
   bool projectSaved = true;
   if (project != nullptr && complete && pieces == 0) {
-    const auto previousLastBuilt = project->lastBuilt;
     project->lastBuilt = time(nullptr);
-    if (!saveBomProject(project->id)) {
-      project->lastBuilt = previousLastBuilt;
-      projectSaved = false;
-    }
+    projectSaved = saveBomProject(project->id);
   }
 
   const auto name = project == nullptr ? string("Project") : project->name;
@@ -185,11 +181,14 @@ void App::finishBomBuild(bool subtractFromStock) {
   projects_.view = BomView::Overview;
   refreshBomAnalysis();
   if (!stockSaved) {
-    setMessage("Build stock changes are in memory; press R to retry saving", 7, UiMessageSeverity::Error);
+    // When only a smaller file failed, saveInventoryState() has already said which one.
+    if (inventorySaver_.waiting()) {
+      setMessage("Build stock changes are in memory; press R to retry saving", 7, UiMessageSeverity::Error);
+    }
     return;
   }
   if (!projectSaved) {
-    setMessage("Build stock was saved, but the project timestamp was not; press R to retry", 7);
+    setMessage("The build is finished, but its date is not saved yet. Press R to try again.", 7);
     return;
   }
   string message = subtractFromStock ? voiceCount(pieces, "piece", "pieces") + " taken out of stock. Ctrl+Z puts them back."

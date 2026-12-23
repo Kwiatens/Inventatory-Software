@@ -353,7 +353,7 @@ bool validateBomProjects(SqliteConnection& connection, string* error) {
 bool saveBomProjects(const filesystem::path& databasePath, const vector<BomProject>& projects,
                      const set<string>& changedIds) {
   SqliteConnection connection;
-  if (!openDatabase(databasePath, connection) || !ensureInventoryDatabaseSchema(connection) ||
+  if (!openDatabase(databasePath, connection, false) || !ensureInventoryDatabaseSchema(connection) ||
       !execSql(connection, "BEGIN IMMEDIATE TRANSACTION")) {
     return false;
   }
