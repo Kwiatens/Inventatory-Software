@@ -15,7 +15,9 @@ namespace {
 constexpr void (*kTestFiles[])(TestList&) = {
     registerRemainingTests,
     registerHistoryTests,
+    registerPrinterTests,
     registerScannerTests,
+    registerScannerLinkTests,
 };
 
 std::string testLabel(const TestCase& test) { return test.area + "/" + test.name; }

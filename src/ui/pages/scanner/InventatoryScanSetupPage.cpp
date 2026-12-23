@@ -96,7 +96,7 @@ bool App::rotateInventatoryScanPairing(const string& tokenNotStoredMessage, cons
   deviceFirmwareVersion_.clear();
   deviceRssi_ = 0;
   deviceQueueDepth_ = 0;
-  clearQuickLabelPrintCache();
+  scannerLink_.forgetQuickLabels();
   error_code replayError;
   filesystem::remove(inventatoryScanReplayStatePath(dataPath_), replayError);
   server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
@@ -333,11 +333,11 @@ bool App::provisionSelectedBleSetupDevice() {
     return false;
   }
   const auto generation = context->generation;
-  bleProvisionFuture_ = std::async(std::launch::async, [this, request = std::move(request), generation]() mutable {
+  bleProvisionFuture_ = std::async(std::launch::async, [ble = &bleProvisioning_, request = std::move(request), generation]() mutable {
     BleProvisionResult r;
     r.workspaceGeneration = generation;
     r.candidateToken = request.deviceToken;
-    r.outcome = bleProvisioning_.provision(request, r.error);
+    r.outcome = ble->provision(request, r.error);
     request.wifiPassword.assign(request.wifiPassword.size(), '\0');
     request.pairingCode.clear();
     return r;

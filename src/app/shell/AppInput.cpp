@@ -160,7 +160,7 @@ void App::handleKey(const KeyEvent& key) {
     return;
   }
 
-  if (page_ == Page::Import && importCommitPending_ && key.type == KeyType::Character && key.ch == 'R') {
+  if (page_ == Page::Import && import_.commitPending && key.type == KeyType::Character && key.ch == 'R') {
     finishImportReview();
     return;
   }
@@ -337,7 +337,7 @@ bool App::handleMouse(const ftxui::Mouse& mouse) {
       }
     }
     else if (page_ == Page::Projects) {
-      if (bomView_ == BomView::List || bomView_ == BomView::Overview || uiBoxContains(bomTableBounds_, mouse.x, mouse.y)) {
+      if (projects_.view == BomView::List || projects_.view == BomView::Overview || uiBoxContains(projects_.tableBounds, mouse.x, mouse.y)) {
         moveBomViewSelection(delta);
       }
     }

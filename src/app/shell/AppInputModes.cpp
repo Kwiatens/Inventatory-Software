@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Modal input handlers.
+// Inventatory - Modal prompts: their text and their keys.
 
 #include "App.h"
+#include "core/inventory/VendorProvider.h"
 #include "core/text/AsciiText.h"
 
 #include "platform/digikey/DigiKeyApi.h"
@@ -176,6 +177,29 @@ void App::handleExitConfirmationKey(const KeyEvent& key) {
   } else if (ch == 'd') {
     completeSettingsExit(false);
   }
+}
+
+string App::activePrompt() const {
+  if (inputMode_ == InputMode::EditValue && fieldMenuIndex_ >= 0 && fieldMenuIndex_ < static_cast<int>(menuOptions_.size())) {
+    return menuOptions_[fieldMenuIndex_].label + ": ";
+  }
+  if (inputMode_ == InputMode::RackRename) return "Rename rack to: ";
+  if (inputMode_ == InputMode::RackType) return "Rack type: ";
+  if (inputMode_ == InputMode::RackCreate) return "New rack type: ";
+  if (inputMode_ == InputMode::OrganizerCreate) return "New organizer, name and size: ";
+  if (inputMode_ == InputMode::OrganizerType) return "What goes in " + storagePendingName_ + "? Category, optional: ";
+  if (inputMode_ == InputMode::RackJump) return "Go to: ";
+  if (inputMode_ == InputMode::RackFilter) return "Rack filter: ";
+  if (inputMode_ == InputMode::QuantityAdjust) return "Quantity on hand: ";
+  if (inputMode_ == InputMode::StocktakeCount) return "Physical count: ";
+  if (inputMode_ == InputMode::BomReceive) return "Received pieces: ";
+  if (inputMode_ == InputMode::BomPartSearch) {
+    return "Manual search " + vendorDisplayName(projects_.picker.store) + ": ";
+  }
+  if (inputMode_ == InputMode::HistoryCheckpoint) return "Checkpoint name: ";
+  if (inputMode_ == InputMode::PathEntry) return pathPrompt_.label + ": ";
+  if (inputMode_ == InputMode::ExitConfirmation) return "S save   D discard   Esc cancel";
+  return "";
 }
 
 }  // namespace inventatory

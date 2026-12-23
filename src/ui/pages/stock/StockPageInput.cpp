@@ -89,7 +89,7 @@ void App::handleStockKey(const KeyEvent& key) {
     openSelectedDetail();
     return;
   }
-  if (stocktakeActive_) {
+  if (stocktake_.active) {
     if (key.type == KeyType::Escape ||
         (key.type == KeyType::Character && (key.ch == 'q' || key.ch == 'Q'))) {
       cancelStocktake();

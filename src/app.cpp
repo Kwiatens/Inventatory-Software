@@ -151,14 +151,7 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   if (!inventoryRecoveryRequired_ && !anotherInteractiveInstanceRunning && !backgroundServiceAlreadyRunning &&
       inventatoryScanConfig_.setupComplete && !inventatoryScanConfig_.token.empty() &&
       !scannerCredentialSavePending_) {
-    server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
-                                 inventatoryScanReplayStatePath(dataPath_));
-    prepareScanFirmwareCourier();
-
-    if (!server_.start(settings_.deviceServicePort,
-                     [this](const DeviceSyncRequest& request, DeviceSyncResponse& response, string& error) {
-                       return handleDeviceSync(request, response, error);
-                     })) {
+    if (!startScannerServer()) {
       setMessage("Inventatory Scanner R1 service failed to start; terminal still works", 5);
     } else {
       const auto boundAddresses = server_.addresses();

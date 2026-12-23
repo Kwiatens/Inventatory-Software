@@ -5,7 +5,7 @@
 
 #include "App.h"
 #include "app/common/AppActionSupport.h"
-#include "app/persistence/InventorySaveStep.h"
+#include "app/persistence/InventorySaver.h"
 
 #include "import/csv/CsvFormat.h"
 #include "core/storage/InventorySqlite.h"
@@ -15,6 +15,7 @@
 #include "ui/shared/AppUiShared.h"
 
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <memory>
 #include <system_error>
@@ -24,15 +25,33 @@ namespace inventatory {
 using namespace std;
 using namespace app_actions;
 
-void App::loadState() {
-  inventoryRetry_ = {};
-  inventoryWriteBlocked_ = scannerWaitingForSave_ = false;
-  persistedStoreValid_ = false;
+// The restored or newly opened inventory can hold the same project and part ids as the one before it, so
+// state left on a page would act on it: an old order could still be received into the new stock.
+void App::startPagesOver() {
+  projects_ = {};
+  import_ = {};
+
+  selectedPosition_ = 0;
+  cancelDeleteConfirmation();
+  workingCopy_ = {};
+  stocktake_ = {};
+
+  rackSelection_ = 0;
+  rackRow_ = 0;
+  rackColumn_ = 0;
+  rackCursorMemory_.clear();
+  cancelRackDeletion();
+  movingRackItemId_.clear();
+  movingRackSource_.clear();
+
+  historySelection_ = 0;
+}
+
+void App::loadState(bool sameInventory) {
+  inventorySaver_.reset();
   activitySavePending_ = false;
   scannerConfigSavePending_ = false;
   appSettingsSavePending_ = false;
-  pendingMovementSource_.clear();
-  pendingMovementReference_.clear();
   deviceQueueDepth_ = 0;
   error_code inventoryError;
   const bool inventoryFileExists = filesystem::exists(inventoryPath_, inventoryError);
@@ -63,6 +82,7 @@ void App::loadState() {
   // A missing database is an empty workspace. Activate the candidate only after an existing one
   // loads, so a failed switch keeps the in-memory inventory and an empty target cannot inherit it.
   store_ = move(loadedStore);
+  if (!sameInventory) startPagesOver();
   if (inventoryLoaded && inventoryFileExists) {
     for (auto& item : store_.items()) {
       if (app_actions::repairTmeName(item)) inventoryNormalized = true;
@@ -181,16 +201,14 @@ void App::loadState() {
       const auto& head = inventoryCommits_.front();
       store_.revision = {head.id, head.sequence};
     }
-    persistedStore_ = store_;
-    persistedStoreValid_ = true;
+    inventorySaver_.markSaved(store_);
     refreshInventoryMovements();
   }
 }
 
 bool App::reloadInventoryState() {
   // Unsaved changes (kept after a failed save) must not be dropped; History and Undo refuse too.
-  if (pendingCommitDraftValid_ ||
-      (persistedStoreValid_ && !inventoryCommitDiff(persistedStore_, store_).empty())) {
+  if (inventorySaver_.waiting() || inventorySaver_.hasUnsavedEdits(store_)) {
     setMessage("Unsaved inventory changes; press R to retry saving before reloading", 5,
                UiMessageSeverity::Warning);
     return false;
@@ -237,8 +255,8 @@ bool App::reloadInventoryState() {
 
   const auto loadedMovements = loadInventoryMovements(inventoryPath_);
   store_ = move(loadedStore);
-  persistedStore_ = store_;
-  persistedStoreValid_ = true;
+  inventorySaver_.reset();
+  inventorySaver_.markSaved(store_);
   inventoryMovements_ = loadedMovements;
   inventoryCommits_ = move(loadedCommits);
   historySelection_ = loadedSelection;
@@ -252,61 +270,30 @@ bool App::reloadInventoryState() {
     historyDetailValid_ = true;
   }
   persistenceError_.clear();
-  inventoryRetry_ = {};
-  inventoryWriteBlocked_ = scannerWaitingForSave_ = false;
   return true;
 }
 
-bool App::saveInventoryState(const InventoryCommitDraft& requested) {
+bool App::saveInventoryState(const InventoryCommitDraft& draft) {
   if (inventoryRecoveryRequired_) {
     persistenceError_ = inventoryRecoveryDetail_ + ". Recovery is required before Inventatory can save.";
     return false;
   }
-  auto draft = requested;
-  // A later edit also saves a build that is still waiting, so it keeps the build's mark. An undo takes it back.
-  if (pendingCommitDraftValid_ && draft.builtProjectId.empty() && draft.source != "undo") {
-    draft.builtProjectId = pendingCommitDraft_.builtProjectId;
-    draft.builtAt = pendingCommitDraft_.builtAt;
-  }
-  // Keep the original draft while retrying. Secondary settings failures never reapply stock.
-  const auto inventoryStep = saveInventoryChanges(inventoryPath_, store_, persistedStore_, persistedStoreValid_, draft);
-  const bool inventorySaved = inventoryStep.inventorySaved;
-  const bool needsCommit = inventoryStep.needsCommit;
+  const auto step = inventorySaver_.save(inventoryPath_, store_, draft, chrono::steady_clock::now());
   vector<string> saveFailures;
-  if (!inventorySaved) {
-    const bool transient = inventoryStep.failure == InventoryWriteFailure::Busy ||
-                           inventoryStep.failure == InventoryWriteFailure::Full;
-    if (transient && draft.source == "manual" && !persistedStore_.revision.id.empty()) {
-      inventoryRetry_.failed(chrono::steady_clock::now());
-    } else {
-      inventoryRetry_ = {};
-    }
-    inventoryWriteBlocked_ = inventoryStep.failure == InventoryWriteFailure::Conflict;
+  if (!step.inventorySaved) {
     saveFailures.push_back("inventory");
-    pendingCommitDraft_ = inventoryStep.draft;
-    pendingCommitDraftValid_ = needsCommit;
-    pendingMovementSource_ = draft.source;
-    pendingMovementReference_ = draft.reference;
   } else {
-    inventoryRetry_ = {};
-    inventoryWriteBlocked_ = scannerWaitingForSave_ = false;
-    persistedStore_ = store_;
-    persistedStoreValid_ = true;
-    if (needsCommit && !draft.builtProjectId.empty()) {
-      for (auto& project : bomProjects_) {
-        if (project.id == draft.builtProjectId) project.lastBuilt = draft.builtAt;
+    if (step.needsCommit) {
+      if (!step.draft.builtProjectId.empty()) {
+        for (auto& project : bomProjects_) {
+          if (project.id == step.draft.builtProjectId) project.lastBuilt = step.draft.builtAt;
+        }
       }
-    }
-    if (needsCommit) {
       refreshInventoryMovements();
       refreshInventoryCommits(true);
     }
     // Scanner events are held back while unsaved inventory changes exist; look again now.
-    deviceSyncEventsHint_.store(true);
-    pendingCommitDraft_ = {};
-    pendingCommitDraftValid_ = false;
-    pendingMovementSource_.clear();
-    pendingMovementReference_.clear();
+    scannerLink_.inboxHint().store(true);
   }
   if (!printerService_.saveConfig(printerPath_)) saveFailures.push_back("printer settings");
   if (scannerConfigSavePending_ && !saveScannerConfigChecked(false)) saveFailures.push_back("scanner settings");
@@ -315,10 +302,13 @@ bool App::saveInventoryState(const InventoryCommitDraft& requested) {
   persistenceError_ = saveFailures.empty()
                           ? string()
                           : "Could not save " + join(saveFailures, ',') + "; changes remain in memory.";
-  if (inventoryWriteBlocked_) {
+  const auto status = inventorySaver_.status();
+  if (status == InventorySaveStatus::Conflict) {
     persistenceError_ = "Database changed or unreadable. Edits remain in memory. Check the workspace.";
   }
-  if (!persistenceError_.empty() && !inventoryRetry_.active()) {
+  // While the save is retried, the status row says so instead of a message.
+  if (!persistenceError_.empty() &&
+      (status == InventorySaveStatus::Quiet || status == InventorySaveStatus::Conflict)) {
     setMessage(persistenceError_ + " Press R to retry.", 6);
   }
   dirty_ = true;
@@ -384,7 +374,7 @@ bool App::saveActivitiesChecked(bool notify) {
 }
 
 bool App::hasPendingPersistence() const {
-  return pendingCommitDraftValid_ || activitySavePending_ || scannerCredentialSavePending_ ||
+  return inventorySaver_.waiting() || activitySavePending_ || scannerCredentialSavePending_ ||
          scannerConfigSavePending_ || appSettingsSavePending_ ||
          !persistenceError_.empty();
 }
@@ -398,10 +388,7 @@ bool App::saveState(const string& movementSource, const string& movementReferenc
 }
 
 void App::retrySaveState() {
-  const bool stateSaved = pendingCommitDraftValid_
-                              ? saveInventoryState(pendingCommitDraft_)
-                              : saveState(pendingMovementSource_.empty() ? string("manual") : pendingMovementSource_,
-                                          pendingMovementReference_);
+  const bool stateSaved = saveInventoryState(inventorySaver_.retryDraft());
   const bool projectsSaved = !bomProjectsDirty_ || saveBomProjects();
   const bool appSettingsSaved = savePendingAppSettings();
   const bool scannerSaved = !scannerConfigSavePending_ || saveScannerConfigChecked(false);

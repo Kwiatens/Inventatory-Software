@@ -313,26 +313,27 @@ ftxui::Element App::renderSearchBarUi() const {
         break;
       case Page::Import:
         contextTitle = "Import progress";
-        contextText = importCandidates_.empty() ? "Choose a CSV file to begin"
-                                                : to_string(importSelection_ + 1) + " / " +
-                                                      to_string(importCandidates_.size()) + " rows";
+        contextText = import_.candidates.empty() ? "Choose a CSV file to begin"
+                                                 : to_string(import_.selection + 1) + " / " +
+                                                       to_string(import_.candidates.size()) + " rows";
         break;
       case Page::Projects:
         contextTitle = "Project";
-        if (!bomAnalysisValid_) {
+        if (!projects_.analysisValid) {
           contextText = bomProjects_.empty()
                             ? "Import a BOM to begin"
                             : to_string(bomProjects_.size()) +
                                   (bomProjects_.size() == 1 ? " project" : " projects");
-        } else if (bomView_ == BomView::Build) {
+        } else if (projects_.view == BomView::Build) {
           const auto stops = bomPickPlan().stops.size();
           contextTitle = "Picking";
-          contextText = bomDeductPrompt_ ? "finished"
-                                         : "stop " + to_string(min(bomBuildStep_ + 1, stops)) + " of " + to_string(stops);
+          contextText = projects_.deductPrompt
+                            ? "finished"
+                            : "stop " + to_string(min(projects_.buildStep + 1, stops)) + " of " + to_string(stops);
         } else {
-          contextText = to_string(bomAnalysis_.lines.size()) + " lines  " +
-                        to_string(bomAnalysis_.boards) +
-                        (bomAnalysis_.boards == 1 ? " board" : " boards");
+          contextText = to_string(projects_.analysis.lines.size()) + " lines  " +
+                        to_string(projects_.analysis.boards) +
+                        (projects_.analysis.boards == 1 ? " board" : " boards");
         }
         break;
       case Page::History:
@@ -413,17 +414,18 @@ ftxui::Element App::renderSearchBarUi() const {
                    ftxui::bgcolor(uiPanelLeftBg()));
   } else if (page_ == Page::Projects && inputMode_ == InputMode::None) {
     string hints;
-    if (bomView_ == BomView::Build && bomDeductPrompt_) hints = "Up/Down part   +/- amount taken   y deduct   n keep stock   Bksp back";
-    else if (bomView_ == BomView::Build) hints = "Enter rack done   Bksp back   Esc stop picking";
-    else if (bomView_ == BomView::Overview) hints = "Enter open   f find in racks   t all lines   Esc projects";
-    else if (bomView_ == BomView::Lines) hints = "Enter open its step   f find in racks   Esc back";
-    else if (bomView_ == BomView::StartNotice) hints = "Enter start anyway   s get them first   Esc back";
-    else if (bomView_ == BomView::Confirm) hints = "Enter use   n none of these   s skip   a all parts   Esc back";
-    else if (bomView_ == BomView::Choose) hints = "Enter use   l store page   / search   v store   s skip   a all parts   Esc back";
-    else if (bomView_ == BomView::Browse) hints = "Up/Down part   Enter go to it   Esc back to the project";
-    else if (bomView_ == BomView::Order && bomOrderConfirm_) hints = "y mark ordered   n cancel";
-    else if (bomView_ == BomView::Order) hints = "c cart file   l next page   m mark ordered   Esc back";
-    else if (bomView_ == BomView::Receive) hints = "Enter receive   a receive all   Esc back";
+    if (projects_.view == BomView::Build && projects_.deductPrompt) hints = "Up/Down part   +/- amount taken   y deduct   n keep stock   Bksp back";
+    else if (projects_.view == BomView::Build) hints = "Enter rack done   Bksp back   Esc stop picking";
+    else if (projects_.view == BomView::Overview) hints = "Enter open   f find in racks   t all lines   Esc projects";
+    else if (projects_.view == BomView::Lines) hints = "Enter open its step   f find in racks   Esc back";
+    else if (projects_.view == BomView::StartNotice) hints = "Enter start anyway   s get them first   Esc back";
+    else if (projects_.view == BomView::Confirm)
+      hints = "Enter use   n none of these   s skip   a all parts   Esc back";
+    else if (projects_.view == BomView::Choose) hints = "Enter use   l store page   / search   v store   s skip   a all parts   Esc back";
+    else if (projects_.view == BomView::Browse) hints = "Up/Down part   Enter go to it   Esc back to the project";
+    else if (projects_.view == BomView::Order && projects_.orderConfirm) hints = "y mark ordered   n cancel";
+    else if (projects_.view == BomView::Order) hints = "c cart file   l next page   m mark ordered   Esc back";
+    else if (projects_.view == BomView::Receive) hints = "Enter receive   a receive all   Esc back";
     else hints = "Enter open   i import BOM   d forget";
     rows.push_back(ftxui::hbox({std::move(context) | ftxui::flex, styledText(hints + " ", uiMutedColor(), activeBg)}) |
                    ftxui::bgcolor(activeBg));
@@ -456,14 +458,17 @@ ftxui::Element App::renderMessageUi() const {
     return semanticMessageRow("Unsaved changes. S retry  D exit and lose edits  Esc stay",
                               UiMessageSeverity::Warning, false);
   }
-  if (inventoryRetry_.active() || inventoryWriteBlocked_) {
-    string status = inventoryWriteBlocked_ ? "Database changed or unreadable. Check workspace."
-                  : inventoryRetry_.exhausted() ? "Save failed. Edits only in memory."
-                  : inventoryRetry_.next == 0 ? "Unsaved edits." : "Save delayed. Retrying.";
-    if (scannerWaitingForSave_) status += " Scans waiting.";
+  const auto saveStatus = inventorySaver_.status();
+  if (saveStatus != InventorySaveStatus::Quiet) {
+    const bool conflict = saveStatus == InventorySaveStatus::Conflict;
+    const bool gaveUp = saveStatus == InventorySaveStatus::GaveUp;
+    string status = conflict ? "Database changed or unreadable. Check workspace."
+                  : gaveUp ? "Save failed. Edits only in memory."
+                  : saveStatus == InventorySaveStatus::Unsaved ? "Unsaved edits." : "Save delayed. Retrying.";
+    if (inventorySaver_.scansHeld()) status += " Scans waiting.";
     status += " R retry";
-    return semanticMessageRow(status, inventoryWriteBlocked_ || inventoryRetry_.exhausted()
-                                          ? UiMessageSeverity::Error : UiMessageSeverity::Warning, false);
+    return semanticMessageRow(status, conflict || gaveUp ? UiMessageSeverity::Error : UiMessageSeverity::Warning,
+                              false);
   }
   // Scanner firmware, in order: the GitHub download, the chunks the scanner takes, then its install.
   const auto firmwareProgress = [this]() -> optional<ftxui::Element> {
@@ -515,11 +520,11 @@ ftxui::Element App::renderMessageUi() const {
   if (auto row = refreshProgress(tmeRefresh_, "TME")) return move(*row);
   if (auto row = refreshProgress(mouserRefresh_, "Mouser")) return move(*row);
   if (importSyncRunning_) {
-    const auto completed = min(importSyncCompleted_, importSyncTotal_);
+    const auto completed = min(import_.syncCompleted, import_.syncTotal);
     return fixedMessageRow(ftxui::hbox({
                                styledText(" Syncing the import with DigiKey: ", uiLinkColor()),
-                               styledText(uiProgressBar(completed, importSyncTotal_) + " ", uiPrimaryText()),
-                               uiHeaderText(to_string(completed) + " of " + to_string(importSyncTotal_), uiPrimaryText()),
+                               styledText(uiProgressBar(completed, import_.syncTotal) + " ", uiPrimaryText()),
+                               uiHeaderText(to_string(completed) + " of " + to_string(import_.syncTotal), uiPrimaryText()),
                                styledText(" rows done", uiMutedColor()),
                                ftxui::filler(),
                            }) |

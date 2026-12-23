@@ -22,9 +22,16 @@
 #include "app/settings/AppSettings.h"
 #include "app/shell/AppBootstrap.h"
 #include "app/shell/AppNavigation.h"
+#include "app/bom/ProjectsPage.h"
 #include "app/common/SupplierRefresh.h"
+#include "app/import/ImportReview.h"
+#include "app/inventory/Stocktake.h"
+#include "app/labels/PrinterJobs.h"
+#include "app/labels/QuickLabelPrint.h"
 #include "app/scanner/ScannerEventStep.h"
-#include "app/persistence/InventorySaveStep.h"
+#include "app/scanner/ScannerLink.h"
+#include "app/persistence/InventorySaver.h"
+#include "app/workspace/WorkspaceContext.h"
 #include "import/digikey/DigiKeyCsvImport.h"
 #include "import/kicad/KicadBom.h"
 #include "platform/digikey/DigiKeyApi.h"
@@ -71,8 +78,6 @@ namespace inventatory {
 std::filesystem::path documentsInventatoryPath();
 std::filesystem::path discoverInventatoryDataPath();
 
-using WorkspaceGeneration = std::uint64_t;
-
 enum class UiMessageSeverity { Info, Success, Warning, Error };
 
 // Result of App::restartDeviceService(). DisabledUntilPaired is expected, not a failure.
@@ -107,43 +112,6 @@ inline constexpr bool uiMessageAcknowledgementPulseActive(long long startedAt, l
 }
 
 inline constexpr int uiMessageRowHeight() { return 1; }
-
-// Generation zero is never valid, so an uninitialized result fails closed.
-inline WorkspaceGeneration advanceWorkspaceGeneration(WorkspaceGeneration current) {
-  return current == std::numeric_limits<WorkspaceGeneration>::max() ? 1 : current + 1;
-}
-
-inline bool workspaceGenerationMatches(WorkspaceGeneration current, WorkspaceGeneration captured) {
-  return current != 0 && current == captured;
-}
-
-// Polling reuses the request id; only completed or failed ends the exchange. Pending is retryable.
-inline bool quickLabelResultIsTerminal(const DeviceQuickLabelPrintResult& result) {
-  return result.status == "completed" || result.status == "failed";
-}
-
-inline bool quickLabelResultMatchesRequest(const DeviceQuickLabelPrintResult& result,
-                                           const std::string& requestId) {
-  return !requestId.empty() && result.requestId == requestId;
-}
-
-// A cached quick-label result is reused only for the same payload, device and workspace.
-struct QuickLabelPrintCacheIdentity {
-  DeviceQuickLabelPrintRequest request;
-  std::string deviceId;
-  std::string labelText;
-  WorkspaceGeneration workspaceGeneration = 0;
-};
-
-inline bool quickLabelPrintCacheIdentityMatches(const QuickLabelPrintCacheIdentity& cached,
-                                                const QuickLabelPrintCacheIdentity& requested) {
-  return cached.workspaceGeneration == requested.workspaceGeneration &&
-         cached.deviceId == requested.deviceId &&
-         cached.request.requestId == requested.request.requestId &&
-         cached.request.presetIndex == requested.request.presetIndex &&
-         cached.request.revision == requested.request.revision &&
-         cached.labelText == requested.labelText;
-}
 
 // Printer selection is staged as a draft until the shared Settings Save runs.
 inline bool stagePrinterQueueSelection(const std::vector<PrinterQueueInfo>& queues,
@@ -189,11 +157,6 @@ struct BomPartPickerSearch {
   std::string error;
   std::vector<VendorCandidate> candidates;
 };
-// The steps a manual search has made of the steps it expects. The worker writes them; the page reads them.
-struct BomPickerProgress {
-  std::atomic<size_t> done{0};
-  std::atomic<size_t> total{0};
-};
 // Bytes of a Scan R1 firmware download from GitHub. The worker writes them; the bottom row reads them.
 struct ScanFirmwareDownloadProgress {
   std::atomic<std::uint64_t> downloaded{0};
@@ -222,10 +185,6 @@ class App {
     Onboarding,
     Update,
   };
-
-  // Projects page views. A project opens on its Overview: Find in racks, what is in stock, and the steps
-  // that get the rest. Each step is its own view; Lines is the full table.
-  enum class BomView { List, Overview, Lines, StartNotice, Confirm, Choose, Order, Receive, Build, Browse };
 
   enum class ScanSetupStep {
     Introduction,
@@ -427,25 +386,6 @@ class App {
     std::vector<SettingsRow> rows;
   };
 
-  struct UndoSnapshot {
-    std::vector<InventoryItem> items;
-    std::vector<InventatoryRack> racks;
-    std::vector<ActivityEntry> activities;
-    size_t selectedPosition = 0;
-    bool valid = false;
-  };
-
-  // Immutable once published, so background work keeps its database across a folder change.
-  struct WorkspaceContext {
-    InventatoryDataPaths paths;
-    WorkspaceGeneration generation = 0;
-  };
-
-  struct QueuedDeviceStatus {
-    DeviceStatusReport report;
-    WorkspaceGeneration workspaceGeneration = 0;
-  };
-
   struct DigiKeyRefreshResult {
     std::string itemId;
     std::optional<DigiKeyProductDetails> details;
@@ -496,46 +436,6 @@ class App {
     WorkspaceGeneration workspaceGeneration = 0;
   };
 
-  // Printer work runs on a value snapshot with its own LabelPrinterService, never App state.
-  enum class PrinterWorkKind { Refresh, Probe, PrintItem, PrintWire, PrintRack };
-
-  struct QuickLabelPrintCacheEntry {
-    QuickLabelPrintCacheIdentity identity;
-    DeviceQuickLabelPrintResult result;
-  };
-
-  struct PrinterWork {
-    PrinterWorkKind kind = PrinterWorkKind::Refresh;
-    WorkspaceGeneration workspaceGeneration = 0;
-    std::string printerName;
-    InventoryItem item;
-    InventatoryRack rack;
-    std::string text;
-    std::string rackLocation;
-    // Saved setting, captured when the rack label job is queued.
-    SymbolStandard symbolStandard = SymbolStandard::Eu;
-    std::string successPrefix;
-    std::string requestId;
-    std::optional<QuickLabelPrintCacheIdentity> quickLabelIdentity;
-  };
-
-  struct PrinterWorkResult {
-    PrinterWork work;
-    std::vector<PrinterQueueInfo> queues;
-    PrinterCheckResult check;
-    bool success = false;
-    std::string error;
-  };
-
-  // Printer workers publish only here; shutdown cancels it, so a stuck spooler call stays isolated.
-  struct PrinterWorkCompletion {
-    std::mutex completionMutex;
-    std::optional<PrinterWorkResult> result;
-    bool cancelled = false;
-    // Set before the worker starts and never changed; identifies the quick-label request.
-    std::string requestId;
-  };
-
   struct ImportSyncBatchResult {
     std::vector<std::pair<std::string, std::optional<DigiKeyProductDetails>>> results;
     std::vector<std::string> failedItemIds;
@@ -566,11 +466,18 @@ class App {
     WorkspaceGeneration workspaceGeneration = 0;
   };
 
-  void loadState();
-  // Saves inventory.db (saveInventoryChanges()), then printer, scanner and application settings
+  // Loads the inventory in the open data folder: at startup, after a restore and after a change of
+  // folder. When it cannot be read, the inventory in memory and its pages stay as they were. With
+  // `sameInventory` the pages stay too: a change of folder failed, and the old folder is read again.
+  void loadState(bool sameInventory = false);
+  // Every page forgets the inventory it was showing. Only loadState() calls it, once another inventory is
+  // in store_, and no other place resets pages for that reason. A new field that names items, racks or
+  // projects belongs in it. Search text and filters stay.
+  void startPagesOver();
+  // Saves inventory.db (InventorySaver::save()), then printer, scanner and application settings
   // and activity history. True only when all of them were saved. False does not by itself mean
-  // the stock change is unsaved: when only a later file failed, inventory.db already holds it
-  // (persistedStore_ == store_), and R skips the unchanged inventory.
+  // the stock change is unsaved: when only a later file failed, inventory.db already holds it,
+  // and R skips the unchanged inventory.
   bool saveState(const std::string& movementSource = "manual",
                  const std::string& movementReference = {}, const std::string& commitMessage = {});
   bool reloadInventoryState();
@@ -703,6 +610,7 @@ class App {
   void completeSettingsExit(bool saveChanges);
   void releasePageState(Page leaving);
   bool workspaceBlockedByTerminalSize() const;
+  bool startScannerServer();
   DeviceServiceRestart restartDeviceService();
   void processBackgroundWork();
   void processPrinterWork();
@@ -787,12 +695,13 @@ class App {
   void stopWorkspaceBoundWork();
   // Shutdown variant: waits until `deadline`. False if a worker outlived it; state is untouched.
   bool stopWorkspaceBoundWorkUntil(std::optional<std::chrono::steady_clock::time_point> deadline);
-  // Clears the queued device status requests.
-  void cancelPendingDeviceRequests();
   void stopPrinterWork();
+  void finishPrinterJob(const PrinterJobResult& result);
   // Records the durable effects of a print job that finished before stopPrinterWork() cancelled it.
-  void recordStoppedPrinterWork(const PrinterWorkResult& result);
-  std::shared_ptr<const WorkspaceContext> currentWorkspaceContext() const;
+  void recordStoppedPrinterJob(const PrinterJobResult& result);
+  // The open data folder. Pass its generation to background work, and check the result with
+  // workspaceIsCurrent().
+  const std::shared_ptr<const WorkspaceContext>& currentWorkspaceContext() const { return workspaceContext_; }
   void activateWorkspaceContext(const InventatoryDataPaths& paths);
   bool workspaceIsCurrent(WorkspaceGeneration generation) const;
   bool saveActivitiesChecked(bool notify = true);
@@ -804,20 +713,14 @@ class App {
   void refreshPrinterState();
   void publishConfiguredPrinter();
   bool enqueuePrinterProbe(const std::string& printerName);
-  bool enqueuePrinterWork(PrinterWork work);
-  std::optional<PrinterWork> beginPrinterJob(PrinterWorkKind kind);
-  bool queuePrinterJob(PrinterWork work);
+  std::optional<PrinterJob> beginPrinterJob(PrinterJobKind kind);
+  bool queuePrinterJob(PrinterJob job);
   void refreshInventoryMovements();
   // afterOwnSave: skip re-validating history; only the newest commit is checked.
   void refreshInventoryCommits(bool afterOwnSave = false);
   void openPrinterSetup();
   bool printSelectedLabel();
   bool printWireLabel(const std::string& text);
-  bool printDeviceQuickLabel(const DeviceQuickLabelPrintRequest& request, const std::string& deviceId,
-                             WorkspaceGeneration workspaceGeneration, DeviceQuickLabelPrintResult& result);
-  void storeQuickLabelPrintResult(const DeviceQuickLabelPrintResult& result,
-                                  const QuickLabelPrintCacheIdentity& identity);
-  void clearQuickLabelPrintCache();
   void addQuickLabelPreset();
   void deleteQuickLabelPreset();
   void moveQuickLabelPreset(int direction);
@@ -853,9 +756,7 @@ class App {
   void processBleProvisioning();
   void finishBleProvisioning(BleProvisionResult result);
   inline bool bleProvisionRunning() const { return bleProvisionFuture_.valid(); }
-  void enqueueDeviceStatus(const DeviceStatusReport& report, WorkspaceGeneration workspaceGeneration);
   void processDeviceRequests();
-  bool handleDeviceSync(const DeviceSyncRequest& request, DeviceSyncResponse& response, std::string& error);
   void processDeviceSyncEvents();
   void refreshDeviceEventRecords();
   // Names the scans not in stock yet, on the scanner or in the inbox. Empty when there are none.
@@ -997,14 +898,17 @@ class App {
   void beginStocktakeCount();
   int stocktakeCountFor(const InventoryItem& item) const;
   size_t stocktakeCountedItems() const;
-  void captureUndoSnapshot();
   bool undoLastInventoryChange();
   void logActivity(const std::string& kind, const std::string& message);
   void beginCsvImport();
+  // True, with a message, if another import or a stocktake has to be finished first.
+  bool finishBeforeImport();
   void beginCsvImportFile(const std::filesystem::path& selectedPath);
   // True when keys typed in one burst were a dropped file path and its import has started.
   bool importDroppedText(const std::string& text);
-  void cancelImportSession();
+  // Forgets the import. False if a save has put it on disk by now, so that it can no longer be cancelled.
+  bool cancelImportSession();
+  void leaveCancelledImport();
   bool confirmImportDiscard();
   void requestImportDiscard();
   bool commitImportStage();
@@ -1056,7 +960,6 @@ class App {
   int bomPickTaken(const BomPick& pick) const;
   void adjustBomPickTaken(int delta);
   // Project page steps (AppBomSteps.cpp).
-  struct BomPurchase;
   void refreshBomProgress();
   void applyBomChoicesFromOtherProjects();
   void openBomOverview();
@@ -1105,20 +1008,17 @@ class App {
   std::string softwareVersion() const;
   std::string activePrompt() const;
 
+  // The live inventory: what the user sees and edits. inventorySaver_ gets it to disk.
   InventoryStore store_;
-  InventoryStore persistedStore_;
-  bool persistedStoreValid_ = false;
-  // Snapshot at review start; once commit starts it holds the pre-commit store, restored on cancel.
-  InventoryStore importOriginalStore_;
-  InventoryStore importStagedStore_;
-  // Conflicts from merging the staged import over scanner changes made during review.
-  std::vector<std::string> importMergeNotices_;
+  InventorySaver inventorySaver_;
   std::vector<ActivityEntry> activities_;
   LabelPrinterService printerService_;
   std::vector<PrinterQueueInfo> printerQueues_;
   PrinterCheckResult printerCheck_;
-  // Declared before server_, so the courier outlives the server that reads it.
+  // Declared before server_, so they outlive the server threads that use them.
+  PrinterJobs printerJobs_;
   ScanFirmwareCourier scanFirmware_;
+  ScannerLink scannerLink_{printerJobs_, scanFirmware_};
   LocalHttpServer server_;
   BackgroundController& backgroundController_;
   bool startInBackground_ = false;
@@ -1145,10 +1045,7 @@ class App {
   std::filesystem::path pathPromptConfirm_;  // waiting for a second Enter to create or replace it
   StockDateFilter stockDateFilter_ = StockDateFilter::All;
   StockSortOrder stockSortOrder_ = StockSortOrder::Az;
-  bool stocktakeActive_ = false;
-  bool stocktakeCommitPending_ = false;
-  std::string stocktakeSessionId_;
-  std::unordered_map<std::string, int> stocktakeCounts_;
+  Stocktake stocktake_;
   // Keyboard focus in the Sort / Filter panel: row and option.
   int stockFilterRow_ = 0;
   int stockFilterOption_ = 0;
@@ -1157,14 +1054,7 @@ class App {
   std::string message_;
   UiMessageSeverity messageSeverity_ = kLegacyMessageSeverity;
   std::string persistenceError_;
-  InventoryRetry inventoryRetry_;
-  bool inventoryWriteBlocked_ = false;
-  bool scannerWaitingForSave_ = false;
   bool discardOnExit_ = false;
-  std::string pendingMovementSource_;
-  std::string pendingMovementReference_;
-  InventoryCommitDraft pendingCommitDraft_;
-  bool pendingCommitDraftValid_ = false;
   bool inventoryRecoveryRequired_ = false;
   std::string inventoryRecoveryDetail_;
   bool activitySavePending_ = false;
@@ -1191,12 +1081,7 @@ class App {
   std::string movingRackItemId_;
   std::string movingRackSource_;
   std::string rackFilter_;
-  std::vector<CsvImportCandidate> importCandidates_;
-  std::vector<std::string> importAcceptedItemIds_;
-  std::filesystem::path importSourcePath_;
-  bool importStageActive_ = false;
-  std::time_t importDiscardArmedUntil_ = 0;
-  bool importCommitPending_ = false;
+  ImportReview import_;
   std::vector<InventoryMovement> inventoryMovements_;
   std::vector<InventoryCommit> inventoryCommits_;
   std::string historySearchQuery_;
@@ -1212,8 +1097,6 @@ class App {
   mutable ftxui::Box historyDetailPanelBounds_;
   InventoryRevertMode pendingHistoryRevertMode_ = InventoryRevertMode::Snapshot;
   InventatoryScanConfig inventatoryScanConfig_;
-  std::mutex deviceQueueMutex_;
-  std::vector<QueuedDeviceStatus> deviceStatusQueue_;
   std::vector<DeviceSyncEventRecord> deviceEventRecords_;
   time_t deviceLastSeen_ = 0;
   std::string deviceFirmwareVersion_;
@@ -1223,15 +1106,11 @@ class App {
   std::atomic<bool> backgroundQuitRequested_{false};
   std::atomic<bool> foregroundRequested_{false};
   bool workAbandoned_ = false;
-  std::atomic<bool> deviceSyncEventsHint_{true};
-  std::atomic<bool> deviceEventsArrived_{false};  // the shown scan list is out of date
   std::chrono::steady_clock::time_point lastDeviceSyncEventPoll_{};
   // UI thread only: back-off after the oldest device event could not be committed.
   ScannerRetryState deviceSyncRetry_;
   bool dirty_ = true;  // UI thread only: something on screen changed, draw it on the next tick
   WorkingCopy workingCopy_;
-  UndoSnapshot undoSnapshot_;
-  bool editingImportCandidate_ = false;
   bool editMoreDetails_ = false;   // the part form shows its less used fields
   bool editDiscardArmed_ = false;  // Esc was pressed once on a form with unsaved changes
   // The container form on the Racks page: name, rows (numbers down), columns (letters across), category.
@@ -1245,14 +1124,6 @@ class App {
   std::string storagePendingSlot_;  // a slot typed after the new name ("Tray2 A2"), or empty
   std::string suggestionBase_;      // what was typed before Tab started stepping through suggestions
   int suggestionIndex_ = -1;        // the suggestion Tab put in the field, or -1
-  size_t importEditIndex_ = 0;
-  size_t importSelection_ = 0;
-  bool importSyncPrompt_ = false;
-  int importCreatedCount_ = 0;
-  int importMergedCount_ = 0;
-  int importSkippedCount_ = 0;
-  int importSyncedCount_ = 0;
-  int importSyncFailedCount_ = 0;
   std::future<ImportSyncBatchResult> importSyncFuture_;
   std::future<VendorLookupBatch> vendorLookupFuture_;
   std::future<OfferRefreshResult> offerRefreshFuture_;
@@ -1272,89 +1143,13 @@ class App {
   std::string vendorLookupQuery_;
   size_t vendorCandidateIndex_ = 0;
   std::shared_ptr<std::atomic<bool>> importSyncCancelFlag_;
-  std::vector<std::string> importSyncFailedItemIds_;
-  size_t importSyncTotal_ = 0;
-  size_t importSyncCompleted_ = 0;
   bool importSyncRunning_ = false;
-  bool importSyncHasRun_ = false;
   bool importSyncCancelRequested_ = false;
   WorkspaceGeneration importSyncGeneration_ = 0;
+  // The saved projects, loaded with the inventory. What the page shows of them is in projects_.
   std::vector<BomProject> bomProjects_;
-  std::string activeBomProjectId_;
-  size_t bomProjectSelection_ = 0;
-  BomView bomView_ = BomView::List;
-  bool bomAnalysisValid_ = false;
-  BomAnalysis bomAnalysis_;
-  KicadBomFile bomFile_;
-  size_t bomSplitSelection_ = 0;
-  // The comparison table owns wheel/key navigation.
-  mutable ftxui::Box bomTableBounds_;
-  size_t bomBuildStep_ = 0;
-  // Rows the Find in racks map is scrolled past the picks it centres on. Reset at each stop.
-  mutable int bomMapScroll_ = 0;
-  bool bomDeductPrompt_ = false;
-  // One BOM line that stock does not cover: what is chosen or ordered for it, and what it costs now.
-  struct BomPurchase {
-    size_t matchIndex = 0;
-    std::string lineKey;
-    BomLineState state = BomLineState::ToChoose;
-    std::string provider;  // the chosen or ordered part's store
-    std::string part;
-    std::uint64_t toBuy = 0;
-    std::optional<VendorOffer> offer;  // the chosen part's offer that can be bought now
-    std::optional<OfferCost> cost;
-    std::optional<BomOrder> order;
-    std::string stockPart;  // Receive: "adds to <name>" or "new: <name>"
-    std::string goesTo;     // Receive: where the part will be put
-  };
-  BomProjectProgress bomProgress_;
-  std::vector<BomPurchase> bomPurchases_;
-  std::string bomOrderCost_;    // the chosen parts' total, "14.20 EUR"
-  std::string bomOrderStores_;  // their stores, "TME"
-  size_t bomOverviewSelection_ = 0;
-  // The lines a Confirm or Choose step walks, fixed when it opens so answers do not reorder it.
-  std::vector<std::string> bomStepKeys_;
-  size_t bomStepPosition_ = 0;
-  size_t bomStepDone_ = 0;
-  size_t bomStepSkipped_ = 0;
-  size_t bomConfirmSelection_ = 0;
-  // The all-parts list opened from a Confirm or Choose step: the step it returns to and the row under the cursor.
-  BomView bomBrowseReturn_ = BomView::Confirm;
-  size_t bomBrowseSelection_ = 0;
-  bool bomStepFromBrowse_ = false;  // the step was entered from the all-parts list, so Esc goes back to it
-  size_t bomOrderSelection_ = 0;
-  std::set<std::string> bomOrderOpened_;  // line keys whose store page was opened this session
-  bool bomOrderConfirm_ = false;
-  size_t bomReceiveSelection_ = 0;
-  std::string bomReceiveLineKey_;
-  // Picks frozen when the walkthrough began; finish deducts only if stock still matches.
-  // Taken amounts are indexed by commit, so re-sorting the analysis cannot move them.
-  std::vector<BomPickCommit> bomCommits_;
-  std::vector<int> bomCommitTaken_;
-  // Unconfirmed "next match" picks (bomLineKey -> item id); they never confirm on their own.
-  std::map<std::string, std::string> bomSuggestions_;
-  size_t bomFinishSelection_ = 0;
-  std::string bomDeleteConfirmationProjectId_;
-  time_t bomDeleteConfirmationUntil_ = 0;
   bool bomProjectsDirty_ = false;
-  struct BomPartPicker {
-    bool open = false;
-    std::string projectId;
-    std::string lineKey;
-    std::string designation;
-    std::string query;    // the words searched: the typed words, or the line's first search
-    std::string reading;  // what the typed words name, "0.28 ohm"; empty when they name no value
-    std::string store;    // the vendor key the picker searches: DigiKey or TME
-    std::uint64_t quantity = 1;
-    std::vector<BomPickerEntry> entries;
-    size_t selection = 0;
-    std::string status;        // an error, a summary of the answer, or empty
-    bool statusWarns = false;  // the status says something went wrong or nothing was found
-    std::shared_ptr<BomPickerProgress> progress;
-    std::chrono::steady_clock::time_point searchStarted{};
-    std::optional<std::string> pendingSearch;  // words to search once the search still running ends
-  };
-  BomPartPicker bomPicker_;
+  ProjectsPage projects_;
   std::future<BomPartPickerSearch> bomPickerFuture_;
   std::deque<std::pair<std::string, std::string>> scanDigiKeyEnrichmentQueue_;
   std::future<ScanDigiKeyEnrichmentResult> scanDigiKeyEnrichmentFuture_;
@@ -1374,10 +1169,6 @@ class App {
   std::string rackDeleteConfirmationRackId_;
   time_t rackDeleteConfirmationUntil_ = 0;
   size_t printerSelection_ = 0;
-  std::deque<PrinterWork> printerWorkQueue_;
-  mutable std::mutex printerWorkMutex_;
-  std::shared_ptr<PrinterWorkCompletion> printerWorkCompletion_;
-  std::optional<PrinterWorkKind> printerWorkActiveKind_;
   size_t bleSetupSelection_ = 0;
   std::string bleWifiSsid_;
   std::string bleWifiPassword_;
@@ -1423,12 +1214,6 @@ class App {
   bool hasStoredMouserKey_ = false;
   // MOUSER_API_KEY overrides the stored key; read once at startup.
   bool mouserKeyFromEnvironment_ = false;
-  std::unordered_map<std::string, QuickLabelPrintCacheEntry> quickLabelPrintResults_;
-  std::deque<std::string> quickLabelPrintOrder_;
-  // quickLabelMutex_ guards the quick-label presets, the print-result cache and
-  // configuredPrinterSnapshot_, the only printer state device worker threads read.
-  mutable std::mutex quickLabelMutex_;
-  std::string configuredPrinterSnapshot_;
   std::string settingsConfirmAction_;
   std::filesystem::path pendingRestoreBackupPath_;
   std::filesystem::path pendingLargeBackupParent_;
@@ -1443,7 +1228,6 @@ class App {
   std::future<SupplierTestResult> digiKeyTestFuture_;
   std::future<SupplierTestResult> tmeTestFuture_;
   std::future<SupplierTestResult> mouserTestFuture_;
-  mutable std::mutex workspaceMutex_;
   std::shared_ptr<const WorkspaceContext> workspaceContext_;
   bool updateCheckFailed_ = false;
   UpdateWizardStep updateStep_ = UpdateWizardStep::Preparing;

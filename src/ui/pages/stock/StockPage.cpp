@@ -49,7 +49,7 @@ ftxui::Element App::renderStockUi() const {
     longestPartName = max(longestPartName, displayWidth(item.partName) +
                                                (detail == nameDetails.end() ? 0 : kNameDetailGap + displayWidth(detail->second)));
     longestQuantity = max(longestQuantity, to_string(item.quantity).size());
-    if (stocktakeActive_) {
+    if (stocktake_.active) {
       longestQuantity = max(longestQuantity, to_string(stocktakeCountFor(item)).size());
     }
     if (previousCategory == nullptr || *previousCategory != item.category) {
@@ -77,12 +77,12 @@ ftxui::Element App::renderStockUi() const {
                        inputMode_ == InputMode::StorageKindChoice || inputMode_ == InputMode::StorageGridSize || inputMode_ == InputMode::StorageGridType ||
                        inputMode_ == InputMode::VendorPick;
   auto self = const_cast<App*>(this);
-  const bool filtersEnabled = !stocktakeActive_ && !closestSearchActive_;
+  const bool filtersEnabled = !stocktake_.active && !closestSearchActive_;
   const auto filterSummary = stockFilterSummary(stockSortOrder_, stockDateFilter_);
   // The ranked header shortens, then drops the summary, before the Filter button is pushed out.
   const bool rankedMatchesHeader = rankedView && filtersEnabled;
   const auto rankedHeader = stockRankedHeaderFor(filtered.size(), filterSummary, listOuterWidth);
-  const auto stockHeader = stocktakeActive_
+  const auto stockHeader = stocktake_.active
                                ? "Stocktake  " + to_string(stocktakeCountedItems()) + "/" +
                                      to_string(store_.items().size()) + " counted"
                                : closestSearchActive_
@@ -105,12 +105,12 @@ ftxui::Element App::renderStockUi() const {
   if (groupByCategory) {
     const auto qtyHeaderCell = ftxui::hbox({
                                       ftxui::filler(),
-                                      styledText(stocktakeActive_ ? "Count" : "Qty", uiMutedColor()),
+                                      styledText(stocktake_.active ? "Count" : "Qty", uiMutedColor()),
                                       ftxui::text(" "),
                                   }) |
                                ftxui::size(ftxui::WIDTH, ftxui::EQUAL, qtyWidth);
     const auto groupedHeaderLabel = ftxui::hbox({
-                                         styledText(stockHeader, stocktakeActive_ ? uiAccentColor() : uiSecondaryText()),
+                                         styledText(stockHeader, stocktake_.active ? uiAccentColor() : uiSecondaryText()),
                                          ftxui::filler(),
                                          filterSummaryText,
                                          ftxui::text(" "),
@@ -124,7 +124,7 @@ ftxui::Element App::renderStockUi() const {
     }) | ftxui::bgcolor(uiSurfaceBg());
   } else {
     listHeader = ftxui::hbox({
-        styledText(stockHeader, stocktakeActive_ ? uiAccentColor() : uiSecondaryText()),
+        styledText(stockHeader, stocktake_.active ? uiAccentColor() : uiSecondaryText()),
         ftxui::filler(),
         filterSummaryText,
         ftxui::text(" "),
@@ -161,7 +161,7 @@ ftxui::Element App::renderStockUi() const {
                                   ? " type target   Up/Down select   Enter keep   Esc close"
                                   : " Up/Down select   Enter details   F edit target   Esc close",
                               uiMutedColor());
-  } else if (stocktakeActive_) {
+  } else if (stocktake_.active) {
     const bool ready = stocktakeCountedItems() == store_.items().size();
     detailFooter = uiButtonGrid(
         {target(uiWideButton("Count", "Enter", UiButtonKind::Normal, selectedItem() != nullptr), "stocktake.count",

@@ -13,7 +13,8 @@
 #include "core/bom/BomProjectStore.h"
 #include "core/inventory/Inventory.h"
 #include "app/common/AppActionSupport.h"
-#include "app/persistence/InventorySaveStep.h"
+#include "app/inventory/Stocktake.h"
+#include "app/persistence/InventorySaver.h"
 #include "app/scanner/ScannerEventStep.h"
 #include "platform/system/Console.h"
 #include "core/inventory/InventoryInternals.h"
@@ -609,9 +610,9 @@ class FailingSqliteCommits final {
 // Two parts at 5 each, saved with history, and a scanner event "+1 for B" in the inbox.
 struct FailedSaveScanFixture {
   filesystem::path path;
-  InventoryStore saved;  // what App::persistedStore_ holds
+  InventoryStore saved;  // what InventorySaver::saved() points to
   InventoryStore live;   // what App::store_ holds
-  InventoryCommitDraft retryDraft;  // what App::pendingCommitDraft_ holds after the failed save
+  InventoryCommitDraft retryDraft;  // what InventorySaver::retryDraft() returns after the failed save
   DeviceSyncRequest request;
 };
 
@@ -630,8 +631,8 @@ FailedSaveScanFixture makeFailedSaveScanFixture(const string& name) {
   assert(ensureInventoryCommitHistory(fixture.path, fixture.saved));
   fixture.live = fixture.saved;
 
-  // The user sets A to 9 and the save fails. App::saveInventoryState() runs this same step, then
-  // keeps the edit in store_, leaves persistedStore_ alone and keeps the draft for the retry.
+  // The user sets A to 9 and the save fails. InventorySaver::save() runs this same step, leaves
+  // the edit in the live inventory and keeps the draft for the retry.
   fixture.live.findById("part-a")->quantity = 9;
   {
     FailingSqliteCommits failing;
@@ -699,8 +700,8 @@ void testScannerEventWaitsForFailedSave() {
   // Unknown saved state (a failed load) waits the same way.
   assert(runScannerEventStep(path, fixture.live, nullptr, retry, t0, 1).outcome == ScannerEventOutcome::WaitingForSave);
 
-  // 2. R retries the save with the kept draft and it succeeds; the App then sets
-  //    persistedStore_ = store_.
+  // 2. R retries the save with the kept draft and it succeeds; what is on disk is then the live
+  //    inventory.
   {
     const auto save = saveInventoryChanges(path, fixture.live, fixture.saved, true, fixture.retryDraft);
     assert(save.inventorySaved && save.needsCommit);
@@ -1073,6 +1074,253 @@ void testBuildSavesStockAndProjectTogether() {
   assert(diskQuantity(fixture.path, "part-a") == 9 && loadInventoryMovements(fixture.path).size() == 1 &&
          lastBuilt() == draft.builtAt);
   filesystem::remove(fixture.path);
+}
+
+// Two saved parts at 5 each, with the saver as it is right after the workspace opened.
+struct OpenWorkspaceFixture {
+  filesystem::path path;
+  InventoryStore live;
+  InventorySaver saver;
+};
+
+OpenWorkspaceFixture makeOpenWorkspaceFixture(const string& name) {
+  OpenWorkspaceFixture fixture;
+  fixture.path = testTempRoot() / (name + ".db");
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+  InventoryStore created;
+  created.items().push_back(mergeTestItem("part-a", "Part A", 5));
+  created.items().push_back(mergeTestItem("part-b", "Part B", 5));
+  ensureInventoryIdentifiers(created.items());
+  reconcileRackAssignments(created);
+  assert(created.save(fixture.path) && ensureInventoryCommitHistory(fixture.path, created));
+  assert(fixture.live.load(fixture.path));
+  fixture.saver.markSaved(fixture.live);
+  return fixture;
+}
+
+// Another program holds the database for as long as `whileLocked` runs.
+template <typename Work>
+void withLockedDatabase(const filesystem::path& path, Work whileLocked) {
+  SqliteConnection other;
+  assert(openDatabase(path, other) && execSql(other, "BEGIN IMMEDIATE"));
+  whileLocked();
+  assert(execSql(other, "ROLLBACK"));
+}
+
+InventoryCommitDraft draftFrom(const string& source) {
+  InventoryCommitDraft draft;
+  draft.source = source;
+  return draft;
+}
+
+// An edit whose save fails waits, is retried by the timer, and leaves nothing behind once it is on disk.
+void testInventorySaverRetriesAnEdit() {
+  using Status = InventorySaveStatus;
+  auto fixture = makeOpenWorkspaceFixture("inventory-saver-retry");
+  auto& [path, live, saver] = fixture;
+  const auto start = chrono::steady_clock::now();
+  const auto after = [&](int seconds) { return start + chrono::seconds(seconds); };
+  assert(!saver.waiting() && !saver.hasUnsavedEdits(live) && saver.status() == Status::Quiet);
+
+  live.findById("part-a")->quantity = 9;
+  assert(saver.hasUnsavedEdits(live) && !saver.waiting());
+  string message;
+  withLockedDatabase(path, [&, &live = live, &saver = saver, &path = path] {
+    assert(!saver.save(path, live, {}, start).inventorySaved);
+    assert(saver.waiting() && saver.hasUnsavedEdits(live) && saver.status() == Status::Unsaved);
+    assert(saver.saved()->findById("part-a")->quantity == 5);
+    message = saver.retryDraft().message;
+    assert(saver.retryDraft().source == "manual" && !message.empty());
+    assert(!saver.retryDue(start) && saver.retryDue(after(1)));
+    assert(!saver.save(path, live, saver.retryDraft(), after(1)).inventorySaved);
+    assert(saver.status() == Status::Delayed && !saver.retryDue(after(2)) && saver.retryDue(after(3)));
+    assert(!saver.save(path, live, saver.retryDraft(), after(30)).inventorySaved);
+    assert(saver.status() == Status::GaveUp && !saver.retryDue(after(3600)) && saver.waiting());
+  });
+  saver.holdScans();
+  assert(saver.scansHeld() && saver.retryDraft().message == message);
+
+  const auto step = saver.save(path, live, saver.retryDraft(), after(40));
+  assert(step.inventorySaved && step.needsCommit);
+  assert(!saver.waiting() && !saver.hasUnsavedEdits(live) && !saver.scansHeld());
+  assert(saver.status() == Status::Quiet && !saver.retryDue(after(3600)));
+  assert(diskQuantity(path, "part-a") == 9 && loadInventoryMovements(path).size() == 1);
+  // R once more has nothing to write.
+  assert(!saver.save(path, live, saver.retryDraft(), after(41)).needsCommit && commitCount(path) == 2);
+
+  // A full disk may clear by itself too.
+  const auto original = sqliteApi().exec;
+  sqliteApi().exec = [](sqlite3* db, const char* sql, int (*callback)(void*, int, char**, char**), void* argument,
+                        char** error) {
+    if (string(sql) == "BEGIN IMMEDIATE TRANSACTION") {
+      assert(sqlite3_exec(db, "PRAGMA max_page_count=1", nullptr, nullptr, nullptr) == SQLITE_OK);
+    }
+    return sqlite3_exec(db, sql, callback, argument, error);
+  };
+  live.findById("part-a")->notes.assign(16000, 'a');
+  const auto full = saver.save(path, live, {}, start);
+  sqliteApi().exec = original;
+  assert(full.failure == InventoryWriteFailure::Full && saver.status() == Status::Unsaved && saver.retryDue(after(1)));
+  filesystem::remove(path);
+}
+
+// Only an ordinary edit is retried by the timer, and any other failure stops a timer that runs. A
+// database someone else has changed is not written.
+void testInventorySaverStopsWhenRetryingCannotHelp() {
+  using Status = InventorySaveStatus;
+  auto fixture = makeOpenWorkspaceFixture("inventory-saver-stops");
+  auto& [path, live, saver] = fixture;
+  const auto now = chrono::steady_clock::now();
+  const auto later = now + chrono::minutes(1);
+  const auto failWhileLocked = [&, &live = live, &saver = saver, &path = path](const InventoryCommitDraft& draft) {
+    withLockedDatabase(path, [&] { assert(!saver.save(path, live, draft, now).inventorySaved); });
+    assert(saver.waiting());
+  };
+  live.findById("part-a")->quantity = 9;
+  failWhileLocked({});
+  assert(saver.status() == Status::Unsaved && saver.retryDue(later));
+  failWhileLocked(draftFrom("stocktake"));
+  assert(saver.status() == Status::Quiet && !saver.retryDue(later) && saver.retryDraft().source == "stocktake");
+
+  // Another program saves its own change while the timer runs.
+  failWhileLocked({});
+  assert(saver.retryDue(later));
+  const auto original = path.string() + ".original";
+  filesystem::copy_file(path, original, filesystem::copy_options::overwrite_existing);
+  InventoryStore other;
+  assert(other.load(path));
+  auto otherEdited = other;
+  otherEdited.findById("part-b")->quantity = 8;
+  assert(saveInventoryChanges(path, otherEdited, other, true, {}).inventorySaved);
+  assert(saver.save(path, live, saver.retryDraft(), now).failure == InventoryWriteFailure::Conflict);
+  assert(saver.status() == Status::Conflict && saver.waiting() && !saver.retryDue(later));
+  assert(diskQuantity(path, "part-a") == 5 && diskQuantity(path, "part-b") == 8);
+
+  // With the right file back, R saves the edit and the warning goes.
+  filesystem::copy_file(original, path, filesystem::copy_options::overwrite_existing);
+  assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
+  assert(saver.status() == Status::Quiet && !saver.waiting() && diskQuantity(path, "part-a") == 9);
+  filesystem::remove(original);
+  filesystem::remove(path);
+}
+
+// Nothing is known about the file: right after another workspace opened, or when the first save of
+// a new or repaired one failed. The edit still waits, but only the user retries it.
+void testInventorySaverStartsOver() {
+  auto fixture = makeOpenWorkspaceFixture("inventory-saver-reset");
+  auto& [path, live, saver] = fixture;
+  const auto now = chrono::steady_clock::now();
+  live.findById("part-a")->quantity = 9;
+  const auto fail = [&, &live = live, &saver = saver, &path = path] {
+    FailingSqliteCommits failing;
+    assert(!saver.save(path, live, {}, now).inventorySaved && saver.waiting());
+  };
+  fail();
+  saver.reset();
+  assert(!saver.waiting() && saver.saved() == nullptr && !saver.hasUnsavedEdits(live));
+  fail();
+  assert(saver.status() == InventorySaveStatus::Quiet && !saver.retryDue(now + chrono::minutes(1)));
+  assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
+  assert(!saver.waiting() && saver.saved() != nullptr && diskQuantity(path, "part-a") == 9);
+  filesystem::remove(path);
+}
+
+// A stocktake or an import that could not be saved is discarded: nothing of it is left to save, and
+// an older edit that waited before it waits again. Once a save has worked it is too late.
+void testInventorySaverTakesAChangeBack() {
+  auto fixture = makeOpenWorkspaceFixture("inventory-saver-take-back");
+  auto& [path, live, saver] = fixture;
+  const auto now = chrono::steady_clock::now();
+  const auto saveFails = [&, &live = live, &saver = saver, &path = path](const InventoryCommitDraft& draft) {
+    withLockedDatabase(path, [&] { assert(!saver.save(path, live, draft, now).inventorySaved); });
+    assert(saver.waiting());
+  };
+  auto before = saver.before(live);
+  live.findById("part-b")->quantity = 7;
+  saveFails(draftFrom("stocktake"));
+  assert(!saver.retryDue(now + chrono::seconds(1)));
+  assert(saver.takeBack(before, live, now));
+  assert(live.findById("part-b")->quantity == 5 && !saver.waiting() && !saver.hasUnsavedEdits(live));
+  assert(!saver.save(path, live, saver.retryDraft(), now).needsCommit && commitCount(path) == 1);
+
+  // An older edit waits, and an import fails on top of a failed stocktake. Both are discarded.
+  live.findById("part-a")->quantity = 9;
+  saveFails({});
+  const auto beforeStocktake = saver.before(live);
+  live.findById("part-b")->quantity = 7;
+  saveFails(draftFrom("stocktake"));
+  const auto beforeImport = saver.before(live);
+  live.findById("part-b")->quantity = 107;
+  saveFails(draftFrom("import"));
+  assert(saver.takeBack(beforeImport, live, now) && live.findById("part-b")->quantity == 7);
+  assert(saver.retryDraft().source == "stocktake" && !saver.retryDue(now + chrono::seconds(1)));
+  assert(saver.takeBack(beforeStocktake, live, now) && live.findById("part-b")->quantity == 5);
+  assert(saver.retryDraft().source == "manual" && saver.status() == InventorySaveStatus::Unsaved);
+  assert(saver.retryDue(now + chrono::seconds(1)));
+  assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
+  assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 5 && commitCount(path) == 2);
+
+  // R saves the stocktake, and a scan changes the stock after it. A later failure does not make the
+  // stocktake unsaved again.
+  before = saver.before(live);
+  live.findById("part-b")->quantity = 7;
+  saveFails(draftFrom("stocktake"));
+  assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
+  live.findById("part-b")->quantity = 8;
+  saveFails({});
+  assert(!saver.canTakeBack(before) && !saver.takeBack(before, live, now));
+  assert(live.findById("part-b")->quantity == 8 && saver.waiting());
+
+  // Nor does another workspace.
+  before = saver.before(live);
+  saver.reset();
+  assert(!saver.takeBack(before, live, now));
+  filesystem::remove(path);
+}
+
+// S failed and is pressed again: only what was counted anew goes in, and a scan is not overwritten.
+void testStocktakeCountsGoInOnce() {
+  InventoryStore store;
+  for (const auto* id : {"part-a", "part-b", "part-c"}) store.items().push_back(mergeTestItem(id, id, 5));
+  Stocktake stocktake;
+  stocktake.counts = {{"part-a", 5}, {"part-b", 7}};
+  assert(applyStocktakeCounts(stocktake, store, 100) == 1);
+  assert(store.findById("part-b")->quantity == 7 && store.findById("part-b")->lastUpdated == 100);
+  assert(store.findById("part-a")->quantity == 5 && store.findById("part-c")->quantity == 5);
+
+  store.findById("part-b")->quantity = 8;  // the first save worked after all, then a scan added one
+  assert(applyStocktakeCounts(stocktake, store, 200) == 0 && store.findById("part-b")->quantity == 8);
+  stocktake.counts["part-a"] = 9;
+  assert(applyStocktakeCounts(stocktake, store, 300) == 1);
+  assert(store.findById("part-a")->quantity == 9 && store.findById("part-b")->quantity == 8);
+}
+
+// A build that still waits keeps its "Last built" mark when a later edit saves it. An undo drops it.
+void testInventorySaverKeepsTheBuildMark() {
+  auto fixture = makeOpenWorkspaceFixture("inventory-saver-build");
+  auto& [path, live, saver] = fixture;
+  const auto now = chrono::steady_clock::now();
+  BomProject project;
+  project.id = project.name = "board";
+  assert(saveBomProjects(path, {project}));
+  auto build = draftFrom("bom_build");
+  build.reference = build.builtProjectId = project.id;
+  build.builtAt = 1710000200;
+  live.findById("part-a")->quantity = 4;
+  withLockedDatabase(path, [&, &live = live, &saver = saver, &path = path] {
+    assert(!saver.save(path, live, build, now).inventorySaved);
+    assert(!saver.save(path, live, draftFrom("undo"), now).inventorySaved);
+    assert(saver.retryDraft().builtProjectId.empty());
+    assert(!saver.save(path, live, build, now).inventorySaved);
+  });
+  live.findById("part-b")->quantity = 6;
+  const auto step = saver.save(path, live, {}, now);
+  assert(step.inventorySaved && step.draft.source == "manual" && step.draft.builtProjectId == project.id);
+  vector<BomProject> projects;
+  assert(loadBomProjects(path, projects) && projects.size() == 1U && projects.front().lastBuilt == build.builtAt);
+  assert(diskQuantity(path, "part-a") == 4 && diskQuantity(path, "part-b") == 6);
+  filesystem::remove(path);
 }
 
 void testInventoryRetryDeadline() {
@@ -2815,6 +3063,12 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerCommitCountsChangesFromStoredParent", testScannerCommitCountsChangesFromStoredParent);
   tests.add("scanner", "ScannerEventWaitsForFailedSave", testScannerEventWaitsForFailedSave);
   tests.add("scanner", "InventoryRetryDeadline", testInventoryRetryDeadline);
+  tests.add("scanner", "InventorySaverRetriesAnEdit", testInventorySaverRetriesAnEdit);
+  tests.add("scanner", "InventorySaverStopsWhenRetryingCannotHelp", testInventorySaverStopsWhenRetryingCannotHelp);
+  tests.add("scanner", "InventorySaverStartsOver", testInventorySaverStartsOver);
+  tests.add("scanner", "InventorySaverTakesAChangeBack", testInventorySaverTakesAChangeBack);
+  tests.add("scanner", "StocktakeCountsGoInOnce", testStocktakeCountsGoInOnce);
+  tests.add("scanner", "InventorySaverKeepsTheBuildMark", testInventorySaverKeepsTheBuildMark);
   tests.add("scanner", "InventoryLockAndRecovery", testInventoryLockAndRecovery);
   tests.add("scanner", "BuildSavesStockAndProjectTogether", testBuildSavesStockAndProjectTogether);
   tests.add("scanner", "InventoryFullDiskRetry", testInventoryFullDiskRetry);

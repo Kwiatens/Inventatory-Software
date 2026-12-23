@@ -99,11 +99,11 @@ void App::sortBomAnalysisForProject(BomAnalysis& analysis, const vector<Inventor
 }
 
 BomProject* App::activeBomProject() {
-  if (activeBomProjectId_.empty()) {
+  if (projects_.activeProjectId.empty()) {
     return nullptr;
   }
   const auto it = find_if(bomProjects_.begin(), bomProjects_.end(),
-                          [&](const BomProject& project) { return project.id == activeBomProjectId_; });
+                          [&](const BomProject& project) { return project.id == projects_.activeProjectId; });
   return it == bomProjects_.end() ? nullptr : &*it;
 }
 
@@ -136,7 +136,7 @@ void App::beginBomProject(const string& bomText, const string& name, const files
     setMessage("BOM import failed: " + parsed.error, 6);
     return;
   }
-  bomFile_ = std::move(parsed);
+  projects_.file = std::move(parsed);
 
   BomProject project;
   project.id = "bom-" + makeId().substr(0, 12);
@@ -164,17 +164,17 @@ void App::beginBomProject(const string& bomText, const string& name, const files
   }
 
   // Line keys come from the line's content, so another project can share them: its marks start empty.
-  if (activeBomProjectId_ != project.id) bomOrderOpened_.clear();
-  activeBomProjectId_ = project.id;
-  bomProjectSelection_ = 0;
-  bomSplitSelection_ = 0;
-  bomBuildStep_ = 0;
-  bomDeductPrompt_ = false;
-  bomSuggestions_.clear();
-  bomCommits_.clear();
-  bomCommitTaken_.clear();
-  bomView_ = BomView::Overview;
-  bomOverviewSelection_ = 0;
+  if (projects_.activeProjectId != project.id) projects_.orderOpened.clear();
+  projects_.activeProjectId = project.id;
+  projects_.projectSelection = 0;
+  projects_.splitSelection = 0;
+  projects_.buildStep = 0;
+  projects_.deductPrompt = false;
+  projects_.suggestions.clear();
+  projects_.commits.clear();
+  projects_.commitTaken.clear();
+  projects_.view = BomView::Overview;
+  projects_.overviewSelection = 0;
   inputMode_ = InputMode::None;
   refreshBomAnalysis();
   applyBomChoicesFromOtherProjects();
@@ -182,47 +182,49 @@ void App::beginBomProject(const string& bomText, const string& name, const files
   const bool projectSaved = saveBomProjects();
   changePage(Page::Projects);
 
-  string summary = to_string(bomAnalysis_.readyCount) + " ready, " + to_string(bomAnalysis_.shortCount) + " short";
+  string summary = to_string(projects_.analysis.readyCount) + " ready, " +
+                   to_string(projects_.analysis.shortCount) + " short";
   if (!projectSaved) summary += ", project changes unsaved; press R to retry";
-  if (!bomFile_.warnings.empty()) {
-    summary += ", " + to_string(bomFile_.warnings.size()) + " rows not orderable";
+  if (!projects_.file.warnings.empty()) {
+    summary += ", " + to_string(projects_.file.warnings.size()) + " rows not orderable";
   }
   setMessage(summary, 6);
 }
 
 void App::refreshBomAnalysis() {
   auto* project = activeBomProject();
-  if (project == nullptr || !bomFile_.ok) {
-    bomAnalysisValid_ = false;
+  if (project == nullptr || !projects_.file.ok) {
+    projects_.analysisValid = false;
     return;
   }
 
   string selectedLineKey;
-  if (bomAnalysisValid_ && !bomAnalysis_.matches.empty()) {
-    const auto selectedIndex = min(bomSplitSelection_, bomAnalysis_.matches.size() - 1);
-    const auto& selectedMatch = bomAnalysis_.matches[selectedIndex];
-    if (selectedMatch.lineIndex < bomAnalysis_.lines.size()) {
-      selectedLineKey = bomLineKey(bomAnalysis_.lines[selectedMatch.lineIndex]);
+  if (projects_.analysisValid && !projects_.analysis.matches.empty()) {
+    const auto selectedIndex = min(projects_.splitSelection, projects_.analysis.matches.size() - 1);
+    const auto& selectedMatch = projects_.analysis.matches[selectedIndex];
+    if (selectedMatch.lineIndex < projects_.analysis.lines.size()) {
+      selectedLineKey = bomLineKey(projects_.analysis.lines[selectedMatch.lineIndex]);
     }
   }
 
-  bomAnalysis_ = analyzeBom(bomFile_, store_.items(), project->boards, project->overrides, bomSuggestions_);
-  sortBomAnalysisForProject(bomAnalysis_, store_.items());
-  bomAnalysisValid_ = true;
-  if (!bomAnalysis_.matches.empty()) {
-    bomSplitSelection_ = 0;
+  projects_.analysis =
+      analyzeBom(projects_.file, store_.items(), project->boards, project->overrides, projects_.suggestions);
+  sortBomAnalysisForProject(projects_.analysis, store_.items());
+  projects_.analysisValid = true;
+  if (!projects_.analysis.matches.empty()) {
+    projects_.splitSelection = 0;
     if (!selectedLineKey.empty()) {
-      for (size_t index = 0; index < bomAnalysis_.matches.size(); ++index) {
-        const auto& match = bomAnalysis_.matches[index];
-        if (match.lineIndex < bomAnalysis_.lines.size() &&
-            bomLineKey(bomAnalysis_.lines[match.lineIndex]) == selectedLineKey) {
-          bomSplitSelection_ = index;
+      for (size_t index = 0; index < projects_.analysis.matches.size(); ++index) {
+        const auto& match = projects_.analysis.matches[index];
+        if (match.lineIndex < projects_.analysis.lines.size() &&
+            bomLineKey(projects_.analysis.lines[match.lineIndex]) == selectedLineKey) {
+          projects_.splitSelection = index;
           break;
         }
       }
     }
   } else {
-    bomSplitSelection_ = 0;
+    projects_.splitSelection = 0;
   }
   refreshBomProgress();
   dirty_ = true;
@@ -232,49 +234,49 @@ void App::openSelectedBomProject() {
   if (bomProjects_.empty()) {
     return;
   }
-  auto& project = bomProjects_[min(bomProjectSelection_, bomProjects_.size() - 1)];
+  auto& project = bomProjects_[min(projects_.projectSelection, bomProjects_.size() - 1)];
   auto parsed = parseBomText(project.bomText, project.name);
   if (!parsed.ok) {
     setMessage("Stored BOM could not be read: " + parsed.error, 6);
     return;
   }
-  bomFile_ = std::move(parsed);
+  projects_.file = std::move(parsed);
 
   project.lastOpened = time(nullptr);
-  if (activeBomProjectId_ != project.id) bomOrderOpened_.clear();
-  activeBomProjectId_ = project.id;
-  bomSplitSelection_ = 0;
-  bomBuildStep_ = 0;
-  bomDeductPrompt_ = false;
-  bomSuggestions_.clear();
-  bomCommits_.clear();
-  bomCommitTaken_.clear();
-  bomView_ = BomView::Overview;
-  bomOverviewSelection_ = 0;
+  if (projects_.activeProjectId != project.id) projects_.orderOpened.clear();
+  projects_.activeProjectId = project.id;
+  projects_.splitSelection = 0;
+  projects_.buildStep = 0;
+  projects_.deductPrompt = false;
+  projects_.suggestions.clear();
+  projects_.commits.clear();
+  projects_.commitTaken.clear();
+  projects_.view = BomView::Overview;
+  projects_.overviewSelection = 0;
   refreshBomAnalysis();
   applyBomChoicesFromOtherProjects();
   saveBomProjects();
 }
 
 void App::moveBomSelection(int delta) {
-  if (bomView_ == BomView::List) {
+  if (projects_.view == BomView::List) {
     if (bomProjects_.empty()) {
-      bomProjectSelection_ = 0;
+      projects_.projectSelection = 0;
       dirty_ = true;
       return;
     }
-    const auto current = static_cast<int>(min(bomProjectSelection_, bomProjects_.size() - 1));
-    bomProjectSelection_ =
+    const auto current = static_cast<int>(min(projects_.projectSelection, bomProjects_.size() - 1));
+    projects_.projectSelection =
         static_cast<size_t>(clamp(current + delta, 0, static_cast<int>(bomProjects_.size() - 1)));
-  } else if (bomView_ == BomView::Lines) {
-    if (!bomAnalysisValid_ || bomAnalysis_.matches.empty()) {
-      bomSplitSelection_ = 0;
+  } else if (projects_.view == BomView::Lines) {
+    if (!projects_.analysisValid || projects_.analysis.matches.empty()) {
+      projects_.splitSelection = 0;
       dirty_ = true;
       return;
     }
-    const auto current = static_cast<int>(min(bomSplitSelection_, bomAnalysis_.matches.size() - 1));
-    bomSplitSelection_ = static_cast<size_t>(
-        clamp(current + delta, 0, static_cast<int>(bomAnalysis_.matches.size() - 1)));
+    const auto current = static_cast<int>(min(projects_.splitSelection, projects_.analysis.matches.size() - 1));
+    projects_.splitSelection = static_cast<size_t>(
+        clamp(current + delta, 0, static_cast<int>(projects_.analysis.matches.size() - 1)));
   }
   dirty_ = true;
 }
@@ -300,25 +302,25 @@ void App::deleteSelectedBomProject() {
   if (bomProjects_.empty()) {
     return;
   }
-  const auto index = min(bomProjectSelection_, bomProjects_.size() - 1);
+  const auto index = min(projects_.projectSelection, bomProjects_.size() - 1);
   const auto selectedId = bomProjects_[index].id;
   const auto now = time(nullptr);
-  if (bomDeleteConfirmationProjectId_ != selectedId || now > bomDeleteConfirmationUntil_) {
-    bomDeleteConfirmationProjectId_ = selectedId;
-    bomDeleteConfirmationUntil_ = now + 5;
+  if (projects_.deleteConfirmationProjectId != selectedId || now > projects_.deleteConfirmationUntil) {
+    projects_.deleteConfirmationProjectId = selectedId;
+    projects_.deleteConfirmationUntil = now + 5;
     setMessage("Press d again within 5 seconds to forget " + bomProjects_[index].name, 5);
     dirty_ = true;
     return;
   }
-  bomDeleteConfirmationProjectId_.clear();
-  bomDeleteConfirmationUntil_ = 0;
+  projects_.deleteConfirmationProjectId.clear();
+  projects_.deleteConfirmationUntil = 0;
   const auto name = bomProjects_[index].name;
-  if (bomProjects_[index].id == activeBomProjectId_) {
-    activeBomProjectId_.clear();
-    bomAnalysisValid_ = false;
+  if (bomProjects_[index].id == projects_.activeProjectId) {
+    projects_.activeProjectId.clear();
+    projects_.analysisValid = false;
   }
   bomProjects_.erase(bomProjects_.begin() + static_cast<long>(index));
-  bomProjectSelection_ = bomProjects_.empty() ? 0 : min(index, bomProjects_.size() - 1);
+  projects_.projectSelection = bomProjects_.empty() ? 0 : min(index, bomProjects_.size() - 1);
   if (!saveBomProjects()) {
     setMessage("Could not save project deletion; press R to retry", 5);
     return;

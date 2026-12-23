@@ -51,7 +51,7 @@ ftxui::Elements App::renderStockListRows(const vector<InventorySearchMatch>& sea
 
   const auto qtyHeaderCell = ftxui::hbox({
                                   ftxui::filler(),
-                                  styledText(stocktakeActive_ ? "Count" : "Qty", uiMutedColor()),
+                                  styledText(stocktake_.active ? "Count" : "Qty", uiMutedColor()),
                                   ftxui::text(" "),
                               }) |
                              ftxui::size(ftxui::WIDTH, ftxui::EQUAL, qtyWidth);
@@ -232,7 +232,7 @@ ftxui::Elements App::renderStockListRows(const vector<InventorySearchMatch>& sea
         cells.push_back(ftxui::filler());
         cells.push_back(ftxui::separator() | ftxui::color(uiDimColor()));
       }
-      cells.push_back(quantityCell(stocktakeActive_ ? stocktakeCountFor(item) : item.quantity,
+      cells.push_back(quantityCell(stocktake_.active ? stocktakeCountFor(item) : item.quantity,
                                    uiQuantityColor(item, settings_.lowStockThreshold)));
       auto row = ftxui::hbox(move(cells)) | ftxui::bgcolor(bg);
       if (selected) {

@@ -330,7 +330,7 @@ InventoryItem blankManualPart(const InventoryStore& store) {
 }  // namespace
 
 void App::beginEditCurrentItem(bool createNew) {
-  editingImportCandidate_ = false;
+  import_.editingCandidate = false;
   partFormFromRacks_ = false;
   page_ = Page::Stock;
   workingCopy_ = {};
@@ -434,14 +434,14 @@ void App::beginEditImportCandidate() {
     return;
   }
 
-  editingImportCandidate_ = true;
+  import_.editingCandidate = true;
   editMoreDetails_ = false;
   editDiscardArmed_ = false;
-  importEditIndex_ = importSelection_;
+  import_.editIndex = import_.selection;
   workingCopy_ = {};
   workingCopy_.item = candidate->item;
   workingCopy_.original = candidate->item;
-  workingCopy_.originalIndex = importSelection_;
+  workingCopy_.originalIndex = import_.selection;
   menuOptions_ = fieldOptions();
   fieldMenuIndex_ = 0;
   inputMode_ = InputMode::EditFieldMenu;
@@ -471,12 +471,12 @@ void App::closePartEditor() {
 
 void App::saveWorkingCopy() {
   editDiscardArmed_ = false;
-  if (editingImportCandidate_) {
-    if (importEditIndex_ < importCandidates_.size()) {
-      importCandidates_[importEditIndex_].item = workingCopy_.item;
+  if (import_.editingCandidate) {
+    if (import_.editIndex < import_.candidates.size()) {
+      import_.candidates[import_.editIndex].item = workingCopy_.item;
     }
 
-    editingImportCandidate_ = false;
+    import_.editingCandidate = false;
     editMoreDetails_ = false;
     inputMode_ = InputMode::None;
     page_ = Page::Import;
@@ -497,7 +497,6 @@ void App::saveWorkingCopy() {
   string addedSummary;
   if (workingCopy_.isNew) {
     if (!hasVendorRecord(workingCopy_.item)) workingCopy_.item.syncStatus = kManualSyncStatus;
-    captureUndoSnapshot();
     store_.items().push_back(workingCopy_.item);
     reconcileRackAssignment(store_, store_.items().back());
     const auto where = storageLocation(store_.items().back(), store_.racks());
@@ -505,7 +504,6 @@ void App::saveWorkingCopy() {
                    (where.empty() ? string(".") : " to " + where + ". Press p to print its label");
     selectStockItemById(workingCopy_.item.id, true);
   } else if (auto* live = store_.findById(workingCopy_.item.id)) {
-    captureUndoSnapshot();
     *live = mergeEditedItem(workingCopy_.original, workingCopy_.item, *live, QuantityMerge::PreferEdited,
                             &mergeNotices);
     releaseConflictingRackPlacement(store_, *live, &mergeNotices);
@@ -599,9 +597,9 @@ string App::editFieldSlotHint() const {
 
 string App::partFormFooterHint() const {
   if (inputMode_ == InputMode::EditValue) {
-    const bool lastNewField = workingCopy_.isNew && !editingImportCandidate_ && fieldMenuIndex_ + 1 < static_cast<int>(menuOptions_.size()) &&
+    const bool lastNewField = workingCopy_.isNew && !import_.editingCandidate && fieldMenuIndex_ + 1 < static_cast<int>(menuOptions_.size()) &&
                               menuOptions_[fieldMenuIndex_ + 1].field == EditField::MoreDetails;
-    string hint = lastNewField ? " Enter save" : (workingCopy_.isNew && !editingImportCandidate_ ? " Enter next" : " Enter done");
+    string hint = lastNewField ? " Enter save" : (workingCopy_.isNew && !import_.editingCandidate ? " Enter next" : " Enter done");
     // The panel is about 40 columns wide at the smallest window, so the hint stays short.
     hint += editFieldSuggestions().empty() ? "  Up/Down field" : "  Tab suggestions";
     return hint + "  Esc undo";
@@ -730,7 +728,7 @@ void App::finishEditValueMove(int move) {
     return;
   }
 
-  if (!workingCopy_.isNew || editingImportCandidate_) return;
+  if (!workingCopy_.isNew || import_.editingCandidate) return;
   const int next = fieldMenuIndex_ + 1;
   if (next >= count) return;
   if (menuOptions_[next].field == EditField::MoreDetails) {
@@ -825,7 +823,6 @@ void App::handleStorageChoiceKey(const KeyEvent& key) {
 
   // StorageGridType: the organizer is storage in its own right, so it is saved now, even if this
   // part is not.
-  captureUndoSnapshot();
   string error;
   if (!createOrganizer(store_, storagePendingName_, storagePendingRows_, storagePendingColumns_, error,
                        inputBuffer_)) {

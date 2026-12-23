@@ -120,6 +120,8 @@ add_executable(inventatory
   src/app/AppUpdate.cpp
   src/app/shell/AppInput.cpp
   src/app/shell/AppInputModes.cpp
+  src/app/shell/AppMessages.cpp
+  src/app/shell/AppPages.cpp
   src/app/shell/AppRuntime.cpp
   src/app/shell/AppShell.cpp
   src/app/shell/AppShellRender.cpp
@@ -132,9 +134,9 @@ add_executable(inventatory
   src/app/inventory/AppVendorLookup.cpp
   src/app/inventory/AppInventorySelection.cpp
   src/app/racks/AppRackActions.cpp
-  src/app/racks/AppRackPrintingActions.cpp
   src/app/racks/AppRackPlacementActions.cpp
   src/app/scanner/AppDeviceActions.cpp
+  src/app/labels/AppPrinting.cpp
   src/app/labels/AppQuickLabelActions.cpp
   src/app/scanner/AppScanEnrichment.cpp
   src/app/tme/AppTmeActions.cpp
@@ -144,7 +146,6 @@ add_executable(inventatory
   src/app/shell/AppPathPrompt.cpp
   src/app/bom/AppBomPartPicker.cpp
   src/app/bom/AppBomSteps.cpp
-  src/app/bom/AppBomActions.cpp
   src/app/bom/AppBomProjectActions.cpp
   src/app/bom/AppBomBuildActions.cpp
   src/platform/scanner/MdnsService.cpp
@@ -154,6 +155,7 @@ add_executable(inventatory
   src/ui/pages/stock/StockPageList.cpp
   src/ui/pages/stock/StockPageDetail.cpp
   src/ui/pages/stock/StockPageInput.cpp
+  src/ui/pages/stock/StockPageFilters.cpp
   src/ui/pages/stock/StockPageStocktake.cpp
   src/ui/pages/racks/RackManagementPage.cpp
   src/ui/pages/printer/PrinterSetupPage.cpp
@@ -205,8 +207,11 @@ endif()
 # as it was with the sources listed per executable. Entry points, the app-only workflows and UI
 # pages stay on the application target; the test files stay on the test target.
 add_library(inventatory_shared OBJECT
-  src/app/persistence/InventorySaveStep.cpp
+  src/app/inventory/Stocktake.cpp
+  src/app/labels/PrinterJobs.cpp
+  src/app/persistence/InventorySaver.cpp
   src/app/scanner/ScannerEventStep.cpp
+  src/app/scanner/ScannerLink.cpp
   src/app/shell/AppBootstrap.cpp
   src/core/settings/AppSettings.cpp
   src/core/settings/AppSettingsAppearance.cpp
@@ -349,6 +354,8 @@ add_executable(inventatory_tests
   tests/support/TestSupport.cpp
   tests/inventatory_tests.cpp
   tests/history/HistoryRowsTests.cpp
+  tests/printer/PrinterJobsTests.cpp
+  tests/scanner/ScannerLinkTests.cpp
   tests/scanner/ScannerTests.cpp
 )
 target_include_directories(inventatory_tests PRIVATE tests)

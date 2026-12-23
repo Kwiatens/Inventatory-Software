@@ -16,7 +16,6 @@
 #include <chrono>
 #include <ctime>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -24,51 +23,6 @@ namespace inventatory {
 
 using namespace std;
 using namespace app_actions;
-
-void App::enqueueDeviceStatus(const DeviceStatusReport& report, WorkspaceGeneration workspaceGeneration) {
-  lock_guard<mutex> lock(deviceQueueMutex_);
-  if (deviceStatusQueue_.size() >= kDeviceStatusQueueLimit) {
-    deviceStatusQueue_.erase(deviceStatusQueue_.begin());
-  }
-  deviceStatusQueue_.push_back({report, workspaceGeneration});
-}
-
-bool App::handleDeviceSync(const DeviceSyncRequest& request, DeviceSyncResponse& response, string& error) {
-  const auto context = currentWorkspaceContext();
-  if (context == nullptr) {
-    error = "Inventatory workspace is unavailable";
-    return false;
-  }
-  DeviceStatusReport status;
-  status.deviceId = request.deviceId;
-  status.firmwareVersion = request.firmwareVersion;
-  status.rssi = request.rssi;
-  const bool accepted = acceptDeviceSyncEvents(context->paths.inventory, request, response, error);
-  // Accepted scans are in the inbox now and are counted there.
-  const auto delivered = accepted ? static_cast<int>(response.acceptedEventIds.size()) : 0;
-  status.pendingEventCount = max(0, request.queueDepth - delivered);
-  enqueueDeviceStatus(status, context->generation);
-  if (delivered > 0) deviceEventsArrived_.store(true);
-  deviceSyncEventsHint_.store(true);
-  if (!accepted) return false;
-  if (request.hasLookup) {
-    response.lookupResult = lookupDeviceItem(context->paths.inventory, request.lookup);
-    response.hasLookupResult = true;
-  }
-  {
-    lock_guard<mutex> lock(quickLabelMutex_);
-    response.hasQuickLabels = true;
-    response.quickLabelRevision = settings_.quickLabelRevision;
-    response.quickLabelPresets = settings_.quickLabelPresets;
-  }
-  if (request.hasQuickLabelPrint) {
-    response.hasQuickLabelPrintResult = true;
-    printDeviceQuickLabel(request.quickLabelPrint, request.deviceId, context->generation,
-                          response.quickLabelPrintResult);
-  }
-  response.firmwareOffer = scanFirmware_.offersTo(request.firmwareVersion);
-  return true;
-}
 
 void App::refreshDeviceEventRecords() {
   auto records = loadDeviceSyncEventRecords(inventoryPath_, 512);
@@ -88,7 +42,7 @@ void App::retryFailedDeviceEvents() {
     setMessage("Unable to reopen failed scanner events", 5);
     return;
   }
-  deviceSyncEventsHint_.store(true);
+  scannerLink_.inboxHint().store(true);
   refreshDeviceEventRecords();
   setMessage(retried == 0 ? "No failed scanner events to retry"
                           : "Reopened " + to_string(retried) + " failed scanner event" +
@@ -124,7 +78,7 @@ void App::applyHeldScans(const string& eventId) {
     setMessage("Unable to apply the older scans", 5);
     return;
   }
-  deviceSyncEventsHint_.store(true);
+  scannerLink_.inboxHint().store(true);
   refreshDeviceEventRecords();
   setMessage(voiceCount(static_cast<int>(changed), "older scan", "older scans") + " sent to stock", 5);
 }
@@ -160,25 +114,26 @@ void App::dropHeldScans(const string& eventId) {
 
 void App::processDeviceSyncEvents() {
   // Held scans never reach the step below, so the list is refreshed when they arrive.
-  if (deviceEventsArrived_.exchange(false)) refreshDeviceEventRecords();
-  // New events set deviceSyncEventsHint_; the 5 s poll is only a safety net.
+  if (scannerLink_.takeScansArrived()) refreshDeviceEventRecords();
+  // New events set the hint; the 5 s poll is only a safety net.
   const auto now = chrono::steady_clock::now();
   // The workspace only changes on this thread, so it is still current for the whole step.
   const auto context = currentWorkspaceContext();
   // After a failed commit, wait out the back-off; the hint stays set so the retry runs then.
-  if (!scannerStepDue(deviceSyncRetry_, context == nullptr ? 0 : context->generation, deviceSyncEventsHint_,
-                      lastDeviceSyncEventPoll_, now)) {
+  auto& hint = scannerLink_.inboxHint();
+  if (!scannerStepDue(deviceSyncRetry_, context == nullptr ? 0 : context->generation, hint, lastDeviceSyncEventPoll_,
+                      now)) {
     return;
   }
   if (context == nullptr) return;
-  const InventoryStore* saved = persistedStoreValid_ ? &persistedStore_ : nullptr;
-  auto step = runScannerEventStep(context->paths.inventory, store_, saved, deviceSyncRetry_, now, context->generation);
-  scannerStepFinished(step.outcome, deviceSyncEventsHint_);
+  auto step = runScannerEventStep(context->paths.inventory, store_, inventorySaver_.saved(), deviceSyncRetry_, now,
+                                  context->generation);
+  scannerStepFinished(step.outcome, hint);
   switch (step.outcome) {
     case ScannerEventOutcome::NothingPending:
       return;
     case ScannerEventOutcome::WaitingForSave:
-      scannerWaitingForSave_ = true;
+      inventorySaver_.holdScans();
       setMessage("Scanner events are waiting for unsaved inventory changes; press R to retry saving", 4,
                  UiMessageSeverity::Warning);
       return;
@@ -213,8 +168,7 @@ void App::processDeviceSyncEvents() {
     queueScanAutoPrint(affectedItemId);
   }
   store_ = move(step.committed);
-  persistedStore_ = store_;
-  persistedStoreValid_ = true;
+  inventorySaver_.markSaved(store_);
   refreshInventoryMovements();
   // Skip the full history check: validating it per scanned event would grow with each scan.
   refreshInventoryCommits(true);
@@ -231,15 +185,9 @@ void App::processDeviceSyncEvents() {
 }
 
 void App::processDeviceRequests() {
-  vector<QueuedDeviceStatus> statuses;
-  {
-    lock_guard<mutex> lock(deviceQueueMutex_);
-    statuses.swap(deviceStatusQueue_);
-  }
-
-  for (const auto& queuedStatus : statuses) {
-    if (!workspaceIsCurrent(queuedStatus.workspaceGeneration)) continue;
-    const auto& status = queuedStatus.report;
+  for (const auto& contact : scannerLink_.takeContacts()) {
+    if (!workspaceIsCurrent(contact.workspaceGeneration)) continue;
+    const auto& status = contact.report;
     deviceLastSeen_ = time(nullptr);
     deviceFirmwareVersion_ = status.firmwareVersion;
     deviceRssi_ = status.rssi;
@@ -249,7 +197,7 @@ void App::processDeviceRequests() {
         inventatoryScanConfig_.deviceId = trim(status.deviceId);
         inventatoryScanConfig_.setupComplete = true;
       });
-      clearQuickLabelPrintCache();
+      scannerLink_.forgetQuickLabels();
       saveScannerConfigChecked(true);
       server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
                                    inventatoryScanReplayStatePath(dataPath_));

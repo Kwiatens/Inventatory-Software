@@ -68,7 +68,6 @@ void App::adjustQuantity(int delta) {
     return;
   }
 
-  captureUndoSnapshot();
   const auto candidate = static_cast<long long>(item->quantity) + delta;
   item->quantity = static_cast<int>(clamp<long long>(candidate, 0, numeric_limits<int>::max()));
   item->lastUpdated = time(nullptr);
@@ -110,7 +109,6 @@ void App::setSelectedQuantityFromInput(const string& value) {
     return;
   }
 
-  captureUndoSnapshot();
   const auto previous = item->quantity;
   item->quantity = static_cast<int>(parsed);
   item->lastUpdated = time(nullptr);

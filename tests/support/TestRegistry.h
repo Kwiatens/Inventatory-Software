@@ -34,7 +34,9 @@ class TestList final {
 
 // One per test file, defined at the end of that file.
 void registerHistoryTests(TestList& tests);    // history/HistoryRowsTests.cpp
+void registerPrinterTests(TestList& tests);    // printer/PrinterJobsTests.cpp
 void registerScannerTests(TestList& tests);    // scanner/ScannerTests.cpp
+void registerScannerLinkTests(TestList& tests);  // scanner/ScannerLinkTests.cpp
 void registerRemainingTests(TestList& tests);  // inventatory_tests.cpp, until its areas move out
 
 }  // namespace inventatory_test

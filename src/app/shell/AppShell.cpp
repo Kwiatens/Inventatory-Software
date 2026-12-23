@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Application shell rendering and foreground/background loops.
+// Inventatory - start, main loop and shutdown.
 
 #include "App.h"
 
-#include "core/vendor/VendorRateLimits.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/security/CredentialStore.h"
 #include "platform/system/StartupRegistration.h"
@@ -127,7 +126,7 @@ int App::run() {
 
   // Stop producers before the final save, so no late callback mutates the store after the snapshot.
   // Drop parked device reports first.
-  cancelPendingDeviceRequests();
+  scannerLink_.dropContacts();
   mdnsService_.stop();
   server_.stop();
   // Update work is cancelled rather than waited for, within the same deadline.
@@ -167,7 +166,7 @@ void App::processBackgroundWork() {
     return;
   }
   processDeviceRequests();
-  if (!discardOnExit_ && inventoryRetry_.due(chrono::steady_clock::now())) {
+  if (!discardOnExit_ && inventorySaver_.retryDue(chrono::steady_clock::now())) {
     retrySaveState();
     if (exitSavePending_ && !hasPendingPersistence()) {
       exitSavePending_ = false;
@@ -329,12 +328,6 @@ void App::runInteractiveLoop() {
   running_ = false;
   if (ticker.joinable()) {
     ticker.join();
-  }
-}
-
-void App::processVendorNotices() {
-  for (const auto& notice : VendorRateLimits::instance().takeNotices()) {
-    setMessage(notice.text, 10, notice.limitReached ? UiMessageSeverity::Error : UiMessageSeverity::Warning);
   }
 }
 

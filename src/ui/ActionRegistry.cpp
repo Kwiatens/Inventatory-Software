@@ -104,7 +104,7 @@ vector<App::Action> App::currentActions() const {
       break;
 
     case Page::Stock:
-      if (stocktakeActive_) {
+      if (stocktake_.active) {
         add("count selected part", "Stocktake", "Enter", special(KeyType::Enter),
             [self] { self->beginStocktakeCount(); });
         add("finish stocktake", "Stocktake", "s", chr('s'), [self] { self->finishStocktake(); });
@@ -335,25 +335,21 @@ vector<App::Action> App::currentActions() const {
       break;
 
     case Page::Import:
-      if (importCommitPending_) {
+      if (import_.commitPending) {
         add("retry import save", "Review", "R", chr('R'), [self] { self->finishImportReview(); });
-        add("cancel import", "Review", "q", chr('q'), [self] {
-          self->cancelImportSession();
-          self->changePage(Page::Stock);
-          self->setMessage("CSV import cancelled", 3);
-        });
+        add("cancel import", "Review", "q", chr('q'), [self] { self->leaveCancelledImport(); });
       } else if (importSyncRunning_) {
         add("cancel DigiKey sync", "Sync", "c", chr('c'), [self] {
           if (self->importSyncCancelFlag_) self->importSyncCancelFlag_->store(true);
           self->importSyncCancelRequested_ = true;
           self->setMessage("Cancelling after the current DigiKey request", 4);
         });
-      } else if (importSyncPrompt_ && importSyncHasRun_) {
-        if (!importSyncFailedItemIds_.empty()) {
+      } else if (import_.syncPrompt && import_.syncHasRun) {
+        if (!import_.syncFailedItemIds.empty()) {
           add("retry failed sync", "Sync", "r", chr('r'), [self] { self->retryImportSync(); });
         }
         add("finish import", "Finish", "Enter", special(KeyType::Enter), [self] { self->finishCsvImport(false); });
-      } else if (importSyncPrompt_) {
+      } else if (import_.syncPrompt) {
         add("sync with DigiKey", "Finish", "y", chr('y'), [self] { self->finishCsvImport(true); });
         add("finish without sync", "Finish", "n", chr('n'), [self] { self->finishCsvImport(false); });
       } else {
@@ -364,25 +360,25 @@ vector<App::Action> App::currentActions() const {
 
     case Page::Projects:
       // Find in racks owns the keyboard while it runs. Each project view lists only its own commands.
-      if (bomDeductPrompt_) {
+      if (projects_.deductPrompt) {
         add("deduct from stock", "Finish", "y", chr('y'), [self] { self->finishBomBuild(true); });
         add("keep stock", "Finish", "n", chr('n'), [self] { self->finishBomBuild(false); });
         add("took one more", "Amounts", "+", chr('+'), [self] { self->adjustBomPickTaken(1); });
         add("took one less", "Amounts", "-", chr('-'), [self] { self->adjustBomPickTaken(-1); });
         add("back to the last rack", "Build", "Bksp", special(KeyType::Backspace),
             [self] { self->advanceBomBuild(-1); });
-      } else if (bomView_ == BomView::Build) {
+      } else if (projects_.view == BomView::Build) {
         add("rack done", "Build", "Enter", special(KeyType::Enter), [self] { self->advanceBomBuild(1); });
         add("previous rack", "Build", "Bksp", special(KeyType::Backspace), [self] { self->advanceBomBuild(-1); });
         add("scroll map up", "Map", "Up", special(KeyType::Up), [self] {
-          --self->bomMapScroll_;
+          --self->projects_.mapScroll;
           self->dirty_ = true;
         });
         add("scroll map down", "Map", "Down", special(KeyType::Down), [self] {
-          ++self->bomMapScroll_;
+          ++self->projects_.mapScroll;
           self->dirty_ = true;
         });
-      } else if (bomView_ == BomView::List || !bomAnalysisValid_) {
+      } else if (projects_.view == BomView::List || !projects_.analysisValid) {
         add("open project", "Project", "Enter", special(KeyType::Enter),
             [self] { self->openSelectedBomProject(); });
         add("forget project", "Project", "d", chr('d'), [self] { self->deleteSelectedBomProject(); });
@@ -398,25 +394,25 @@ vector<App::Action> App::currentActions() const {
         const auto findInRacks = [&] {
           add("find in racks", "Project", "f", chr('f'), [self] { self->requestBomFindInRacks(); });
         };
-        switch (bomView_) {
+        switch (projects_.view) {
           case BomView::Overview:
             add("open step", "Project", "Enter", special(KeyType::Enter),
-                [self] { self->openBomStep(self->bomOverviewSelection_); });
+                [self] { self->openBomStep(self->projects_.overviewSelection); });
             findInRacks();
             add("all lines", "Project", "t", chr('t'), [self] {
-              self->bomView_ = BomView::Lines;
+              self->projects_.view = BomView::Lines;
               self->dirty_ = true;
             });
             boards();
             add("shopping list", "Order", "o", chr('o'), [self] { self->exportBomShortages(); });
             add("all projects", "Go", "Esc", special(KeyType::Escape), [self] {
-              self->bomView_ = BomView::List;
+              self->projects_.view = BomView::List;
               self->dirty_ = true;
             });
             break;
           case BomView::Lines:
             add("open its step", "Project", "Enter", special(KeyType::Enter),
-                [self] { self->openBomLine(self->bomSplitSelection_); });
+                [self] { self->openBomLine(self->projects_.splitSelection); });
             findInRacks();
             boards();
             back();
@@ -424,7 +420,7 @@ vector<App::Action> App::currentActions() const {
           case BomView::StartNotice:
             add("start anyway", "Find in racks", "Enter", special(KeyType::Enter), [self] {
               self->beginBomBuild();
-              if (self->bomView_ != BomView::Build) self->openBomOverview();
+              if (self->projects_.view != BomView::Build) self->openBomOverview();
             });
             add("get them first", "Find in racks", "s", chr('s'), [self] { self->openFirstOpenBomStep(); });
             back();
@@ -435,7 +431,7 @@ vector<App::Action> App::currentActions() const {
             add("skip", "Confirm", "s", chr('s'), [self] { self->advanceBomStep(false); });
             add("all parts", "Confirm", "a", chr('a'), [self] { self->openBomBrowse(); });
             add("back", "Go", "Esc", special(KeyType::Escape), [self] {
-              if (self->bomStepFromBrowse_) self->openBomBrowse();
+              if (self->projects_.stepFromBrowse) self->openBomBrowse();
               else self->openBomOverview();
             });
             break;
@@ -443,10 +439,10 @@ vector<App::Action> App::currentActions() const {
             const auto* project = activeBomProject();
             bool chosen = false;
             if (project != nullptr) {
-              const auto found = project->enrichment.find(bomPicker_.lineKey);
+              const auto found = project->enrichment.find(projects_.picker.lineKey);
               chosen = found != project->enrichment.end() && bomEnrichmentChosen(found->second);
             }
-            if (!bomPicker_.entries.empty()) {
+            if (!projects_.picker.entries.empty()) {
               add("use this part", "Choose", "Enter", special(KeyType::Enter), [self] { self->useBomPickerSelection(); });
             } else if (chosen && !bomPickerFuture_.valid()) {
               add("keep it", "Choose", "Enter", special(KeyType::Enter), [self] { self->advanceBomStep(true); });
@@ -457,21 +453,21 @@ vector<App::Action> App::currentActions() const {
             add("skip", "Choose", "s", chr('s'), [self] { self->advanceBomStep(false); });
             add("all parts", "Choose", "a", chr('a'), [self] { self->openBomBrowse(); });
             add("back", "Go", "Esc", special(KeyType::Escape), [self] {
-              if (self->bomStepFromBrowse_) self->openBomBrowse();
+              if (self->projects_.stepFromBrowse) self->openBomBrowse();
               else self->openBomOverview();
             });
             break;
           }
           case BomView::Browse:
             add("go to this part", "Parts", "Enter", special(KeyType::Enter),
-                [self] { self->pickBomBrowseLine(self->bomBrowseSelection_); });
+                [self] { self->pickBomBrowseLine(self->projects_.browseSelection); });
             back();
             break;
           case BomView::Order:
-            if (bomOrderConfirm_) {
+            if (projects_.orderConfirm) {
               add("mark them ordered", "Order", "y", chr('y'), [self] { self->markBomOrdered(true); });
               add("cancel", "Order", "n", chr('n'), [self] {
-                self->bomOrderConfirm_ = false;
+                self->projects_.orderConfirm = false;
                 self->dirty_ = true;
               });
             } else {
@@ -494,7 +490,7 @@ vector<App::Action> App::currentActions() const {
       if (bomProjectsDirty_) {
         add("retry project save", "Data", "R", chr('R'), [self] { self->retrySaveState(); });
       }
-      if (!bomDeductPrompt_ && bomView_ != BomView::Build) {
+      if (!projects_.deductPrompt && projects_.view != BomView::Build) {
         // A finished build is an ordinary inventory commit, so the shared undo reverts its stock deduction.
         add("undo", "System", "Ctrl+Z", special(KeyType::CtrlZ), [self] { self->undoLastInventoryChange(); });
       }

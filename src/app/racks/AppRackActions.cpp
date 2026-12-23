@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - rack navigation, editing, movement, and printing actions.
+// Inventatory - rack selection, editing, new storage and deletion.
 
 #include "App.h"
 #include "core/text/AsciiText.h"
@@ -24,93 +24,6 @@ namespace inventatory {
 
 using namespace std;
 using namespace app_actions;
-
-void App::changePage(Page page) {
-  hideVendorKeys();
-  // The unsaved-changes prompt is modal and must be answered first, or the draft is stranded.
-  // completeSettingsExit() closes it before navigating.
-  if (inputMode_ == InputMode::ExitConfirmation) {
-    setMessage("Answer the unsaved-changes prompt first: Save, Discard, or Stay", 4, UiMessageSeverity::Warning);
-    return;
-  }
-  if (page != page_ && page_ == Page::Stock && stocktakeActive_) {
-    setMessage("Finish or cancel the stocktake before leaving Stock", 5);
-    return;
-  }
-  if (page != page_ && page_ == Page::Import && importCommitPending_) {
-    setMessage("Import is not saved yet. Press R to retry or Q to cancel it.", 6);
-    return;
-  }
-  if (page != page_ && page_ == Page::Import && importStageActive_) {
-    if (!confirmImportDiscard()) return;
-    cancelImportSession();
-  }
-  if (page != page_ && page_ == Page::Settings && settingsDirty_) {
-    pendingPageAfterSettings_ = page;
-    exitSavePending_ = false;
-    inputMode_ = InputMode::ExitConfirmation;
-    setMessage("Unsaved settings: press S to save, D to discard, or Esc to stay", 5);
-    return;
-  }
-  if (page != page_) releasePageState(page_);
-  page_ = page;
-  inputMode_ = InputMode::None;
-  if (page != Page::Stock) {
-    closestSearchActive_ = false;
-    closestSearchQuery_.clear();
-    closestSelectedPosition_ = 0;
-  }
-  focusedTargetId_.clear();
-  cancelDeleteConfirmation();
-  cancelRackDeletion();
-  if (page != Page::Racks) {
-    movingRackItemId_.clear();
-    movingRackSource_.clear();
-  }
-  if (page != Page::Projects) {
-    // Leaving the page abandons an unfinished BOM walkthrough.
-    bomDeductPrompt_ = false;
-    if (bomView_ == BomView::Build) {
-      bomView_ = BomView::Overview;
-      bomBuildStep_ = 0;
-    }
-    bomDeleteConfirmationProjectId_.clear();
-    bomDeleteConfirmationUntil_ = 0;
-  }
-  dirty_ = true;
-}
-
-// Clears transient state (wizard secrets, Bluetooth discovery, half-edited fields) on every exit.
-void App::releasePageState(Page leaving) {
-  switch (leaving) {
-    case Page::ScanSetup:
-      bleProvisioning_.stopDiscovery();
-      bleWifiSsid_.clear();
-      bleWifiPassword_.assign(bleWifiPassword_.size(), '\0');
-      bleWifiPassword_.clear();
-      blePairingCode_.clear();
-      inputBuffer_.assign(inputBuffer_.size(), '\0');
-      inputBuffer_.clear();
-      break;
-    case Page::VendorSetup:
-      settingsDraft_ = settings_;
-      settingsDirty_ = false;
-      settingsEditingField_ = false;
-      stagedDigiKeySecret_.assign(stagedDigiKeySecret_.size(), '\0');
-      stagedDigiKeySecret_.clear();
-      stagedDigiKeySecretChanged_ = false;
-      inputBuffer_.assign(inputBuffer_.size(), '\0');
-      inputBuffer_.clear();
-      break;
-    case Page::Settings:
-      if (settingsEditingField_ || appearancePickerOpen_) inputBuffer_.clear();
-      settingsEditingField_ = false;
-      appearancePickerOpen_ = false;
-      break;
-    default:
-      break;
-  }
-}
 
 void App::openSelectedDetail() {
   if (selectedItem() != nullptr) {
@@ -219,7 +132,6 @@ void App::renameSelectedRack(const string& value) {
       setMessage(error, 4, UiMessageSeverity::Warning);
       return;
     }
-    captureUndoSnapshot();
     const auto previous = rack->code;
     rack->code = name;
     logActivity("rack", previous + " renamed to " + name);
@@ -241,7 +153,6 @@ void App::renameSelectedRack(const string& value) {
     setMessage(code + " already exists", 3);
     return;
   }
-  captureUndoSnapshot();
   const auto previous = rack->code;
   rack->code = code;
   logActivity("rack", previous + " renamed to " + code);
@@ -262,7 +173,6 @@ void App::changeSelectedRackType(const string& value) {
     setMessage("Rack type cannot be empty", 3);
     return;
   }
-  captureUndoSnapshot();
   const auto previous = rack->componentType;
   // saveState() can add racks and invalidate `rack`, so copy what is still needed.
   const auto code = rack->code;
@@ -293,7 +203,6 @@ void App::createRackWithType(const string& value) {
   rack.code = "R" + to_string(nextNumber);
   rack.componentType = type;
   rack.createdAt = time(nullptr);
-  captureUndoSnapshot();
   store_.racks().push_back(rack);
   rackFilter_.clear();
   rackSelection_ = sortedRackIndices().empty() ? 0 : sortedRackIndices().size() - 1;
@@ -329,7 +238,6 @@ void App::createOrganizerFromInput(const string& value) {
 }
 
 void App::createPendingOrganizer(const string& componentType) {
-  captureUndoSnapshot();
   string error;
   if (!createOrganizer(store_, storagePendingName_, storagePendingRows_, storagePendingColumns_, error,
                        componentType)) {
@@ -446,7 +354,6 @@ void App::confirmRackDeletion() {
   }
 
   const auto code = it->code;
-  captureUndoSnapshot();
   store_.racks().erase(it);
   if (rackSelection_ > 0) --rackSelection_;
   movingRackItemId_.clear();
@@ -519,7 +426,6 @@ void App::adjustSelectedRackItemQuantity(int delta) {
     return;
   }
 
-  captureUndoSnapshot();
   // Widen before adding: INT_MAX plus a positive delta must clamp, not overflow.
   item->quantity = static_cast<int>(
       clamp<long long>(static_cast<long long>(item->quantity) + delta, 0, numeric_limits<int>::max()));

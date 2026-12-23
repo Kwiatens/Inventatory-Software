@@ -44,7 +44,7 @@ ftxui::Element App::renderImportCsvUi() const {
     rows.push_back(fullLine("DigiKey metadata sync is running in the background.", uiAccentColor(), uiPanelRightBg()));
     rows.push_back(fullLine("You can cancel it; accepted stock changes are already saved locally.", uiMutedColor(), uiPanelRightBg()));
     rows.push_back(uiDivider());
-    rows.push_back(fullLine("Progress: " + to_string(importSyncCompleted_) + " / " + to_string(importSyncTotal_) +
+    rows.push_back(fullLine("Progress: " + to_string(import_.syncCompleted) + " / " + to_string(import_.syncTotal) +
                                 " rows", uiInfoColor(), uiPanelRightBg()));
     rows.push_back(fullLine("Press C to cancel after the current request finishes.", uiWarnColor(), uiPanelRightBg()));
     auto panel = ftxui::vbox(move(rows)) | ftxui::bgcolor(uiPanelRightBg()) |
@@ -52,17 +52,17 @@ ftxui::Element App::renderImportCsvUi() const {
     return ftxui::vbox({ftxui::filler(), centered(panel), ftxui::filler()});
   }
 
-  if (importSyncPrompt_) {
+  if (import_.syncPrompt) {
     auto self = const_cast<App*>(this);
     ftxui::Elements promptRows;
     promptRows.push_back(fullLine("CSV review is complete.", uiTitleColor(), uiPanelRightBg()));
     promptRows.push_back(uiDivider());
-    if (importSyncHasRun_) {
+    if (import_.syncHasRun) {
       promptRows.push_back(fullLine("DigiKey metadata sync finished.", uiAccentColor(), uiPanelRightBg()));
-      promptRows.push_back(fullLine(importSyncFailedItemIds_.empty()
+      promptRows.push_back(fullLine(import_.syncFailedItemIds.empty()
                                         ? "All accepted rows were enriched."
                                         : "Some rows could not be enriched; retry them or finish the import.",
-                                    importSyncFailedItemIds_.empty() ? uiSuccessColor() : uiWarnColor(),
+                                    import_.syncFailedItemIds.empty() ? uiSuccessColor() : uiWarnColor(),
                                     uiPanelRightBg()));
     } else {
       promptRows.push_back(fullLine("Sync accepted parts with DigiKey API?", uiAccentColor(), uiPanelRightBg()));
@@ -70,9 +70,9 @@ ftxui::Element App::renderImportCsvUi() const {
                                     uiMutedText(), uiPanelRightBg()));
     }
     promptRows.push_back(uiDivider());
-    if (importSyncHasRun_) {
+    if (import_.syncHasRun) {
       ftxui::Elements actions;
-      if (!importSyncFailedItemIds_.empty()) {
+      if (!import_.syncFailedItemIds.empty()) {
         actions.push_back(target(styledText(" Retry failed rows ", uiInteractiveColor(), uiRaisedSurfaceBg()),
                                  "import.sync.retry", UiTargetKind::Button,
                                  [self] { self->retryImportSync(); }));
@@ -103,7 +103,7 @@ ftxui::Element App::renderImportCsvUi() const {
     });
   }
 
-  if (importCommitPending_) {
+  if (import_.commitPending) {
     auto self = const_cast<App*>(this);
     ftxui::Elements rows;
     rows.push_back(fullLine("CSV import is staged but not saved.", uiWarnColor(), uiPanelRightBg()));
@@ -117,17 +117,14 @@ ftxui::Element App::renderImportCsvUi() const {
                UiTargetKind::Button, [self] { self->finishImportReview(); }),
         ftxui::text("  "),
         target(styledText(" Cancel import ", uiSecondaryText(), uiRaisedSurfaceBg()), "import.cancel",
-               UiTargetKind::Button, [self] {
-                 self->cancelImportSession();
-                 self->changePage(Page::Stock);
-               }),
+               UiTargetKind::Button, [self] { self->leaveCancelledImport(); }),
     }));
     auto panel = ftxui::vbox(move(rows)) | ftxui::bgcolor(uiPanelRightBg()) |
                  ftxui::size(ftxui::WIDTH, ftxui::LESS_THAN, max(64, min(screenWidth - 8, 96)));
     return ftxui::vbox({ftxui::filler(), centered(panel), ftxui::filler()});
   }
 
-  if (importCandidates_.empty()) {
+  if (import_.candidates.empty()) {
     auto self = const_cast<App*>(this);
     auto choose = target(styledText(" Choose CSV file ", uiInteractiveColor(), uiRaisedSurfaceBg()),
                          "import.choose", UiTargetKind::Button, [self] { self->beginCsvImport(); });
@@ -155,7 +152,7 @@ ftxui::Element App::renderImportCsvUi() const {
   manufacturerColumn.fit("Manufacturer");
   skuColumn.fit("Mfr Part");
   qtyColumn.fit("Qty");
-  for (const auto& candidate : importCandidates_) {
+  for (const auto& candidate : import_.candidates) {
     statusColumn.fit(importStatusLabel(candidate));
     partColumn.fit(candidate.item.partName);
     manufacturerColumn.fit(candidate.item.manufacturer);
@@ -184,12 +181,12 @@ ftxui::Element App::renderImportCsvUi() const {
       ftxui::filler(),
   }) | ftxui::bgcolor(uiPanelLeftBg()));
 
-  if (importCandidates_.empty()) {
+  if (import_.candidates.empty()) {
     listRows.push_back(fullLine("No import rows waiting for review.", uiMutedColor(), uiPanelLeftBg()));
   } else {
-    for (size_t index = 0; index < importCandidates_.size(); ++index) {
-      const auto& candidate = importCandidates_[index];
-      const bool selected = index == importSelection_;
+    for (size_t index = 0; index < import_.candidates.size(); ++index) {
+      const auto& candidate = import_.candidates[index];
+      const bool selected = index == import_.selection;
       const auto bg = selected ? uiSelectionBg() : uiSurfaceBg();
       const auto fg = selected ? uiTitleColor() : uiPrimaryText();
       auto row = ftxui::hbox({
@@ -209,7 +206,7 @@ ftxui::Element App::renderImportCsvUi() const {
       }
       auto self = const_cast<App*>(this);
       listRows.push_back(target(row, "import.row." + to_string(index), UiTargetKind::Row, [self, index] {
-        self->importSelection_ = index;
+        self->import_.selection = index;
         self->dirty_ = true;
       }));
     }
@@ -276,7 +273,7 @@ ftxui::Element App::renderImportCsvUi() const {
   auto listBody = ftxui::vbox(move(listRows)) | ftxui::yframe | ftxui::vscroll_indicator |
                   ftxui::bgcolor(uiSurfaceBg()) | ftxui::flex;
   auto listPanel = ftxui::vbox({
-                       fullLine("CSV rows  " + to_string(importCandidates_.size()), uiSecondaryText(), uiSurfaceBg()),
+                       fullLine("CSV rows  " + to_string(import_.candidates.size()), uiSecondaryText(), uiSurfaceBg()),
                        move(listBody),
                    }) |
                    ftxui::bgcolor(uiSurfaceBg()) |
@@ -311,8 +308,8 @@ void App::handleImportCsvKey(const KeyEvent& key) {
     return;
   }
 
-  if (importSyncPrompt_) {
-    if (importSyncHasRun_) {
+  if (import_.syncPrompt) {
+    if (import_.syncHasRun) {
       if (key.type == KeyType::Enter || key.type == KeyType::Escape) {
         finishCsvImport(false);
       }
@@ -337,13 +334,11 @@ void App::handleImportCsvKey(const KeyEvent& key) {
     return;
   }
 
-  if (importCommitPending_) {
+  if (import_.commitPending) {
     if (key.type == KeyType::Character && key.ch == 'R') {
       finishImportReview();
     } else if (key.type == KeyType::Character && (key.ch == 'q' || key.ch == 'Q')) {
-      cancelImportSession();
-      changePage(Page::Stock);
-      setMessage("CSV import cancelled", 3);
+      leaveCancelledImport();
     }
     return;
   }
@@ -378,11 +373,11 @@ void App::handleImportCsvKey(const KeyEvent& key) {
   } else if (key.type == KeyType::PageDown) {
     moveImportSelection(10);
   } else if (key.type == KeyType::Home) {
-    importSelection_ = 0;
+    import_.selection = 0;
     dirty_ = true;
   } else if (key.type == KeyType::End) {
-    if (!importCandidates_.empty()) {
-      importSelection_ = importCandidates_.size() - 1;
+    if (!import_.candidates.empty()) {
+      import_.selection = import_.candidates.size() - 1;
       dirty_ = true;
     }
   } else if (key.type == KeyType::Enter) {
@@ -396,9 +391,9 @@ void App::handleImportCsvKey(const KeyEvent& key) {
 
 // Reviewed rows exist only in memory until the import finishes, so leaving asks once first.
 bool App::confirmImportDiscard() {
-  const int reviewed = importCreatedCount_ + importMergedCount_ + importSkippedCount_;
-  const bool needsConfirmation = importStageActive_ && !importCommitPending_ && reviewed > 0;
-  if (confirm_guard::confirmed(time(nullptr), importDiscardArmedUntil_, 6, needsConfirmation)) return true;
+  const int reviewed = import_.createdCount + import_.mergedCount + import_.skippedCount;
+  const bool needsConfirmation = import_.stageActive && !import_.commitPending && reviewed > 0;
+  if (confirm_guard::confirmed(time(nullptr), import_.discardArmedUntil, 6, needsConfirmation)) return true;
   setMessage("Leaving discards " + to_string(reviewed) + " reviewed " + (reviewed == 1 ? "row" : "rows") +
                  ". Press Esc or q again to discard, or keep reviewing.",
              6, UiMessageSeverity::Warning);
@@ -407,9 +402,7 @@ bool App::confirmImportDiscard() {
 
 void App::requestImportDiscard() {
   if (!confirmImportDiscard()) return;
-  cancelImportSession();
-  changePage(Page::Stock);
-  setMessage("CSV import cancelled", 3);
+  leaveCancelledImport();
 }
 
 }  // namespace inventatory
