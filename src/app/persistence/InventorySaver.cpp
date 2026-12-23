@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - writing the live inventory to inventory.db, without the App.
+// Inventatory - how a change in the live inventory gets into inventory.db.
 
-#include "app/persistence/InventorySaveStep.h"
+#include "app/persistence/InventorySaver.h"
 
+#include <utility>
 #include <vector>
 
 namespace inventatory {
@@ -46,6 +47,45 @@ InventorySaveStep saveInventoryChanges(const filesystem::path& inventoryPath, In
     if (!step.inventorySaved) step.failure = InventoryWriteFailure::Storage;
   }
   return step;
+}
+
+bool InventorySaver::hasUnsavedEdits(const InventoryStore& live) const {
+  return saved_ && inventoryHasChanges(*saved_, live);
+}
+
+InventorySaveStep InventorySaver::save(const filesystem::path& inventoryPath, InventoryStore& live,
+                                       InventoryCommitDraft draft, InventoryRetry::Time now) {
+  // An undo takes the build back, so it does not keep the mark.
+  if (waiting_ && draft.builtProjectId.empty() && draft.source != "undo") {
+    draft.builtProjectId = waiting_->builtProjectId;
+    draft.builtAt = waiting_->builtAt;
+  }
+  static const InventoryStore unknown;
+  auto step = saveInventoryChanges(inventoryPath, live, saved_ ? *saved_ : unknown, saved_.has_value(), draft);
+  if (step.inventorySaved) {
+    waiting_.reset();
+    retry_ = {};
+    conflict_ = scansHeld_ = false;
+    markSaved(live);
+    return step;
+  }
+  // Only a lock or a full disk can clear by itself. Everything else waits for the user.
+  const bool transient = step.failure == InventoryWriteFailure::Busy || step.failure == InventoryWriteFailure::Full;
+  if (transient && draft.source == "manual" && saved_ && !saved_->revision.id.empty()) {
+    retry_.failed(now);
+  } else {
+    retry_ = {};
+  }
+  conflict_ = step.failure == InventoryWriteFailure::Conflict;
+  waiting_ = step.draft;
+  return step;
+}
+
+InventorySaveStatus InventorySaver::status() const {
+  if (conflict_) return InventorySaveStatus::Conflict;
+  if (!retry_.active()) return InventorySaveStatus::Quiet;
+  if (retry_.exhausted()) return InventorySaveStatus::GaveUp;
+  return retry_.next == 0 ? InventorySaveStatus::Unsaved : InventorySaveStatus::Delayed;
 }
 
 }  // namespace inventatory

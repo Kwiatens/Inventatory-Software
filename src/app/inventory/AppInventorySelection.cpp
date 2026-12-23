@@ -28,7 +28,7 @@ void App::captureUndoSnapshot() {
 }
 
 bool App::undoLastInventoryChange() {
-  if (persistedStoreValid_ && !inventoryCommitDiff(persistedStore_, store_).empty()) {
+  if (inventorySaver_.hasUnsavedEdits(store_)) {
     setMessage("Save the current inventory before using Ctrl+Z", 4, UiMessageSeverity::Warning);
     return false;
   }

@@ -96,7 +96,7 @@ void App::beginHistoryRestore(InventoryRevertMode mode) {
     setMessage("The selected inventory commit could not be loaded", 4);
     return;
   }
-  if (persistedStoreValid_ && !inventoryCommitDiff(persistedStore_, store_).empty()) {
+  if (inventorySaver_.hasUnsavedEdits(store_)) {
     setMessage("Save the current inventory before using History", 4);
     return;
   }
@@ -131,7 +131,7 @@ bool App::applyHistoryRevert(InventoryRevertMode mode) {
     cancelHistoryAction();
     return false;
   }
-  if (persistedStoreValid_ && !inventoryCommitDiff(persistedStore_, store_).empty()) {
+  if (inventorySaver_.hasUnsavedEdits(store_)) {
     setMessage("Save the current inventory before using History", 4);
     cancelHistoryAction();
     return false;

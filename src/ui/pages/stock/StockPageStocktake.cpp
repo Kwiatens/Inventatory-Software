@@ -118,15 +118,13 @@ void App::cancelStocktake() {
   const bool hadPendingCommit = stocktakeCommitPending_;
   bool revertedUnsavedChanges = false;
   bool activitySaveFailed = false;
-  if (stocktakeCommitPending_ && !pendingMovementSource_.empty() && undoSnapshot_.valid) {
+  if (stocktakeCommitPending_ && inventorySaver_.waiting() && undoSnapshot_.valid) {
     store_.items() = undoSnapshot_.items;
     store_.racks() = undoSnapshot_.racks;
     activities_ = undoSnapshot_.activities;
     const bool activitiesSaved = saveActivitiesChecked(false);
     activitySaveFailed = !activitiesSaved;
     undoSnapshot_.valid = false;
-    pendingMovementSource_.clear();
-    pendingMovementReference_.clear();
     if (activitiesSaved) persistenceError_.clear();
     revertedUnsavedChanges = true;
   }

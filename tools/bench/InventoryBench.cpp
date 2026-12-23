@@ -17,7 +17,7 @@
 // Output: CSV rows "scenario,stage,sample,ms" and "#meta,key,value" rows. The template database is
 // never written; each repeat works on a fresh copy in <work-dir>.
 
-#include "app/persistence/InventorySaveStep.h"
+#include "app/persistence/InventorySaver.h"
 #include "app/scanner/ScannerEventStep.h"
 #include "core/bom/BomMatch.h"
 #include "core/bom/BomProjectStore.h"
@@ -367,7 +367,7 @@ int scenarioEdit(const fs::path& templateDb, const fs::path& workDir, size_t rep
       draft.source = "manual";
       const auto step = timed("edit", "save_step", sample, [&] { return appSave(path, live, saved, draft); });
       if (!step.inventorySaved || !step.needsCommit) die("edit save failed");
-      // App::saveInventoryState(): persistedStore_ = store_ (done in appSave), then the refresh.
+      // App::saveInventoryState(): InventorySaver::save() (appSave does the same), then the refresh.
       afterSaveRefresh("edit", sample, path, step.needsCommit);
       row("edit", "total", sample, msSince(start));
     }

@@ -168,8 +168,7 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
   // Clear the old workspace first, so loadState() creates an empty database rather than
   // saving the previous inventory into the new folder.
   store_ = {};
-  persistedStore_ = {};
-  persistedStoreValid_ = false;
+  inventorySaver_.reset();
   selectedPosition_ = 0;
   searchQuery_.clear();
   inputBuffer_.clear();

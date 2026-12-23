@@ -171,14 +171,14 @@ void App::processDeviceSyncEvents() {
     return;
   }
   if (context == nullptr) return;
-  const InventoryStore* saved = persistedStoreValid_ ? &persistedStore_ : nullptr;
-  auto step = runScannerEventStep(context->paths.inventory, store_, saved, deviceSyncRetry_, now, context->generation);
+  auto step = runScannerEventStep(context->paths.inventory, store_, inventorySaver_.saved(), deviceSyncRetry_, now,
+                                  context->generation);
   scannerStepFinished(step.outcome, deviceSyncEventsHint_);
   switch (step.outcome) {
     case ScannerEventOutcome::NothingPending:
       return;
     case ScannerEventOutcome::WaitingForSave:
-      scannerWaitingForSave_ = true;
+      inventorySaver_.holdScans();
       setMessage("Scanner events are waiting for unsaved inventory changes; press R to retry saving", 4,
                  UiMessageSeverity::Warning);
       return;
@@ -213,8 +213,7 @@ void App::processDeviceSyncEvents() {
     queueScanAutoPrint(affectedItemId);
   }
   store_ = move(step.committed);
-  persistedStore_ = store_;
-  persistedStoreValid_ = true;
+  inventorySaver_.markSaved(store_);
   refreshInventoryMovements();
   // Skip the full history check: validating it per scanned event would grow with each scan.
   refreshInventoryCommits(true);

@@ -24,7 +24,7 @@
 #include "app/shell/AppNavigation.h"
 #include "app/common/SupplierRefresh.h"
 #include "app/scanner/ScannerEventStep.h"
-#include "app/persistence/InventorySaveStep.h"
+#include "app/persistence/InventorySaver.h"
 #include "import/digikey/DigiKeyCsvImport.h"
 #include "import/kicad/KicadBom.h"
 #include "platform/digikey/DigiKeyApi.h"
@@ -567,10 +567,10 @@ class App {
   };
 
   void loadState();
-  // Saves inventory.db (saveInventoryChanges()), then printer, scanner and application settings
+  // Saves inventory.db (InventorySaver::save()), then printer, scanner and application settings
   // and activity history. True only when all of them were saved. False does not by itself mean
-  // the stock change is unsaved: when only a later file failed, inventory.db already holds it
-  // (persistedStore_ == store_), and R skips the unchanged inventory.
+  // the stock change is unsaved: when only a later file failed, inventory.db already holds it,
+  // and R skips the unchanged inventory.
   bool saveState(const std::string& movementSource = "manual",
                  const std::string& movementReference = {}, const std::string& commitMessage = {});
   bool reloadInventoryState();
@@ -1105,9 +1105,9 @@ class App {
   std::string softwareVersion() const;
   std::string activePrompt() const;
 
+  // The live inventory: what the user sees and edits. inventorySaver_ gets it to disk.
   InventoryStore store_;
-  InventoryStore persistedStore_;
-  bool persistedStoreValid_ = false;
+  InventorySaver inventorySaver_;
   // Snapshot at review start; once commit starts it holds the pre-commit store, restored on cancel.
   InventoryStore importOriginalStore_;
   InventoryStore importStagedStore_;
@@ -1157,14 +1157,7 @@ class App {
   std::string message_;
   UiMessageSeverity messageSeverity_ = kLegacyMessageSeverity;
   std::string persistenceError_;
-  InventoryRetry inventoryRetry_;
-  bool inventoryWriteBlocked_ = false;
-  bool scannerWaitingForSave_ = false;
   bool discardOnExit_ = false;
-  std::string pendingMovementSource_;
-  std::string pendingMovementReference_;
-  InventoryCommitDraft pendingCommitDraft_;
-  bool pendingCommitDraftValid_ = false;
   bool inventoryRecoveryRequired_ = false;
   std::string inventoryRecoveryDetail_;
   bool activitySavePending_ = false;
