@@ -9,6 +9,7 @@
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
+#include "core/inventory/SameNameParts.h"
 #include "core/bom/BomProjectStore.h"
 #include "core/inventory/Inventory.h"
 #include "app/common/AppActionSupport.h"
@@ -1530,6 +1531,70 @@ void testRestoreHoldsScansAlreadyWaiting() {
   filesystem::remove(fixture.path, cleanupError);
 }
 
+// Different parts often carry the same vendor name. The detail is the first property that is this part's alone.
+void testSameNamePartsGetADetail() {
+  auto part = [](const string& id, const string& name, const string& maker, const string& number) {
+    auto item = mergeTestItem(id, name, 5);
+    item.manufacturer = maker;
+    item.vendorMetadata.manufacturerPartNumber = number;
+    return item;
+  };
+  auto drawer = part("drawer", "Knob", "", "");
+  drawer.location = "Drawer 2";
+  auto inbox = part("inbox", "Knob", "", "");
+  inbox.location = "Scan Inbox";
+  const vector<InventoryItem> items = {
+      part("yageo", "CAP CER 0.1UF 16V X7R 0603", "YAGEO", "CC0603KRX7R7BB104"),
+      part("kemet", "cap cer 0.1uf 16v x7r 0603 ", "KEMET", "C0603C104K4RACTU"),
+      part("same-a", "Header", "Wurth", "61300211121"),
+      part("same-b", "Header", "Harwin", "61300211121"),
+      drawer,
+      inbox,
+      part("alone", "Crystal", "Abracon", "ABS07"),
+  };
+  const auto details = sameNameDetails(items, {});
+  assert(details.at("yageo") == "CC0603KRX7R7BB104" && details.at("kemet") == "C0603C104K4RACTU");
+  // One part number on both: the maker tells them apart.
+  assert(details.at("same-a") == "Wurth" && details.at("same-b") == "Harwin");
+  // Only the place is left, and an inbox is not a place.
+  assert(details.at("drawer") == "Drawer 2" && details.count("inbox") == 0);
+  assert(details.count("alone") == 0 && details.size() == 5);
+  for (const auto& item : items) {
+    const auto found = details.find(item.id);
+    assert(sameNameDetail(item, items, {}) == (found == details.end() ? string() : found->second));
+  }
+}
+
+// The R1 must name the part before and after the change in the same words, with the part number whole.
+void testScannerNamesSameNamePartsApart() {
+  const auto path = testTempRoot() / "inventatory-same-name-scan.db";
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+  const vector<pair<string, string>> switches = {{"0001", "PTS645SK95-2 LFS"}, {"0002", "PTS645SM95-2 LFS"}};
+  InventoryStore store;
+  for (const auto& [code, number] : switches) {
+    auto item = mergeTestItem("switch-" + code, "SWITCH TACTILE SPST-NO 0.05A 12V", 5);
+    item.category = "Tactile Switches";
+    item.machineCode = code;
+    item.vendorMetadata.manufacturerPartNumber = number;
+    store.items().push_back(item);
+  }
+  auto other = mergeTestItem("other", "10k resistor", 5);
+  other.machineCode = "0003";
+  store.items().push_back(other);
+  assert(store.save(path));
+  for (const auto& [code, number] : switches) {
+    const auto preview = lookupDeviceItem(path, {"lookup", code});
+    const auto adjusted = applyDeviceQuantity(store, {"r1-a", "event-" + code, code, 1});
+    assert(preview.status == "found" && adjusted.ok && adjusted.item == preview.itemName);
+    assert(preview.itemName.size() <= kDeviceDetailedNameLimit);
+    assert(preview.itemName.size() > number.size() &&
+           preview.itemName.compare(preview.itemName.size() - number.size(), number.size(), number) == 0);
+  }
+  assert(lookupDeviceItem(path, {"lookup", "0003"}).itemName == "10k resistor");
+  filesystem::remove(path, cleanupError);
+}
+
 void testDeviceQuantityDeltaClamping() {
   DeviceQuantityRequest request;
   InventoryStore store;
@@ -2750,6 +2815,8 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerEventDiscardedEditKeepsScan", testScannerEventDiscardedEditKeepsScan);
   tests.add("scanner", "ScannerRetryRunsWhenBackOffEnds", testScannerRetryRunsWhenBackOffEnds);
   tests.add("scanner", "ScannerRetryDelayRestartsInNewWorkspace", testScannerRetryDelayRestartsInNewWorkspace);
+  tests.add("scanner", "SameNamePartsGetADetail", testSameNamePartsGetADetail);
+  tests.add("scanner", "ScannerNamesSameNamePartsApart", testScannerNamesSameNamePartsApart);
   tests.add("scanner", "ScannerEventPlanWritesNothing", testScannerEventPlanWritesNothing);
   tests.add("scanner", "InventorySaveRetryRecordsChangeOnce", testInventorySaveRetryRecordsChangeOnce);
   tests.add("scanner", "ScannerReceiveResultsAndLookups", testScannerReceiveResultsAndLookups);

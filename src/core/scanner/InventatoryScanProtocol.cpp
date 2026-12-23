@@ -6,6 +6,7 @@
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "core/scanner/InventatoryScanProtocolPrivate.h"
 #include "core/inventory/InventoryInternals.h"
+#include "core/inventory/SameNameParts.h"
 #include "core/inventory/VendorBagCode.h"
 #include "core/parts/PartDescriptor.h"
 
@@ -236,9 +237,16 @@ string deviceSyncResponseJson(const DeviceSyncResponse& response) {
   return out.str();
 }
 
-string deviceItemName(const InventoryItem& item) {
-  if (item.partName.size() <= kDeviceItemNameLimit) return item.partName;
-  return partShortDescription(item);
+string deviceItemName(const InventoryItem& item, const string& detail) {
+  if (detail.empty()) return item.partName.size() <= kDeviceItemNameLimit ? item.partName : partShortDescription(item);
+  if (item.partName.size() + 1 + detail.size() <= kDeviceDetailedNameLimit) return item.partName + " " + detail;
+  // Whole words of the short name, as many as fit before the detail.
+  auto name = partShortDescription(item);
+  while (!name.empty() && name.size() + 1 + detail.size() > kDeviceDetailedNameLimit) {
+    const auto space = name.find_last_of(' ');
+    name = space == string::npos ? string() : trim(name.substr(0, space));
+  }
+  return name.empty() ? detail : name + " " + detail;
 }
 
 DeviceQuantityResult applyDeviceQuantity(InventoryStore& store, const DeviceQuantityRequest& request) {
@@ -270,7 +278,7 @@ DeviceQuantityResult applyDeviceQuantity(InventoryStore& store, const DeviceQuan
   item->lastUpdated = time(nullptr);
   result.httpStatus = 200;
   result.ok = true;
-  result.item = deviceItemName(*item);
+  result.item = deviceItemName(*item, sameNameDetail(*item, items, store.racks()));
   result.appliedDelta = newQuantity - oldQuantity;
   result.quantity = newQuantity;
   return result;

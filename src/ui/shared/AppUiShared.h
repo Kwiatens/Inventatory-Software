@@ -185,6 +185,10 @@ ftxui::Color uiQuantityColor(const InventoryItem& item, int lowStockThreshold);
 
 // Dim type, bold value, dim spec. `maxWidth` > 0 truncates the end, keeping the value visible.
 ftxui::Element uiPartName(const string& name, int maxWidth = 0, bool selected = false);
+// The name with the text that tells it from other parts of the same name (sameNameDetails), muted. The
+// name is cut before the detail. An empty detail gives the name alone.
+ftxui::Element uiPartNameWithDetail(const string& name, const string& detail, int maxWidth, bool selected);
+constexpr int kNameDetailGap = 2;
 // Word-wraps on spaces; a word wider than the line is split on glyph boundaries.
 vector<string> wrapText(const string& text, int width);
 

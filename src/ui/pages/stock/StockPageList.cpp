@@ -14,6 +14,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace inventatory {
@@ -30,7 +31,8 @@ ftxui::Elements App::renderStockListRows(const vector<InventorySearchMatch>& sea
                                           const vector<size_t>& filtered, bool rankedView,
                                           size_t activeSelection, int qtyWidth,
                                           int partWidth, int categoryWidth, int matchWidth,
-                                          bool groupByCategory) const {
+                                          bool groupByCategory,
+                                          const unordered_map<string, string>& nameDetails) const {
   auto fixedCell = [](const string& text, int width, ftxui::Color color, CellAlign align = CellAlign::Left) {
     const auto content = styledText(ellipsize(text, static_cast<size_t>(max(width, 0))), color);
     ftxui::Elements parts;
@@ -203,18 +205,20 @@ ftxui::Elements App::renderStockListRows(const vector<InventorySearchMatch>& sea
       }
       const bool selected = index == activeSelection;
       const auto bg = selected ? uiSelectionBg() : uiSurfaceBg();
+      const auto detail = nameDetails.find(item.id);
+      const auto nameDetail = detail == nameDetails.end() ? string() : detail->second;
       ftxui::Element partCell;
       if (groupByCategory) {
         partCell = ftxui::hbox({
                        ftxui::text("   "),
-                       uiPartName(item.partName, max(1, partWidth - 3), selected),
+                       uiPartNameWithDetail(item.partName, nameDetail, max(1, partWidth - 3), selected),
                        ftxui::filler(),
                    }) |
                    ftxui::size(ftxui::WIDTH, ftxui::EQUAL, partWidth);
       } else {
         partCell = ftxui::hbox({
                        ftxui::text(" "),
-                       uiPartName(item.partName, max(1, partWidth - 1), selected),
+                       uiPartNameWithDetail(item.partName, nameDetail, max(1, partWidth - 1), selected),
                        ftxui::filler(),
                    }) |
                    ftxui::size(ftxui::WIDTH, ftxui::EQUAL, partWidth);

@@ -5,6 +5,7 @@
 
 #include "App.h"
 
+#include "core/inventory/SameNameParts.h"
 #include "core/inventory/VendorProvider.h"
 #include "core/parts/DecimalParse.h"
 #include "core/vendor/VendorPurchase.h"
@@ -292,11 +293,17 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
   packageColumn.fit("Package");
   whereColumn.fit("Where");
   haveColumn.fit("Have");
+  const auto nameDetails = sameNameDetails(store_.items(), store_.racks());
+  const auto nameDetail = [&](const InventoryItem& item) {
+    const auto found = nameDetails.find(item.id);
+    return found == nameDetails.end() ? string() : found->second;
+  };
   for (const auto& candidate : match.candidates) {
     const auto* item = store_.findById(candidate.itemId);
     if (item == nullptr) continue;
     const auto place = bomItemPlace(*item, store_.racks());
-    nameColumn.fit(item->partName);
+    const auto detail = nameDetail(*item);
+    nameColumn.fit(detail.empty() ? item->partName : item->partName + string(kNameDetailGap, ' ') + detail);
     packageColumn.fit(itemPackage(*item));
     whereColumn.fit(place.empty() ? string("No location") : place);
     haveColumn.fit(to_string(item->quantity));
@@ -326,7 +333,12 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
     const auto place = bomItemPlace(*item, store_.racks());
     const auto difference = match.candidates[candidateIndex].valueDifference;
     const bool matched = match.candidates[candidateIndex].matched;
-    ftxui::Elements cells{tableCell(item->partName, nameWidth, selected ? uiFocusColor() : uiPrimaryText(), true)};
+    const auto detail = nameDetail(*item);
+    ftxui::Elements cells{
+        detail.empty()
+            ? tableCell(item->partName, nameWidth, selected ? uiFocusColor() : uiPrimaryText(), true)
+            : ftxui::hbox({uiPartNameWithDetail(item->partName, detail, max(1, nameWidth - kColumnGap), selected), ftxui::filler()}) |
+                  ftxui::size(ftxui::WIDTH, ftxui::EQUAL, nameWidth)};
     if (nearValues) {
       cells.push_back(tableCell(matched ? valueDifferenceText(difference) : string("Yours"), kDifferenceWidth,
                                 difference == 0.0 ? uiSecondaryText() : uiWarnColor()));

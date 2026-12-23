@@ -49,7 +49,8 @@ bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<Inventor
            label_override, vendor_provider, vendor_product_number, vendor_manufacturer_part_number,
            vendor_category_id, vendor_category_path, vendor_title, vendor_detailed_description,
            vendor_parameters, vendor_product_url, vendor_locale, vendor_sources
-    FROM inventatory_items WHERE ?1='' OR id=?1
+    FROM inventatory_items WHERE ?1='' OR id=?1 OR trim(part_name) COLLATE NOCASE=
+      (SELECT trim(part_name) FROM inventatory_items WHERE id=?1)
     ORDER BY part_name COLLATE NOCASE ASC
   )SQL";
 
