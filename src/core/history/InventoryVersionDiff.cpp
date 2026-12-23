@@ -145,14 +145,6 @@ unordered_map<string, const Value*> indexValues(const vector<Value>& values) {
   }
   return indexed;
 }
-
-bool sameItem(const InventoryItem& lhs, const InventoryItem& rhs) {
-  return serializeItem(lhs) == serializeItem(rhs);
-}
-
-bool sameRack(const InventatoryRack& lhs, const InventatoryRack& rhs) {
-  return serializeRackSnapshot(lhs) == serializeRackSnapshot(rhs);
-}
 }  // namespace
 
 vector<InventoryFieldChange> inventoryCommitDiff(const InventoryStore& before, const InventoryStore& after) {
@@ -173,7 +165,7 @@ vector<InventoryFieldChange> inventoryCommitDiff(const InventoryStore& before, c
       appendRecordChange(changes, "item", id, newItem->partName, "absent", "added");
     } else if (oldItem != nullptr && newItem == nullptr) {
       appendRecordChange(changes, "item", id, oldItem->partName, "present", "deleted");
-    } else if (oldItem != nullptr && newItem != nullptr) {
+    } else if (oldItem != nullptr && newItem != nullptr && !sameItemFields(*oldItem, *newItem)) {
       appendFieldChanges(changes, "item", id, newItem->partName, itemFields(*oldItem), itemFields(*newItem));
     }
   }
@@ -260,7 +252,7 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
       const auto* after = findValue(afterItems, id);
       const auto* now = findValue(currentItems, id);
       if (before == nullptr && after != nullptr) {
-        if (now == nullptr || !sameItem(*now, *after)) {
+        if (now == nullptr || !sameItemRecord(*now, *after)) {
           conflict = "Part " + after->partName + " changed after the selected commit";
           return false;
         }
@@ -274,7 +266,7 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
         }
         reversed.items().push_back(*before);
       } else if (before != nullptr && after != nullptr) {
-        if (now == nullptr || !sameItem(*now, *after)) {
+        if (now == nullptr || !sameItemRecord(*now, *after)) {
           conflict = "Part " + after->partName + " changed after the selected commit";
           return false;
         }
@@ -287,7 +279,7 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
       const auto* after = findValue(afterRacks, id);
       const auto* now = findValue(currentRacks, id);
       if (before == nullptr && after != nullptr) {
-        if (now == nullptr || !sameRack(*now, *after)) {
+        if (now == nullptr || !sameRackRecord(*now, *after)) {
           conflict = "Rack " + after->code + " changed after the selected commit";
           return false;
         }
@@ -301,7 +293,7 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
         }
         reversed.racks().push_back(*before);
       } else if (before != nullptr && after != nullptr) {
-        if (now == nullptr || !sameRack(*now, *after)) {
+        if (now == nullptr || !sameRackRecord(*now, *after)) {
           conflict = "Rack " + after->code + " changed after the selected commit";
           return false;
         }

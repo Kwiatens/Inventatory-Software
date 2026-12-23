@@ -460,6 +460,11 @@ inline string mouserProductUrlOf(const InventoryItem& item) {
 }
 
 string serializeItem(const InventoryItem& item);
+// Quick check that every field is equal, so there is nothing to compare or save.
+bool sameItemFields(const InventoryItem& lhs, const InventoryItem& rhs);
+// True when both are stored as the same text. That also covers a single empty tag and no tags.
+bool sameItemRecord(const InventoryItem& lhs, const InventoryItem& rhs);
+bool sameRackRecord(const InventatoryRack& lhs, const InventatoryRack& rhs);
 bool deserializeItem(const string& line, InventoryItem& item);
 // Strict read for commit snapshots: rejects truncated records, unknown trailing fields and
 // malformed values. Records written before vendor sources existed read as having none.

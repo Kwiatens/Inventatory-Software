@@ -37,17 +37,42 @@ namespace {
 // True when normalization changed anything that is persisted for an item or a rack.
 bool storeContentChanged(const vector<InventoryItem>& beforeItems, const vector<InventatoryRack>& beforeRacks,
                          const vector<InventoryItem>& afterItems, const vector<InventatoryRack>& afterRacks) {
-  if (beforeItems.size() != afterItems.size() || beforeRacks.size() != afterRacks.size()) return true;
-  for (size_t index = 0; index < beforeItems.size(); ++index) {
-    if (serializeItem(beforeItems[index]) != serializeItem(afterItems[index])) return true;
-  }
-  for (size_t index = 0; index < beforeRacks.size(); ++index) {
-    if (serializeRackSnapshot(beforeRacks[index]) != serializeRackSnapshot(afterRacks[index])) return true;
-  }
-  return false;
+  return !equal(beforeItems.begin(), beforeItems.end(), afterItems.begin(), afterItems.end(), sameItemRecord) ||
+         !equal(beforeRacks.begin(), beforeRacks.end(), afterRacks.begin(), afterRacks.end(), sameRackRecord);
+}
+
+// Gives the space left by an upgrade back to the disk. Safe to skip: when it fails, for example
+// because the disk is full or another process reads the file, the next start tries again.
+void shrinkDatabase(SqliteConnection& connection) {
+  const auto pragma = [&](const char* sql) {
+    SqliteStatement statement;
+    if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK ||
+        sqliteApi().step(statement.stmt) != SQLITE_ROW) return sqlite3_int64(0);
+    return sqliteApi().column_int64(statement.stmt, 0);
+  };
+  const auto unused = pragma("PRAGMA freelist_count");
+  if (unused * pragma("PRAGMA page_size") < 1024 * 1024 || unused * 2 < pragma("PRAGMA page_count")) return;
+  execSql(connection, "VACUUM");
 }
 
 }  // namespace
+
+bool readInventory(SqliteConnection& connection, InventoryStore& store, string* error) {
+  if (!validateInventoryDataValues(connection, error) || !validateInventoryCommitHistory(connection, error)) return false;
+  InventoryStore loaded;
+  bool valid = loadRacks(connection, loaded.racks()) && loadItemsFromInventatoryTable(connection, loaded.items());
+  if (valid) {
+    auto items = loaded.items();
+    ensureInventoryIdentifiers(items);
+    valid = validateInventoryIdentifiers(items, loaded.racks());
+  }
+  if (!valid) {
+    if (error != nullptr) *error = "The stored parts or racks are not valid";
+    return false;
+  }
+  store = move(loaded);
+  return true;
+}
 
 bool InventoryStore::load(const filesystem::path& path, bool* normalized) {
   if (normalized != nullptr) *normalized = false;
@@ -56,29 +81,15 @@ bool InventoryStore::load(const filesystem::path& path, bool* normalized) {
     return false;
   }
 
-  if (!ensureInventatoryTableSchema(connection) || !execSql(connection, "BEGIN") ||
-      !validateInventoryDataValues(connection)) {
-    return false;
-  }
-  if (!validateInventoryCommitHistory(connection, nullptr)) {
-    return false;
-  }
-  vector<InventatoryRack> loadedRacks;
-  if (!loadRacks(connection, loadedRacks)) {
-    return false;
-  }
-
-  vector<InventoryItem> inventatoryItems;
-  if (!loadItemsFromInventatoryTable(connection, inventatoryItems)) return false;
-
   InventoryStore loadedStore;
-  loadedStore.items() = move(inventatoryItems);
-  loadedStore.racks() = move(loadedRacks);
+  if (!ensureInventatoryTableSchema(connection) || !execSql(connection, "BEGIN") ||
+      !readInventory(connection, loadedStore)) {
+    return false;
+  }
 
   const auto storedItems = normalized != nullptr ? loadedStore.items() : vector<InventoryItem>();
   const auto storedRacks = normalized != nullptr ? loadedStore.racks() : vector<InventatoryRack>();
   ensureInventoryIdentifiers(loadedStore.items());
-  if (!validateInventoryIdentifiers(loadedStore.items(), loadedStore.racks())) return false;
   reconcileRackAssignments(loadedStore);
   if (normalized != nullptr) {
     *normalized = storeContentChanged(storedItems, storedRacks, loadedStore.items(), loadedStore.racks());
@@ -88,6 +99,7 @@ bool InventoryStore::load(const filesystem::path& path, bool* normalized) {
   revision = move(head);
   items_ = move(loadedStore.items());
   racks_ = move(loadedStore.racks());
+  shrinkDatabase(connection);
   return true;
 }
 

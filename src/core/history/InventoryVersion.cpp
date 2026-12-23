@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Persistent inventory commit storage, snapshots, diffs, and safe reversal.
+// Inventatory - appending a commit to the inventory history.
 
 #include "core/history/InventoryVersionInternal.h"
+#include "core/history/InventoryVersionRows.h"
 
 #include <algorithm>
 #include <limits>
@@ -12,6 +13,22 @@
 namespace inventatory {
 
 using namespace std;
+
+namespace {
+
+// Only the parts and racks named in `rows`, as `state` has them.
+bool parseTouched(const vector<HistoryRow>& rows, const HistoryState& state, InventoryStore& store) {
+  HistoryState touched;
+  for (const auto& row : rows) {
+    const auto& records = row.entity == HistoryEntity::Item ? state.items : state.racks;
+    const auto found = records.find(row.id);
+    if (found == records.end()) continue;
+    (row.entity == HistoryEntity::Item ? touched.items : touched.racks).insert(*found);
+  }
+  return parseHistoryState(touched, store);
+}
+
+}  // namespace
 
 bool ensureInventoryCommitSchema(SqliteConnection& connection) {
   return ensureInventoryDatabaseSchema(connection);
@@ -47,13 +64,20 @@ bool writeInventoryCommit(SqliteConnection& connection, const vector<InventoryIt
     return false;
   }
 
+  // What changed comes from the stored parent, not the caller's in-memory baseline.
+  HistoryState parent;
+  HistoryState current;
+  if (!readHistoryState(connection, sequence - 1, parent)) return false;
+  for (const auto& item : items) current.items[item.id] = serializeItem(item);
+  for (const auto& rack : racks) current.racks[rack.id] = serializeRackSnapshot(rack);
+  const auto rows = historyRowsBetween(parent, current);
+
   InventoryCommitDraft counted = draft;
   if (!parentId.empty()) {
-    // Counts come from the stored parent snapshot, not the caller's in-memory baseline.
-    InventoryStore parentSnapshot;
-    if (!readInventoryCommitSnapshot(connection, parentId, parentSnapshot)) return false;
-    countChangedEntities(inventoryCommitDiff(parentSnapshot, snapshot), counted.changedItemCount,
-                         counted.changedRackCount);
+    InventoryStore before;
+    InventoryStore after;
+    if (!parseTouched(rows, parent, before) || !parseTouched(rows, current, after)) return false;
+    countChangedEntities(inventoryCommitDiff(before, after), counted.changedItemCount, counted.changedRackCount);
     if (counted.changedItemCount == 0 && counted.changedRackCount == 0 && !draft.checkpoint) {
       committed = {};
       return true;
@@ -96,39 +120,7 @@ bool writeInventoryCommit(SqliteConnection& connection, const vector<InventoryIt
   sqliteApi().bind_int64(statement.stmt, 12, static_cast<sqlite3_int64>(next.changedRackCount));
   if (sqliteApi().step(statement.stmt) != SQLITE_DONE) return false;
 
-  SqliteStatement itemStatement;
-  if (sqliteApi().prepare_v2(connection.db,
-                              "INSERT INTO inventatory_inventory_commit_items "
-                              "(commit_id, item_id, item_data) VALUES (?, ?, ?)",
-                              -1, &itemStatement.stmt, nullptr) != SQLITE_OK) {
-    return false;
-  }
-  for (const auto& item : items) {
-    const auto data = serializeItem(item);
-    sqliteApi().bind_text(itemStatement.stmt, 1, next.id.c_str(), static_cast<int>(next.id.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(itemStatement.stmt, 2, item.id.c_str(), static_cast<int>(item.id.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(itemStatement.stmt, 3, data.c_str(), static_cast<int>(data.size()), SQLITE_TRANSIENT);
-    if (sqliteApi().step(itemStatement.stmt) != SQLITE_DONE) return false;
-    sqliteApi().reset(itemStatement.stmt);
-    sqliteApi().clear_bindings(itemStatement.stmt);
-  }
-
-  SqliteStatement rackStatement;
-  if (sqliteApi().prepare_v2(connection.db,
-                              "INSERT INTO inventatory_inventory_commit_racks "
-                              "(commit_id, rack_id, rack_data) VALUES (?, ?, ?)",
-                              -1, &rackStatement.stmt, nullptr) != SQLITE_OK) {
-    return false;
-  }
-  for (const auto& rack : racks) {
-    const auto data = serializeRackSnapshot(rack);
-    sqliteApi().bind_text(rackStatement.stmt, 1, next.id.c_str(), static_cast<int>(next.id.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(rackStatement.stmt, 2, rack.id.c_str(), static_cast<int>(rack.id.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(rackStatement.stmt, 3, data.c_str(), static_cast<int>(data.size()), SQLITE_TRANSIENT);
-    if (sqliteApi().step(rackStatement.stmt) != SQLITE_DONE) return false;
-    sqliteApi().reset(rackStatement.stmt);
-    sqliteApi().clear_bindings(rackStatement.stmt);
-  }
+  if (!insertHistoryRows(connection, next.sequence, rows)) return false;
 
   committed = move(next);
   return true;

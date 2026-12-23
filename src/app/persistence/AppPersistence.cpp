@@ -9,6 +9,7 @@
 
 #include "import/csv/CsvFormat.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/text/ByteText.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/security/CredentialStore.h"
 #include "ui/shared/AppUiShared.h"
@@ -48,6 +49,13 @@ void App::loadState() {
   if (inventoryFileExists && !inventoryLoaded) {
     inventoryRecoveryRequired_ = true;
     inventoryRecoveryDetail_ = "Inventatory could not read the existing inventory database: " + inventoryPath_.u8string();
+    // Opening a file from an older version rewrites its history, which needs some room.
+    error_code spaceError;
+    const auto space = filesystem::space(inventoryPath_.parent_path(), spaceError);
+    if (!spaceError && space.available < 100U * 1024U * 1024U) {
+      inventoryRecoveryDetail_ += ". Only " + formatBytes(space.available) +
+                                  " free on this disk. Free some space and start Inventatory again";
+    }
     persistenceError_ = inventoryRecoveryDetail_ + ". It has not been changed.";
     dirty_ = true;
     return;
@@ -289,8 +297,10 @@ bool App::saveInventoryState(const InventoryCommitDraft& requested) {
         if (project.id == draft.builtProjectId) project.lastBuilt = draft.builtAt;
       }
     }
-    refreshInventoryMovements();
-    refreshInventoryCommits(needsCommit);
+    if (needsCommit) {
+      refreshInventoryMovements();
+      refreshInventoryCommits(true);
+    }
     // Scanner events are held back while unsaved inventory changes exist; look again now.
     deviceSyncEventsHint_.store(true);
     pendingCommitDraft_ = {};

@@ -7,6 +7,7 @@
 #include "core/inventory/InventoryInternals.h"
 #include "core/history/InventoryVersionInternal.h"
 
+#include <unordered_map>
 #include <utility>
 
 namespace inventatory {
@@ -51,7 +52,7 @@ bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<Inventor
            vendor_parameters, vendor_product_url, vendor_locale, vendor_sources
     FROM inventatory_items WHERE ?1='' OR id=?1 OR trim(part_name) COLLATE NOCASE=
       (SELECT trim(part_name) FROM inventatory_items WHERE id=?1)
-    ORDER BY part_name COLLATE NOCASE ASC
+    ORDER BY part_name COLLATE NOCASE ASC, created_at, id
   )SQL";
 
   if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK ||
@@ -159,6 +160,37 @@ static void classifyWriteFailure(SqliteConnection& connection, InventoryWriteFai
   if (code == SQLITE_FULL) *failure = InventoryWriteFailure::Full;
 }
 
+// Deletes the stored rows that `after` changes or no longer has, and lists what to insert again.
+template <typename Record>
+static bool removeChangedRows(SqliteConnection& connection, const char* deleteSql, const vector<Record>& stored,
+                              const vector<Record>& after, bool (*same)(const Record&, const Record&),
+                              vector<const Record*>& changed) {
+  unordered_map<string, const Record*> remaining;
+  for (const auto& record : stored) remaining.emplace(record.id, &record);
+  vector<string> outdated;
+  for (const auto& record : after) {
+    const auto before = remaining.find(record.id);
+    if (before != remaining.end()) {
+      const bool unchanged = same(*before->second, record);
+      if (!unchanged) outdated.push_back(record.id);
+      remaining.erase(before);
+      if (unchanged) continue;
+    }
+    changed.push_back(&record);
+  }
+  // Whatever `after` never named is gone.
+  for (const auto& entry : remaining) outdated.push_back(entry.first);
+
+  SqliteStatement statement;
+  if (sqliteApi().prepare_v2(connection.db, deleteSql, -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
+  for (const auto& id : outdated) {
+    sqliteApi().bind_text(statement.stmt, 1, id.c_str(), static_cast<int>(id.size()), SQLITE_TRANSIENT);
+    if (sqliteApi().step(statement.stmt) != SQLITE_DONE) return false;
+    sqliteApi().reset(statement.stmt);
+  }
+  return true;
+}
+
 bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<InventoryItem>& items,
                            const vector<InventatoryRack>& racks, const DeviceEventCommit* deviceEvent,
                            const vector<InventoryMovement>* movements,
@@ -180,11 +212,11 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
     execSql(connection, "ROLLBACK");
     return false;
   };
+  InventoryStore disk;
   if (expected) {
     // The unique commit ID distinguishes two workspaces at the same sequence. Also check
     // current rows in case another writer bypassed history. No schema creation on this path.
     InventoryRevision head;
-    InventoryStore disk;
     if (!readInventoryRevision(connection, head) || head.id != expected->revision.id ||
         !ensureInventatoryTableSchema(connection) ||
         head.sequence != expected->revision.sequence || !loadRacks(connection, disk.racks()) ||
@@ -194,8 +226,23 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
       return false;
     }
   }
-  if (!execSql(connection, "DELETE FROM inventatory_racks")) {
-    return rollback();
+  // Without a baseline every row is rewritten. With one, only the rows that differ: all changed
+  // rows go out before any comes back, so two parts can trade rack slots.
+  vector<const InventoryItem*> changedItems;
+  vector<const InventatoryRack*> changedRacks;
+  if (expected) {
+    if (!removeChangedRows(connection, "DELETE FROM inventatory_items WHERE id=?", disk.items(), items,
+                           sameItemFields, changedItems) ||
+        !removeChangedRows(connection, "DELETE FROM inventatory_racks WHERE id=?", disk.racks(), racks,
+                           sameRackRecord, changedRacks)) {
+      return rollback();
+    }
+  } else {
+    if (!execSql(connection, "DELETE FROM inventatory_items") || !execSql(connection, "DELETE FROM inventatory_racks")) {
+      return rollback();
+    }
+    for (const auto& item : items) changedItems.push_back(&item);
+    for (const auto& rack : racks) changedRacks.push_back(&rack);
   }
   {
     SqliteStatement rackStatement;
@@ -203,7 +250,8 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
     if (sqliteApi().prepare_v2(connection.db, rackSql, -1, &rackStatement.stmt, nullptr) != SQLITE_OK) {
       return rollback();
     }
-    for (const auto& rack : racks) {
+    for (const auto* changedRack : changedRacks) {
+      const auto& rack = *changedRack;
       sqliteApi().bind_text(rackStatement.stmt, 1, rack.id.c_str(), -1, SQLITE_TRANSIENT);
       sqliteApi().bind_text(rackStatement.stmt, 2, rack.code.c_str(), -1, SQLITE_TRANSIENT);
       sqliteApi().bind_text(rackStatement.stmt, 3, rack.componentType.c_str(), -1, SQLITE_TRANSIENT);
@@ -216,9 +264,6 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
       sqliteApi().reset(rackStatement.stmt);
       sqliteApi().clear_bindings(rackStatement.stmt);
     }
-  }
-  if (!execSql(connection, "DELETE FROM inventatory_items")) {
-    return rollback();
   }
 
   SqliteStatement statement;
@@ -238,7 +283,8 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
     return rollback();
   }
 
-  for (const auto& item : items) {
+  for (const auto* changedItem : changedItems) {
+    const auto& item = *changedItem;
     sqliteApi().bind_text(statement.stmt, 1, item.id.c_str(), static_cast<int>(item.id.size()), SQLITE_TRANSIENT);
     sqliteApi().bind_text(statement.stmt, 2, item.partName.c_str(), static_cast<int>(item.partName.size()), SQLITE_TRANSIENT);
     sqliteApi().bind_text(statement.stmt, 3, item.manufacturer.c_str(), static_cast<int>(item.manufacturer.size()), SQLITE_TRANSIENT);
