@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Offer and chunk answers for the checked Scan R1 firmware package.
-
 #include "platform/scanner/ScanFirmwareCourier.h"
 
 #include "core/text/HexText.h"

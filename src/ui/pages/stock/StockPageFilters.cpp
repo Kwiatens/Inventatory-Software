@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - the filter and sort panel of the Stock page.
+// The filter and sort panel of the Stock page.
 
 #include "App.h"
 

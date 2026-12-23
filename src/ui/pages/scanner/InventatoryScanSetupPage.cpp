@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Simple pairing and status page for one Inventatory Scanner R1 device.
-
 #include "App.h"
 #include "core/text/AsciiText.h"
 

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Deterministic, provider-backed part label resolution.
-
 #include "core/parts/PartDescriptor.h"
 
 #include "PartDescriptorPrivate.h"

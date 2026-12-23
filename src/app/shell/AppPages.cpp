@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - moving between pages, and what a page lets go of when it is left.
+// Moving between pages, and what a page lets go of when it is left.
 
 #include "App.h"
 

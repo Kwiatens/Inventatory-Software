@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory Scanner R1 protocol types, validation, persistence, and stock mutation rules.
-
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "core/scanner/InventatoryScanProtocolPrivate.h"
 #include "core/inventory/InventoryInternals.h"

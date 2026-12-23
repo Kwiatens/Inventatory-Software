@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - which saved vendor offer to buy a quantity from.
+// Decides which saved vendor offer to buy a quantity from.
 
 #pragma once
 

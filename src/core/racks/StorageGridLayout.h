@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - how a rack or organizer grid fits on screen.
+// How a rack or organizer grid fits on screen.
 //
 // Slot letters run across the screen and slot numbers run down it. Cells keep the rack look and fill the
 // height. When the rows do not fit, the grid scrolls, with a bar above and below that says what is off screen.
@@ -48,7 +48,6 @@ struct StorageGridFit {
   bool windowed() const { return hiddenLeft() || hiddenRight() || scrollBars; }
   // Lines the slot rows use: the rows, the dividers between them, and the scroll bars.
   int usedHeight() const { return numberCount * cellHeight + spareLines + (numberCount - 1) + (scrollBars ? 2 : 0); }
-  // The height of one visible row.
   int rowHeight(int displayRow) const { return cellHeight + (displayRow < spareLines ? 1 : 0); }
   // Columns the cells use, gaps included.
   int usedWidth() const { return letterCount * cellWidth + (letterCount - 1); }

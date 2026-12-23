@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Quantity movement diffing for the append-only stock ledger.
+// Works out the stock movements between two versions of the inventory.
 
 #include "core/inventory/Inventory.h"
 

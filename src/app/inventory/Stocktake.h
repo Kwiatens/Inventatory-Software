@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Inventatory - one physical count of the whole stock, from T until S has saved it or Q gave it up.
+// One physical count of the whole stock, from T until S has saved it or Q gave it up.
 //
 // Counting changes nothing. S puts the counts into the stock and saves. If that save fails, the count
 // stays open: S tries again, also with parts counted anew, and Q takes the counts back out.

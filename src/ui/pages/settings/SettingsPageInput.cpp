@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Settings page-local input routing.
-
 #include "App.h"
 #include "ui/pages/settings/SettingsPagePrivate.h"
 

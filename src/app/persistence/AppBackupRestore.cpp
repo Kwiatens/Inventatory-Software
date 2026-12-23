@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - backup, restore, and inventory export workflows.
-
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Bounded DigiKey JSON parser and structural accessors.
-
 #include "platform/digikey/DigiKeyApiPrivate.h"
 #include "core/text/HexText.h"
 #include "core/text/Utf8.h"

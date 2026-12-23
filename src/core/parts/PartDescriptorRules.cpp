@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Ordered provider-backed part descriptor rules.
-
 #include "PartDescriptorPrivate.h"
 
 #include <algorithm>
@@ -14,9 +12,9 @@ namespace inventatory::part_descriptor_detail {
 using namespace std;
 
 PartDescriptor discreteSemiconductorRule(const LabelContext& context) {
-  // Resolve the subtype from the taxonomy leaf or "Type" parameter first; the broad family mapping
-  // below would return "Diode" for a Schottky. Scanned items keep only "Discrete Semiconductor
-  // Products", so their part name and Technology parameter identify the family.
+  // The subtype comes from the last category or the "Type" parameter first: the broad family mapping below
+  // would call a Schottky just "Diode". Scanned items keep only "Discrete Semiconductor Products", so for
+  // them the part name and the Technology parameter decide.
   const bool isIntegratedCircuitFamily = hasCategoryPhrase(
       context, {"integrated circuits", "power management", "logic", "interface", "linear", "data acquisition", "clock timing"});
   const bool isDiscreteSemiconductorFamily = hasCategoryPhrase(context, {"discrete semiconductor"});
@@ -89,16 +87,16 @@ PartDescriptor discreteSemiconductorRule(const LabelContext& context) {
 }
 
 PartDescriptor integratedCircuitRule(const LabelContext& context) {
-  // Scans may keep only the broad "Integrated Circuits" category; then Function, Topology and the
-  // product description identify the IC role.
+  // A scan may keep only the broad "Integrated Circuits" category. Function, Topology and the product
+  // description then say what kind of IC it is.
   const bool isIc = hasCategoryPhrase(context, {"integrated circuits", "power management", "pmic", "voltage regulators",
                                                 "linear amplifiers", "linear comparators", "data acquisition", "clock timing",
                                                 "logic", "interface", "memory", "microcontrollers", "embedded processors"});
   if (!isIc) return {};
   const bool isMemoryCategory = hasCategoryPhrase(context, {"memory"});
 
-  // A memory taxonomy outranks words such as "timer" in a memory-controller description.
-  // Resolve the technology, falling back to Memory IC.
+  // A memory category wins over a word such as "timer" in a memory controller's description. A part whose
+  // technology is not named is a Memory IC.
   if (isMemoryCategory) {
     if (hasParameter(context, {"Memory Type"}, {"eeprom"}) || guardedTitleHas(context, {"eeprom"})) return resolved("EEPROM", "EEPROM", PartLabelSource::VendorRule);
     if (hasParameter(context, {"Memory Type"}, {"flash"}) || guardedTitleHas(context, {"flash memory", "nor flash", "nand flash"})) return resolved("Flash Memory", "Flash Memory", PartLabelSource::VendorRule);
@@ -158,8 +156,8 @@ PartDescriptor integratedCircuitRule(const LabelContext& context) {
 }
 
 PartDescriptor specificCategoryMapping(const LabelContext& context) {
-  // DigiKey taxonomy leaves, not product-name guesses. They come before their family mappings so a
-  // concrete part is not reduced to its parent.
+  // DigiKey's own category names. They come before their families, so a specific part is not reduced to its
+  // parent.
   if (hasCategoryPhrase(context, {"chip resistor", "resistors chip"})) return resolved("Surface-Mount Resistor", "SMD Resistor", PartLabelSource::VendorCategory);
   if (hasCategoryPhrase(context, {"through hole resistors"})) return resolved("Through-Hole Resistor", "THT Resistor", PartLabelSource::VendorCategory);
   if (hasCategoryPhrase(context, {"chassis mount resistors"})) return resolved("Chassis-Mount Resistor", "Chassis Resistor", PartLabelSource::VendorCategory);
@@ -204,8 +202,8 @@ PartDescriptor specificCategoryMapping(const LabelContext& context) {
 }
 
 PartDescriptor categoryMapping(const LabelContext& context) {
-  // Exact category names are stable evidence; notes, MPNs, tags and free text are never inspected.
-  // Specific leaves precede their broad parent families.
+  // Only exact category names count here, never notes, part numbers, tags or other free text. Specific
+  // categories come before the broad families they belong to.
   if (hasExactCategory(context, {"fuse holders"})) return resolved("Fuse Holder", "Fuse Holder", PartLabelSource::VendorCategory);
   if (hasExactCategory(context, {"fuses", "thermal fuses", "ptc resettable fuses"})) return resolved("Fuse", "Fuse", PartLabelSource::VendorCategory);
   if (hasExactCategory(context, {"circuit breakers"})) return resolved("Circuit Breaker", "Circuit Breaker", PartLabelSource::VendorCategory);
@@ -269,7 +267,7 @@ PartDescriptor categoryMapping(const LabelContext& context) {
   if (hasExactCategory(context, {"digital isolators"})) return resolved("Digital Isolator", "Digital Isolator", PartLabelSource::VendorCategory);
   if (hasExactCategory(context, {"interface controllers", "interface specialized"})) return resolved("Interface IC", "Interface IC", PartLabelSource::VendorCategory);
 
-  // Some vendors give a descriptive leaf, not a category path. These are still category evidence.
+  // Some vendors send one descriptive category instead of a path, so a phrase in it is enough here.
   if (hasCategoryPhrase(context, {"temperature sensors", "thermistors"})) return resolved("Temperature Sensor", "Temp Sensor", PartLabelSource::VendorCategory);
   if (hasCategoryPhrase(context, {"pressure sensors", "pressure sensor"})) return resolved("Pressure Sensor", "Pressure Sensor", PartLabelSource::VendorCategory);
   if (hasCategoryPhrase(context, {"humidity moisture sensors"})) return resolved("Humidity Sensor", "Humidity Sensor", PartLabelSource::VendorCategory);

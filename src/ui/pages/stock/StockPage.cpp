@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Stock browser page rendering and keyboard handling.
-
 #include "App.h"
 
 #include "core/inventory/SameNameParts.h"

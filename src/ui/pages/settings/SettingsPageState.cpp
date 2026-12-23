@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Settings state and persistence.
-
 #include "App.h"
 #include "core/text/SecretText.h"
 #include "ui/pages/settings/SettingsPagePrivate.h"

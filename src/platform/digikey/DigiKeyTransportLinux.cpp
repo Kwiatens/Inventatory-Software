@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Linux DigiKey HTTPS transport and shared request helpers.
-
 #include "platform/digikey/DigiKeyApiPrivate.h"
 #include "core/text/AsciiText.h"
 #include "core/parts/DecimalParse.h"

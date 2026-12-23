@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Rack management page rendering and keyboard handling.
-
 #include "App.h"
 #include "core/text/AsciiText.h"
 
@@ -94,7 +92,7 @@ string storageLetterHeader(const StorageGridFit& fit, int displayColumn) {
 
 string storageScrollText(const StorageGridFit& fit, bool above) {
   const int rows = above ? fit.rowsAbove() : fit.rowsBelow();
-  // The far end says so, so the bar line never looks like a gap.
+  // At either end the bar says so, instead of leaving an empty line.
   if (rows <= 0) return above ? "· top ·" : "· bottom ·";
   return string(above ? "▲ " : "▼ ") + to_string(rows) + (rows == 1 ? " more row " : " more rows ") +
          (above ? "above" : "below");

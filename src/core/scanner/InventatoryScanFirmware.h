@@ -34,7 +34,7 @@ struct ScanFirmwareKey {
 
 // Parses 130 hex characters, as `tools/sign_firmware.py pubkey` prints a key.
 bool scanFirmwareKeyFromHex(const std::string& publicKeyHex, ScanFirmwareKey& key);
-// Keys that may sign packages. Empty until the owner's key is added, so nothing is offered.
+// Keys that may sign packages. While there are none, nothing is offered.
 std::vector<ScanFirmwareKey> trustedScanFirmwareKeys();
 
 struct ScanFirmwarePackage {

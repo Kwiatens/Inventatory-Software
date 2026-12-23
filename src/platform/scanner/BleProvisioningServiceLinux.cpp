@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Scan R1 BLE discovery and authenticated provisioning through BlueZ.
-
 #include "platform/scanner/BleProvisioningService.h"
 #include "core/text/AsciiText.h"
 #include "core/text/HexText.h"

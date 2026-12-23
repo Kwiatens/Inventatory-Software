@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Restore filesystem operations and journal persistence.
-
 #include "core/transfer/InventoryTransferPrivate.h"
 
 #include "core/settings/AppSettings.h"

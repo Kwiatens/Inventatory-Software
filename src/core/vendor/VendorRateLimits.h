@@ -41,7 +41,6 @@ bool isVendorLimitMessage(const std::string& error);
 const VendorSpec& vendorSpec(Vendor vendor);
 std::optional<Vendor> vendorFromService(const std::string& service);
 
-// Usage in one window.
 struct WindowUsage {
   std::string label;
   std::int64_t seconds = 0;

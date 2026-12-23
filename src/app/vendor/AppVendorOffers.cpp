@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - price checks for one stock item across DigiKey, TME and Mouser.
-
 #include "App.h"
 
 #include "core/inventory/VendorProvider.h"

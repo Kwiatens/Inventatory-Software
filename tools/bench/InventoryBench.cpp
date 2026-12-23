@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - inventory storage benchmark (plan section 6). Measurement only.
+// Inventory storage benchmark. Measurement only.
 //
 // It drives the same functions the App calls, in the same order, on generated inventories:
 // reopen, one edit, a queue of Scan R1 events, a bulk import, undo, a history restore and a
@@ -95,8 +95,7 @@ uintmax_t fileSize(const fs::path& path) {
   return error ? 0 : size;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Deterministic inventory generator
+// The inventory generator. The same seed always gives the same inventory.
 
 struct CategorySpec {
   const char* category;
@@ -273,8 +272,7 @@ int generate(const fs::path& out, size_t items, size_t commits, uint64_t seed) {
   return 0;
 }
 
-// ---------------------------------------------------------------------------------------------
-// App-side steps mirrored from the App
+// What the App does around each core call, repeated here without the App.
 
 // App::refreshInventoryCommits(afterOwnSave): the commit list and the selected commit's detail
 // (selection 0, the newest, as after a fresh start).
@@ -340,9 +338,6 @@ void changeOneQuantity(InventoryStore& live, std::mt19937_64& random) {
   auto& item = live.items()[random() % live.items().size()];
   item.quantity += 1 + static_cast<int>(random() % 5);
 }
-
-// ---------------------------------------------------------------------------------------------
-// Scenarios
 
 int scenarioOpen(const fs::path& templateDb, const fs::path& workDir, size_t repeats) {
   for (size_t sample = 0; sample < repeats; ++sample) {

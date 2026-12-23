@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Scan code resolution for vendor bags (DigiKey and TME), machine codes and TME label payloads.
-
 #include "core/inventory/InventoryInternals.h"
 #include "core/text/AsciiText.h"
 #include "core/inventory/VendorBagCode.h"

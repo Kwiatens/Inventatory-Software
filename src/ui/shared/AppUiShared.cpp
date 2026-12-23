@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Shared terminal UI formatting and inventory detail helpers.
-
 #include "ui/shared/AppUiShared.h"
 
 #include "core/parts/PartDescriptor.h"

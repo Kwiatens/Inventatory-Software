@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Inventatory - three-way merge of staged inventory edits onto the live inventory.
+// Three-way merge of staged inventory edits onto the live inventory.
 //
 // A form or CSV review can stay open for minutes while scanner commits continue. Staged work is
 // replayed as a delta, matched by item id, so committed changes are not reverted.

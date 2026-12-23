@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - printer jobs, one at a time and off the main loop.
-
 #include "app/labels/PrinterJobs.h"
 
 #include <algorithm>

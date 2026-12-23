@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - the part form: add a part by hand, copy one, or edit one.
+// The part form: add a part by hand, copy one, or edit one.
 //
 // The form opens with the few fields every part has (name, quantity, storage, category, notes).
 // A category the app knows, such as resistors, adds the two to four values that matter for it.

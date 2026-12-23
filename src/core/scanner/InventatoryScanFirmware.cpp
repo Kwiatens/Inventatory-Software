@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Parsing and checks for signed Scan R1 firmware packages and the firmware device API.
-
 #include "core/scanner/InventatoryScanFirmware.h"
 
 #include "core/scanner/InventatoryScanProtocolPrivate.h"
@@ -36,8 +34,8 @@ constexpr size_t kPublicKeySize = 65;
 constexpr size_t kPublicKeyHexSize = 130;
 constexpr size_t kSha256Size = 32;
 
-// Public keys that may sign Scan R1 packages, 130 hex characters each. Empty until the owner's key
-// is added, so no package is offered.
+// Public keys that may sign Scan R1 packages, 130 hex characters each. There is no signing key yet, so the
+// list is empty and no package is offered.
 const vector<string>& trustedScanFirmwareKeyHex() {
   static const vector<string> keys{};
   return keys;

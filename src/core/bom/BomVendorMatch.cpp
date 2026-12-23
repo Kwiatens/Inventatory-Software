@@ -28,8 +28,6 @@ namespace {
 
 constexpr const char* kMicro = "\xC2\xB5";  // µ, as DigiKey writes it
 
-// ---------- text helpers ----------
-
 // Numbers in search text and in matches are written the same in every locale. printf and to_string follow the
 // locale, so a comma-decimal locale would turn 0.33 into "0,33" and the vendor text would not match.
 string formatNumber(double value) {
@@ -63,8 +61,6 @@ bool closeTo(optional<double> a, double b, double tolerance) {
   if (!a.has_value()) return false;
   return fabs(*a - b) <= tolerance * max({fabs(*a), fabs(b), 1e-15});
 }
-
-// ---------- footprint reading ----------
 
 struct IcPackage {
   string family;
@@ -173,8 +169,6 @@ string metricOf(const string& chip) {
   return {};
 }
 
-// ---------- designation reading ----------
-
 const vector<string>& colourWords() {
   static const vector<string> words = {"warm white", "red", "green", "blue", "yellow", "white", "amber",
                                        "orange",     "rgb", "pink",  "purple", "uv", "infrared"};
@@ -246,8 +240,6 @@ void addUnique(vector<string>& tokens, const string& token) {
   tokens.push_back(trim(token));
 }
 
-// ---------- candidate facts ----------
-
 bool usable(const VendorCandidate& candidate) {
   const auto status = toLower(candidate.status);
   const bool active = status.empty() || status == "active";
@@ -311,8 +303,6 @@ RankKey passivePreference(const BomPartSpec& spec, const VendorCandidate& candid
   }
   return {};
 }
-
-// ---------- verification ----------
 
 bool chipFits(const BomPartSpec& spec, const VendorCandidate& candidate) {
   if (spec.axial) return vendorParameter(candidate, "Package / Case").find("Axial") != string::npos;
@@ -410,8 +400,6 @@ bool partNumberFits(const string& token, const string& mpn) {
   return false;
 }
 
-// ---------- queries ----------
-
 string resistorEia(double ohm) {
   if (ohm == 0) return "0R";
   if (ohm < 1) {
@@ -484,8 +472,6 @@ vector<string> valueQueries(const BomPartSpec& spec, double value) {
 }
 
 }  // namespace
-
-// ---------- public ----------
 
 string vendorParameter(const VendorCandidate& candidate, const string& label) {
   for (const auto& parameter : candidate.parameters) {

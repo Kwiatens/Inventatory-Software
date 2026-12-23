@@ -3,8 +3,6 @@
 
 #pragma once
 
-// Private helpers for the App action source files. Not part of the public interface.
-
 #include "App.h"
 #include "core/inventory/VendorBagCode.h"
 #include "core/inventory/VendorProvider.h"
@@ -358,7 +356,6 @@ inline bool setTmeSymbol(InventoryItem& item, const std::string& symbol) {
 // Lookup order: TME symbol, manufacturer part number, then SKU. A SKU is often a supplier order
 // number that TME does not know, so it comes last.
 inline TmeIdentifier tmeRefreshIdentifier(const InventoryItem& item) {
-  // Only a part that came from TME is refreshed from TME.
   if (originProvider(item) != "tme") return {};
   if (const auto symbol = tmeProductSymbol(item); !symbol.empty()) return {true, symbol, {}};
   if (const auto partNumber = trim(item.vendorMetadata.manufacturerPartNumber); !partNumber.empty()) {
@@ -387,7 +384,6 @@ inline bool mergeMouserMetadata(InventoryItem& item, const MouserProductDetails&
 
 // Lookup order: Mouser part number, manufacturer part number, then SKU.
 inline std::string mouserRefreshLookup(const InventoryItem& item) {
-  // Only a part that came from Mouser is refreshed from Mouser.
   if (originProvider(item) != kVendorProviderMouser) return {};
   if (const auto partNumber = mouserPartNumberOf(item); !partNumber.empty()) return partNumber;
   if (const auto partNumber = trim(item.vendorMetadata.manufacturerPartNumber); !partNumber.empty()) return partNumber;
@@ -536,7 +532,6 @@ inline DigiKeyApiHandle createDigiKeyApi() {
 }
 
 inline std::string digiKeyRefreshLookup(const InventoryItem& item) {
-  // Only a part that came from DigiKey is refreshed from DigiKey.
   if (originProvider(item) != "digikey") return {};
   const auto provider = toLower(trim(item.vendorMetadata.provider));
   if (!trim(item.digikeyPartNumber).empty()) {

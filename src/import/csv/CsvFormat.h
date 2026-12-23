@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Header-only sniffing that tells the importer which CSV dialect arrived.
+// Tells which program or store a CSV file comes from.
 
 #pragma once
 
@@ -24,7 +24,7 @@ enum class CsvFormat {
   BomMissingValue,
 };
 
-// Reads only the header row, so it is cheap and ignores the product lines.
+// Decides by the header row. Only when that is not enough does it look at the cells of the first 200 rows.
 CsvFormat detectCsvFormat(const string& text);
 
 // A terminal types a dropped file's path as keystrokes: plain, quoted, backslash-escaped or as a file:// URL,

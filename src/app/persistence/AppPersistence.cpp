@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - workspace loading and persistence actions.
-
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 #include "app/persistence/InventorySaver.h"

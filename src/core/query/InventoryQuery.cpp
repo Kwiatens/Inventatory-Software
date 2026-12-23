@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Core inventory search, filtering, and summary logic.
-
 #include "core/inventory/Inventory.h"
 #include "core/query/InventoryQueryPrivate.h"
 #include "core/parts/PhysicalValue.h"

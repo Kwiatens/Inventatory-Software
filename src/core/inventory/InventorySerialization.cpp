@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Core inventory serialization helpers.
-
 #include "core/inventory/InventoryInternals.h"
 
 #include "core/storage/AtomicFile.h"

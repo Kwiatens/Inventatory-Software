@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Request handling for the authenticated device API.
-
 #define NOMINMAX
 
 #include "platform/scanner/HttpServer.h"

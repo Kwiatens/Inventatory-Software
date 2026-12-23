@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - credentials form for DigiKey, TME and Mouser.
+// Credentials form for DigiKey, TME and Mouser.
 
 #include "App.h"
 

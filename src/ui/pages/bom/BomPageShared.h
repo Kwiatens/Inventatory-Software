@@ -24,7 +24,7 @@ using std::pair;
 using std::max;
 using std::move;
 
-// A text cell of exact width; bold for the figures a row is read by.
+// A text cell of exact width. Bold is for the figures people look for first.
 inline ftxui::Element cell(const string& text, int width, ftxui::Color color, bool bold = false, bool rightAlign = false) {
   const auto clipped = ellipsize(text, static_cast<size_t>(max(0, width - 1)));
   auto content = bold ? uiHeaderText(clipped, color) : styledText(clipped, color);

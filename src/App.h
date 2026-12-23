@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Terminal application controller and shared app state.
-
 #pragma once
 
 #ifdef _WIN32
@@ -80,7 +78,7 @@ std::filesystem::path discoverInventatoryDataPath();
 
 enum class UiMessageSeverity { Info, Success, Warning, Error };
 
-// Result of App::restartDeviceService(). DisabledUntilPaired is expected, not a failure.
+// DisabledUntilPaired is expected, not a failure.
 enum class DeviceServiceRestart { Restarted, DisabledUntilPaired, Failed };
 
 enum class UiMessageColorRole { Info, Success, Warning, Error };
@@ -259,7 +257,7 @@ class App {
     Vendors,
   };
 
-  // Non-actionable overlay region that consumes pointer hits so clicks do not reach targets below.
+  // A Surface takes clicks and does nothing with them, so they do not reach what lies under it.
   enum class UiTargetKind { Navigation, Action, Row, Cell, Field, Link, Category, Button, Surface };
 
   struct UiTarget {
@@ -303,7 +301,7 @@ class App {
     ActionSheet,
   };
 
-  // A command shown in the action bar and sheet; trigger runs it directly. Unknown means menu-only.
+  // A command in the action bar and the action sheet. `trigger` is its key; Unknown means it has none.
   struct Action {
     std::string id;       // stable identity, e.g. "stock.edit"
     std::string label;    // concise, sentence case
@@ -407,7 +405,6 @@ class App {
     WorkspaceGeneration workspaceGeneration = 0;
   };
 
-  // The outcome of a DigiKey, TME or Mouser credential test.
   struct SupplierTestResult {
     bool ok = false;
     std::string error;
@@ -1122,7 +1119,6 @@ class App {
   std::future<ImportSyncBatchResult> importSyncFuture_;
   std::future<VendorLookupBatch> vendorLookupFuture_;
   std::future<OfferRefreshResult> offerRefreshFuture_;
-  // Saved offers of one item, read when the selection changes or a check finishes. UI thread only.
   // Matches computed once per redraw: nothing changes the store or filters while a frame renders.
   mutable std::optional<std::vector<InventorySearchMatch>> frameStockMatches_;
   mutable bool frameStockMatchesActive_ = false;
@@ -1130,6 +1126,7 @@ class App {
   mutable std::string stockMatchCountSignature_;
   mutable size_t stockMatchCountCached_ = 0;
   mutable bool stockMatchCountValid_ = false;
+  // Saved offers of one item, read when the selection changes or a check finishes. UI thread only.
   mutable std::string offerCacheItemId_;
   mutable std::vector<VendorOffer> offerCache_;
   mutable bool offerCacheValid_ = false;

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - inventory selection, search, undo and delete confirmation.
-
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 

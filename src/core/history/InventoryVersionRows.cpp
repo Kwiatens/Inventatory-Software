@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - inventory history rows: reading, writing, replay and the upgrade from snapshots.
-
 #include "core/history/InventoryVersionRows.h"
 
 #include "core/history/InventoryVersionInternal.h"

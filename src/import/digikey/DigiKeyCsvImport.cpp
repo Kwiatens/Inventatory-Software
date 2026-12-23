@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// DigiKey order CSV parsing and import candidate preparation.
-
 #include "import/digikey/DigiKeyCsvImport.h"
 #include "core/inventory/InventoryInternals.h"
 #include "core/text/AsciiText.h"

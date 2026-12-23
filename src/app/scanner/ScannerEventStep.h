@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Inventatory - one step of the Scan R1 event inbox, without the App.
+// One step of the Scan R1 event inbox, without the App.
 //
 // The background service writes scanner events to the inbox table in inventory.db. The
 // foreground takes them one at a time: App::processDeviceSyncEvents() decides when to look and

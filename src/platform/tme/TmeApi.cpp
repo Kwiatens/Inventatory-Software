@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - TME catalogue client (API v2).
+// TME catalogue client (API v2).
 //
 // Gets a client-credentials token (token and secret as HTTP Basic), then reads the product,
 // parameters, documents, stock and prices with bearer requests. Records for other symbols are not used.
@@ -170,7 +170,6 @@ const JsonPtr* elementFor(const JsonValue::Array* elements, const string& symbol
   return nullptr;
 }
 
-// Readable text for a TME product_status flag.
 string productStatusText(const string& flag) {
   if (flag == "NOT_IN_OFFER") return "Not in offer";
   if (flag == "CANNOT_BE_ORDERED") return "Cannot be ordered";

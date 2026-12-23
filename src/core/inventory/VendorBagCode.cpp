@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Recognises the main code of a supported vendor bag, and the vendor an inventory item came from.
-
 #include "core/inventory/VendorBagCode.h"
 
 #include <algorithm>
@@ -37,7 +35,6 @@ bool isDigiKeyPartNumber(const string& value) {
   return all_of(value.begin(), value.end(), isDigiKeyNumberCharacter);
 }
 
-// Manufacturer part number as a bag prints it.
 bool isManufacturerPartNumber(const string& value) {
   if (value.size() < 2 || value.size() > kMaximumIdentifierBytes) return false;
   return all_of(value.begin(), value.end(), [](char character) {

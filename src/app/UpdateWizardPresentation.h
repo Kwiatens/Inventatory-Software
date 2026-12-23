@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - update wizard presentation contracts.
-
 #pragma once
 
 #include "platform/system/Console.h"

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - the project page's steps: confirm stock matches, choose parts to buy, order them and
+// The project page's steps: confirm stock matches, choose parts to buy, order them and
 // receive them. Find in racks never waits for these; they only get the parts a full build still lacks.
 
 #include "App.h"

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// KiCad BOM project rendering: pinned list, BOM comparison, Find in racks workflow.
-
 #include "App.h"
 
 #include "core/racks/StorageGridLayout.h"

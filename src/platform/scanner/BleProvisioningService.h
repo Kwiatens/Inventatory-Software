@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory Scanner R1 BLE discovery and encrypted first-use provisioning.
 #pragma once
 
 #include <chrono>
@@ -34,7 +33,8 @@ enum class BleProvisioningOutcome {
   Indeterminate,
 };
 
-// Windows BLE transport. Credentials go only to an authenticated, encrypted GATT characteristic.
+// Sends the Wi-Fi and pairing data to a scanner in setup mode, over Bluetooth. Credentials go only to an
+// authenticated, encrypted GATT characteristic.
 class BleProvisioningService {
  public:
   BleProvisioningService();

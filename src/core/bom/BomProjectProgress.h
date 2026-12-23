@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - where a project stands on the way to a full build. Each BOM line is in one state, and
+// Where a project stands on the way to a full build. Each BOM line is in one state, and
 // the project page reads its counts from here, so no screen counts on its own.
 
 #pragma once

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - picking a vendor part for a BOM line by hand.
-
 #include "App.h"
 
 #include "core/inventory/VendorProvider.h"

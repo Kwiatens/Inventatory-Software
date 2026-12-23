@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Stock page stocktake workflow.
-
 #include "App.h"
 
 #include "core/parts/PartDescriptor.h"

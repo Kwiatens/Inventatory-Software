@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - scanner device event, status, and request actions.
-
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 
@@ -141,7 +139,6 @@ void App::processDeviceSyncEvents() {
       setMessage("Inventatory Scan event has no durable device identity; it was left pending", 5);
       return;
     case ScannerEventOutcome::CommitFailed:
-      // The event stays in the inbox and is retried with a growing delay.
       setMessage("Inventatory Scan event could not be committed; it stays queued and will be retried", 5,
                  UiMessageSeverity::Warning);
       dirty_ = true;

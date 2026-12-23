@@ -16,7 +16,6 @@
 
 namespace inventatory {
 
-// Secure credential store names for the TME token and application secret.
 inline constexpr const char* kTmeTokenCredentialName = "tme-app-token";
 inline constexpr const char* kTmeSecretCredentialName = "tme-app-secret";
 

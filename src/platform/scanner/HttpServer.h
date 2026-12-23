@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Authenticated local device service for the Inventatory Scanner R1.
+// The local HTTP service the Scan R1 talks to. Every request is authenticated.
 
 #pragma once
 

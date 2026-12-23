@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Inventatory - a quick label the Scan R1 asked for.
+// A quick label the Scan R1 asked for.
 //
 // The scanner sends a request id and polls with the same id until the result is "completed" or
 // "failed", so a lost reply never prints the label twice.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Electrical symbols printed on rack labels.
+// Electrical symbols printed on rack labels.
 //
 // The bitmaps are generated from open-licensed SVG artwork by tools/rack_symbols/generate.py. Only the
 // resistor and the fuse differ between the IEC (EU) and ANSI/IEEE (US) sets.

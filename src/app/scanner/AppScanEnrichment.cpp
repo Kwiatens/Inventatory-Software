@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - scanner queueing and DigiKey enrichment workflows.
-
 #include "App.h"
 #include "core/inventory/VendorProvider.h"
 #include "app/common/AppActionSupport.h"

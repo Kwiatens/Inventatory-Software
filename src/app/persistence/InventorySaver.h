@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Inventatory - how a change in the live inventory gets into inventory.db.
+// How a change in the live inventory gets into inventory.db.
 //
 // The live inventory (App::store_) is changed first and saved right after. InventorySaver knows
 // what is on disk and what still has to get there:
