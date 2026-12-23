@@ -6,6 +6,7 @@
 #include "App.h"
 #include "ui/pages/settings/SettingsPagePrivate.h"
 
+#include "core/inventory/SameNameParts.h"
 #include "core/inventory/VendorBagCode.h"
 #include "core/storage/InventorySqlite.h"
 #include "core/vendor/VendorRateLimits.h"
@@ -101,7 +102,11 @@ bool App::settingsCategoryDirty(SettingsCategory category) const {
 
 // What a held scan names: the part here with that label, the part number on a supplier bag, or the code as read.
 static string heldScanName(const InventoryStore& store, const string& code) {
-  if (const auto* item = store.findByMachineCode(code)) return item->partName;
+  if (const auto* item = store.findByMachineCode(code)) {
+    // The words the R1 showed for it, so that parts sharing a name can be told apart here too.
+    const auto detail = sameNameDetail(*item, store.items(), store.racks());
+    return detail.empty() ? item->partName : deviceItemName(*item, detail);
+  }
   if (const auto bag = recognizeVendorBagCode(code)) {
     const auto& number = bag->manufacturerPartNumber.empty() ? bag->providerProductNumber : bag->manufacturerPartNumber;
     if (!number.empty()) return number;

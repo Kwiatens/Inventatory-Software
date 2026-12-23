@@ -278,6 +278,7 @@ add_library(inventatory_shared OBJECT
   src/ui/pages/history/HistoryPagePrivate.cpp
   src/core/inventory/InventoryMovements.cpp
   src/core/inventory/InventoryMerge.cpp
+  src/core/inventory/SameNameParts.cpp
   src/core/storage/AtomicFile.cpp
   src/core/storage/InventoryStorage.cpp
   src/core/storage/InventoryStorageSqlite.cpp

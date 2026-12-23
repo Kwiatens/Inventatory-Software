@@ -13,7 +13,7 @@ namespace inventatory {
 bool ensureInventatoryTableSchema(SqliteConnection& connection);
 bool readInventoryRevision(SqliteConnection& connection, InventoryRevision& revision);
 bool loadRacks(SqliteConnection& connection, std::vector<InventatoryRack>& racks);
-// Loads every item, or only the one with `itemId` when it is given.
+// Loads every item, or only the one with `itemId` and those sharing its name when it is given.
 bool loadItemsFromInventatoryTable(SqliteConnection& connection, std::vector<InventoryItem>& items,
                                    const std::string& itemId = {});
 bool writeInventoryMovements(SqliteConnection& connection, const std::vector<InventoryMovement>& movements);

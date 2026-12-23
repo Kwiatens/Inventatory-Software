@@ -6,6 +6,7 @@
 #include "core/scanner/InventatoryScanProtocol.h"
 
 #include "core/inventory/InventoryInternals.h"
+#include "core/inventory/SameNameParts.h"
 #include "core/storage/InventorySqlite.h"
 #include "core/storage/InventoryStorageInternal.h"
 
@@ -386,12 +387,13 @@ DeviceLookupResult lookupDeviceItem(const filesystem::path& databasePath, const 
     }
   }
   result.status = "found";
-  if (result.itemName.size() > kDeviceItemNameLimit) {
-    // One row only: the R1 waits 600 ms, less than loading a workspace with a long history takes.
-    vector<InventoryItem> items;
-    if (loadItemsFromInventatoryTable(connection, items, itemId) && items.size() == 1) {
-      result.itemName = deviceItemName(items.front());
-    }
+  // Only this part and those sharing its name: the R1 waits 600 ms, less than loading a workspace with a
+  // long history takes.
+  vector<InventoryItem> items;
+  vector<InventatoryRack> racks;
+  if (loadItemsFromInventatoryTable(connection, items, itemId) && loadRacks(connection, racks)) {
+    const auto item = find_if(items.begin(), items.end(), [&](const InventoryItem& row) { return row.id == itemId; });
+    if (item != items.end()) result.itemName = deviceItemName(*item, sameNameDetail(*item, items, racks));
   }
   return result;
 }

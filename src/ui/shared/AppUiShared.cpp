@@ -575,6 +575,15 @@ ftxui::Element uiPartName(const string& name, int maxWidth, bool selected) {
   return ftxui::hbox(move(pieces));
 }
 
+ftxui::Element uiPartNameWithDetail(const string& name, const string& detail, int maxWidth, bool selected) {
+  if (detail.empty() || maxWidth < 12) return uiPartName(name, maxWidth, selected);
+  // The value stays readable, so the detail never takes more than about two thirds.
+  const auto shown = ellipsize(detail, static_cast<size_t>(maxWidth * 2 / 3 - kNameDetailGap));
+  const int nameWidth = maxWidth - kNameDetailGap - static_cast<int>(displayWidth(shown));
+  return ftxui::hbox({uiPartName(name, nameWidth, selected), ftxui::text(string(kNameDetailGap, ' ')),
+                      styledText(shown, selected ? uiLinkColor() : uiMutedText())});
+}
+
 string ellipsize(const string& value, size_t maxLength) {
   if (maxLength == 0 || displayWidth(value) <= maxLength) {
     return value;

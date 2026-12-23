@@ -6,6 +6,7 @@
 #include "app/scanner/ScannerEventStep.h"
 
 #include "app/common/AppActionSupport.h"
+#include "core/inventory/SameNameParts.h"
 #include "core/inventory/VendorBagCode.h"
 
 #include <algorithm>
@@ -104,7 +105,7 @@ ScannerEventPlan planScannerEvent(const DeviceSyncEvent& event, const InventoryS
         }
       }
       reconcileRackAssignment(candidate, *item);
-      result.itemName = deviceItemName(*item);
+      result.itemName = deviceItemName(*item, sameNameDetail(*item, candidate.items(), candidate.racks()));
       result.location = rackLocation(*item, candidate.racks());
       if (result.location.empty()) result.location = item->location.empty() ? "UNASSIGNED" : item->location;
       // Supplier lookups run after the commit, so a receive is complete here. A later lookup

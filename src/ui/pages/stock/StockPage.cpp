@@ -5,6 +5,7 @@
 
 #include "App.h"
 
+#include "core/inventory/SameNameParts.h"
 #include "core/parts/PartDescriptor.h"
 #include "ui/shared/AppUiShared.h"
 
@@ -42,8 +43,11 @@ ftxui::Element App::renderStockUi() const {
   size_t longestCategory = string("Category").size();
   // Items sit in category runs, so the width of a repeated category is not worked out again.
   const string* previousCategory = nullptr;
+  const auto nameDetails = sameNameDetails(store_.items(), store_.racks());
   for (const auto& item : store_.items()) {
-    longestPartName = max(longestPartName, displayWidth(item.partName));
+    const auto detail = nameDetails.find(item.id);
+    longestPartName = max(longestPartName, displayWidth(item.partName) +
+                                               (detail == nameDetails.end() ? 0 : kNameDetailGap + displayWidth(detail->second)));
     longestQuantity = max(longestQuantity, to_string(item.quantity).size());
     if (stocktakeActive_) {
       longestQuantity = max(longestQuantity, to_string(stocktakeCountFor(item)).size());
@@ -67,7 +71,7 @@ ftxui::Element App::renderStockUi() const {
   const int categoryWidth = widths[1];
 
   auto listRows = renderStockListRows(searchMatches, filtered, rankedView, activeSelection, qtyWidth,
-                                    partWidth, categoryWidth, matchWidth, groupByCategory);
+                                    partWidth, categoryWidth, matchWidth, groupByCategory, nameDetails);
   auto detailRows = renderStockDetailRows(searchMatches, rankedView, activeSelection, detailInnerWidth);
   const bool editing = inputMode_ == InputMode::EditFieldMenu || inputMode_ == InputMode::EditValue ||
                        inputMode_ == InputMode::StorageKindChoice || inputMode_ == InputMode::StorageGridSize || inputMode_ == InputMode::StorageGridType ||

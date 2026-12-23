@@ -6,6 +6,7 @@
 #include "App.h"
 #include "core/text/AsciiText.h"
 
+#include "core/inventory/SameNameParts.h"
 #include "core/racks/StorageGridLayout.h"
 #include "ui/pages/racks/RackManagementPagePrivate.h"
 #include "ui/shared/AppUiShared.h"
@@ -543,6 +544,11 @@ ftxui::Element App::renderRackManagementUi() const {
                                                                                           : slotItem.manufacturer,
                                                       static_cast<size_t>(max(1, innerWidth - 1))),
                                       uiMutedColor()));
+      // The maker is above and the slot in the title, so only a part number adds something here.
+      const auto detail = sameNameDetail(slotItem, store_.items(), store_.racks());
+      if (!detail.empty() && detail == trim(slotItem.vendorMetadata.manufacturerPartNumber)) {
+        detailRows.push_back(styledText(" " + ellipsize(detail, static_cast<size_t>(max(1, innerWidth - 1))), uiPrimaryText()));
+      }
       detailRows.push_back(ftxui::text(""));
 
       const auto quantityColor = uiQuantityColor(slotItem, settings_.lowStockThreshold);

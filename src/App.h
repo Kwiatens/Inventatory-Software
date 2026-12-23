@@ -633,7 +633,8 @@ class App {
                                       const std::vector<size_t>& filtered, bool rankedView,
                                       size_t activeSelection, int qtyWidth,
                                       int partWidth, int categoryWidth, int matchWidth,
-                                      bool groupByCategory) const;
+                                      bool groupByCategory,
+                                      const std::unordered_map<std::string, std::string>& nameDetails) const;
   ftxui::Elements renderStockDetailRows(const std::vector<InventorySearchMatch>& searchMatches,
                                         bool rankedView, size_t activeSelection,
                                         int detailInnerWidth) const;
