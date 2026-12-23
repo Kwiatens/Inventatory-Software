@@ -7524,6 +7524,50 @@ void testDigiKeyCsvPolishHeaders() {
   assert(candidate.item.parameters.size() == 4);
 }
 
+// The file DigiKey gives for an order: "DigiKey Part #", no Manufacturer column, prices with a sign and a total row.
+void testDigiKeyCsvOrderDownload() {
+  const string csv =
+      "\xEF\xBB\xBFIndex,DigiKey Part #,Manufacturer Part Number,Description,Customer Reference,Quantity,Backorder,"
+      "Unit Price,Extended Price\n"
+      "1,A129830CT-ND,CRGCQ1206F47K,RES 47K OHM 1% 1/4W 1206,,500,0,$0.01636,$8.18\n"
+      "2,13-YC158TJR-0710KLCT-ND,YC158TJR-0710KL,RES ARRAY 8 RES 10K OHM 1206,BENCH,250,0,$0.02500,$6.25\n"
+      "3,1528-1001-ND,KNOB-RED,KNOB RED PLASTIC,,2,0,$1.00000,$2.00\n"
+      ",,,,,,,Subtotal,$16.43\n";
+  assert(detectCsvFormat(csv) == CsvFormat::DigiKeyOrder);
+  const auto result = parseDigiKeyCsvText(csv, {});
+  assert(result.ok && result.warnings.empty() && result.candidates.size() == 3);
+  const auto& first = result.candidates.front().item;
+  assert(first.digikeyPartNumber == "A129830CT-ND" && first.sku == "CRGCQ1206F47K" && first.quantity == 500);
+  assert(first.manufacturer.empty() && first.category == "Resistors" && first.syncStatus == "needs_metadata");
+  // A line with a DigiKey number counts even when the maker's number has no digit in it.
+  assert(result.candidates.back().item.sku == "KNOB-RED");
+
+  // A parts list with DigiKey numbers is not an order: its parts must never be added to stock.
+  const string row = "\nR1,2,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K\n";
+  const string bom = "Reference,Quantity,DigiKey Part Number,Manufacturer Part Number,Description" + row;
+  assert(detectCsvFormat(bom) != CsvFormat::DigiKeyOrder && !parseDigiKeyCsvText(bom, {}).ok);
+  const string makerBom = "Reference,Quantity,DigiKey Part Number,Manufacturer Part Number,Description,Manufacturer"
+                          "\nR1,2,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,YAGEO\n";
+  assert(detectCsvFormat(makerBom) != CsvFormat::DigiKeyOrder && !parseDigiKeyCsvText(makerBom, {}).ok);
+  // The same list as OrCAD, Eagle and Polish tools name the column.
+  for (const char* column : {"Part Reference", "Parts", "Oznaczenie", "Reference(s)", "Ref Designator", "Ref Des"}) {
+    const auto other = column + makerBom.substr(makerBom.find(','));
+    assert(detectCsvFormat(other) != CsvFormat::DigiKeyOrder && !parseDigiKeyCsvText(other, {}).ok);
+  }
+  // A Polish order without the maker's column is still an order, by its backorder column.
+  const string polish = "Indeks,Nr kat. DigiKey,Nr producenta,Opis,Ilość,Niezrealizowana pozycja zamówienia"
+                        "\n1,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,10,0\n";
+  assert(detectCsvFormat(polish) == CsvFormat::DigiKeyOrder && parseDigiKeyCsvText(polish, {}).ok);
+  const string list = "Line,Quantity,DigiKey Part Number,Manufacturer Part Number,Description" + row;
+  assert(detectCsvFormat(list) != CsvFormat::DigiKeyOrder && !parseDigiKeyCsvText(list, {}).ok);
+
+  // A row that cannot be read is still counted, and a file that has the column still needs it filled in.
+  assert(parseDigiKeyCsvText(csv + "4,,,LOOSE PART,,1,0,,\n", {}).warnings.size() == 1);
+  const auto unnamed = parseDigiKeyCsvText("Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
+                                           "1-ND,A1,Acme,RES,1\n2-ND,A2,,RES,1\n", {});
+  assert(unnamed.candidates.size() == 1 && unnamed.warnings.size() == 1);
+}
+
 void testDigiKeyCsvCategoriesFromWholeWords() {
   // Categories come from whole words, so "uf", "nf", "led" and "ic" inside other words are ignored.
   const struct {
@@ -13469,6 +13513,27 @@ void testBackgroundServiceTakeover() {
   filesystem::remove_all(runtimeRoot, runtimeCleanupError);
 }
 
+// A dialog that cannot reach the display ends at once with the same exit code as Cancel. The app must then
+// ask for a typed path, not go on as if the user had cancelled.
+void testFileDialogWithoutADisplay() {
+  const auto root = testTempRoot() / ("inventatory-file-dialog-test-" + to_string(getpid()));
+  const auto dialog = [&](const char* name, const string& body) {
+    writeTextFile(root / "bin" / name, "#!/bin/sh\n" + body + "\n", true);
+  };
+  const ScopedEnvironment path("PATH", (root / "bin").string() + ":" + (getenv("PATH") != nullptr ? getenv("PATH") : ""));
+  const ScopedEnvironment display("DISPLAY", ":97");
+  filesystem::path selected;
+  dialog("zenity", "echo 'Failed to open display' >&2; exit 1");
+  dialog("kdialog", "exit 134");
+  assert(openFolderDialog(selected, "Folder") == PathDialogResult::Unavailable);
+  dialog("kdialog", "echo /tmp");
+  assert(openFolderDialog(selected, "Folder") == PathDialogResult::Chosen && selected == "/tmp");
+  dialog("zenity", "sleep 1.2; exit 1");
+  assert(openFolderDialog(selected, "Folder") == PathDialogResult::Cancelled);
+  error_code cleanupError;
+  filesystem::remove_all(root, cleanupError);
+}
+
 void testSystemdUnitRegistration() {
   // The unit is rewritten and reloaded only on change, and keeps its registered executable.
   const auto root = testTempRoot() / ("inventatory-unit-test-" + to_string(getpid()));
@@ -16849,6 +16914,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
 #endif
   tests.add("history", "MovementDiffBetweenStores", testMovementDiffBetweenStores);
   tests.add("import", "DigiKeyCsvPolishHeaders", testDigiKeyCsvPolishHeaders);
+  tests.add("import", "DigiKeyCsvOrderDownload", testDigiKeyCsvOrderDownload);
   tests.add("import", "DigiKeyCsvCategoriesFromWholeWords", testDigiKeyCsvCategoriesFromWholeWords);
   tests.add("import", "DigiKeyCsvCommaDecimalPrices", testDigiKeyCsvCommaDecimalPrices);
   tests.add("import", "DigiKeyCsvMergesDuplicateRows", testDigiKeyCsvMergesDuplicateRows);
@@ -17066,6 +17132,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("platform", "OtherWindowTakeover", testOtherWindowTakeover);
   tests.add("platform", "BackgroundServiceWaitsForWorkspace", testBackgroundServiceWaitsForWorkspace);
   tests.add("platform", "SystemdUnitRegistration", testSystemdUnitRegistration);
+  tests.add("platform", "FileDialogWithoutADisplay", testFileDialogWithoutADisplay);
 #endif
   tests.add("ui", "TransferProgressRow", testTransferProgressRowRenders);
   tests.add("settings", "SettingsBridgeNotice", testSettingsBridgeNotice);
