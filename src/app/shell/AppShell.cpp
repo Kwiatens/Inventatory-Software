@@ -222,7 +222,16 @@ void App::runInteractiveLoop() {
   auto screen = ftxui::ScreenInteractive::Fullscreen();
   screen.ForceHandleCtrlZ(false);
   screen.TrackMouse();
-  auto renderer = ftxui::Renderer([this] { return renderUi(); });
+  time_t drawnSecond = 0;
+  bool animating = false;
+  auto renderer = ftxui::Renderer([this, &drawnSecond, &animating] {
+    dirty_ = false;
+    drawnSecond = time(nullptr);
+    uiTakeAnimationClockRead();
+    auto frame = renderUi();
+    animating = uiTakeAnimationClockRead();
+    return frame;
+  });
   // A file dropped on the terminal arrives as typed characters. A path-looking start is held back for a
   // moment; if the burst turns out to be a file path the import starts, otherwise the keys are replayed.
   struct HeldKeys {
@@ -241,12 +250,13 @@ void App::runInteractiveLoop() {
     for (const auto& key : keys) handleKey(key);
   };
   auto component = ftxui::CatchEvent(renderer, [this, &screen, &held, &flushHeld, kBurstGap](ftxui::Event event) {
+    if (event == ftxui::Event::Custom) return true;  // a tick asks for a new frame
     const auto now = chrono::steady_clock::now();
-    if (!held.keys.empty() && (event == ftxui::Event::Custom || now - held.last > kBurstGap)) {
+    if (!held.keys.empty() && now - held.last > kBurstGap) {
       flushHeld();
       if (!running_) screen.ExitLoopClosure()();
     }
-    if (event != ftxui::Event::Custom && !event.is_mouse()) {
+    if (!event.is_mouse()) {
       const auto typed = translateEvent(event);
       const bool character = typed.type == KeyType::Character && typed.ch != '\0';
       const bool enter = typed.type == KeyType::Enter;
@@ -265,24 +275,6 @@ void App::runInteractiveLoop() {
         return true;
       }
     }
-    if (event == ftxui::Event::Custom) {
-      if (foregroundRequested_.exchange(false)) {
-        // Another launch found this window open; ask the desktop to draw attention.
-        requestTerminalAttention();
-      }
-      if (backgroundQuitRequested_.exchange(false)) {
-        running_ = false;
-        screen.ExitLoopClosure()();
-        return true;
-      }
-      updateWizardTransition();
-      processBackgroundWork();
-      if (!running_) {
-        screen.ExitLoopClosure()();
-      }
-      return true;
-    }
-
     if (event.is_mouse()) {
       return handleMouse(event.mouse());
     }
@@ -299,9 +291,35 @@ void App::runInteractiveLoop() {
     return true;
   });
 
-  thread ticker([this, &screen] {
+  // Background work, ten times a second. FTXUI draws a frame for every event but not for a posted
+  // function, so an idle window is drawn only when something changed, while something moves, and
+  // once a second for the clock in the header, ages and progress counters.
+  const auto tick = [this, &screen, &held, &flushHeld, &drawnSecond, &animating] {
+    if (!held.keys.empty()) {
+      flushHeld();
+      dirty_ = true;
+    }
+    if (foregroundRequested_.exchange(false)) {
+      // Another launch found this window open; ask the desktop to draw attention.
+      requestTerminalAttention();
+    }
+    if (backgroundQuitRequested_.exchange(false)) {
+      running_ = false;
+      screen.ExitLoopClosure()();
+      return;
+    }
+    updateWizardTransition();
+    processBackgroundWork();
+    if (!running_) {
+      screen.ExitLoopClosure()();
+      return;
+    }
+    if (dirty_ || animating || time(nullptr) != drawnSecond) screen.PostEvent(ftxui::Event::Custom);
+  };
+
+  thread ticker([this, &screen, &tick] {
     while (running_) {
-      screen.PostEvent(ftxui::Event::Custom);
+      screen.Post(tick);
       // Tick faster only while the wordmark reveal animates.
       this_thread::sleep_for(chrono::milliseconds(wordmarkRevealRunning() ? 33 : 100));
     }

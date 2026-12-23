@@ -321,9 +321,36 @@ ftxui::Element App::renderHistoryUi() const {
     listRows.push_back(uiSectionHeader("No matching commits", uiSecondaryText(), uiSurfaceBg()));
     listRows.push_back(fullLine("Try a different search or source filter.", uiMutedColor(), uiSurfaceBg()));
   } else {
+    // As in the Stock list, only lines near the selection are built. Spacers stand in for the rest,
+    // so the scroll indicator and the selection's place in the list stay right.
+    const size_t viewportLines = static_cast<size_t>(max(activeScreen != nullptr ? activeScreen->dimy() : 60, 30));
+    size_t selectedLine = 0;
+    size_t line = 0;
     for (const auto& group : groups) {
-      listRows.push_back(historyGroupHeader(group, inventoryCommits_, listWidth));
+      const auto selected = find(group.indices.begin(), group.indices.end(), historySelection_);
+      if (selected != group.indices.end()) {
+        selectedLine = line + 1 + static_cast<size_t>(selected - group.indices.begin());
+      }
+      line += group.indices.size() + 2;  // its header and divider
+    }
+    line = 0;
+    int hiddenLines = 0;
+    const auto addSpacer = [&] {
+      if (hiddenLines > 0) listRows.push_back(ftxui::text("") | ftxui::size(ftxui::HEIGHT, ftxui::EQUAL, hiddenLines));
+      hiddenLines = 0;
+    };
+    // Called once per line, in order.
+    const auto lineNeeded = [&] {
+      const bool needed = line + viewportLines >= selectedLine && line <= selectedLine + viewportLines;
+      ++line;
+      if (needed) addSpacer();
+      else ++hiddenLines;
+      return needed;
+    };
+    for (const auto& group : groups) {
+      if (lineNeeded()) listRows.push_back(historyGroupHeader(group, inventoryCommits_, listWidth));
       for (const auto index : group.indices) {
+        if (!lineNeeded()) continue;
         const auto& commit = inventoryCommits_[index];
         const bool selected = index == historySelection_;
         auto row = historyCommitRow(commit, listWidth, selected);
@@ -338,8 +365,9 @@ ftxui::Element App::renderHistoryUi() const {
                                   },
                                   true, true));
       }
-      listRows.push_back(uiDivider());
+      if (lineNeeded()) listRows.push_back(uiDivider());
     }
+    addSpacer();
   }
   auto listPanel = ftxui::vbox(move(listRows)) |
                    ftxui::size(ftxui::WIDTH, ftxui::EQUAL, listWidth) |

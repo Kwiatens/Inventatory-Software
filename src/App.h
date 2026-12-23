@@ -1228,7 +1228,7 @@ class App {
   std::chrono::steady_clock::time_point lastDeviceSyncEventPoll_{};
   // UI thread only: back-off after the oldest device event could not be committed.
   ScannerRetryState deviceSyncRetry_;
-  bool dirty_ = true;
+  bool dirty_ = true;  // UI thread only: something on screen changed, draw it on the next tick
   WorkingCopy workingCopy_;
   UndoSnapshot undoSnapshot_;
   bool editingImportCandidate_ = false;
