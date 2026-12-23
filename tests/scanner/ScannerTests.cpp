@@ -2160,6 +2160,13 @@ void testDeviceQuantityAdjustmentsApplyOnce() {
 void testDeviceSyncRequestParsing() {
   DeviceSyncRequest request;
   string error;
+  // An R1 that was offline reports its whole queue. Refusing the number would refuse every scan in it.
+  const auto withQueue = [](int scans) {
+    return R"({"protocolVersion":1,"requestId":"sync-q","deviceId":"r1-a","firmwareVersion":"0.2.5","mode":"ready","rssi":-48,"queueDepth":)" +
+           to_string(scans) + R"(,"events":[],"resultAcks":[]})";
+  };
+  assert(parseDeviceSyncRequestJson(withQueue(128), request, error) && request.queueDepth == 128);
+  assert(!parseDeviceSyncRequestJson(withQueue(129), request, error));
   assert(parseDeviceSyncRequestJson(
       R"({"protocolVersion":1,"requestId":"sync-1","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":1,"capabilities":["lcd.128x64"],"events":[{"eventId":"r1-a-77","type":"inventory.adjust","code":"0002","value":2}],"resultAcks":["r1-a-76-result"]})",
       request, error));

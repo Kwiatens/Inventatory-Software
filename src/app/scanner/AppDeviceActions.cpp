@@ -77,7 +77,7 @@ void App::refreshDeviceEventRecords() {
 }
 
 string App::outstandingScansText() const {
-  const auto waiting = static_cast<int>(loadPendingDeviceSyncEvents(inventoryPath_, 64).size()) + deviceQueueDepth_;
+  const auto waiting = static_cast<int>(loadPendingDeviceSyncEvents(inventoryPath_, 2 * kInventatoryScanQueueLimit).size()) + deviceQueueDepth_;
   if (waiting == 0) return {};
   return voiceCount(waiting, "scan is", "scans are") + " not in stock yet. Let the R1 finish sending first";
 }
