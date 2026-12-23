@@ -1473,10 +1473,23 @@ void testScannerLeftoverScansWaitForReview() {
   fixture.applyNext();
   assert(diskQuantity(fixture.path, "part") == 7);
 
-  // Retry applies them, once.
+  // A scan that went wrong here is retried or dropped without touching the held ones.
   size_t count = 0;
-  assert(retryFailedDeviceSyncEvents(fixture.path, count) && count == 2);
+  fixture.sync({{"scan-bad", "inventory.adjust", "0404", 1, ""}});
   fixture.applyNext();
+  assert(deviceSyncEventFailed(record("scan-bad")) && !deviceSyncEventHeld(record("scan-bad")));
+  assert(retryFailedDeviceSyncEvents(fixture.path, count) && count == 1);
+  fixture.applyNext();
+  assert(discardFailedDeviceSyncEvents(fixture.path, count) && count == 1);
+  assert(deviceSyncEventHeld(record("scan-1")) && deviceSyncEventHeld(record("scan-2")));
+  assert(diskQuantity(fixture.path, "part") == 7);
+
+  // Each held scan is decided on its own, and applied once.
+  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "scan-1", count) && count == 1);
+  fixture.applyNext();
+  assert(diskQuantity(fixture.path, "part") == 9 && deviceSyncEventHeld(record("scan-2")));
+  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "scan-1", count) && count == 0);
+  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "", count) && count == 1);
   fixture.applyNext();
   fixture.sync({kept, dropped});
   assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 13);
@@ -1489,9 +1502,30 @@ void testScannerLeftoverScansWaitForReview() {
   assert(holdDeviceScansForReview(fixture.path));
   const DeviceSyncEvent unwanted{"scan-4", "inventory.adjust", "0001", 9, ""};
   fixture.sync({unwanted});
-  assert(discardFailedDeviceSyncEvents(fixture.path, count) && count == 1);
+  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Drop, "scan-4", count) && count == 1);
   fixture.sync({unwanted});
   assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 13);
+  error_code cleanupError;
+  filesystem::remove(fixture.path, cleanupError);
+}
+
+// A restored copy may hold scans that waited when the backup was made and were applied after it.
+void testRestoreHoldsScansAlreadyWaiting() {
+  ScanInboxFixture fixture("inventatory-restored-waiting-scans");
+  const auto before = diskQuantity(fixture.path, "part");
+  const DeviceSyncEvent waiting{"scan-1", "inventory.adjust", "0001", 2, ""};
+  fixture.sync({waiting});
+  // Pairing keeps what this workspace already took in.
+  assert(holdDeviceScansForReview(fixture.path));
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).size() == 1);
+  assert(holdDeviceScansForReview(fixture.path, DeviceScanHold::NewAndWaitingScans));
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
+  const auto records = loadDeviceSyncEventRecords(fixture.path);
+  assert(deviceSyncEventHeld(*findEventRecord(records, "scan-1")) && diskQuantity(fixture.path, "part") == before);
+  size_t count = 0;
+  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "", count) && count == 1);
+  fixture.applyNext();
+  assert(diskQuantity(fixture.path, "part") == before + 2);
   error_code cleanupError;
   filesystem::remove(fixture.path, cleanupError);
 }
@@ -2727,6 +2761,7 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "ScannerBatchStopsAtRefusedScan", testScannerBatchStopsAtRefusedScan);
   tests.add("scanner", "ScannerPendingAgeIgnoresUnseenResults", testScannerPendingAgeIgnoresUnseenResults);
   tests.add("scanner", "ScannerLeftoverScansWaitForReview", testScannerLeftoverScansWaitForReview);
+  tests.add("scanner", "RestoreHoldsScansAlreadyWaiting", testRestoreHoldsScansAlreadyWaiting);
   tests.add("scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping);
   tests.add("scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad);
   tests.add("scanner", "HttpWorkspaceIsolationAndPortSelection", testHttpWorkspaceIsolationAndPortSelection);

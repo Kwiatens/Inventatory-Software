@@ -490,7 +490,7 @@ BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& ite
                                    [&](const BomMatchCandidate& entry) { return entry.itemId == confirmation->itemId; });
         if (!listed && itemIndex != itemIndexById.end() &&
             bomItemFingerprint(items[itemIndex->second]) == confirmation->fingerprint) {
-          match.candidates.push_back({confirmation->itemId, 0, false, 0.0});
+          match.candidates.push_back({confirmation->itemId, 0, false, 0.0, false});
         }
       }
       const auto itemIndex = confirmation ? itemIndexById.find(confirmation->itemId) : itemIndexById.end();

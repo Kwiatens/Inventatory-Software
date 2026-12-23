@@ -56,6 +56,8 @@ struct BomMatchCandidate {
   // How far the item's value is from the line's, as a fraction: 0.0083 for 12.1k on a 12k line. Zero for
   // the same value and for identity matches. Anything else is never accepted on its own.
   double valueDifference = 0.0;
+  // False for a part only the user's own confirmation puts here. Its value was not compared.
+  bool matched = true;
 };
 
 // Why a line with candidates needs the user to confirm it.

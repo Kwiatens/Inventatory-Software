@@ -6,6 +6,7 @@
 #include "App.h"
 #include "ui/pages/settings/SettingsPagePrivate.h"
 
+#include "core/inventory/VendorBagCode.h"
 #include "core/storage/InventorySqlite.h"
 #include "core/vendor/VendorRateLimits.h"
 #include "label_printer/symbols/RackSymbols.h"
@@ -96,6 +97,18 @@ bool App::settingsCategoryDirty(SettingsCategory category) const {
              sharedVendorRegion(draft) != sharedVendorRegion(saved);
   }
   return false;
+}
+
+// What a held scan names: the part here with that label, the part number on a supplier bag, or the code as read.
+static string heldScanName(const InventoryStore& store, const string& code) {
+  if (const auto* item = store.findByMachineCode(code)) return item->partName;
+  if (const auto bag = recognizeVendorBagCode(code)) {
+    const auto& number = bag->manufacturerPartNumber.empty() ? bag->providerProductNumber : bag->manufacturerPartNumber;
+    if (!number.empty()) return number;
+  }
+  string shown;
+  for (const unsigned char ch : code) shown.push_back(ch < 0x20 || ch == 0x7f ? ' ' : static_cast<char>(ch));
+  return trim(shown);
 }
 
 App::SettingsPageModel App::settingsPageModel() const {
@@ -421,27 +434,90 @@ App::SettingsPageModel App::settingsPageModel() const {
     }
 
     case SettingsCategory::InventatoryScan: {
+      size_t waiting = 0;
+      size_t failed = 0;
+      size_t review = 0;  // left on the R1 from before it was paired here, or before a restore
+      for (const auto& record : deviceEventRecords_) {
+        if (deviceSyncEventFailed(record)) ++(deviceSyncEventHeld(record) ? review : failed);
+        else if (record.state == "received") ++waiting;
+      }
+      // Scans made before pairing or a restore. Each one is decided on its own, so they are listed.
+      // Enter changes stock, so the rows must not move under the cursor: the oldest scan comes first, new
+      // ones join at the end, and rows that come and go stay below.
+      const auto addHeldScans = [&] {
+        if (review == 0) return;
+        constexpr size_t kListedScans = 8;
+        auto all = infoRow("Older scans", "To check", to_string(review), VoiceTone::Warning);
+        all.targetId = "settings.scan.held";
+        all.buttons = {button("Apply all", "", "settings.scan.held.apply", [self] { self->applyHeldScans({}); }),
+                       button("Drop all", "", "settings.scan.held.drop", [self] { self->dropHeldScans({}); }, false, true)};
+        // Enter must not change stock for the whole list.
+        all.activate = [self] { self->refreshDeviceEventRecords(); };
+        rows.push_back(move(all));
+        size_t listed = 0;
+        for (auto entry = deviceEventRecords_.rbegin(); entry != deviceEventRecords_.rend(); ++entry) {
+          const auto& record = *entry;
+          if (!deviceSyncEventHeld(record) || listed == kListedScans) continue;
+          ++listed;
+          const auto* item = store_.findByMachineCode(record.event.code);
+          const auto id = record.event.eventId;
+          const auto quantity = (record.event.value > 0 ? "+" : "") + to_string(record.event.value);
+          // Month, day and time: the year does not help here and would push the name out.
+          auto scan = infoRow("", nowTimestampString(record.receivedAt).substr(5),
+                              quantity + string(quantity.size() < 5 ? 5 - quantity.size() : 0, ' ') + " " +
+                                  heldScanName(store_, record.event.code),
+                              item == nullptr ? VoiceTone::Muted : VoiceTone::Plain);
+          scan.targetId = "settings.scan.held." + id;
+          scan.buttons = {button("Apply", "Enter", "settings.scan.held.apply." + id, [self, id] { self->applyHeldScans(id); }),
+                          button("Drop", "d", "settings.scan.held.drop." + id, [self, id] { self->dropHeldScans(id); }, false, true)};
+          scan.buttonsOnFocus = true;
+          scan.clickSelects = true;
+          rows.push_back(move(scan));
+        }
+        if (review > listed) {
+          rows.push_back(infoRow("", "", "and " + to_string(review - listed) + " more", VoiceTone::Muted));
+        }
+      };
+      // Scans that are not saved yet appear only while there are some.
+      const auto addUnsavedScans = [&] {
+        if (waiting == 0 && failed == 0) return;
+        auto scans = infoRow("", "Unsaved scans",
+                             to_string(waiting) + " waiting, " + to_string(failed) + " failed",
+                             failed > 0 ? VoiceTone::Danger : VoiceTone::Plain);
+        scans.targetId = "settings.scan.events";
+        scans.activate = [self] { self->refreshDeviceEventRecords(); };
+        scans.buttons = {
+            button("Retry", "y", "settings.scan.events.retry", [self] { self->retryFailedDeviceEvents(); }, false, false,
+                   failed > 0),
+            button("Discard", "x", "settings.scan.events.discard", [self] { self->discardFailedDeviceEvents(); }, false, true,
+                   failed > 0)};
+        rows.push_back(move(scans));
+      };
+      const auto addHeldStatus = [&] {
+        if (review == 0) return;
+        model.status.push_back({" "});
+        model.status.push_back({voiceCount(static_cast<int>(review), "older scan needs", "older scans need") +
+                                    " your check below.",
+                                VoiceTone::Warning});
+      };
       const bool setupComplete = inventatoryScanConfig_.setupComplete || !inventatoryScanConfig_.deviceId.empty();
       if (!setupComplete) {
         model.status = {{"The R1 is not set up yet."}};
+        // A restore clears the pairing, and its held scans must stay in sight.
+        addHeldStatus();
         SettingsRow setup;
         setup.buttonsOnly = true;
         setup.targetId = "settings.scan.status";
         setup.activate = [self] { self->openInventatoryScanSetup(); };
         setup.buttons = {button("Begin setup", "b", "settings.scan.begin_setup", [self] { self->openInventatoryScanSetup(); }, true)};
         rows.push_back(move(setup));
+        addHeldScans();
+        addUnsavedScans();
         break;
       }
       const auto now = time(nullptr);
       const bool hasIdentity = !inventatoryScanConfig_.deviceId.empty();
       const bool online = deviceLastSeen_ > 0 && now - deviceLastSeen_ <= 15;
-      size_t waiting = 0;
-      size_t failed = 0;
-      size_t review = 0;  // left on the R1 from before it was paired here, or before a restore
-      for (const auto& record : deviceEventRecords_) {
-        if (deviceSyncEventFailed(record)) ++(record.resultCode == kDeviceScanNeedsReview ? review : failed);
-        else if (record.state == "received") ++waiting;
-      }
       const auto lastContact = deviceLastSeen_ > 0 ? nowTimestampString(deviceLastSeen_) : string();
       if (!hasIdentity) {
         model.status = {{"Waiting for the R1 to report in."}};
@@ -451,12 +527,7 @@ App::SettingsPageModel App::settingsPageModel() const {
         model.status = {{"The R1 is offline.", VoiceTone::Warning}};
         if (!lastContact.empty()) model.status.push_back({" Last contact " + lastContact + "."});
       }
-      if (review > 0) {
-        model.status.push_back({" "});
-        model.status.push_back({voiceCount(static_cast<int>(review), "older scan needs", "older scans need") +
-                                    " your check. Retry adds to stock, Discard drops.",
-                                VoiceTone::Warning});
-      }
+      addHeldStatus();
       if (failed > 0) {
         model.status.push_back({" "});
         model.status.push_back({voiceCount(static_cast<int>(failed), "scan", "scans") + " could not be saved.", VoiceTone::Danger});
@@ -475,21 +546,8 @@ App::SettingsPageModel App::settingsPageModel() const {
       if (!deviceFirmwareVersion_.empty()) device.note = "firmware " + deviceFirmwareVersion_;
       rows.push_back(move(device));
 
-      // Scans that are not saved yet appear only while there are some.
-      if (waiting > 0 || failed > 0 || review > 0) {
-        auto scans = infoRow("", "Unsaved scans",
-                             to_string(waiting) + " waiting, " + to_string(failed) + " failed" +
-                                 (review > 0 ? ", " + to_string(review) + " to check" : string()),
-                             failed > 0 ? VoiceTone::Danger : VoiceTone::Plain);
-        scans.targetId = "settings.scan.events";
-        scans.activate = [self] { self->refreshDeviceEventRecords(); };
-        scans.buttons = {
-            button("Retry", "y", "settings.scan.events.retry", [self] { self->retryFailedDeviceEvents(); }, false, false,
-                   failed + review > 0),
-            button("Discard", "x", "settings.scan.events.discard", [self] { self->discardFailedDeviceEvents(); }, false, true,
-                   failed + review > 0)};
-        rows.push_back(move(scans));
-      }
+      addHeldScans();
+      addUnsavedScans();
 
       auto port = editRow("Service", "Port", to_string(draft.deviceServicePort), 0, "settings.scan.port");
       if (!port.editing) markChange(port, draft.deviceServicePort != saved.deviceServicePort, to_string(saved.deviceServicePort));
@@ -651,7 +709,7 @@ ftxui::Element App::renderSettingsUi() const {
   auto self = const_cast<App*>(this);
   const auto* active = ftxui::ScreenInteractive::Active();
   const int screenWidth = active != nullptr ? active->dimx() : 120;
-  const int navWidth = screenWidth >= 110 ? 26 : 25;
+  const int navWidth = 26;
   const int contentWidth = max(60, screenWidth - navWidth);
   const auto surface = uiSurfaceBg();
   const auto canvas = uiCanvasBg();
@@ -662,7 +720,7 @@ ftxui::Element App::renderSettingsUi() const {
   size_t failedScans = 0;
   size_t heldScans = 0;
   for (const auto& record : deviceEventRecords_) {
-    if (deviceSyncEventFailed(record)) ++(record.resultCode == kDeviceScanNeedsReview ? heldScans : failedScans);
+    if (deviceSyncEventFailed(record)) ++(deviceSyncEventHeld(record) ? heldScans : failedScans);
   }
   const bool digiKeySetUp = !trim(settings_.digiKeyClientId).empty() && hasStoredDigiKeySecret_;
   const bool tmeSetUp = hasStoredTmeToken_ && hasStoredTmeSecret_;
@@ -677,7 +735,7 @@ ftxui::Element App::renderSettingsUi() const {
         if (settings_.printerQueue.empty()) return {"Off", uiMutedText()};
         break;
       case SettingsCategory::InventatoryScan:
-        if (!scanSetUp) return {"Off", uiMutedText()};
+        if (!scanSetUp && heldScans + failedScans == 0) return {"Off", uiMutedText()};
         if (failedScans > 0) return {"Error", uiDangerColor()};
         if (heldScans > 0) return {"Check", uiWarnColor()};
         break;
@@ -839,9 +897,10 @@ ftxui::Element App::renderSettingsUi() const {
                 }) |
                 ftxui::bgcolor(bg);
     if (row.focusable() && !row.targetId.empty()) {
-      left = target(move(left), row.targetId, UiTargetKind::Field, [self, index] {
+      left = target(move(left), row.targetId, UiTargetKind::Field, [self, index, selectOnly = row.clickSelects] {
         self->settingsRow_ = index;
-        self->activateSettingsRow();
+        self->dirty_ = true;
+        if (!selectOnly) self->activateSettingsRow();
       });
     }
 

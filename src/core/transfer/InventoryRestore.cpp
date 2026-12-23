@@ -7,6 +7,7 @@
 
 #include "core/settings/AppSettings.h"
 #include "core/bom/BomProjectStore.h"
+#include "core/scanner/InventatoryScanProtocol.h"
 #include "core/storage/InventorySqlite.h"
 #include "label_printer/core/LabelPrinter.h"
 
@@ -166,6 +167,13 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     if (!ops.copy(backupDirectory / entry.name, staging / entry.name, error)) return discardStage(error);
   }
   if (!validateInventatoryBackup(staging, error)) return discardStage(error);
+  // The copy may not know scans the R1 already delivered. Held here, before the copy is in use, so no later
+  // failure or crash can let them change stock.
+  const auto stagedInventory = staging / "inventory.db";
+  if (filesystem::exists(stagedInventory, filesystemError) &&
+      !holdDeviceScansForReview(stagedInventory, DeviceScanHold::NewAndWaitingScans)) {
+    return discardStage("Unable to set aside the scans waiting in the backup");
+  }
   if (journal.settingsExisted && !ops.copy(appSettingsPath, journal.settingsBackup, error)) return discardStage(error);
 
   string primaryError;

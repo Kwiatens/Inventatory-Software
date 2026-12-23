@@ -80,7 +80,7 @@ struct DeviceStatusReport {
   std::string debug;
   int protocolVersion = 0;
   std::string mode;
-  int pendingEventCount = 0;  // still queued on the scanner, including any in this request
+  int pendingEventCount = 0;  // still queued on the scanner, without the ones this request delivered
 };
 
 struct DeviceSyncEvent {
@@ -196,9 +196,11 @@ bool parseDeviceSyncRequestJson(const std::string& body, DeviceSyncRequest& requ
 std::string deviceSyncResponseJson(const DeviceSyncResponse& response);
 // Call when a scanner is given a new token for this workspace, and after a restore. The scanner may still
 // hold scans made for another workspace, or ones this older copy no longer knows it applied. Until it
-// reports an empty queue, its new scans are recorded as failed with kDeviceScanNeedsReview, so Retry
-// applies them and Discard drops them, and none changes stock by itself.
-bool holdDeviceScansForReview(const std::filesystem::path& databasePath);
+// reports an empty queue, its new scans are recorded as failed with kDeviceScanNeedsReview and wait for
+// decideHeldDeviceScans(), and none changes stock by itself. After a restore the scans already waiting in
+// the restored copy are held too: they may have been applied after the backup was made.
+enum class DeviceScanHold { NewScans, NewAndWaitingScans };
+bool holdDeviceScansForReview(const std::filesystem::path& databasePath, DeviceScanHold hold = DeviceScanHold::NewScans);
 inline constexpr const char* kDeviceScanNeedsReview = "needs_review";
 bool acceptDeviceSyncEvents(const std::filesystem::path& databasePath, const DeviceSyncRequest& request,
                             DeviceSyncResponse& response, std::string& error);
@@ -208,8 +210,15 @@ std::vector<DeviceSyncEventRecord> loadDeviceSyncEventRecords(const std::filesys
                                                               std::size_t limit = 64);
 // The scan was refused and waits for the user to retry or discard it.
 bool deviceSyncEventFailed(const DeviceSyncEventRecord& record);
+// The failed scan is one the hold kept back, not one that went wrong.
+bool deviceSyncEventHeld(const DeviceSyncEventRecord& record);
+// Both leave held scans alone.
 bool retryFailedDeviceSyncEvents(const std::filesystem::path& databasePath, std::size_t& retriedCount);
 bool discardFailedDeviceSyncEvents(const std::filesystem::path& databasePath, std::size_t& discardedCount);
+// Applies or drops the held scan with `eventId`, or every held scan when it is empty.
+enum class HeldScanDecision { Apply, Drop };
+bool decideHeldDeviceScans(const std::filesystem::path& databasePath, HeldScanDecision decision,
+                           const std::string& eventId, std::size_t& changedCount);
 bool completeDeviceSyncEvent(InventoryStore& store, const std::filesystem::path& databasePath,
                               const DeviceSyncResult& result, const InventoryStore* previousStore = nullptr);
 // The Scan R1 shows two lines of about 22 characters, so longer names are cut off on the device.

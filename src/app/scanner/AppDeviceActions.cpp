@@ -43,9 +43,12 @@ bool App::handleDeviceSync(const DeviceSyncRequest& request, DeviceSyncResponse&
   status.deviceId = request.deviceId;
   status.firmwareVersion = request.firmwareVersion;
   status.rssi = request.rssi;
-  status.pendingEventCount = request.queueDepth;
-  enqueueDeviceStatus(status, context->generation);
   const bool accepted = acceptDeviceSyncEvents(context->paths.inventory, request, response, error);
+  // Accepted scans are in the inbox now and are counted there.
+  const auto delivered = accepted ? static_cast<int>(response.acceptedEventIds.size()) : 0;
+  status.pendingEventCount = max(0, request.queueDepth - delivered);
+  enqueueDeviceStatus(status, context->generation);
+  if (delivered > 0) deviceEventsArrived_.store(true);
   deviceSyncEventsHint_.store(true);
   if (!accepted) return false;
   if (request.hasLookup) {
@@ -68,7 +71,8 @@ bool App::handleDeviceSync(const DeviceSyncRequest& request, DeviceSyncResponse&
 }
 
 void App::refreshDeviceEventRecords() {
-  deviceEventRecords_ = loadDeviceSyncEventRecords(inventoryPath_);
+  auto records = loadDeviceSyncEventRecords(inventoryPath_, 512);
+  keepSettingsRow([&] { deviceEventRecords_ = move(records); });
   dirty_ = true;
 }
 
@@ -114,7 +118,49 @@ void App::discardFailedDeviceEvents() {
              5);
 }
 
+void App::applyHeldScans(const string& eventId) {
+  size_t changed = 0;
+  if (!decideHeldDeviceScans(inventoryPath_, HeldScanDecision::Apply, eventId, changed)) {
+    setMessage("Unable to apply the older scans", 5);
+    return;
+  }
+  deviceSyncEventsHint_.store(true);
+  refreshDeviceEventRecords();
+  setMessage(voiceCount(static_cast<int>(changed), "older scan", "older scans") + " sent to stock", 5);
+}
+
+void App::dropHeldScans(const string& eventId) {
+  const auto now = time(nullptr);
+  auto action = "drop-held-scans:" + eventId;
+  if (eventId.empty()) {
+    // The second press must cover the same scans as the first, so a scan that arrives in between asks again.
+    refreshDeviceEventRecords();
+    for (const auto& record : deviceEventRecords_) {
+      if (deviceSyncEventHeld(record)) action += record.event.eventId + ",";
+    }
+  }
+  if (settingsConfirmAction_ != action || now > settingsConfirmUntil_) {
+    settingsConfirmAction_ = action;
+    settingsConfirmUntil_ = now + 5;
+    setMessage(string(eventId.empty() ? "Dropping all older scans" : "Dropping this scan") +
+                   " cannot be undone. Press again to drop",
+               5, UiMessageSeverity::Warning);
+    return;
+  }
+  settingsConfirmAction_.clear();
+  settingsConfirmUntil_ = 0;
+  size_t changed = 0;
+  if (!decideHeldDeviceScans(inventoryPath_, HeldScanDecision::Drop, eventId, changed)) {
+    setMessage("Unable to drop the older scans", 5);
+    return;
+  }
+  refreshDeviceEventRecords();
+  setMessage(voiceCount(static_cast<int>(changed), "older scan", "older scans") + " dropped", 5);
+}
+
 void App::processDeviceSyncEvents() {
+  // Held scans never reach the step below, so the list is refreshed when they arrive.
+  if (deviceEventsArrived_.exchange(false)) refreshDeviceEventRecords();
   // New events set deviceSyncEventsHint_; the 5 s poll is only a safety net.
   const auto now = chrono::steady_clock::now();
   // The workspace only changes on this thread, so it is still current for the whole step.
@@ -199,8 +245,10 @@ void App::processDeviceRequests() {
     deviceRssi_ = status.rssi;
     deviceQueueDepth_ = status.pendingEventCount;
     if (trim(inventatoryScanConfig_.deviceId).empty() && !trim(status.deviceId).empty()) {
-      inventatoryScanConfig_.deviceId = trim(status.deviceId);
-      inventatoryScanConfig_.setupComplete = true;
+      keepSettingsRow([&] {
+        inventatoryScanConfig_.deviceId = trim(status.deviceId);
+        inventatoryScanConfig_.setupComplete = true;
+      });
       clearQuickLabelPrintCache();
       saveScannerConfigChecked(true);
       server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
