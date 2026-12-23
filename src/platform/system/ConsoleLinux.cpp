@@ -135,7 +135,8 @@ bool runClipboard(const char* executable, const vector<string>& arguments, const
 }
 
 // Shows a file dialog and reads the chosen path from its stdout. zenity comes first, then kdialog;
-// each command is the helper name and its arguments. Exit code 1 is the user's cancel.
+// each command is the helper name and its arguments. Exit code 1 is the user's cancel, but zenity also
+// gives it at once when it cannot reach the display. Nobody cancels a window that fast.
 PathDialogResult runFileChooser(const vector<vector<string>>& commands, filesystem::path& selectedPath) {
   const auto set = [](const char* name) {
     const char* value = getenv(name);
@@ -148,8 +149,10 @@ PathDialogResult runFileChooser(const vector<vector<string>>& commands, filesyst
     // The dialog waits for the user, so the deadline is only a backstop.
     options.timeout = std::chrono::hours(24);
     options.maxOutputBytes = 32768U;
+    const auto opened = std::chrono::steady_clock::now();
     auto result = runChildProcess(command, options);
-    if (result.started && result.exitCode == 1) return PathDialogResult::Cancelled;
+    const bool shown = std::chrono::steady_clock::now() - opened >= std::chrono::seconds(1);
+    if (result.started && result.exitCode == 1 && shown) return PathDialogResult::Cancelled;
     if (!result.succeeded()) continue;
     auto& output = result.output;
     while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) output.pop_back();
