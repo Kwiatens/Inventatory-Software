@@ -110,9 +110,7 @@ void App::beginOrCompleteRackMove() {
   }
 
   string error;
-  captureUndoSnapshot();
   if (!moveItemToRackSlot(store_, *movingItem, *rack, slot, error)) {
-    undoSnapshot_.valid = false;
     setMessage(error, 4);
     return;
   }
@@ -133,7 +131,6 @@ void App::unassignSelectedRackItem() {
     return;
   }
   const auto previous = rackLocation(*item, store_.racks());
-  captureUndoSnapshot();
   unassignItemFromRack(*item);
   item->lastUpdated = time(nullptr);
   logActivity("rack", item->partName + " unassigned from " + previous);
@@ -150,7 +147,6 @@ void App::autoAssignSelectedRackItem() {
     return;
   }
   const auto previous = rackLocation(*item, store_.racks());
-  captureUndoSnapshot();
   restoreAutomaticRackAssignment(store_, *item);
   item->lastUpdated = time(nullptr);
   const auto next = rackLocation(*item, store_.racks());

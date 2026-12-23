@@ -115,17 +115,20 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
   setMessage(summary, 4);
 }
 
-void App::cancelImportSession() {
-  if (!import_.stageActive && !import_.commitPending) return;
-  if (import_.commitPending) {
-    // store_ holds the staged copy for the save retry; restore the old view on cancel.
-    store_ = import_.originalStore;
+bool App::cancelImportSession() {
+  if (!import_.stageActive && !import_.commitPending) return true;
+  bool cancelled = true;
+  if (import_.commitPending && import_.before) {
+    // The save failed, but the import is in store_ already.
+    cancelled = inventorySaver_.takeBack(move(*import_.before), store_, chrono::steady_clock::now());
+    if (cancelled) persistenceError_.clear();
   }
   import_.candidates.clear();
   import_.acceptedItemIds.clear();
   import_.sourcePath.clear();
   import_.originalStore = {};
   import_.stagedStore = {};
+  import_.before.reset();
   import_.mergeNotices.clear();
   import_.stageActive = false;
   import_.commitPending = false;
@@ -136,6 +139,13 @@ void App::cancelImportSession() {
   import_.editingCandidate = false;
   inputMode_ = InputMode::None;
   dirty_ = true;
+  return cancelled;
+}
+
+void App::leaveCancelledImport() {
+  const bool cancelled = cancelImportSession();
+  changePage(Page::Stock);
+  setMessage(cancelled ? "CSV import cancelled" : "CSV import closed; inventory changes were already saved", 3);
 }
 
 bool App::commitImportStage() {
@@ -146,7 +156,7 @@ bool App::commitImportStage() {
     import_.mergeNotices.clear();
     auto merged = mergeInventoryChanges(import_.originalStore, import_.stagedStore, store_, QuantityMerge::ApplyDelta,
                                         &import_.mergeNotices);
-    import_.originalStore = move(store_);  // Restored by cancelImportSession if saving keeps failing
+    import_.before = inventorySaver_.before(move(store_));
     store_ = move(merged);
   }
   if (!saveState("import", import_.sourcePath.filename().u8string())) {
@@ -157,6 +167,7 @@ bool App::commitImportStage() {
   }
   import_.stageActive = false;
   import_.commitPending = false;
+  import_.before.reset();
   if (!import_.mergeNotices.empty()) {
     for (const auto& notice : import_.mergeNotices) logActivity("import conflict", notice);
     setMessage("Import saved. " + import_.mergeNotices.front() +
@@ -208,7 +219,6 @@ void App::acceptImportCandidate() {
   if (candidate->hasConflict) {
       auto* existing = import_.stagedStore.findById(candidate->existingItemId);
     if (existing != nullptr) {
-      captureUndoSnapshot();
       existing->quantity = candidate->item.quantity > 0 &&
                                   existing->quantity > numeric_limits<int>::max() - candidate->item.quantity
                               ? numeric_limits<int>::max()
@@ -227,7 +237,6 @@ void App::acceptImportCandidate() {
   }
 
   if (acceptedId.empty()) {
-    captureUndoSnapshot();
     import_.stagedStore.items().push_back(candidate->item);
     reconcileRackAssignment(import_.stagedStore, import_.stagedStore.items().back());
     acceptedId = import_.stagedStore.items().back().id;

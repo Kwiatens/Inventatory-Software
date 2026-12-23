@@ -117,10 +117,7 @@ ftxui::Element App::renderImportCsvUi() const {
                UiTargetKind::Button, [self] { self->finishImportReview(); }),
         ftxui::text("  "),
         target(styledText(" Cancel import ", uiSecondaryText(), uiRaisedSurfaceBg()), "import.cancel",
-               UiTargetKind::Button, [self] {
-                 self->cancelImportSession();
-                 self->changePage(Page::Stock);
-               }),
+               UiTargetKind::Button, [self] { self->leaveCancelledImport(); }),
     }));
     auto panel = ftxui::vbox(move(rows)) | ftxui::bgcolor(uiPanelRightBg()) |
                  ftxui::size(ftxui::WIDTH, ftxui::LESS_THAN, max(64, min(screenWidth - 8, 96)));
@@ -341,9 +338,7 @@ void App::handleImportCsvKey(const KeyEvent& key) {
     if (key.type == KeyType::Character && key.ch == 'R') {
       finishImportReview();
     } else if (key.type == KeyType::Character && (key.ch == 'q' || key.ch == 'Q')) {
-      cancelImportSession();
-      changePage(Page::Stock);
-      setMessage("CSV import cancelled", 3);
+      leaveCancelledImport();
     }
     return;
   }
@@ -407,9 +402,7 @@ bool App::confirmImportDiscard() {
 
 void App::requestImportDiscard() {
   if (!confirmImportDiscard()) return;
-  cancelImportSession();
-  changePage(Page::Stock);
-  setMessage("CSV import cancelled", 3);
+  leaveCancelledImport();
 }
 
 }  // namespace inventatory

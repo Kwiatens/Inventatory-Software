@@ -25,6 +25,7 @@
 #include "app/bom/ProjectsPage.h"
 #include "app/common/SupplierRefresh.h"
 #include "app/import/ImportReview.h"
+#include "app/inventory/Stocktake.h"
 #include "app/labels/PrinterJobs.h"
 #include "app/labels/QuickLabelPrint.h"
 #include "app/scanner/ScannerEventStep.h"
@@ -383,14 +384,6 @@ class App {
   struct SettingsPageModel {
     VoiceLine status;
     std::vector<SettingsRow> rows;
-  };
-
-  struct UndoSnapshot {
-    std::vector<InventoryItem> items;
-    std::vector<InventatoryRack> racks;
-    std::vector<ActivityEntry> activities;
-    size_t selectedPosition = 0;
-    bool valid = false;
   };
 
   struct DigiKeyRefreshResult {
@@ -905,14 +898,15 @@ class App {
   void beginStocktakeCount();
   int stocktakeCountFor(const InventoryItem& item) const;
   size_t stocktakeCountedItems() const;
-  void captureUndoSnapshot();
   bool undoLastInventoryChange();
   void logActivity(const std::string& kind, const std::string& message);
   void beginCsvImport();
   void beginCsvImportFile(const std::filesystem::path& selectedPath);
   // True when keys typed in one burst were a dropped file path and its import has started.
   bool importDroppedText(const std::string& text);
-  void cancelImportSession();
+  // Forgets the import. False if a save has put it on disk by now, so that it can no longer be cancelled.
+  bool cancelImportSession();
+  void leaveCancelledImport();
   bool confirmImportDiscard();
   void requestImportDiscard();
   bool commitImportStage();
@@ -1049,10 +1043,7 @@ class App {
   std::filesystem::path pathPromptConfirm_;  // waiting for a second Enter to create or replace it
   StockDateFilter stockDateFilter_ = StockDateFilter::All;
   StockSortOrder stockSortOrder_ = StockSortOrder::Az;
-  bool stocktakeActive_ = false;
-  bool stocktakeCommitPending_ = false;
-  std::string stocktakeSessionId_;
-  std::unordered_map<std::string, int> stocktakeCounts_;
+  Stocktake stocktake_;
   // Keyboard focus in the Sort / Filter panel: row and option.
   int stockFilterRow_ = 0;
   int stockFilterOption_ = 0;
@@ -1118,7 +1109,6 @@ class App {
   ScannerRetryState deviceSyncRetry_;
   bool dirty_ = true;  // UI thread only: something on screen changed, draw it on the next tick
   WorkingCopy workingCopy_;
-  UndoSnapshot undoSnapshot_;
   bool editMoreDetails_ = false;   // the part form shows its less used fields
   bool editDiscardArmed_ = false;  // Esc was pressed once on a form with unsaved changes
   // The container form on the Racks page: name, rows (numbers down), columns (letters across), category.

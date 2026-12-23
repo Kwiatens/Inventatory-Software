@@ -497,7 +497,6 @@ void App::saveWorkingCopy() {
   string addedSummary;
   if (workingCopy_.isNew) {
     if (!hasVendorRecord(workingCopy_.item)) workingCopy_.item.syncStatus = kManualSyncStatus;
-    captureUndoSnapshot();
     store_.items().push_back(workingCopy_.item);
     reconcileRackAssignment(store_, store_.items().back());
     const auto where = storageLocation(store_.items().back(), store_.racks());
@@ -505,7 +504,6 @@ void App::saveWorkingCopy() {
                    (where.empty() ? string(".") : " to " + where + ". Press p to print its label");
     selectStockItemById(workingCopy_.item.id, true);
   } else if (auto* live = store_.findById(workingCopy_.item.id)) {
-    captureUndoSnapshot();
     *live = mergeEditedItem(workingCopy_.original, workingCopy_.item, *live, QuantityMerge::PreferEdited,
                             &mergeNotices);
     releaseConflictingRackPlacement(store_, *live, &mergeNotices);
@@ -825,7 +823,6 @@ void App::handleStorageChoiceKey(const KeyEvent& key) {
 
   // StorageGridType: the organizer is storage in its own right, so it is saved now, even if this
   // part is not.
-  captureUndoSnapshot();
   string error;
   if (!createOrganizer(store_, storagePendingName_, storagePendingRows_, storagePendingColumns_, error,
                        inputBuffer_)) {

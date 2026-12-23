@@ -81,6 +81,16 @@ InventorySaveStep InventorySaver::save(const filesystem::path& inventoryPath, In
   return step;
 }
 
+bool InventorySaver::takeBack(InventoryBefore before, InventoryStore& live, InventoryRetry::Time now) {
+  if (!canTakeBack(before)) return false;
+  live = move(before.store);
+  waiting_ = move(before.waiting);
+  // The failure of the discarded change has stopped the timer of the older edit.
+  if (!waiting_ || waiting_->source != "manual") retry_ = {};
+  else if (!conflict_ && !retry_.active()) retry_.failed(now);
+  return true;
+}
+
 InventorySaveStatus InventorySaver::status() const {
   if (conflict_) return InventorySaveStatus::Conflict;
   if (!retry_.active()) return InventorySaveStatus::Quiet;

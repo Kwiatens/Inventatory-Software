@@ -9,8 +9,8 @@
 // what is on disk and what still has to get there:
 //
 //   save() works   the file and the live inventory are the same again, nothing waits
-//   save() fails   the edit stays in the live inventory, its draft waits, and the save is tried
-//                  again by the timer (retryDue()) or by the user (R)
+//   save() fails   the edit stays in the live inventory, and its draft waits here. The timer tries an
+//                  ordinary edit again (retryDue()), the user tries anything again (R)
 //
 // App::saveInventoryState() calls save() and then writes the smaller files: printer, scanner and
 // application settings, and the activity list. Only save() decides whether the stock is safe on
@@ -19,9 +19,11 @@
 #include "core/inventory/Inventory.h"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <iterator>
 #include <optional>
+#include <utility>
 
 namespace inventatory {
 
@@ -77,14 +79,28 @@ enum class InventorySaveStatus {
   Conflict,  // inventory.db is not the file that was saved last: nothing is written over it
 };
 
+// The inventory just before a change that can still be discarded. See InventorySaver::takeBack().
+struct InventoryBefore {
+  InventoryStore store;
+  std::optional<InventoryCommitDraft> waiting;  // an older edit that was not on disk yet
+  std::uint64_t saves = 0;                      // how often the inventory had been on disk by then
+};
+
 // Main loop only. The App has one, for the open workspace.
 class InventorySaver {
  public:
   // Another workspace opens: what its file holds is unknown until markSaved(), and nothing waits.
-  void reset() { *this = {}; }
+  void reset() {
+    const auto saves = saves_ + 1;
+    *this = {};
+    saves_ = saves;
+  }
 
   // `live` is exactly what inventory.db holds: it was just loaded, or a scan committed it.
-  void markSaved(const InventoryStore& live) { saved_ = live; }
+  void markSaved(const InventoryStore& live) {
+    saved_ = live;
+    ++saves_;
+  }
 
   // The inventory as inventory.db holds it. nullptr until it was loaded or first saved.
   const InventoryStore* saved() const { return saved_ ? &*saved_ : nullptr; }
@@ -104,6 +120,14 @@ class InventorySaver {
   InventoryCommitDraft retryDraft() const { return waiting_.value_or(InventoryCommitDraft{}); }
   bool retryDue(InventoryRetry::Time now) const { return retry_.due(now); }
 
+  // For a change the user may still discard when its save fails, such as a stocktake or an import:
+  // take before() first, then change and save the inventory. takeBack() returns `live` to it, and an
+  // older edit that waited then waits again. It does nothing and returns false once a save has worked:
+  // the change is on disk by then, and only History can revert it.
+  InventoryBefore before(InventoryStore live) const { return {std::move(live), waiting_, saves_}; }
+  bool canTakeBack(const InventoryBefore& before) const { return before.saves == saves_; }
+  bool takeBack(InventoryBefore before, InventoryStore& live, InventoryRetry::Time now);
+
   // A scan is held in the inbox because of the unsaved edit. Shown next to the status.
   void holdScans() { scansHeld_ = true; }
   bool scansHeld() const { return scansHeld_; }
@@ -116,6 +140,7 @@ class InventorySaver {
   InventoryRetry retry_;
   bool conflict_ = false;
   bool scansHeld_ = false;
+  std::uint64_t saves_ = 0;  // never starts over, so an old InventoryBefore cannot match again
 };
 
 }  // namespace inventatory

@@ -138,7 +138,6 @@ void App::finishBomBuild(bool subtractFromStock) {
       return;
     }
 
-    captureUndoSnapshot();
     const auto now = time(nullptr);
     for (size_t index = 0; index < projects_.commits.size(); ++index) {
       const int taken = projects_.commitTaken[index];

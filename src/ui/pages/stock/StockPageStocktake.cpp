@@ -10,9 +10,11 @@
 #include "ui/shared/NumericPrompt.h"
 
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <ftxui/component/screen_interactive.hpp>
@@ -22,7 +24,7 @@ namespace inventatory {
 using namespace std;
 
 void App::beginStocktake() {
-  if (stocktakeActive_) {
+  if (stocktake_.active) {
     setMessage("Stocktake is already active", 2);
     return;
   }
@@ -36,10 +38,9 @@ void App::beginStocktake() {
   searchQuery_.clear();
   stockDateFilter_ = StockDateFilter::All;
   stockSortOrder_ = StockSortOrder::Az;
-  stocktakeCounts_.clear();
-  stocktakeSessionId_ = makeId();
-  stocktakeActive_ = true;
-  stocktakeCommitPending_ = false;
+  stocktake_ = {};
+  stocktake_.active = true;
+  stocktake_.sessionId = makeId();
   selectedPosition_ = 0;
   inputMode_ = InputMode::None;
   focusedTargetId_.clear();
@@ -49,7 +50,7 @@ void App::beginStocktake() {
 }
 
 void App::beginStocktakeCount() {
-  if (!stocktakeActive_) return;
+  if (!stocktake_.active) return;
   const auto* item = selectedItem();
   if (item == nullptr) {
     setMessage("No part selected for counting", 2);
@@ -104,7 +105,7 @@ void App::handleStocktakeCountKey(const KeyEvent& key) {
     setMessage("The selected part is no longer available", 3);
     return;
   }
-  stocktakeCounts_[item->id] = static_cast<int>(parsed);
+  stocktake_.counts[item->id] = static_cast<int>(parsed);
   inputBuffer_.clear();
   inputMode_ = InputMode::None;
   const auto itemName = item->partName;
@@ -114,24 +115,19 @@ void App::handleStocktakeCountKey(const KeyEvent& key) {
 }
 
 void App::cancelStocktake() {
-  if (!stocktakeActive_) return;
-  const bool hadPendingCommit = stocktakeCommitPending_;
+  if (!stocktake_.active) return;
+  const bool hadPendingCommit = stocktake_.commitPending;
   bool revertedUnsavedChanges = false;
   bool activitySaveFailed = false;
-  if (stocktakeCommitPending_ && inventorySaver_.waiting() && undoSnapshot_.valid) {
-    store_.items() = undoSnapshot_.items;
-    store_.racks() = undoSnapshot_.racks;
-    activities_ = undoSnapshot_.activities;
+  if (hadPendingCommit && stocktake_.before &&
+      inventorySaver_.takeBack(move(*stocktake_.before), store_, chrono::steady_clock::now())) {
+    activities_ = move(stocktake_.activitiesBefore);
     const bool activitiesSaved = saveActivitiesChecked(false);
     activitySaveFailed = !activitiesSaved;
-    undoSnapshot_.valid = false;
     if (activitiesSaved) persistenceError_.clear();
     revertedUnsavedChanges = true;
   }
-  stocktakeActive_ = false;
-  stocktakeCommitPending_ = false;
-  stocktakeSessionId_.clear();
-  stocktakeCounts_.clear();
+  stocktake_ = {};
   inputBuffer_.clear();
   inputMode_ = InputMode::None;
   setMessage(activitySaveFailed
@@ -144,50 +140,42 @@ void App::cancelStocktake() {
 }
 
 void App::finishStocktake() {
-  if (!stocktakeActive_) return;
+  if (!stocktake_.active) return;
   if (stocktakeCountedItems() != store_.items().size()) {
     setMessage("Count every part before finishing the stocktake", 4);
     return;
   }
 
-  if (!stocktakeCommitPending_) {
-    captureUndoSnapshot();
-    const auto now = time(nullptr);
-    int changed = 0;
-    for (auto& item : store_.items()) {
-      const auto count = stocktakeCounts_.find(item.id);
-      if (count == stocktakeCounts_.end() || count->second == item.quantity) continue;
-      item.quantity = count->second;
-      item.lastUpdated = now;
-      reconcileRackAssignment(store_, item);
-      ++changed;
-    }
+  if (!stocktake_.before || !inventorySaver_.canTakeBack(*stocktake_.before)) {
+    stocktake_.before = inventorySaver_.before(store_);
+    stocktake_.activitiesBefore = activities_;
+  }
+  // After a failed save this is the second try. It puts in only what was counted again since.
+  const int changed = applyStocktakeCounts(stocktake_, store_, time(nullptr));
+  if (changed > 0 || !stocktake_.commitPending) {
     logActivity("stocktake", "Physical count completed · " + to_string(changed) + " parts adjusted");
   }
 
-  if (!saveState("stocktake", stocktakeSessionId_)) {
-    stocktakeCommitPending_ = true;
+  if (!saveState("stocktake", stocktake_.sessionId)) {
+    stocktake_.commitPending = true;
     setMessage("Stocktake changes are in memory; press R to retry saving or Q to discard", 6);
     dirty_ = true;
     return;
   }
   const auto countedParts = stocktakeCountedItems();
-  stocktakeActive_ = false;
-  stocktakeCommitPending_ = false;
-  stocktakeSessionId_.clear();
-  stocktakeCounts_.clear();
+  stocktake_ = {};
   inputMode_ = InputMode::None;
   setMessage("Stocktake saved; " + to_string(countedParts) + " parts counted", 5);
   dirty_ = true;
 }
 
 int App::stocktakeCountFor(const InventoryItem& item) const {
-  const auto it = stocktakeCounts_.find(item.id);
-  return it == stocktakeCounts_.end() ? item.quantity : it->second;
+  const auto it = stocktake_.counts.find(item.id);
+  return it == stocktake_.counts.end() ? item.quantity : it->second;
 }
 
 size_t App::stocktakeCountedItems() const {
-  return stocktakeCounts_.size();
+  return stocktake_.counts.size();
 }
 
 }  // namespace inventatory

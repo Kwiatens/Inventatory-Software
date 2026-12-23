@@ -19,14 +19,6 @@ namespace inventatory {
 using namespace std;
 using namespace app_actions;
 
-void App::captureUndoSnapshot() {
-  undoSnapshot_.items = store_.items();
-  undoSnapshot_.racks = store_.racks();
-  undoSnapshot_.activities = activities_;
-  undoSnapshot_.selectedPosition = selectedPosition_;
-  undoSnapshot_.valid = true;
-}
-
 bool App::undoLastInventoryChange() {
   if (inventorySaver_.hasUnsavedEdits(store_)) {
     setMessage("Save the current inventory before using Ctrl+Z", 4, UiMessageSeverity::Warning);

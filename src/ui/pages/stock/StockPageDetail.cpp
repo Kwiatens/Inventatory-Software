@@ -323,9 +323,9 @@ ftxui::Elements App::renderStockDetailRows(const vector<InventorySearchMatch>& s
       }
     }
 
-    if (stocktakeActive_) {
-      const auto counted = stocktakeCounts_.find(item->id);
-      const bool alreadyCounted = counted != stocktakeCounts_.end();
+    if (stocktake_.active) {
+      const auto counted = stocktake_.counts.find(item->id);
+      const bool alreadyCounted = counted != stocktake_.counts.end();
       const auto physicalCount = stocktakeCountFor(*item);
       detailRows.push_back(uiDivider());
       detailRows.push_back(fullLine("Stocktake count", uiAccentColor(), uiSurfaceBg()));

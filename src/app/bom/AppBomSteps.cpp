@@ -712,7 +712,6 @@ void App::handleBomReceiveKey(const KeyEvent& key) {
     return;
   }
   const auto purchase = *found;
-  captureUndoSnapshot();
   string itemId;
   const auto place = applyBomReceipt(store_, project->overrides, purchase, received, &itemId);
   project->enrichment.erase(bomOrderKey(purchase.lineKey));
@@ -734,7 +733,6 @@ void App::receiveAllBomOrders() {
   for (const auto* row : bomPurchasesIn(BomLineState::Ordered)) rows.push_back(*row);
   if (project == nullptr || rows.empty()) return;
   // One undo step for the whole delivery.
-  captureUndoSnapshot();
   string places;
   for (const auto& row : rows) {
     const auto quantity = static_cast<int>(min<uint64_t>(row.order->quantity, numeric_limits<int>::max()));

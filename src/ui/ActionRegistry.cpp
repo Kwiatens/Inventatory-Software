@@ -104,7 +104,7 @@ vector<App::Action> App::currentActions() const {
       break;
 
     case Page::Stock:
-      if (stocktakeActive_) {
+      if (stocktake_.active) {
         add("count selected part", "Stocktake", "Enter", special(KeyType::Enter),
             [self] { self->beginStocktakeCount(); });
         add("finish stocktake", "Stocktake", "s", chr('s'), [self] { self->finishStocktake(); });
@@ -337,11 +337,7 @@ vector<App::Action> App::currentActions() const {
     case Page::Import:
       if (import_.commitPending) {
         add("retry import save", "Review", "R", chr('R'), [self] { self->finishImportReview(); });
-        add("cancel import", "Review", "q", chr('q'), [self] {
-          self->cancelImportSession();
-          self->changePage(Page::Stock);
-          self->setMessage("CSV import cancelled", 3);
-        });
+        add("cancel import", "Review", "q", chr('q'), [self] { self->leaveCancelledImport(); });
       } else if (importSyncRunning_) {
         add("cancel DigiKey sync", "Sync", "c", chr('c'), [self] {
           if (self->importSyncCancelFlag_) self->importSyncCancelFlag_->store(true);

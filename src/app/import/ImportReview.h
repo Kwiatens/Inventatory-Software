@@ -10,12 +10,14 @@
 // over when another inventory is loaded, in App::startPagesOver().
 // The sync that is running is work, not review state: its future, cancel flag and generation stay in App.
 
+#include "app/persistence/InventorySaver.h"
 #include "core/inventory/Inventory.h"
 #include "import/digikey/DigiKeyCsvImport.h"
 
 #include <cstddef>
 #include <ctime>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,11 +34,11 @@ struct ImportReview {
   std::size_t editIndex = 0;
 
   // Saving the accepted rows
-  // Snapshot at review start; once commit starts it holds the pre-commit store, restored on cancel.
-  InventoryStore originalStore;
+  InventoryStore originalStore;  // the inventory when the review started
   InventoryStore stagedStore;
   // Conflicts from merging the staged import over scanner changes made during review.
   std::vector<std::string> mergeNotices;
+  std::optional<InventoryBefore> before;  // what a cancel goes back to after a failed save
   bool commitPending = false;
   std::vector<std::string> acceptedItemIds;
   int createdCount = 0;

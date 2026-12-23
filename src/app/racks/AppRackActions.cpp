@@ -33,7 +33,7 @@ void App::changePage(Page page) {
     setMessage("Answer the unsaved-changes prompt first: Save, Discard, or Stay", 4, UiMessageSeverity::Warning);
     return;
   }
-  if (page != page_ && page_ == Page::Stock && stocktakeActive_) {
+  if (page != page_ && page_ == Page::Stock && stocktake_.active) {
     setMessage("Finish or cancel the stocktake before leaving Stock", 5);
     return;
   }
@@ -219,7 +219,6 @@ void App::renameSelectedRack(const string& value) {
       setMessage(error, 4, UiMessageSeverity::Warning);
       return;
     }
-    captureUndoSnapshot();
     const auto previous = rack->code;
     rack->code = name;
     logActivity("rack", previous + " renamed to " + name);
@@ -241,7 +240,6 @@ void App::renameSelectedRack(const string& value) {
     setMessage(code + " already exists", 3);
     return;
   }
-  captureUndoSnapshot();
   const auto previous = rack->code;
   rack->code = code;
   logActivity("rack", previous + " renamed to " + code);
@@ -262,7 +260,6 @@ void App::changeSelectedRackType(const string& value) {
     setMessage("Rack type cannot be empty", 3);
     return;
   }
-  captureUndoSnapshot();
   const auto previous = rack->componentType;
   // saveState() can add racks and invalidate `rack`, so copy what is still needed.
   const auto code = rack->code;
@@ -293,7 +290,6 @@ void App::createRackWithType(const string& value) {
   rack.code = "R" + to_string(nextNumber);
   rack.componentType = type;
   rack.createdAt = time(nullptr);
-  captureUndoSnapshot();
   store_.racks().push_back(rack);
   rackFilter_.clear();
   rackSelection_ = sortedRackIndices().empty() ? 0 : sortedRackIndices().size() - 1;
@@ -329,7 +325,6 @@ void App::createOrganizerFromInput(const string& value) {
 }
 
 void App::createPendingOrganizer(const string& componentType) {
-  captureUndoSnapshot();
   string error;
   if (!createOrganizer(store_, storagePendingName_, storagePendingRows_, storagePendingColumns_, error,
                        componentType)) {
@@ -446,7 +441,6 @@ void App::confirmRackDeletion() {
   }
 
   const auto code = it->code;
-  captureUndoSnapshot();
   store_.racks().erase(it);
   if (rackSelection_ > 0) --rackSelection_;
   movingRackItemId_.clear();
@@ -519,7 +513,6 @@ void App::adjustSelectedRackItemQuantity(int delta) {
     return;
   }
 
-  captureUndoSnapshot();
   // Widen before adding: INT_MAX plus a positive delta must clamp, not overflow.
   item->quantity = static_cast<int>(
       clamp<long long>(static_cast<long long>(item->quantity) + delta, 0, numeric_limits<int>::max()));

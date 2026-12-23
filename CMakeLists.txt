@@ -205,6 +205,7 @@ endif()
 # as it was with the sources listed per executable. Entry points, the app-only workflows and UI
 # pages stay on the application target; the test files stay on the test target.
 add_library(inventatory_shared OBJECT
+  src/app/inventory/Stocktake.cpp
   src/app/labels/PrinterJobs.cpp
   src/app/persistence/InventorySaver.cpp
   src/app/scanner/ScannerEventStep.cpp

@@ -13,6 +13,7 @@
 #include "core/bom/BomProjectStore.h"
 #include "core/inventory/Inventory.h"
 #include "app/common/AppActionSupport.h"
+#include "app/inventory/Stocktake.h"
 #include "app/persistence/InventorySaver.h"
 #include "app/scanner/ScannerEventStep.h"
 #include "platform/system/Console.h"
@@ -1223,6 +1224,76 @@ void testInventorySaverStartsOver() {
   assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
   assert(!saver.waiting() && saver.saved() != nullptr && diskQuantity(path, "part-a") == 9);
   filesystem::remove(path);
+}
+
+// A stocktake or an import that could not be saved is discarded: nothing of it is left to save, and
+// an older edit that waited before it waits again. Once a save has worked it is too late.
+void testInventorySaverTakesAChangeBack() {
+  auto fixture = makeOpenWorkspaceFixture("inventory-saver-take-back");
+  auto& [path, live, saver] = fixture;
+  const auto now = chrono::steady_clock::now();
+  const auto saveFails = [&, &live = live, &saver = saver, &path = path](const InventoryCommitDraft& draft) {
+    withLockedDatabase(path, [&] { assert(!saver.save(path, live, draft, now).inventorySaved); });
+    assert(saver.waiting());
+  };
+  auto before = saver.before(live);
+  live.findById("part-b")->quantity = 7;
+  saveFails(draftFrom("stocktake"));
+  assert(!saver.retryDue(now + chrono::seconds(1)));
+  assert(saver.takeBack(before, live, now));
+  assert(live.findById("part-b")->quantity == 5 && !saver.waiting() && !saver.hasUnsavedEdits(live));
+  assert(!saver.save(path, live, saver.retryDraft(), now).needsCommit && commitCount(path) == 1);
+
+  // An older edit waits, and an import fails on top of a failed stocktake. Both are discarded.
+  live.findById("part-a")->quantity = 9;
+  saveFails({});
+  const auto beforeStocktake = saver.before(live);
+  live.findById("part-b")->quantity = 7;
+  saveFails(draftFrom("stocktake"));
+  const auto beforeImport = saver.before(live);
+  live.findById("part-b")->quantity = 107;
+  saveFails(draftFrom("import"));
+  assert(saver.takeBack(beforeImport, live, now) && live.findById("part-b")->quantity == 7);
+  assert(saver.retryDraft().source == "stocktake" && !saver.retryDue(now + chrono::seconds(1)));
+  assert(saver.takeBack(beforeStocktake, live, now) && live.findById("part-b")->quantity == 5);
+  assert(saver.retryDraft().source == "manual" && saver.status() == InventorySaveStatus::Unsaved);
+  assert(saver.retryDue(now + chrono::seconds(1)));
+  assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
+  assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 5 && commitCount(path) == 2);
+
+  // R saves the stocktake, and a scan changes the stock after it. A later failure does not make the
+  // stocktake unsaved again.
+  before = saver.before(live);
+  live.findById("part-b")->quantity = 7;
+  saveFails(draftFrom("stocktake"));
+  assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
+  live.findById("part-b")->quantity = 8;
+  saveFails({});
+  assert(!saver.canTakeBack(before) && !saver.takeBack(before, live, now));
+  assert(live.findById("part-b")->quantity == 8 && saver.waiting());
+
+  // Nor does another workspace.
+  before = saver.before(live);
+  saver.reset();
+  assert(!saver.takeBack(before, live, now));
+  filesystem::remove(path);
+}
+
+// S failed and is pressed again: only what was counted anew goes in, and a scan is not overwritten.
+void testStocktakeCountsGoInOnce() {
+  InventoryStore store;
+  for (const auto* id : {"part-a", "part-b", "part-c"}) store.items().push_back(mergeTestItem(id, id, 5));
+  Stocktake stocktake;
+  stocktake.counts = {{"part-a", 5}, {"part-b", 7}};
+  assert(applyStocktakeCounts(stocktake, store, 100) == 1);
+  assert(store.findById("part-b")->quantity == 7 && store.findById("part-b")->lastUpdated == 100);
+  assert(store.findById("part-a")->quantity == 5 && store.findById("part-c")->quantity == 5);
+
+  store.findById("part-b")->quantity = 8;  // the first save worked after all, then a scan added one
+  assert(applyStocktakeCounts(stocktake, store, 200) == 0 && store.findById("part-b")->quantity == 8);
+  stocktake.counts["part-a"] = 9;
+  assert(applyStocktakeCounts(stocktake, store, 300) == 1);
+  assert(store.findById("part-a")->quantity == 9 && store.findById("part-b")->quantity == 8);
 }
 
 // A build that still waits keeps its "Last built" mark when a later edit saves it. An undo drops it.
@@ -2995,6 +3066,8 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "InventorySaverRetriesAnEdit", testInventorySaverRetriesAnEdit);
   tests.add("scanner", "InventorySaverStopsWhenRetryingCannotHelp", testInventorySaverStopsWhenRetryingCannotHelp);
   tests.add("scanner", "InventorySaverStartsOver", testInventorySaverStartsOver);
+  tests.add("scanner", "InventorySaverTakesAChangeBack", testInventorySaverTakesAChangeBack);
+  tests.add("scanner", "StocktakeCountsGoInOnce", testStocktakeCountsGoInOnce);
   tests.add("scanner", "InventorySaverKeepsTheBuildMark", testInventorySaverKeepsTheBuildMark);
   tests.add("scanner", "InventoryLockAndRecovery", testInventoryLockAndRecovery);
   tests.add("scanner", "BuildSavesStockAndProjectTogether", testBuildSavesStockAndProjectTogether);

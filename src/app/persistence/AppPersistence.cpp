@@ -34,11 +34,7 @@ void App::startPagesOver() {
   selectedPosition_ = 0;
   cancelDeleteConfirmation();
   workingCopy_ = {};
-  undoSnapshot_ = {};
-  stocktakeActive_ = false;
-  stocktakeCommitPending_ = false;
-  stocktakeSessionId_.clear();
-  stocktakeCounts_.clear();
+  stocktake_ = {};
 
   rackSelection_ = 0;
   rackRow_ = 0;
