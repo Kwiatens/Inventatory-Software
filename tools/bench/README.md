@@ -19,6 +19,8 @@ It runs the same functions the App runs, in the same order, on generated invento
 | `backup` | Backup, then restore it: validate, pre-restore backup, restore, reopen | `App::backupData()`, `App::restoreData()` |
 | `lookup` | Scan R1 lookup of a part, short and long name | `lookupDeviceItem()` |
 | `micro` | Single functions, to name where the time goes | core functions |
+| `search` | One keystroke in the Stock search box | `App::computeStockSearchMatches()` |
+| `bom` | A 100-line parts list matched against the inventory | `App::refreshBomAnalysis()` |
 
 Supplier lookups, printing and the terminal UI are not part of any timing.
 
@@ -46,6 +48,9 @@ One scenario by hand:
 build-bench/inventatory_bench generate t.db 2000 200 1
 build-bench/inventatory_bench scan t.db work 3
 ```
+
+`inventatory_bench upgrade old.db` upgrades a database from an older schema version in place, then opens
+it as the App does. Use a copy.
 
 ## Reading the output
 

@@ -31,7 +31,7 @@ if [ ${#configs[@]} -eq 0 ]; then
   fi
 fi
 repeats=${REPEATS:-2}
-read -r -a scenarios <<< "${SCENARIOS:-open edit write-variants noop-save scan import undo restore backup lookup micro}"
+read -r -a scenarios <<< "${SCENARIOS:-open edit write-variants noop-save scan import undo restore backup lookup micro search bom}"
 
 declare -A seen_configs=() seen_scenarios=()
 for config in "${configs[@]}"; do

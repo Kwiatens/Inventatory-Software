@@ -11,6 +11,9 @@
 namespace inventatory {
 
 bool ensureInventatoryTableSchema(SqliteConnection& connection);
+// Everything that decides whether an inventory opens: stored values, history, identifiers. Reads
+// inside the caller's transaction and changes nothing.
+bool readInventory(SqliteConnection& connection, InventoryStore& store, string* error = nullptr);
 bool readInventoryRevision(SqliteConnection& connection, InventoryRevision& revision);
 bool loadRacks(SqliteConnection& connection, std::vector<InventatoryRack>& racks);
 // Loads every item, or only the one with `itemId` and those sharing its name when it is given.

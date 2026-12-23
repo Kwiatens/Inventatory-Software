@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
+#include <fstream>
 #include <limits>
 #include <sstream>
 #include <system_error>
@@ -175,6 +176,22 @@ bool removeOwnedTemporary(const filesystem::path& temporary) {
   return filesystem::remove(temporary, ignored) || !filesystem::exists(temporary, ignored);
 }
 
+// True when writing `contents` would change nothing. On Linux a file that others can read is
+// always written again, because the replacement is readable by its owner only.
+bool alreadyHolds(const filesystem::path& file, string_view contents) {
+  error_code statusError;
+  const auto status = filesystem::symlink_status(file, statusError);
+  if (statusError || status.type() != filesystem::file_type::regular) return false;
+#ifndef _WIN32
+  const auto othersAccess = filesystem::perms::group_all | filesystem::perms::others_all;
+  if ((status.permissions() & othersAccess) != filesystem::perms::none) return false;
+#endif
+  if (filesystem::file_size(file, statusError) != contents.size() || statusError) return false;
+  ifstream input(file, ios::binary);
+  string stored(contents.size(), '\0');
+  return input.read(stored.data(), static_cast<streamsize>(stored.size())) && stored == contents;
+}
+
 }  // namespace
 
 #ifdef _WIN32
@@ -222,6 +239,8 @@ bool writeFileAtomically(const filesystem::path& destination, string_view conten
       setError(error, systemErrorText("Destination parent is not a directory", filesystemError));
       return false;
     }
+    // The rename that put it there may not have reached the disk yet.
+    if (alreadyHolds(destination, contents)) return syncDirectory(parent, error);
 
     filesystem::path temporary;
     bool written = false;

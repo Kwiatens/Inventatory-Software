@@ -15,6 +15,7 @@ namespace inventatory {
 // destination is never truncated first, and failure removes only this call's temp file. Does not
 // throw, so callers keep in-memory state and can retry. On Linux the result is durable on return.
 // A symlink destination is written through to its target.
+// A file that already holds exactly `contents` is left alone, so an idle save costs no disk write.
 bool writeFileAtomically(const std::filesystem::path& destination, std::string_view contents,
                          std::string* error = nullptr);
 

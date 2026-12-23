@@ -14,6 +14,7 @@ namespace {
 // Test files in run order. See TestRegistry.h.
 constexpr void (*kTestFiles[])(TestList&) = {
     registerRemainingTests,
+    registerHistoryTests,
     registerScannerTests,
 };
 

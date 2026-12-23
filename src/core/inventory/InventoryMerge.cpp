@@ -102,10 +102,6 @@ void addNotice(vector<string>* notices, string notice) {
   if (notices != nullptr) notices->push_back(move(notice));
 }
 
-bool sameItemRecord(const InventoryItem& lhs, const InventoryItem& rhs) {
-  return serializeItem(lhs) == serializeItem(rhs);
-}
-
 unordered_map<string, const InventoryItem*> indexItems(const vector<InventoryItem>& items) {
   unordered_map<string, const InventoryItem*> indexed;
   indexed.reserve(items.size());

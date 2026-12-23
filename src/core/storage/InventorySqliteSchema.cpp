@@ -5,6 +5,8 @@
 
 #include "core/storage/InventorySqlite.h"
 #include "core/history/InventoryVersionInternal.h"
+#include "core/history/InventoryVersionRows.h"
+#include "core/storage/InventoryStorageInternal.h"
 
 #include <limits>
 #include <vector>
@@ -70,6 +72,18 @@ bool requireColumns(SqliteConnection& connection, const string& table, const vec
 }  // namespace
 
 namespace {
+// One row per part or rack a commit changed; see InventoryVersionRows.h.
+bool createHistoryRows(SqliteConnection& connection) {
+  return execSql(connection, R"SQL(
+           CREATE TABLE IF NOT EXISTS inventatory_history_rows (
+             entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, sequence INTEGER NOT NULL, entity_data TEXT,
+             PRIMARY KEY (entity_type, entity_id, sequence)
+           )
+         )SQL") &&
+         execSql(connection, "CREATE INDEX IF NOT EXISTS idx_inventatory_history_rows_sequence "
+                             "ON inventatory_history_rows(sequence)");
+}
+
 bool createSchemaObjects(SqliteConnection& connection, string* error) {
   const char* const statements[] = {
       R"SQL(
@@ -131,16 +145,6 @@ bool createSchemaObjects(SqliteConnection& connection, string* error) {
         )
       )SQL",
       R"SQL(
-        CREATE TABLE IF NOT EXISTS inventatory_inventory_commit_items (
-          commit_id TEXT NOT NULL, item_id TEXT NOT NULL, item_data TEXT NOT NULL, PRIMARY KEY (commit_id, item_id)
-        )
-      )SQL",
-      R"SQL(
-        CREATE TABLE IF NOT EXISTS inventatory_inventory_commit_racks (
-          commit_id TEXT NOT NULL, rack_id TEXT NOT NULL, rack_data TEXT NOT NULL, PRIMARY KEY (commit_id, rack_id)
-        )
-      )SQL",
-      R"SQL(
         CREATE TABLE IF NOT EXISTS inventatory_bom_projects (
           id TEXT PRIMARY KEY, name TEXT NOT NULL, source_path TEXT NOT NULL, boards INTEGER NOT NULL DEFAULT 1,
           created_at INTEGER NOT NULL DEFAULT 0, last_opened INTEGER NOT NULL DEFAULT 0,
@@ -149,6 +153,10 @@ bool createSchemaObjects(SqliteConnection& connection, string* error) {
         )
       )SQL",
   };
+  if (!createHistoryRows(connection)) {
+    setSqlError(connection, error, "Unable to create the Inventatory SQLite schema");
+    return false;
+  }
   for (const char* statement : statements) {
     if (!execSql(connection, statement)) {
       setSqlError(connection, error, "Unable to create the Inventatory SQLite schema");
@@ -270,8 +278,6 @@ bool validateCurrentSchema(SqliteConnection& connection, string* error, int sche
       {"inventatory_inventory_history",
        {"timestamp", "item_count", "total_units", "low_stock_count", "out_of_stock_count", "data_error_count"}},
       {"inventatory_inventory_commits", {"commit_id", "sequence", "parent_id", "committed_at", "source", "message"}},
-      {"inventatory_inventory_commit_items", {"commit_id", "item_id", "item_data"}},
-      {"inventatory_inventory_commit_racks", {"commit_id", "rack_id", "rack_data"}},
       {"inventatory_bom_projects", {"id", "name", "source_path", "bom_text"}},
       {"inventatory_racks", {"rows_count", "columns_count", "created_at"}},
       {"inventatory_stock_movements", {"reference"}},
@@ -286,6 +292,17 @@ bool validateCurrentSchema(SqliteConnection& connection, string* error, int sche
   };
   for (const auto& entry : required) {
     if (!requireColumns(connection, entry.table, entry.columns, error)) return false;
+  }
+  if (schemaVersion >= kInventoryHistoryRowsSchemaVersion) {
+    if (!requireColumns(connection, "inventatory_history_rows",
+                        {"entity_type", "entity_id", "sequence", "entity_data"}, error)) {
+      return false;
+    }
+  } else if (!requireColumns(connection, "inventatory_inventory_commit_items", {"commit_id", "item_id", "item_data"},
+                             error) ||
+             !requireColumns(connection, "inventatory_inventory_commit_racks", {"commit_id", "rack_id", "rack_data"},
+                             error)) {
+    return false;
   }
   // Inventatory creates no triggers or views. One in a restored file would run hidden SQL on
   // every change, so the file is refused.
@@ -308,7 +325,7 @@ bool validateCurrentSchema(SqliteConnection& connection, string* error, int sche
       return false;
     }
   }
-  if (schemaVersion >= kInventoryDatabaseSchemaVersion &&
+  if (schemaVersion >= kInventoryVendorSourcesSchemaVersion &&
       !tableColumnExists(connection, "inventatory_items", "vendor_sources")) {
     setSqlError(connection, error, "Incomplete Inventatory SQLite item schema");
     return false;
@@ -316,10 +333,9 @@ bool validateCurrentSchema(SqliteConnection& connection, string* error, int sche
   return true;
 }
 
-// Upgrades a legacy database in place by appending vendor_sources, so existing data is kept.
-// Runs in one transaction; on failure it rolls back to the legacy version.
-bool upgradeLegacySchema(SqliteConnection& connection, string* error) {
-  if (!validateCurrentSchema(connection, error, kInventoryLegacySchemaVersion)) return false;
+// Upgrades an older database in place, in one transaction; on failure it rolls back and the file
+// stays as it was. Version 2 added vendor_sources. Version 3 keeps only what each commit changed.
+bool upgradeSchema(SqliteConnection& connection, int version, string* error) {
   if (!execSql(connection, "BEGIN IMMEDIATE TRANSACTION")) {
     setSqlError(connection, error, "Unable to begin the Inventatory SQLite schema upgrade");
     return false;
@@ -328,12 +344,32 @@ bool upgradeLegacySchema(SqliteConnection& connection, string* error) {
     execSql(connection, "ROLLBACK");
     return false;
   };
-  if (!execSql(connection, "ALTER TABLE inventatory_items ADD COLUMN vendor_sources TEXT NOT NULL DEFAULT ''")) {
+  // Another window may have upgraded the file while this one waited for the write lock.
+  sqlite3_int64 lockedVersion = 0;
+  if (!queryInt64(connection, "PRAGMA user_version", lockedVersion) || lockedVersion != version) {
+    fail();
+    return lockedVersion == kInventoryDatabaseSchemaVersion &&
+           validateCurrentSchema(connection, error, kInventoryDatabaseSchemaVersion);
+  }
+  // The old history is checked in full first. Converting follows the commits, so a snapshot whose
+  // commit is missing would otherwise be dropped without a word.
+  if (!validateCurrentSchema(connection, error, version) || !validateInventoryCommitHistory(connection, error)) {
+    return fail();
+  }
+  if (version < kInventoryVendorSourcesSchemaVersion &&
+      !execSql(connection, "ALTER TABLE inventatory_items ADD COLUMN vendor_sources TEXT NOT NULL DEFAULT ''")) {
     setSqlError(connection, error, "Unable to upgrade the Inventatory SQLite item schema");
     return fail();
   }
+  if (!createHistoryRows(connection) || !convertSnapshotsToHistoryRows(connection)) {
+    setSqlError(connection, error, "Unable to upgrade the Inventatory SQLite history");
+    return fail();
+  }
+  // An older build cannot open the result, so it is kept only if this one can.
+  InventoryStore upgraded;
   if (!execSql(connection, "PRAGMA user_version = " + to_string(kInventoryDatabaseSchemaVersion)) ||
-      !validateCurrentSchema(connection, error, kInventoryDatabaseSchemaVersion)) {
+      !validateCurrentSchema(connection, error, kInventoryDatabaseSchemaVersion) ||
+      !readInventory(connection, upgraded, error)) {
     return fail();
   }
   if (!execSql(connection, "COMMIT")) {
@@ -362,7 +398,9 @@ bool ensureInventoryDatabaseSchema(SqliteConnection& connection, string* error) 
     return false;
   }
   if (hasUserTables) {
-    if (version == kInventoryLegacySchemaVersion) return upgradeLegacySchema(connection, error);
+    if (version >= kInventoryOldestSchemaVersion && version < kInventoryDatabaseSchemaVersion) {
+      return upgradeSchema(connection, static_cast<int>(version), error);
+    }
     if (version != kInventoryDatabaseSchemaVersion ||
         !validateCurrentSchema(connection, error, kInventoryDatabaseSchemaVersion)) {
       if (error != nullptr && error->empty()) *error = "Unsupported or invalid Inventatory SQLite schema";
@@ -407,11 +445,11 @@ bool validateInventoryDatabase(SqliteConnection& connection, string* error) {
   }
   sqlite3_int64 version = 0;
   if (!queryInt64(connection, "PRAGMA user_version", version) ||
-      (version != kInventoryDatabaseSchemaVersion && version != kInventoryLegacySchemaVersion)) {
+      version < kInventoryOldestSchemaVersion || version > kInventoryDatabaseSchemaVersion) {
     setSqlError(connection, error, "Unsupported Inventatory SQLite schema version");
     return false;
   }
-  // A legacy database is validated as-is; it is upgraded only on a read-write open.
+  // An older database is validated as-is; it is upgraded only on a read-write open.
   if (!validateCurrentSchema(connection, error, static_cast<int>(version)) || !validateDataValues(connection, error) ||
       !readIntegrityOk(connection, error)) {
     return false;

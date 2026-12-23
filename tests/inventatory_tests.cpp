@@ -2347,13 +2347,10 @@ void testInventoryHistoryValidation() {
   // The first commit must not claim a parent or changes.
   tampered("UPDATE inventatory_inventory_commits SET changed_item_count = 1 WHERE commit_id=" + commitIdAt(0), false);
   // A snapshot that lost a row no longer matches its recorded counts.
-  tampered("DELETE FROM inventatory_inventory_commit_items WHERE commit_id=" + commitIdAt(2) +
-               " AND item_id='hv-item-2'",
-           false);
+  tampered("DELETE FROM inventatory_history_rows WHERE sequence=3 AND entity_id='hv-item-1'", false);
   // An orphaned snapshot row.
-  tampered("INSERT INTO inventatory_inventory_commit_items (commit_id, item_id, item_data) "
-           "SELECT 'orphan-commit', item_id, item_data FROM inventatory_inventory_commit_items "
-           "WHERE commit_id=" + commitIdAt(0),
+  tampered("INSERT INTO inventatory_history_rows SELECT entity_type, entity_id, 6, entity_data "
+           "FROM inventatory_history_rows WHERE sequence=1",
            false);
   // Corrective flags must agree with the reverted commit, which must exist.
   tampered("UPDATE inventatory_inventory_commits SET reverted_commit_id='missing-commit' WHERE commit_id=" +
@@ -2905,7 +2902,7 @@ void testInventoryItemVendorSourcesRoundTrip() {
 }
 
 void testSqliteUpgradesLegacyDatabase() {
-  // A version 1 database gains only the vendor_sources column and keeps its data. Read-only
+  // A version 1 database gains the vendor_sources column and the history rows, and keeps its data. Read-only
   // validation leaves it at version 1; the first read-write open upgrades it.
   const auto path = testTempRoot() / "inventatory-legacy-upgrade-test.db";
   error_code cleanupError;
@@ -2945,6 +2942,7 @@ void testSqliteUpgradesLegacyDatabase() {
     assert(sqliteApi().step(statement.stmt) == SQLITE_ROW);
     return sqliteApi().column_int64(statement.stmt, 0);
   };
+  storeAsFullSnapshots(path);
   {
     // Rebuild the file in the version 1 layout: no vendor_sources column, no snapshot field.
     SqliteConnection connection;
@@ -2970,11 +2968,11 @@ void testSqliteUpgradesLegacyDatabase() {
     assert(openDatabase(path, connection));
     string error;
     assert(ensureInventoryDatabaseSchema(connection, &error));
-    assert(readUserVersion(connection) == 2);
+    assert(readUserVersion(connection) == kInventoryDatabaseSchemaVersion);
     assert(tableColumnExists(connection, "inventatory_items", "vendor_sources"));
     assert(scalarInt(connection, "SELECT COUNT(*) FROM inventatory_items WHERE vendor_sources = ''") == 2);
     assert(ensureInventoryDatabaseSchema(connection, &error));
-    assert(readUserVersion(connection) == 2);
+    assert(readUserVersion(connection) == kInventoryDatabaseSchemaVersion);
     assert(validateInventoryDatabase(connection, &error));
   }
   {
@@ -3031,6 +3029,7 @@ void testSqliteRejectsIncompleteLegacyDatabase() {
     store.items().push_back(item);
     assert(store.save(path));
   }
+  storeAsFullSnapshots(path);
   const auto readUserVersion = [](SqliteConnection& connection) {
     SqliteStatement statement;
     assert(sqliteApi().prepare_v2(connection.db, "PRAGMA user_version", -1, &statement.stmt, nullptr) == SQLITE_OK);
@@ -3057,11 +3056,11 @@ void testSqliteRejectsIncompleteLegacyDatabase() {
   {
     SqliteConnection connection;
     assert(openDatabase(path, connection));
-    assert(execSql(connection, "PRAGMA user_version = 3"));
+    assert(execSql(connection, "PRAGMA user_version = 4"));
     string error;
     assert(!ensureInventoryDatabaseSchema(connection, &error));
     assert(!validateInventoryDatabase(connection, &error));
-    assert(readUserVersion(connection) == 3);
+    assert(readUserVersion(connection) == 4);
   }
   filesystem::remove(path, cleanupError);
 }
@@ -13962,6 +13961,35 @@ void testWriteFileAtomicallyFailureKeepsPriorFile() {
   filesystem::remove_all(root, cleanupError);
 }
 
+// Saving what a file already holds must not write to the disk; anything else must.
+void testWriteFileAtomicallySkipsUnchangedFile() {
+  const auto root = testTempRoot() / "inventatory-atomic-unchanged";
+  error_code cleanupError;
+  filesystem::remove_all(root, cleanupError);
+  const auto file = root / "settings.conf";
+  const auto writes = [&](string_view contents) {
+    const auto longAgo = filesystem::last_write_time(file) - chrono::hours(1);
+    filesystem::last_write_time(file, longAgo);
+    assert(writeFileAtomically(file, contents));
+    ifstream input(file, ios::binary);
+    assert(string((istreambuf_iterator<char>(input)), istreambuf_iterator<char>()) == contents);
+    return filesystem::last_write_time(file) != longAgo;
+  };
+  assert(writeFileAtomically(file, "one\n"));
+  assert(!writes("one\n"));
+  assert(writes("two\n"));  // same length
+  assert(writes("three\n"));
+  assert(writes(""));
+  assert(!writes(""));
+#ifndef _WIN32
+  // A file others can read is replaced by a private one even when the text is the same.
+  filesystem::permissions(file, filesystem::perms::others_read, filesystem::perm_options::add);
+  assert(writes(""));
+  assert((filesystem::status(file).permissions() & filesystem::perms::others_all) == filesystem::perms::none);
+#endif
+  filesystem::remove_all(root, cleanupError);
+}
+
 // The main code of the DigiKey bag in the photo, with its 20Z padding, as the scanner forwards it.
 void testVendorBagCodeRecognition() {
   const string gs(1, '\x1d');
@@ -17123,6 +17151,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("transfer", "BackupBundleHoldsOnlyDocumentedFiles", testBackupBundleHoldsOnlyDocumentedFiles);
   tests.add("transfer", "CorruptRestoreJournalLeavesWorkspaceAlone", testCorruptRestoreJournalLeavesWorkspaceAlone);
   tests.add("storage", "WriteFileAtomicallyFailureKeepsPriorFile", testWriteFileAtomicallyFailureKeepsPriorFile);
+  tests.add("storage", "WriteFileAtomicallySkipsUnchangedFile", testWriteFileAtomicallySkipsUnchangedFile);
   tests.add("storage", "DeviceEventInboxRecovery", testDeviceEventInboxRecovery);
   tests.add("storage", "OpenDatabaseCreatesParentDirectories", testOpenDatabaseCreatesParentDirectories);
   tests.add("platform", "InstanceStopSteps", testInstanceStopSteps);

@@ -6,7 +6,11 @@
 #pragma once
 
 #include "core/inventory/Inventory.h"
+#include "core/storage/InventorySqlite.h"
+#include "support/TestSupport.h"
 
+#include <filesystem>
+#include <map>
 #include <string>
 
 namespace inventatory_test {
@@ -30,6 +34,28 @@ inline inventatory::InventoryItem mergeTestItem(const std::string& id, const std
   item.lastUpdated = 1710000000;
   item.createdAt = 1700000000;
   return item;
+}
+
+// Turns a database back into schema version 2, which kept every part again in every commit.
+inline void storeAsFullSnapshots(const std::filesystem::path& path) {
+  using namespace inventatory;
+  SqliteConnection connection;
+  assert(openDatabase(path, connection));
+  assert(execSql(connection,
+                 "CREATE TABLE inventatory_inventory_commit_items (commit_id TEXT NOT NULL, item_id TEXT NOT NULL, "
+                 "item_data TEXT NOT NULL, PRIMARY KEY (commit_id, item_id));"
+                 "CREATE TABLE inventatory_inventory_commit_racks (commit_id TEXT NOT NULL, rack_id TEXT NOT NULL, "
+                 "rack_data TEXT NOT NULL, PRIMARY KEY (commit_id, rack_id));"));
+  for (const auto& [kind, column] : std::map<std::string, std::string>{{"item", "items"}, {"rack", "racks"}}) {
+    assert(execSql(connection,
+                   "INSERT INTO inventatory_inventory_commit_" + column + " SELECT c.commit_id, r.entity_id, "
+                   "r.entity_data FROM inventatory_inventory_commits c JOIN inventatory_history_rows r "
+                   "ON r.entity_type='" + kind + "' AND r.sequence=(SELECT MAX(n.sequence) FROM "
+                   "inventatory_history_rows n WHERE n.entity_type=r.entity_type AND n.entity_id=r.entity_id "
+                   "AND n.sequence<=c.sequence) WHERE r.entity_data IS NOT NULL"));
+  }
+  assert(execSql(connection, "DROP TABLE inventatory_history_rows"));
+  assert(execSql(connection, "PRAGMA user_version = 2"));
 }
 
 }  // namespace inventatory_test

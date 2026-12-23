@@ -11,13 +11,15 @@
 //
 // Usage:
 //   inventatory_bench generate <out.db> <items> <commits> <seed>
+//   inventatory_bench upgrade <db>
 //   inventatory_bench <scenario> <template.db> <work-dir> <repeats>
-// Scenarios: open, edit, write-variants, noop-save, scan, import, undo, restore, backup, lookup, micro.
+// Scenarios: open, edit, write-variants, noop-save, scan, import, undo, restore, backup, lookup, micro, search, bom.
 // Output: CSV rows "scenario,stage,sample,ms" and "#meta,key,value" rows. The template database is
 // never written; each repeat works on a fresh copy in <work-dir>.
 
 #include "app/persistence/InventorySaveStep.h"
 #include "app/scanner/ScannerEventStep.h"
+#include "core/bom/BomMatch.h"
 #include "core/bom/BomProjectStore.h"
 #include "core/history/InventoryVersionInternal.h"
 #include "core/storage/InventoryStorageInternal.h"
@@ -274,22 +276,22 @@ int generate(const fs::path& out, size_t items, size_t commits, uint64_t seed) {
 // ---------------------------------------------------------------------------------------------
 // App-side steps mirrored from the App
 
-// App::refreshInventoryCommits(afterOwnSave): the commit list, the newest commit checked, and the
-// selected commit's detail (selection 0, the newest, as after a fresh start).
+// App::refreshInventoryCommits(afterOwnSave): the commit list and the selected commit's detail
+// (selection 0, the newest, as after a fresh start).
 void refreshCommits(const fs::path& path, bool afterOwnSave) {
   vector<InventoryCommit> commits;
   if (!loadInventoryCommits(path, commits, !afterOwnSave)) die("refreshInventoryCommits failed");
   if (commits.empty()) return;
-  InventoryCommitDetail newest;
-  if (afterOwnSave && !loadInventoryCommit(path, commits.front().id, newest)) die("newest commit failed");
   InventoryCommitDetail selected;
   if (!loadInventoryCommit(path, commits.front().id, selected)) die("selected commit failed");
 }
 
-// What App::saveInventoryState() reads back after a successful inventory write.
+// What App::saveInventoryState() reads back after a successful inventory write. A save that
+// changed nothing reads nothing back.
 void afterSaveRefresh(const string& scenario, size_t sample, const fs::path& path, bool needsCommit) {
+  if (!needsCommit) return;
   timed(scenario, "refresh_movements", sample, [&] { return loadInventoryMovements(path).size(); });
-  timed(scenario, "refresh_commits", sample, [&] { refreshCommits(path, needsCommit); });
+  timed(scenario, "refresh_commits", sample, [&] { refreshCommits(path, true); });
 }
 
 // App::loadState() for inventory.db, in order.
@@ -414,18 +416,20 @@ int scenarioWriteVariants(const fs::path& templateDb, const fs::path& workDir, s
 }
 
 // A save with no inventory change, as saveState() runs after a settings or printer change.
-// needsCommit is false, so App::refreshInventoryCommits(false) validates the whole history.
+// It must leave inventory.db untouched.
 int scenarioNoopSave(const fs::path& templateDb, const fs::path& workDir, size_t repeats) {
   for (size_t sample = 0; sample < repeats; ++sample) {
     const auto path = freshCopy(templateDb, workDir, "noop.db");
     auto saved = quietLoad(path);
     auto live = saved;
+    const auto written = fs::last_write_time(path);
     const auto start = Clock::now();
     InventoryCommitDraft draft;
     const auto step = timed("noop-save", "save_step", sample, [&] { return appSave(path, live, saved, draft); });
     if (!step.inventorySaved || step.needsCommit) die("no-op save unexpected result");
     afterSaveRefresh("noop-save", sample, path, step.needsCommit);
     row("noop-save", "total", sample, msSince(start));
+    if (fs::last_write_time(path) != written) die("a save with no change wrote inventory.db");
   }
   return 0;
 }
@@ -632,6 +636,43 @@ int scenarioLookup(const fs::path& templateDb, const fs::path& workDir, size_t r
   return 0;
 }
 
+// Typing in the Stock search box: every key filters and ranks the whole inventory once per frame.
+int scenarioSearch(const fs::path& templateDb, const fs::path& workDir, size_t repeats) {
+  const auto store = quietLoad(freshCopy(templateDb, workDir, "search.db"));
+  const std::pair<const char*, const char*> queries[] = {
+      {"empty", ""}, {"word", "resistor"}, {"value", "10k"}, {"two_words", "100nF 0603"}, {"no_match", "zzzz"}};
+  for (size_t sample = 0; sample < repeats * 5; ++sample) {
+    for (const auto& [name, query] : queries) {
+      timed("search", name, sample, [&] { return rankedFilterItems(store.items(), query, store.racks(), 10).size(); });
+    }
+    timed("search", "closest_value", sample, [&] { return findClosestPhysicalValues(store.items(), "12k").size(); });
+  }
+  return 0;
+}
+
+// Opening a project, or any change to it: a 100-line parts list matched against the inventory.
+int scenarioBom(const fs::path& templateDb, const fs::path& workDir, size_t repeats) {
+  const auto store = quietLoad(freshCopy(templateDb, workDir, "bom.db"));
+  KicadBomFile bom;
+  bom.ok = true;
+  const std::pair<const char*, const char*> kinds[] = {
+      {"10k", "R_0603_1608Metric"}, {"100nF", "C_0603_1608Metric"}, {"4.7k", "R_0805_2012Metric"},
+      {"10uF", "C_0805_2012Metric"}, {"STM32F103C8T6", "LQFP-48_7x7mm_P0.5mm"}};
+  for (size_t index = 0; index < 100; ++index) {
+    BomLine line;
+    line.sourceRow = index + 2;
+    line.designation = kinds[index % 5].first;
+    line.footprint = kinds[index % 5].second;
+    line.designators = {"X" + std::to_string(index)};
+    line.quantityPerBoard = 1;
+    bom.lines.push_back(line);
+  }
+  for (size_t sample = 0; sample < repeats * 5; ++sample) {
+    timed("bom", "analyze_100_lines", sample, [&] { return analyzeBom(bom, store.items(), 1, {}, {}).matches.size(); });
+  }
+  return 0;
+}
+
 // The in-memory and read-side pieces, one at a time, to name where time goes.
 int scenarioMicro(const fs::path& templateDb, const fs::path& workDir, size_t repeats) {
   const auto path = freshCopy(templateDb, workDir, "micro.db");
@@ -690,6 +731,23 @@ int scenarioMicro(const fs::path& templateDb, const fs::path& workDir, size_t re
   return 0;
 }
 
+// Opens a database of an older version the way the App does, which upgrades the file itself.
+int upgradeInPlace(const fs::path& path) {
+  meta("bytes_before", std::to_string(fileSize(path)));
+  {
+    SqliteConnection connection;
+    string error;
+    if (!openDatabase(path, connection)) die("open failed");
+    if (!timed("upgrade", "schema", 0, [&] { return ensureInventoryDatabaseSchema(connection, &error); })) {
+      die("upgrade failed: " + error);
+    }
+  }
+  InventoryStore store;
+  if (!timed("upgrade", "load_and_shrink", 0, [&] { return store.load(path); })) die("load failed");
+  meta("bytes_after", std::to_string(fileSize(path)));
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -699,6 +757,9 @@ int main(int argc, char** argv) {
   if (command == "generate") {
     if (argc != 6) die("generate <out.db> <items> <commits> <seed>");
     status = generate(argv[2], std::stoul(argv[3]), std::stoul(argv[4]), std::stoull(argv[5]));
+  } else if (command == "upgrade") {
+    if (argc != 3) die("upgrade <db>");
+    status = upgradeInPlace(argv[2]);
   } else {
     if (argc != 5) die("<scenario> <template.db> <work-dir> <repeats>");
     const fs::path templateDb = argv[2];
@@ -709,6 +770,7 @@ int main(int argc, char** argv) {
         {"noop-save", scenarioNoopSave}, {"scan", scenarioScan},   {"import", scenarioImport},
         {"undo", scenarioUndo},       {"restore", scenarioRestore}, {"backup", scenarioBackup},
         {"lookup", scenarioLookup},   {"micro", scenarioMicro},
+        {"search", scenarioSearch},   {"bom", scenarioBom},
     };
     const auto found = std::find_if(scenarios.begin(), scenarios.end(), [&](const auto& entry) { return entry.first == command; });
     if (found == scenarios.end()) die("unknown scenario " + command);

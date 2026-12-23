@@ -4,11 +4,10 @@
 // Inventatory - Inventory commit history loading and validation.
 
 #include "core/history/InventoryVersionInternal.h"
+#include "core/history/InventoryVersionRows.h"
 
 #include <algorithm>
-#include <iomanip>
 #include <limits>
-#include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -19,15 +18,40 @@ using namespace std;
 
 namespace {
 
-bool deserializeRackSnapshot(const string& line, InventatoryRack& rack) {
-  istringstream input(line);
-  if (!(input >> quoted(rack.id) >> quoted(rack.code) >> quoted(rack.componentType) >> rack.rows >> rack.columns >>
-        rack.createdAt)) return false;
-  input >> ws;
-  return input.eof();
+bool rackHasSlot(const InventatoryRack& rack, const string& value) {
+  const auto slot = toUpper(trim(value));
+  if (slot.size() < 2 || !isalpha(static_cast<unsigned char>(slot.front()))) return false;
+  size_t column = 0;
+  for (size_t index = 1; index < slot.size(); ++index) {
+    const auto character = static_cast<unsigned char>(slot[index]);
+    if (!isdigit(character)) return false;
+    const auto digit = static_cast<size_t>(character - '0');
+    if (column > (numeric_limits<size_t>::max() - digit) / 10) return false;
+    column = column * 10 + digit;
+  }
+  const auto row = static_cast<size_t>(slot.front() - 'A');
+  return row < static_cast<size_t>(rack.rows) && column > 0 && column <= static_cast<size_t>(rack.columns);
 }
 
 }  // namespace
+
+string rackSlotKey(const InventoryItem& item) {
+  const auto rackId = toLower(trim(item.rackId));
+  return rackId.empty() ? string() : rackId + "\x1f" + toLower(trim(item.rackSlot));
+}
+
+const char* snapshotItemProblem(const InventoryItem& item, const RacksByKey& racks) {
+  if (item.lastUpdated < 0 || item.createdAt < 0) return "Inventory commit snapshot has an invalid item timestamp";
+  const bool hasRackId = !trim(item.rackId).empty();
+  const bool hasRackSlot = !trim(item.rackSlot).empty();
+  if (hasRackId != hasRackSlot) return "Inventory commit snapshot has a partial rack assignment";
+  if (!hasRackId) return nullptr;
+  const auto rack = racks.find(toLower(trim(item.rackId)));
+  if (rack == racks.end() || !rackHasSlot(*rack->second, item.rackSlot)) {
+    return "Inventory commit snapshot has an invalid rack assignment";
+  }
+  return nullptr;
+}
 
 bool validateSnapshotSemantics(const InventoryStore& snapshot, string* error) {
   const auto fail = [&](const string& message) {
@@ -38,43 +62,18 @@ bool validateSnapshotSemantics(const InventoryStore& snapshot, string* error) {
     return fail("Inventory commit snapshot has duplicate or invalid identifiers");
   }
 
-  unordered_set<string> rackIds;
-  const auto validRackSlot = [](const InventatoryRack& rack, const string& value) {
-    const auto slot = toUpper(trim(value));
-    if (slot.size() < 2 || !isalpha(static_cast<unsigned char>(slot.front()))) return false;
-    size_t column = 0;
-    for (size_t index = 1; index < slot.size(); ++index) {
-      const auto character = static_cast<unsigned char>(slot[index]);
-      if (!isdigit(character)) return false;
-      const auto digit = static_cast<size_t>(character - '0');
-      if (column > (numeric_limits<size_t>::max() - digit) / 10) return false;
-      column = column * 10 + digit;
-    }
-    const auto row = static_cast<size_t>(slot.front() - 'A');
-    return row < static_cast<size_t>(rack.rows) && column > 0 && column <= static_cast<size_t>(rack.columns);
-  };
-  unordered_map<string, const InventatoryRack*> racksById;
+  RacksByKey racksByKey;
   for (const auto& rack : snapshot.racks()) {
     if (rack.createdAt < 0) return fail("Inventory commit snapshot has an invalid rack timestamp");
-    const auto rackId = toLower(trim(rack.id));
-    rackIds.insert(rackId);
-    racksById[rackId] = &rack;
+    racksByKey[toLower(trim(rack.id))] = &rack;
   }
   unordered_set<string> occupiedSlots;
   for (const auto& item : snapshot.items()) {
-    if (item.lastUpdated < 0 || item.createdAt < 0) {
-      return fail("Inventory commit snapshot has an invalid item timestamp");
+    if (const char* problem = snapshotItemProblem(item, racksByKey)) return fail(problem);
+    const auto slot = rackSlotKey(item);
+    if (!slot.empty() && !occupiedSlots.insert(slot).second) {
+      return fail("Inventory commit snapshot has an occupied rack slot twice");
     }
-    const bool hasRackId = !trim(item.rackId).empty();
-    const bool hasRackSlot = !trim(item.rackSlot).empty();
-    if (hasRackId != hasRackSlot) return fail("Inventory commit snapshot has a partial rack assignment");
-    if (!hasRackId) continue;
-    const auto rackIt = racksById.find(toLower(trim(item.rackId)));
-    if (rackIt == racksById.end() || !validRackSlot(*rackIt->second, item.rackSlot)) {
-      return fail("Inventory commit snapshot has an invalid rack assignment");
-    }
-    const auto slotKey = toLower(trim(item.rackId)) + "\x1f" + toLower(trim(item.rackSlot));
-    if (!occupiedSlots.insert(slotKey).second) return fail("Inventory commit snapshot has an occupied rack slot twice");
   }
   return true;
 }
@@ -118,55 +117,6 @@ bool readCommitSummary(SqliteConnection& connection, const string& id, Inventory
   return true;
 }
 
-bool readCommitSnapshot(SqliteConnection& connection, const string& id, InventoryStore& snapshot) {
-  vector<InventoryItem> items;
-  vector<InventatoryRack> racks;
-
-  SqliteStatement itemStatement;
-  if (sqliteApi().prepare_v2(connection.db,
-                              "SELECT item_id, item_data FROM inventatory_inventory_commit_items "
-                              "WHERE commit_id=? ORDER BY item_id",
-                              -1, &itemStatement.stmt, nullptr) != SQLITE_OK) {
-    return false;
-  }
-  sqliteApi().bind_text(itemStatement.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
-  int itemStepResult = SQLITE_OK;
-  while ((itemStepResult = sqliteApi().step(itemStatement.stmt)) == SQLITE_ROW) {
-    if (sqliteApi().column_type(itemStatement.stmt, 0) != SQLITE_TEXT ||
-        sqliteApi().column_type(itemStatement.stmt, 1) != SQLITE_TEXT) return false;
-    InventoryItem item;
-    const auto itemId = sqliteText(itemStatement.stmt, 0);
-    const auto itemData = sqliteText(itemStatement.stmt, 1);
-    if (!deserializeItemStrict(itemData, item)) return false;
-    if (itemId.empty() || itemId != item.id) return false;
-    items.push_back(move(item));
-  }
-  if (itemStepResult != SQLITE_DONE) return false;
-
-  SqliteStatement rackStatement;
-  if (sqliteApi().prepare_v2(connection.db,
-                              "SELECT rack_id, rack_data FROM inventatory_inventory_commit_racks "
-                              "WHERE commit_id=? ORDER BY rack_id",
-                              -1, &rackStatement.stmt, nullptr) != SQLITE_OK) {
-    return false;
-  }
-  sqliteApi().bind_text(rackStatement.stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
-  int rackStepResult = SQLITE_OK;
-  while ((rackStepResult = sqliteApi().step(rackStatement.stmt)) == SQLITE_ROW) {
-    if (sqliteApi().column_type(rackStatement.stmt, 0) != SQLITE_TEXT ||
-        sqliteApi().column_type(rackStatement.stmt, 1) != SQLITE_TEXT) return false;
-    InventatoryRack rack;
-    const auto rackId = sqliteText(rackStatement.stmt, 0);
-    if (!deserializeRackSnapshot(sqliteText(rackStatement.stmt, 1), rack) || rackId.empty() || rackId != rack.id) return false;
-    racks.push_back(move(rack));
-  }
-  if (rackStepResult != SQLITE_DONE) return false;
-
-  snapshot.items() = move(items);
-  snapshot.racks() = move(racks);
-  return validateSnapshotSemantics(snapshot, nullptr);
-}
-
 // Why `commit` disagrees with its parent's changes (`changes`), or nullptr when consistent.
 const char* commitInconsistency(const InventoryCommit& commit, bool hasParent,
                                 const vector<InventoryFieldChange>& changes) {
@@ -197,7 +147,10 @@ const char* commitInconsistency(const InventoryCommit& commit, bool hasParent,
 }  // namespace
 
 bool readInventoryCommitSnapshot(SqliteConnection& connection, const string& id, InventoryStore& snapshot) {
-  return readCommitSnapshot(connection, id, snapshot);
+  InventoryCommit commit;
+  HistoryState state;
+  return readCommitSummary(connection, id, commit) && readHistoryState(connection, commit.sequence, state) &&
+         parseHistoryState(state, snapshot) && validateSnapshotSemantics(snapshot, nullptr);
 }
 
 bool validateInventoryCommitHistory(SqliteConnection& connection, string* error) {
@@ -206,10 +159,15 @@ bool validateInventoryCommitHistory(SqliteConnection& connection, string* error)
     return false;
   };
   if (connection.db == nullptr) return fail("SQLite connection is not open");
+  // A database that was never opened for writing by this version still holds full snapshots.
+  const bool legacy = !tableExists(connection, "inventatory_history_rows");
 
-  // Orphaned snapshot rows are checked too: one surviving a restore would reappear when its
-  // commit ID is reused.
-  const char* const orphanQueries[] = {
+  // Orphaned rows are checked too: one surviving a restore would reappear when its commit
+  // sequence or ID is reused.
+  const vector<const char*> orphanQueries = !legacy ? vector<const char*>{
+      "SELECT 1 FROM inventatory_history_rows r LEFT JOIN inventatory_inventory_commits c "
+      "ON c.sequence=r.sequence WHERE c.sequence IS NULL LIMIT 1",
+  } : vector<const char*>{
       "SELECT 1 FROM inventatory_inventory_commit_items i LEFT JOIN inventatory_inventory_commits c "
       "ON c.commit_id=i.commit_id WHERE c.commit_id IS NULL LIMIT 1",
       "SELECT 1 FROM inventatory_inventory_commit_racks r LEFT JOIN inventatory_inventory_commits c "
@@ -234,11 +192,12 @@ bool validateInventoryCommitHistory(SqliteConnection& connection, string* error)
     return fail("Unable to read inventory commit history");
   }
 
-  // Commits are checked as they stream, keeping only the previous commit and snapshot in memory.
+  // Commits are checked as they stream, keeping only the state they have led to in memory.
   unordered_set<string> commitIds;
   vector<string> revertedCommitIds;
   InventoryCommit previousCommit;
-  InventoryStore previousSnapshot;
+  HistoryState legacySnapshot;
+  HistoryReplay replay;
   size_t commitCount = 0;
   int stepResult = SQLITE_OK;
   while ((stepResult = sqliteApi().step(statement.stmt)) == SQLITE_ROW) {
@@ -251,17 +210,23 @@ bool validateInventoryCommitHistory(SqliteConnection& connection, string* error)
     if (!readCommitSummary(connection, id, commit) || commit.id != id) {
       return fail("Inventory commit summary is malformed");
     }
-    InventoryStore snapshot;
-    string snapshotError;
-    if (!readCommitSnapshot(connection, id, snapshot) || !validateSnapshotSemantics(snapshot, &snapshotError)) {
-      return fail(snapshotError.empty() ? "Inventory commit snapshot is malformed" : snapshotError);
+    vector<HistoryRow> rows;
+    if (legacy) {
+      HistoryState snapshot;
+      if (!readLegacySnapshot(connection, id, snapshot)) return fail("Inventory commit snapshot is malformed");
+      rows = historyRowsBetween(legacySnapshot, snapshot);
+      legacySnapshot = move(snapshot);
+    } else if (!readHistoryRows(connection, commit.sequence, rows)) {
+      return fail("Inventory commit snapshot is malformed");
     }
+    vector<InventoryFieldChange> changes;
+    string snapshotError;
+    if (!replay.apply(rows, changes, snapshotError)) return fail(snapshotError);
 
     if (commit.sequence != commitCount + 1) return fail("Inventory commit sequence is not contiguous");
     if (commitCount != 0 && commit.parentId != previousCommit.id) {
       return fail("Inventory commit parent does not match sequence");
     }
-    const auto changes = commitCount == 0 ? vector<InventoryFieldChange>{} : inventoryCommitDiff(previousSnapshot, snapshot);
     if (const char* inconsistency = commitInconsistency(commit, commitCount != 0, changes)) {
       return fail(inconsistency);
     }
@@ -269,7 +234,6 @@ bool validateInventoryCommitHistory(SqliteConnection& connection, string* error)
 
     ++commitCount;
     previousCommit = move(commit);
-    previousSnapshot = move(snapshot);
   }
   if (stepResult != SQLITE_DONE) return fail("Unable to read inventory commit history");
 
@@ -355,21 +319,26 @@ bool loadInventoryCommits(const filesystem::path& path, vector<InventoryCommit>&
 bool loadInventoryCommit(const filesystem::path& path, const string& id, InventoryCommitDetail& detail) {
   detail = {};
   SqliteConnection connection;
+  HistoryState state;
+  vector<HistoryRow> rows;
   if (!openDatabase(path, connection) || !ensureInventoryCommitSchema(connection) ||
-      !readCommitSummary(connection, id, detail.commit) || !readCommitSnapshot(connection, id, detail.snapshot)) {
+      !readCommitSummary(connection, id, detail.commit) ||
+      !readHistoryState(connection, detail.commit.sequence - 1, state) ||
+      !readHistoryRows(connection, detail.commit.sequence, rows) || !parseHistoryState(state, detail.parentSnapshot) ||
+      !validateSnapshotSemantics(detail.parentSnapshot, nullptr) ||
+      !parseHistoryStep(detail.parentSnapshot, rows, detail.snapshot) ||
+      !validateSnapshotSemantics(detail.snapshot, nullptr)) {
     return false;
   }
   if (!detail.commit.parentId.empty()) {
     InventoryCommit parent;
     if (!readCommitSummary(connection, detail.commit.parentId, parent) ||
-        !readCommitSnapshot(connection, detail.commit.parentId, detail.parentSnapshot)) {
+        parent.sequence + 1 != detail.commit.sequence) {
       return false;
     }
-    if (parent.sequence + 1 != detail.commit.sequence || parent.id != detail.commit.parentId) return false;
     detail.hasParent = true;
   }
-  detail.changes = detail.hasParent ? inventoryCommitDiff(detail.parentSnapshot, detail.snapshot)
-                                    : inventoryCommitDiff(InventoryStore{}, detail.snapshot);
+  detail.changes = inventoryCommitDiff(detail.parentSnapshot, detail.snapshot);
   return (detail.hasParent || detail.commit.sequence == 1) &&
          commitInconsistency(detail.commit, detail.hasParent, detail.changes) == nullptr;
 }

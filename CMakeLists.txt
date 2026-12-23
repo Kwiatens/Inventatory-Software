@@ -274,6 +274,7 @@ add_library(inventatory_shared OBJECT
   src/core/history/InventoryHistory.cpp
   src/core/history/InventoryVersion.cpp
   src/core/history/InventoryVersionHistory.cpp
+  src/core/history/InventoryVersionRows.cpp
   src/core/history/InventoryVersionDiff.cpp
   src/ui/pages/history/HistoryPagePrivate.cpp
   src/core/inventory/InventoryMovements.cpp
@@ -347,6 +348,7 @@ add_executable(inventatory_tests
   tests/TestMain.cpp
   tests/support/TestSupport.cpp
   tests/inventatory_tests.cpp
+  tests/history/HistoryRowsTests.cpp
   tests/scanner/ScannerTests.cpp
 )
 target_include_directories(inventatory_tests PRIVATE tests)

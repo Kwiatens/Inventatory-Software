@@ -238,22 +238,51 @@ bool deserializeParametersFromStorageStrict(const string& value, vector<Paramete
   return deserializeParametersStrictImpl(value, parameters);
 }
 
+namespace {
+
+// Text is written the way std::quoted() writes it, which is how every reader below takes it back.
+void appendQuoted(string& record, const string& text) {
+  record.push_back('"');
+  for (const char ch : text) {
+    if (ch == '"' || ch == '\\') record.push_back('\\');
+    record.push_back(ch);
+  }
+  record.push_back('"');
+}
+
+// Adds one tab-separated field. A save writes every part of the inventory, so no stream here.
+void addField(string& record, const string& text) {
+  if (!record.empty()) record.push_back('\t');
+  appendQuoted(record, text);
+}
+
+void addField(string& record, long long number) {
+  if (!record.empty()) record.push_back('\t');
+  record += to_string(number);
+}
+
+}  // namespace
+
 // Each source is one quoted record of the ten vendorMetadata fields. The list is a sequence
 // of quoted strings, so it fits in an item record as one quoted field.
 string serializeVendorSourcesForStorage(const vector<VendorProductMetadata>& sources) {
-  ostringstream out;
-  for (size_t index = 0; index < sources.size(); ++index) {
-    const auto& source = sources[index];
-    ostringstream record;
-    record << quoted(source.provider) << '\t' << quoted(source.providerProductNumber) << '\t'
-           << quoted(source.manufacturerPartNumber) << '\t' << quoted(source.categoryId) << '\t'
-           << quoted(serializeTagsForStorage(source.categoryPath)) << '\t' << quoted(source.title) << '\t'
-           << quoted(source.detailedDescription) << '\t' << quoted(serializeParametersForStorage(source.parameters))
-           << '\t' << quoted(source.productUrl) << '\t' << quoted(source.locale);
-    if (index > 0) out << ' ';
-    out << quoted(record.str());
+  string list;
+  for (const auto& source : sources) {
+    string record;
+    addField(record, source.provider);
+    addField(record, source.providerProductNumber);
+    addField(record, source.manufacturerPartNumber);
+    addField(record, source.categoryId);
+    addField(record, serializeTagsForStorage(source.categoryPath));
+    addField(record, source.title);
+    addField(record, source.detailedDescription);
+    addField(record, serializeParametersForStorage(source.parameters));
+    addField(record, source.productUrl);
+    addField(record, source.locale);
+    if (!list.empty()) list.push_back(' ');
+    appendQuoted(list, record);
   }
-  return out.str();
+  return list;
 }
 
 namespace {
@@ -315,24 +344,100 @@ bool deserializeVendorSourcesFromStorageStrict(const string& value, vector<Vendo
 }
 
 string serializeItem(const InventoryItem& item) {
-  ostringstream out;
-  out << quoted(item.id) << '\t' << quoted(item.partName) << '\t' << quoted(item.manufacturer) << '\t'
-       << quoted(item.category) << '\t' << item.quantity << '\t' << item.reorderThreshold << '\t'
-       << quoted(item.location) << '\t' << quoted(serializeTagsForStorage(item.tags)) << '\t'
-       << quoted(serializeParametersForStorage(item.parameters))
-      << '\t' << quoted(item.notes) << '\t' << quoted(item.digikeyPartNumber) << '\t' << quoted(item.datasheetUrl)
-      << '\t' << quoted(item.productUrl) << '\t' << quoted(item.syncStatus) << '\t' << quoted(item.sku) << '\t'
-       << item.lastUpdated << '\t' << quoted(item.inventatoryId) << '\t' << item.createdAt << '\t'
-       << quoted(item.machineCode) << '\t' << quoted(item.rackId) << '\t' << quoted(item.rackSlot) << '\t'
-       << quoted(rackAssignmentModeName(item.rackAssignment)) << '\t' << quoted(item.labelOverride) << '\t'
-       << quoted(item.vendorMetadata.provider) << '\t' << quoted(item.vendorMetadata.providerProductNumber) << '\t'
-       << quoted(item.vendorMetadata.manufacturerPartNumber) << '\t' << quoted(item.vendorMetadata.categoryId) << '\t'
-       << quoted(serializeTagsForStorage(item.vendorMetadata.categoryPath)) << '\t'
-       << quoted(item.vendorMetadata.title) << '\t' << quoted(item.vendorMetadata.detailedDescription) << '\t'
-       << quoted(serializeParametersForStorage(item.vendorMetadata.parameters)) << '\t'
-       << quoted(item.vendorMetadata.productUrl) << '\t' << quoted(item.vendorMetadata.locale) << '\t'
-       << quoted(serializeVendorSourcesForStorage(item.vendorSources));
-  return out.str();
+  string record;
+  addField(record, item.id);
+  addField(record, item.partName);
+  addField(record, item.manufacturer);
+  addField(record, item.category);
+  addField(record, item.quantity);
+  addField(record, item.reorderThreshold);
+  addField(record, item.location);
+  addField(record, serializeTagsForStorage(item.tags));
+  addField(record, serializeParametersForStorage(item.parameters));
+  addField(record, item.notes);
+  addField(record, item.digikeyPartNumber);
+  addField(record, item.datasheetUrl);
+  addField(record, item.productUrl);
+  addField(record, item.syncStatus);
+  addField(record, item.sku);
+  addField(record, item.lastUpdated);
+  addField(record, item.inventatoryId);
+  addField(record, item.createdAt);
+  addField(record, item.machineCode);
+  addField(record, item.rackId);
+  addField(record, item.rackSlot);
+  addField(record, rackAssignmentModeName(item.rackAssignment));
+  addField(record, item.labelOverride);
+  addField(record, item.vendorMetadata.provider);
+  addField(record, item.vendorMetadata.providerProductNumber);
+  addField(record, item.vendorMetadata.manufacturerPartNumber);
+  addField(record, item.vendorMetadata.categoryId);
+  addField(record, serializeTagsForStorage(item.vendorMetadata.categoryPath));
+  addField(record, item.vendorMetadata.title);
+  addField(record, item.vendorMetadata.detailedDescription);
+  addField(record, serializeParametersForStorage(item.vendorMetadata.parameters));
+  addField(record, item.vendorMetadata.productUrl);
+  addField(record, item.vendorMetadata.locale);
+  addField(record, serializeVendorSourcesForStorage(item.vendorSources));
+  return record;
+}
+
+namespace {
+
+// The comparisons below name every member. Adding a member to one of these structures stops the
+// build here, so a new field cannot be left out of saving and history without anybody noticing.
+bool sameParameters(const vector<Parameter>& lhs, const vector<Parameter>& rhs) {
+  return equal(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), [](const Parameter& left, const Parameter& right) {
+    const auto& [name1, value1] = left;
+    const auto& [name2, value2] = right;
+    return name1 == name2 && value1 == value2;
+  });
+}
+
+bool sameVendorRecord(const VendorProductMetadata& lhs, const VendorProductMetadata& rhs) {
+  const auto& [provider1, providerProductNumber1, manufacturerPartNumber1, categoryId1, categoryPath1,
+               title1, detailedDescription1, parameters1, productUrl1, locale1] = lhs;
+  const auto& [provider2, providerProductNumber2, manufacturerPartNumber2, categoryId2, categoryPath2,
+               title2, detailedDescription2, parameters2, productUrl2, locale2] = rhs;
+  return provider1 == provider2 && providerProductNumber1 == providerProductNumber2 &&
+         manufacturerPartNumber1 == manufacturerPartNumber2 && categoryId1 == categoryId2 &&
+         categoryPath1 == categoryPath2 && title1 == title2 && detailedDescription1 == detailedDescription2 &&
+         sameParameters(parameters1, parameters2) && productUrl1 == productUrl2 && locale1 == locale2;
+}
+
+}  // namespace
+
+bool sameItemFields(const InventoryItem& lhs, const InventoryItem& rhs) {
+  const auto& [id1, partName1, manufacturer1, category1, quantity1, reorderThreshold1, location1, tags1,
+               parameters1, notes1, digikeyPartNumber1, datasheetUrl1, productUrl1, syncStatus1, sku1,
+               lastUpdated1, inventatoryId1, createdAt1, machineCode1, rackId1, rackSlot1, rackAssignment1,
+               labelOverride1, vendorMetadata1, vendorSources1] = lhs;
+  const auto& [id2, partName2, manufacturer2, category2, quantity2, reorderThreshold2, location2, tags2,
+               parameters2, notes2, digikeyPartNumber2, datasheetUrl2, productUrl2, syncStatus2, sku2,
+               lastUpdated2, inventatoryId2, createdAt2, machineCode2, rackId2, rackSlot2, rackAssignment2,
+               labelOverride2, vendorMetadata2, vendorSources2] = rhs;
+  return id1 == id2 && partName1 == partName2 && manufacturer1 == manufacturer2 && category1 == category2 &&
+         quantity1 == quantity2 && reorderThreshold1 == reorderThreshold2 && location1 == location2 &&
+         tags1 == tags2 && sameParameters(parameters1, parameters2) && notes1 == notes2 &&
+         digikeyPartNumber1 == digikeyPartNumber2 && datasheetUrl1 == datasheetUrl2 &&
+         productUrl1 == productUrl2 && syncStatus1 == syncStatus2 && sku1 == sku2 &&
+         lastUpdated1 == lastUpdated2 && inventatoryId1 == inventatoryId2 && createdAt1 == createdAt2 &&
+         machineCode1 == machineCode2 && rackId1 == rackId2 && rackSlot1 == rackSlot2 &&
+         rackAssignment1 == rackAssignment2 && labelOverride1 == labelOverride2 &&
+         sameVendorRecord(vendorMetadata1, vendorMetadata2) &&
+         equal(vendorSources1.begin(), vendorSources1.end(), vendorSources2.begin(), vendorSources2.end(),
+               sameVendorRecord);
+}
+
+bool sameItemRecord(const InventoryItem& lhs, const InventoryItem& rhs) {
+  return sameItemFields(lhs, rhs) || serializeItem(lhs) == serializeItem(rhs);
+}
+
+bool sameRackRecord(const InventatoryRack& lhs, const InventatoryRack& rhs) {
+  const auto& [id1, code1, componentType1, rows1, columns1, createdAt1] = lhs;
+  const auto& [id2, code2, componentType2, rows2, columns2, createdAt2] = rhs;
+  return id1 == id2 && code1 == code2 && componentType1 == componentType2 && rows1 == rows2 &&
+         columns1 == columns2 && createdAt1 == createdAt2;
 }
 
 namespace {

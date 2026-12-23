@@ -32,22 +32,16 @@ void App::refreshInventoryCommits(bool afterOwnSave) {
     persistenceError_ = inventoryRecoveryDetail_ + ". The previous history was preserved.";
     return;
   }
-  if (afterOwnSave && !loadedCommits.empty()) {
-    // History was validated at load, and each later commit was derived from its parent in one
-    // transaction. Checking the newest commit is all a full pass would add.
-    InventoryCommitDetail newest;
-    if (!loadInventoryCommit(inventoryPath_, loadedCommits.front().id, newest)) {
-      inventoryRecoveryRequired_ = true;
-      inventoryRecoveryDetail_ = "Inventatory could not reload inventory history: " + inventoryPath_.u8string();
-      persistenceError_ = inventoryRecoveryDetail_ + ". The previous history was preserved.";
-      return;
-    }
-  }
   InventoryCommitDetail loadedDetail;
   size_t loadedSelection = 0;
   if (!loadedCommits.empty()) {
     loadedSelection = min(historySelection_, loadedCommits.size() - 1);
-    if (!loadInventoryCommit(inventoryPath_, loadedCommits[loadedSelection].id, loadedDetail)) {
+    // After an own save the history was validated at load, and each later commit was derived from
+    // its parent in one transaction. Reading the newest commit is all a full pass would add.
+    InventoryCommitDetail newest;
+    if ((afterOwnSave && loadedSelection != 0 &&
+         !loadInventoryCommit(inventoryPath_, loadedCommits.front().id, newest)) ||
+        !loadInventoryCommit(inventoryPath_, loadedCommits[loadedSelection].id, loadedDetail)) {
       inventoryRecoveryRequired_ = true;
       inventoryRecoveryDetail_ = "Inventatory could not reload inventory history details: " + inventoryPath_.u8string();
       persistenceError_ = inventoryRecoveryDetail_ + ". The previous history was preserved.";
@@ -77,6 +71,8 @@ void App::refreshHistoryDetail() {
     return;
   }
   historySelection_ = min(historySelection_, inventoryCommits_.size() - 1);
+  // A stored commit never changes, so the one already shown needs no second read.
+  if (historyDetailValid_ && historyDetail_.commit.id == inventoryCommits_[historySelection_].id) return;
   InventoryCommitDetail loadedDetail;
   if (!loadInventoryCommit(inventoryPath_, inventoryCommits_[historySelection_].id, loadedDetail)) {
     inventoryRecoveryRequired_ = true;

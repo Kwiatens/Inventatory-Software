@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <optional>
 #include <sstream>
+#include <utility>
 
 namespace inventatory {
 
@@ -421,10 +422,15 @@ bool uiBoxContains(const ftxui::Box& box, int x, int y) {
   return x >= box.x_min && x <= box.x_max && y >= box.y_min && y <= box.y_max;
 }
 
+static bool animationClockRead = false;
+
 long long uiAnimationTicks() {
   static const auto start = chrono::steady_clock::now();
+  animationClockRead = true;
   return chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start).count();
 }
+
+bool uiTakeAnimationClockRead() { return exchange(animationClockRead, false); }
 
 bool uiBlinkOn(int periodMs) {
   const auto period = max(1, periodMs);

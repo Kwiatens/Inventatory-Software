@@ -72,10 +72,12 @@ bool execSql(SqliteConnection& connection, const string& sql);
 bool tableExists(SqliteConnection& connection, const string& tableName);
 bool tableColumnExists(SqliteConnection& connection, const string& tableName, const string& columnName);
 
-// Shared versioned schema. ensureInventoryDatabaseSchema() upgrades a legacy database in place,
-// appending only vendor_sources. Read-only validation accepts a legacy database unchanged.
-constexpr int kInventoryDatabaseSchemaVersion = 2;
-constexpr int kInventoryLegacySchemaVersion = 1;
+// Shared versioned schema. ensureInventoryDatabaseSchema() upgrades an older database in place.
+// Read-only validation accepts an older database unchanged, so old backups stay restorable.
+constexpr int kInventoryOldestSchemaVersion = 1;
+constexpr int kInventoryVendorSourcesSchemaVersion = 2;
+constexpr int kInventoryHistoryRowsSchemaVersion = 3;
+constexpr int kInventoryDatabaseSchemaVersion = kInventoryHistoryRowsSchemaVersion;
 // ensureInventoryDatabaseSchema() is the cheap structural check. Row-value checks scan whole
 // tables: validateInventoryDataValues() runs on workspace load, validateInventoryDatabase() on
 // restore, backup or switch.

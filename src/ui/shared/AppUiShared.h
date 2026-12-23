@@ -142,8 +142,11 @@ ftxui::Element uiVoiceLine(const VoiceLine& line, optional<ftxui::Color> bg = nu
 // Two-line page header. `right` holds the pending state and the page's buttons.
 ftxui::Element uiPageHeader(ftxui::Element title, ftxui::Element sub, ftxui::Element right = nullptr);
 
-// Milliseconds since start, for sub-second animation. time(nullptr) is too coarse.
+// Milliseconds since start, for sub-second animation. time(nullptr) is too coarse. UI thread only.
 long long uiAnimationTicks();
+// Whether the animation clock was read since the last call. A frame that read it shows something
+// that moves, so it has to be drawn again on the next tick.
+bool uiTakeAnimationClockRead();
 bool uiBlinkOn(int periodMs = 900);
 
 bool uiBoxContains(const ftxui::Box& box, int x, int y);
