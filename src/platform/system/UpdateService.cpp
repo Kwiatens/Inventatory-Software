@@ -35,16 +35,6 @@
 #include <sstream>
 #include <vector>
 
-#ifdef _WIN32
-constexpr const char* kApplicationArchiveName = "Inventatory-win-x64.zip";
-constexpr const char* kApplicationChecksumsName = "SHA256SUMS.txt";
-constexpr const char* kApplicationInstallerName = "Install-Inventatory.ps1";
-#else
-constexpr const char* kApplicationArchiveName = "Inventatory-linux-x64.tar.gz";
-constexpr const char* kApplicationChecksumsName = "SHA256SUMS-linux.txt";
-constexpr const char* kApplicationInstallerName = "Install-Inventatory.sh";
-#endif
-
 namespace inventatory {
 namespace {
 
@@ -94,13 +84,8 @@ std::string lowercaseAscii(std::string value) {
 }
 
 bool allowedReleaseAsset(const std::string& assetName) {
-#ifdef _WIN32
-  return assetName == "Inventatory-win-x64.zip" || assetName == "SHA256SUMS.txt" ||
-         assetName == "Install-Inventatory.ps1" || assetName == "Install-Inventatory.cmd";
-#else
-  return assetName == "Inventatory-linux-x64.tar.gz" || assetName == "SHA256SUMS-linux.txt" ||
-         assetName == "Install-Inventatory.sh";
-#endif
+  return assetName == kUpdateArchiveAsset || assetName == kUpdateChecksumsAsset ||
+         assetName == kUpdateInstallerAsset || assetName == kScanFirmwareAsset;
 }
 
 std::string trimVersionPrefix(std::string value) {
@@ -608,9 +593,9 @@ UpdateCheckResult parseReleaseMetadata(const std::string& json, const std::strin
       releaseNotes.size() > kMaximumReleaseNotesBytes) {
     return {};
   }
-  const bool hasArchive = jsonContainsStringValue(releaseObject, "name", kApplicationArchiveName);
-  const bool hasChecksums = jsonContainsStringValue(releaseObject, "name", kApplicationChecksumsName);
-  const bool hasInstaller = jsonContainsStringValue(releaseObject, "name", kApplicationInstallerName);
+  const bool hasArchive = jsonContainsStringValue(releaseObject, "name", kUpdateArchiveAsset);
+  const bool hasChecksums = jsonContainsStringValue(releaseObject, "name", kUpdateChecksumsAsset);
+  const bool hasInstaller = jsonContainsStringValue(releaseObject, "name", kUpdateInstallerAsset);
   if (requireUpdateAssets && (!hasArchive || !hasChecksums || !hasInstaller)) {
     return {};
   }
@@ -1132,7 +1117,7 @@ bool downloadScanFirmwarePackage(const std::string& tag, const std::filesystem::
     error = "Scan R1 firmware releases are not configured";
     return false;
   }
-  const auto url = buildReleaseAssetUrl(kScanFirmwareRepository, tag, "firmware.ota");
+  const auto url = buildReleaseAssetUrl(kScanFirmwareRepository, tag, kScanFirmwareAsset);
   return downloadReleaseAsset(url, destination, progress, error);
 }
 

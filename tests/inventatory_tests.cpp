@@ -10200,6 +10200,9 @@ void testReleaseMetadataParsing() {
          string("https://github.com/Kwiatens/Inventatory-Software/releases/download/v1.2.3-rc.1/") + kTestApplicationArchive);
   assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Software", "v0.2.0-rc.2", kTestApplicationArchive) ==
          string("https://github.com/Kwiatens/Inventatory-Software/releases/download/v0.2.0-rc.2/") + kTestApplicationArchive);
+  assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Firmware", "v0.2.9", "firmware.ota") ==
+         "https://github.com/Kwiatens/Inventatory-Firmware/releases/download/v0.2.9/firmware.ota");
+  assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Software", "v1.2.3", "Other-File.zip").empty());
   assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Software", "v1.2", kTestApplicationArchive).empty());
   assert(buildReleaseAssetUrl("evil/repo/extra", "v1.2.3", kTestApplicationArchive).empty());
 

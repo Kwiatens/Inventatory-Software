@@ -14,6 +14,18 @@
 
 namespace inventatory {
 
+// The files the app downloads from a release. Nothing else can be downloaded.
+#ifdef _WIN32
+inline constexpr const char* kUpdateArchiveAsset = "Inventatory-win-x64.zip";
+inline constexpr const char* kUpdateChecksumsAsset = "SHA256SUMS.txt";
+inline constexpr const char* kUpdateInstallerAsset = "Install-Inventatory.ps1";
+#else
+inline constexpr const char* kUpdateArchiveAsset = "Inventatory-linux-x64.tar.gz";
+inline constexpr const char* kUpdateChecksumsAsset = "SHA256SUMS-linux.txt";
+inline constexpr const char* kUpdateInstallerAsset = "Install-Inventatory.sh";
+#endif
+inline constexpr const char* kScanFirmwareAsset = "firmware.ota";
+
 struct UpdateCheckResult {
   bool completed = false;
   bool updateAvailable = false;

@@ -41,15 +41,6 @@ namespace {
 
 constexpr size_t kMaximumMarkerBytes = 4096U;
 constexpr size_t kMaximumNotesBytes = 64U * 1024U;
-#ifdef _WIN32
-constexpr const char* kUpdateArchiveAsset = "Inventatory-win-x64.zip";
-constexpr const char* kUpdateChecksumsAsset = "SHA256SUMS.txt";
-constexpr const char* kUpdateInstallerAsset = "Install-Inventatory.ps1";
-#else
-constexpr const char* kUpdateArchiveAsset = "Inventatory-linux-x64.tar.gz";
-constexpr const char* kUpdateChecksumsAsset = "SHA256SUMS-linux.txt";
-constexpr const char* kUpdateInstallerAsset = "Install-Inventatory.sh";
-#endif
 
 bool readBoundedFile(const filesystem::path& path, size_t maximum, string& contents) {
   contents.clear();
