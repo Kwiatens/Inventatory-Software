@@ -901,6 +901,8 @@ class App {
   bool undoLastInventoryChange();
   void logActivity(const std::string& kind, const std::string& message);
   void beginCsvImport();
+  // True, with a message, if another import or a stocktake has to be finished first.
+  bool finishBeforeImport();
   void beginCsvImportFile(const std::filesystem::path& selectedPath);
   // True when keys typed in one burst were a dropped file path and its import has started.
   bool importDroppedText(const std::string& text);

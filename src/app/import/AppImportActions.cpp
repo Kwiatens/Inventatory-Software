@@ -44,7 +44,25 @@ bool App::importDroppedText(const string& text) {
   return true;
 }
 
+// A file can be dropped on any page at any time, so it has to ask what changePage() asks.
+bool App::finishBeforeImport() {
+  if (stocktake_.active) {
+    setMessage("Finish or cancel the stocktake before leaving Stock", 5);
+    return true;
+  }
+  if (import_.commitPending) {
+    setMessage("Import is not saved yet. Press R to retry or Q to cancel it.", 6);
+    return true;
+  }
+  if (importSyncRunning_) {
+    setMessage("Wait for DigiKey sync to finish or cancel it first", 4);
+    return true;
+  }
+  return !confirmImportDiscard();
+}
+
 void App::beginCsvImportFile(const filesystem::path& selectedPath) {
+  if (finishBeforeImport()) return;
   ifstream input(selectedPath, ios::binary);
   if (!input) {
     setMessage("Unable to open " + selectedPath.filename().u8string(), 6);
