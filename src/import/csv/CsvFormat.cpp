@@ -9,6 +9,7 @@
 #include "import/csv/CsvReader.h"
 #include "core/inventory/Inventory.h"
 
+#include <algorithm>
 #include <cctype>
 
 namespace inventatory {
@@ -51,13 +52,24 @@ bool hasDigiKeyHeaders(const vector<string>& headers) {
                                                 "Nr kat. DigiKey", "Digi-Key Part #"}) >= 0;
   const bool manufacturerPart = findColumn(headers, {"Manufacturer Part Number", "Mfr Part Number",
                                                      "Manufacturer Part #", "Nr producenta"}) >= 0;
-  const bool manufacturer = findColumn(headers, {"Manufacturer", "Producent", "Mfr"}) >= 0;
   const bool description = findColumn(headers, {"Description", "Opis", "Product Description"}) >= 0;
   const bool quantity = findColumn(headers, {"Quantity", "Qty", "Ilość", "Ilosc"}) >= 0;
-  return digikeyPart && manufacturerPart && manufacturer && description && quantity;
+  return digikeyPart && manufacturerPart && description && quantity && canBeSupplierOrder(headers);
 }
 
 }  // namespace
+
+bool canBeSupplierOrder(const vector<string>& headers) {
+  const bool designator =
+      findColumn(headers, {"Reference", "References", "Reference(s)", "Ref", "Refs", "Ref Des", "RefDes", "Part Reference",
+                           "Part References", "Parts", "Oznaczenie", "Oznaczenia"}) >= 0 ||
+      any_of(headers.begin(), headers.end(),
+             [](const string& header) { return toLower(header).find("designator") != string::npos; });
+  const bool manufacturer = findColumn(headers, {"Manufacturer", "Producent", "Mfr"}) >= 0;
+  const bool backorder = findColumn(headers, {"Backorder", "Backorder Quantity", "Niezrealizowana pozycja zamówienia",
+                                              "Niezrealizowana pozycja zamowienia"}) >= 0;
+  return !designator && (manufacturer || backorder);
+}
 
 // Altium BOM headers overlap KiCad's, so a file is Altium only with a header KiCad does not
 // write (LibRef or DesignItemId, or Description beside a supplier or manufacturer part). Anything

@@ -35,6 +35,11 @@ std::optional<std::filesystem::path> parseDroppedPath(const string& text);
 // trailing separator is dropped. nullopt when the path is not absolute.
 std::optional<std::filesystem::path> parseTypedPath(const string& text, const std::filesystem::path& home);
 
+// True when the columns can belong to a supplier's order, whose parts go into stock. A list with designators
+// is a BOM: nobody bought those parts yet. DigiKey's order download has no Manufacturer column, but only an
+// order counts backorders. Shared by the detector and the DigiKey reader.
+bool canBeSupplierOrder(const vector<string>& headers);
+
 // True when the header row is an Altium BOM. Shared by the detector and the BOM dispatch.
 bool hasAltiumBomHeaders(const vector<string>& headers);
 

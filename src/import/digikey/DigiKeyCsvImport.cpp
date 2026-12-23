@@ -7,6 +7,7 @@
 #include "core/text/AsciiText.h"
 
 #include "core/vendor/VendorPurchase.h"
+#include "import/csv/CsvFormat.h"
 #include "import/csv/CsvReader.h"
 
 #include <algorithm>
@@ -167,9 +168,16 @@ int addQuantities(int current, int incoming) {
   return max(0, current + incoming);
 }
 
+// A part needs one supplier or maker column. The part refresh fills in a missing maker later.
 bool isRequiredColumnSetPresent(const ColumnMap& columns) {
-  return columns.manufacturerPart >= 0 && columns.manufacturer >= 0 &&
-         columns.description >= 0 && columns.quantity >= 0;
+  return columns.manufacturerPart >= 0 && columns.description >= 0 && columns.quantity >= 0 &&
+         (columns.digikeyPart >= 0 || columns.manufacturer >= 0);
+}
+
+// The order ends with a "Subtotal" row, which names no part and is not worth a warning.
+bool isTotalRow(const vector<string>& row, const ColumnMap& columns) {
+  return csvCell(row, columns.digikeyPart).empty() && csvCell(row, columns.manufacturerPart).empty() &&
+         csvCell(row, columns.description).empty() && csvCell(row, columns.quantity).empty();
 }
 
 bool rowLooksLikeDigiKeyOrderLine(const vector<string>& row, const ColumnMap& columns) {
@@ -180,8 +188,8 @@ bool rowLooksLikeDigiKeyOrderLine(const vector<string>& row, const ColumnMap& co
 
   return (looksLikeDigiKeyPart(csvCell(row, columns.digikeyPart)) ||
           looksLikeManufacturerPart(csvCell(row, columns.manufacturerPart))) &&
-         looksLikeManufacturerPart(csvCell(row, columns.manufacturerPart)) &&
-         !csvCell(row, columns.manufacturer).empty() &&
+         !csvCell(row, columns.manufacturerPart).empty() &&
+         (columns.manufacturer < 0 || !csvCell(row, columns.manufacturer).empty()) &&
          !csvCell(row, columns.description).empty();
 }
 
@@ -325,7 +333,7 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
   }
 
   const auto columns = mapColumns(rows.front());
-  if (!isRequiredColumnSetPresent(columns)) {
+  if (!isRequiredColumnSetPresent(columns) || !canBeSupplierOrder(rows.front())) {
     result.error = "CSV is missing required DigiKey order columns";
     return result;
   }
@@ -338,7 +346,7 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
     if (rowLooksLikeDigiKeyOrderLine(row, columns)) {
       ++compatibleRows;
       result.candidates.push_back(candidateFromRow(row, columns, rowIndex + 1, index));
-    } else if (any_of(row.begin(), row.end(), [](const string& value) { return !trim(value).empty(); })) {
+    } else if (!isTotalRow(row, columns)) {
       result.warnings.push_back("Skipped row " + to_string(rowIndex + 1) + ": not a valid DigiKey product line");
     }
   }
