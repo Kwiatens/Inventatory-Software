@@ -4,6 +4,7 @@
 #include "App.h"
 #include "core/text/AsciiText.h"
 
+#include "core/text/SecretText.h"
 #include "platform/system/StartupRegistration.h"
 #include "ui/shared/AppUiShared.h"
 
@@ -260,8 +261,7 @@ void App::applyWizardTransitionTarget() {
   focusedTargetId_.clear();
   if (previousPage == Page::ScanSetup && page_ == Page::Onboarding) {
     bleWifiSsid_.clear();
-    bleWifiPassword_.assign(bleWifiPassword_.size(), '\0');
-    bleWifiPassword_.clear();
+    wipeSecret(bleWifiPassword_);
     blePairingCode_.clear();
   }
   dirty_ = true;

@@ -89,28 +89,14 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
     return;
   }
 
+  import_ = {};
+  import_.sourcePath = selectedPath;
   import_.candidates = result.candidates;
   import_.originalStore = store_;
   import_.stagedStore = store_;
-  import_.mergeNotices.clear();
   import_.stageActive = true;
-  import_.commitPending = false;
-  import_.acceptedItemIds.clear();
-  import_.sourcePath = selectedPath;
-  import_.selection = 0;
-  import_.syncPrompt = false;
-  import_.createdCount = 0;
-  import_.mergedCount = 0;
-  import_.skippedCount = 0;
-  import_.syncedCount = 0;
-  import_.syncFailedCount = 0;
-  import_.syncFailedItemIds.clear();
-  import_.syncTotal = 0;
-  import_.syncCompleted = 0;
   importSyncRunning_ = false;
-  import_.syncHasRun = false;
   importSyncCancelRequested_ = false;
-  import_.editingCandidate = false;
   inputMode_ = InputMode::None;
   page_ = Page::Import;
 
@@ -129,20 +115,7 @@ bool App::cancelImportSession() {
     cancelled = inventorySaver_.takeBack(move(*import_.before), store_, chrono::steady_clock::now());
     if (cancelled) persistenceError_.clear();
   }
-  import_.candidates.clear();
-  import_.acceptedItemIds.clear();
-  import_.sourcePath.clear();
-  import_.originalStore = {};
-  import_.stagedStore = {};
-  import_.before.reset();
-  import_.mergeNotices.clear();
-  import_.stageActive = false;
-  import_.commitPending = false;
-  import_.selection = 0;
-  import_.syncPrompt = false;
-  import_.syncHasRun = false;
-  import_.syncFailedItemIds.clear();
-  import_.editingCandidate = false;
+  import_ = {};
   inputMode_ = InputMode::None;
   dirty_ = true;
   return cancelled;
@@ -464,24 +437,11 @@ void App::finishCsvImport(bool syncWithDigiKey) {
 
   const auto summary = importCompletionMessage();
   logActivity("import", summary);
-  import_.candidates.clear();
-  import_.acceptedItemIds.clear();
-  import_.sourcePath.clear();
-  import_.selection = 0;
-  import_.syncPrompt = false;
-  import_.syncHasRun = false;
-  import_.syncFailedItemIds.clear();
-  import_.syncTotal = 0;
-  import_.syncCompleted = 0;
+  const bool syncFailed = import_.syncFailedCount > 0;
+  import_ = {};
   importSyncCancelRequested_ = false;
-  import_.editingCandidate = false;
-  import_.stageActive = false;
-  import_.commitPending = false;
-  import_.originalStore = {};
-  import_.stagedStore = {};
-  import_.mergeNotices.clear();
   changePage(Page::Stock);
-  setMessage(summary, 8, import_.syncFailedCount > 0 ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
+  setMessage(summary, 8, syncFailed ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
 }
 
 string App::importCompletionMessage() const {

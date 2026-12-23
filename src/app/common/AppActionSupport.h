@@ -146,6 +146,7 @@ inline bool isSameParameterName(const std::string& stored, const std::string& na
   return isPackageParameterName(stored) && isPackageParameterName(name);
 }
 
+// Sets the parameter, or adds it. An empty value changes nothing. True when the list changed.
 inline bool upsertParameter(std::vector<Parameter>& parameters, const std::string& name, const std::string& value) {
   const auto trimmedValue = trim(value);
   if (trimmedValue.empty()) {
@@ -268,19 +269,10 @@ bool mergeCatalogueMetadata(InventoryItem& item, const Details& details, const c
   for (const auto& parameter : details.parameters) {
     if (upsertParameter(item.parameters, parameter.name, parameter.value)) changed = true;
   }
-  if (!trim(details.packageName).empty() && upsertParameter(item.parameters, "Package", details.packageName)) {
-    changed = true;
-  }
-  if (!trim(details.quantityAvailable).empty() &&
-      upsertParameter(item.parameters, "Quantity Available", details.quantityAvailable)) {
-    changed = true;
-  }
-  if (!trim(details.unitPrice).empty() && upsertParameter(item.parameters, "Unit Price", details.unitPrice)) {
-    changed = true;
-  }
-  if (!trim(details.productStatus).empty() && upsertParameter(item.parameters, "Product Status", details.productStatus)) {
-    changed = true;
-  }
+  if (upsertParameter(item.parameters, "Package", details.packageName)) changed = true;
+  if (upsertParameter(item.parameters, "Quantity Available", details.quantityAvailable)) changed = true;
+  if (upsertParameter(item.parameters, "Unit Price", details.unitPrice)) changed = true;
+  if (upsertParameter(item.parameters, "Product Status", details.productStatus)) changed = true;
 
   // A matched record marks the item as synced.
   if (item.syncStatus != "synced") {
@@ -505,46 +497,14 @@ inline bool mergeDigiKeyMetadata(InventoryItem& item, const DigiKeyProductDetail
     }
   }
 
-  if (!trim(details.packagingType).empty()) {
-    if (upsertParameter(item.parameters, "Packaging", details.packagingType)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.packageName).empty()) {
-    if (upsertParameter(item.parameters, "Package", details.packageName)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.rohsStatus).empty()) {
-    if (upsertParameter(item.parameters, "RoHS", details.rohsStatus)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.leadStatus).empty()) {
-    if (upsertParameter(item.parameters, "Lead Status", details.leadStatus)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.productStatus).empty()) {
-    if (upsertParameter(item.parameters, "Product Status", details.productStatus)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.manufacturerLeadWeeks).empty()) {
-    if (upsertParameter(item.parameters, "Lead Time", details.manufacturerLeadWeeks)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.quantityAvailable).empty()) {
-    if (upsertParameter(item.parameters, "Quantity Available", details.quantityAvailable)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.unitPrice).empty()) {
-    if (upsertParameter(item.parameters, "Unit Price", details.unitPrice)) {
-      changed = true;
-    }
-  }
+  if (upsertParameter(item.parameters, "Packaging", details.packagingType)) changed = true;
+  if (upsertParameter(item.parameters, "Package", details.packageName)) changed = true;
+  if (upsertParameter(item.parameters, "RoHS", details.rohsStatus)) changed = true;
+  if (upsertParameter(item.parameters, "Lead Status", details.leadStatus)) changed = true;
+  if (upsertParameter(item.parameters, "Product Status", details.productStatus)) changed = true;
+  if (upsertParameter(item.parameters, "Lead Time", details.manufacturerLeadWeeks)) changed = true;
+  if (upsertParameter(item.parameters, "Quantity Available", details.quantityAvailable)) changed = true;
+  if (upsertParameter(item.parameters, "Unit Price", details.unitPrice)) changed = true;
   if (!trim(details.detailedDescription).empty() && item.notes.empty()) {
     item.notes = trim(details.detailedDescription);
     changed = true;

@@ -80,7 +80,7 @@ DigiKeyConfig loadDigiKeyConfig() {
     if (!settings.digiKeyLanguage.empty()) config.language = settings.digiKeyLanguage;
     if (!settings.digiKeyCurrency.empty()) config.currency = settings.digiKeyCurrency;
   }
-  if (const auto secret = CredentialStore::read("digikey-client-secret"); secret.has_value()) {
+  if (const auto secret = CredentialStore::read(kDigiKeySecretCredentialName); secret.has_value()) {
     config.clientSecret = *secret;
   }
   return config;

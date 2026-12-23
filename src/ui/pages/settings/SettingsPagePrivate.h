@@ -83,7 +83,6 @@ inline SettingsBridgeNotice settingsBridgeNotice(DeviceServiceRestart restart) {
   return {"Settings saved, but the device bridge could not restart", UiMessageSeverity::Warning};
 }
 
-inline constexpr const char* kDigiKeySecretName = "digikey-client-secret";
 // Byte limit for the Mouser key in the settings editor; matches MouserConfig::valid().
 inline constexpr std::size_t kMaxMouserKeyBytes = 256U;
 inline constexpr int kAppearancePickerHueSteps = 12;

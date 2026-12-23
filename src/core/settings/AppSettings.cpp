@@ -27,18 +27,72 @@ constexpr size_t kMaxPrinterQueueBytes = 1024U;
 constexpr size_t kMaxVersionBytes = 128U;
 constexpr size_t kMaxUrlBytes = 4096U;
 
-bool validOptionalText(const string& value, size_t maximum) {
-  return value.empty() || (value.size() <= maximum &&
-                           all_of(value.begin(), value.end(), [](unsigned char character) {
-                             return character != 0 && character != '\r' && character != '\n';
-                           }));
+// A setting kept as one line of text, with the longest value the file may hold.
+struct TextSetting {
+  const char* key;
+  string AppSettings::*value;
+  size_t maximum;
+};
+
+constexpr TextSetting kTextSettings[] = {
+    {"printer_queue", &AppSettings::printerQueue, kMaxPrinterQueueBytes},
+    {"latest_available_version", &AppSettings::latestAvailableVersion, kMaxVersionBytes},
+    {"latest_release_url", &AppSettings::latestReleaseUrl, kMaxUrlBytes},
+    {"digikey_client_id", &AppSettings::digiKeyClientId, kMaxDigiKeyFieldBytes},
+    {"digikey_account_id", &AppSettings::digiKeyAccountId, kMaxDigiKeyFieldBytes},
+    {"digikey_site", &AppSettings::digiKeySite, kMaxDigiKeyLocaleFieldBytes},
+    {"digikey_language", &AppSettings::digiKeyLanguage, kMaxDigiKeyLocaleFieldBytes},
+    {"digikey_currency", &AppSettings::digiKeyCurrency, kMaxDigiKeyLocaleFieldBytes},
+    {"tme_country", &AppSettings::tmeCountry, kMaxTmeLocaleFieldBytes},
+    {"tme_language", &AppSettings::tmeLanguage, kMaxTmeLocaleFieldBytes},
+    {"tme_currency", &AppSettings::tmeCurrency, kMaxTmeLocaleFieldBytes},
+};
+
+struct SwitchSetting {
+  const char* key;
+  bool AppSettings::*value;
+};
+
+constexpr SwitchSetting kSwitchSettings[] = {
+    {"auto_print_scanned_labels", &AppSettings::autoPrintScannedLabels},
+    {"background_service_enabled", &AppSettings::backgroundServiceEnabled},
+    {"background_consent_asked", &AppSettings::backgroundConsentAsked},
+    {"update_checks_enabled", &AppSettings::updateChecksEnabled},
+    {"digikey_enabled", &AppSettings::digiKeyEnabled},
+    {"tme_enabled", &AppSettings::tmeEnabled},
+    {"mouser_enabled", &AppSettings::mouserEnabled},
+};
+
+template <typename Setting, size_t Count>
+const Setting* findSetting(const Setting (&settings)[Count], const string& key) {
+  const auto found = find_if(begin(settings), end(settings), [&](const Setting& setting) { return key == setting.key; });
+  return found == end(settings) ? nullptr : found;
+}
+
+// One line of the file: short enough and with no line break or NUL in it.
+bool validSettingText(const string& value, size_t maximum) {
+  return value.size() <= maximum && value.find_first_of(string("\r\n\0", 3)) == string::npos;
+}
+
+// The path as it is written to the file, or nothing when it has no UTF-8 form.
+optional<string> settingPathText(const filesystem::path& path) {
+  try {
+    return path.u8string();
+  } catch (...) {
+    return nullopt;
+  }
+}
+
+bool validSettingTexts(const AppSettings& settings) {
+  const auto dataDirectory = settingPathText(settings.dataDirectory);
+  return dataDirectory && validSettingText(*dataDirectory, kMaxDataDirectoryBytes) &&
+         all_of(begin(kTextSettings), end(kTextSettings), [&](const TextSetting& setting) {
+           return validSettingText(settings.*setting.value, setting.maximum);
+         });
 }
 
 bool validQuickLabel(const string& value) {
-  return !value.empty() && value.size() <= kQuickLabelPresetTextLimit &&
-         all_of(value.begin(), value.end(), [](unsigned char character) {
-           return character != 0 && character != '\r' && character != '\n';
-         });
+  return !value.empty() && validSettingText(value, kQuickLabelPresetTextLimit);
 }
 
 bool validQuickLabels(const vector<string>& presets, uint32_t revision) {
@@ -47,30 +101,9 @@ bool validQuickLabels(const vector<string>& presets, uint32_t revision) {
 }
 
 bool validAppSettings(const AppSettings& settings) {
-  if (settings.schemaVersion != 1 || settings.completedOnboardingVersion < 0 || settings.deviceServicePort == 0 ||
-      settings.lowStockThreshold <= 0 || settings.appearance.colors.size() != kAppearanceColorCount ||
-      settings.quickLabelRevision == 0) {
-    return false;
-  }
-  string dataDirectory;
-  try {
-    dataDirectory = settings.dataDirectory.u8string();
-  } catch (...) {
-    return false;
-  }
-  return validOptionalText(dataDirectory, kMaxDataDirectoryBytes) &&
-         validOptionalText(settings.printerQueue, kMaxPrinterQueueBytes) &&
-         validOptionalText(settings.latestAvailableVersion, kMaxVersionBytes) &&
-         validOptionalText(settings.latestReleaseUrl, kMaxUrlBytes) &&
-         validOptionalText(settings.digiKeyClientId, kMaxDigiKeyFieldBytes) &&
-         validOptionalText(settings.digiKeyAccountId, kMaxDigiKeyFieldBytes) &&
-         validOptionalText(settings.digiKeySite, kMaxDigiKeyLocaleFieldBytes) &&
-         validOptionalText(settings.digiKeyLanguage, kMaxDigiKeyLocaleFieldBytes) &&
-         validOptionalText(settings.digiKeyCurrency, kMaxDigiKeyLocaleFieldBytes) &&
-         validOptionalText(settings.tmeCountry, kMaxTmeLocaleFieldBytes) &&
-         validOptionalText(settings.tmeLanguage, kMaxTmeLocaleFieldBytes) &&
-         validOptionalText(settings.tmeCurrency, kMaxTmeLocaleFieldBytes) &&
-         validQuickLabels(settings.quickLabelPresets, settings.quickLabelRevision);
+  return settings.schemaVersion == 1 && settings.completedOnboardingVersion >= 0 && settings.deviceServicePort != 0 &&
+         settings.lowStockThreshold > 0 && settings.appearance.colors.size() == kAppearanceColorCount &&
+         validSettingTexts(settings) && validQuickLabels(settings.quickLabelPresets, settings.quickLabelRevision);
 }
 
 bool fileWithinLimit(const filesystem::path& path, size_t maximum) {
@@ -98,49 +131,24 @@ bool parseUnsignedValue(istringstream& input, uint64_t& value) {
   return consumed == encoded.size() && !(input >> trailing);
 }
 
-bool parseBool(const string& value, bool& result);
-
 bool parseBoolValue(istringstream& input, bool& value) {
   string encoded;
   string trailing;
-  return (input >> encoded) && !(input >> trailing) && parseBool(encoded, value);
+  if (!(input >> encoded) || (input >> trailing)) return false;
+  value = encoded == "1" || encoded == "true";
+  return value || encoded == "0" || encoded == "false";
 }
 
-bool parseBool(const string& value, bool& result) {
-  if (value == "1" || value == "true") {
-    result = true;
-    return true;
-  }
-  if (value == "0" || value == "false") {
-    result = false;
-    return true;
-  }
-  return false;
+// Keys a file may leave out; the setting then keeps its default. A new setting goes here, or every
+// settings file written before it is refused.
+bool isOptionalSettingsKey(const string& key) {
+  static const set<string> keys = {"tme_country", "tme_language",   "tme_currency",    "digikey_enabled",
+                                   "tme_enabled", "mouser_enabled", "symbol_standard", "theme"};
+  return keys.count(key) != 0;
 }
 
-// TME storefront keys are optional: a settings file without them loads with the defaults.
-bool isOptionalTmeSettingsKey(const string& key) {
-  return key == "tme_country" || key == "tme_language" || key == "tme_currency" || key == "digikey_enabled" ||
-         key == "tme_enabled" || key == "mouser_enabled";
-}
-
-bool requiredSettingsKey(const string& key) {
-  if (key == "schema_version" || key == "completed_onboarding_version" || key == "data_directory" ||
-      key == "printer_queue" || key == "auto_print_scanned_labels" || key == "background_service_enabled" ||
-      key == "background_consent_asked" || key == "update_checks_enabled" ||
-      key == "last_update_check_unix_seconds" || key == "latest_available_version" ||
-      key == "latest_release_url" || key == "device_service_port" || key == "digikey_client_id" ||
-      key == "digikey_account_id" || key == "digikey_site" || key == "digikey_language" ||
-      key == "digikey_currency" || key == "low_stock_threshold") {
-    return true;
-  }
-  for (size_t index = 0; index < kAppearanceColorCount; ++index) {
-    if (key == string("appearance_") + appearanceColorKey(static_cast<AppearanceColorRole>(index))) return true;
-  }
-  return false;
-}
-
-const set<string>& persistedSettingsKeys() {
+// Keys every current file has. One that is missing means the file is damaged.
+const set<string>& requiredSettingsKeys() {
   static const set<string> keys = [] {
     set<string> result = {"schema_version",
                           "completed_onboarding_version",
@@ -230,44 +238,42 @@ bool loadAppSettings(const filesystem::path& path, AppSettings& settings) {
 
   AppSettings loaded;
   set<string> seenRequiredKeys;
-  set<string> seenTmeKeys;
+  set<string> seenOptionalKeys;
   bool legacyFormat = false;
-  bool seenSymbolStandard = false;
-  bool seenTheme = false;
   bool malformedLine = false;
   bool malformedAppearance = false;
   string line;
   while (getline(input, line)) {
-    if (line.size() > kMaxSettingsFileBytes) return false;
     const auto equals = line.find('=');
     if (equals == string::npos) {
       malformedLine = true;
       continue;
     }
-    const auto key = line.substr(0, equals);
-    if (key.empty()) return false;
+    auto key = line.substr(0, equals);
     if (key == "bridge_port") {
+      // The older name of device_service_port.
       legacyFormat = true;
+      key = "device_service_port";
     } else if (key == "quick_label" || key == "quick_label_revision" || key.rfind("tolerance_", 0) == 0) {
-      // Keys from older schema-1 files, accepted and ignored. Quick labels now have their own file.
+      // From older files, and ignored. Quick labels now have their own file.
       legacyFormat = true;
-    } else if (key.rfind("appearance_", 0) == 0 && !requiredSettingsKey(key)) {
-      return false;
-    } else if (!requiredSettingsKey(key) && key != "symbol_standard" && key != "theme" &&
-               !isOptionalTmeSettingsKey(key)) {
+      continue;
+    }
+    if (requiredSettingsKeys().count(key) != 0) {
+      if (!seenRequiredKeys.insert(key).second) return false;
+    } else if (!isOptionalSettingsKey(key) || !seenOptionalKeys.insert(key).second) {
       return false;
     }
-    if (key == "symbol_standard" && seenSymbolStandard) return false;
-    if (key == "theme" && seenTheme) return false;
-    if (isOptionalTmeSettingsKey(key) && !seenTmeKeys.insert(key).second) return false;
-    string requiredKey = key == "bridge_port" ? "device_service_port" : key;
-    if (requiredSettingsKey(requiredKey) && !seenRequiredKeys.insert(requiredKey).second) return false;
     istringstream value(line.substr(equals + 1));
-    if (key == "schema_version") {
+    if (const auto* text = findSetting(kTextSettings, key)) {
+      if (!parseQuotedValue(value, loaded.*text->value)) return false;
+    } else if (const auto* onOff = findSetting(kSwitchSettings, key)) {
+      if (!parseBoolValue(value, loaded.*onOff->value)) return false;
+    } else if (key == "schema_version") {
       uint64_t parsed = 0;
-      if (!parseUnsignedValue(value, parsed) || parsed > numeric_limits<int>::max()) return false;
-      loaded.schemaVersion = static_cast<int>(parsed);
-      if (loaded.schemaVersion == 2) legacyFormat = true;
+      if (!parseUnsignedValue(value, parsed) || parsed < 1 || parsed > 2) return false;
+      // A version 2 file is read like the older ones, and saved as version 1 again.
+      if (parsed == 2) legacyFormat = true;
     } else if (key == "completed_onboarding_version") {
       uint64_t parsed = 0;
       if (!parseUnsignedValue(value, parsed) || parsed > numeric_limits<int>::max()) return false;
@@ -280,136 +286,43 @@ bool loadAppSettings(const filesystem::path& path, AppSettings& settings) {
       } catch (...) {
         return false;
       }
-    } else if (key == "printer_queue") {
-      if (!parseQuotedValue(value, loaded.printerQueue) || loaded.printerQueue.size() > kMaxPrinterQueueBytes) {
-        return false;
-      }
-    } else if (key == "auto_print_scanned_labels") {
-      if (!parseBoolValue(value, loaded.autoPrintScannedLabels)) return false;
-    } else if (key == "background_service_enabled") {
-      if (!parseBoolValue(value, loaded.backgroundServiceEnabled)) return false;
-    } else if (key == "background_consent_asked") {
-      if (!parseBoolValue(value, loaded.backgroundConsentAsked)) return false;
-    } else if (key == "update_checks_enabled") {
-      if (!parseBoolValue(value, loaded.updateChecksEnabled)) return false;
     } else if (key == "last_update_check_unix_seconds") {
       uint64_t parsed = 0;
       if (!parseUnsignedValue(value, parsed) ||
           parsed > static_cast<uint64_t>((numeric_limits<int64_t>::max)())) return false;
       loaded.lastUpdateCheckUnixSeconds = static_cast<int64_t>(parsed);
-    } else if (key == "latest_available_version") {
-      if (!parseQuotedValue(value, loaded.latestAvailableVersion) ||
-          loaded.latestAvailableVersion.size() > kMaxVersionBytes) {
-        return false;
-      }
-    } else if (key == "latest_release_url") {
-      if (!parseQuotedValue(value, loaded.latestReleaseUrl) || loaded.latestReleaseUrl.size() > kMaxUrlBytes) {
-        return false;
-      }
-    } else if (key == "device_service_port" || key == "bridge_port") {
+    } else if (key == "device_service_port") {
       uint64_t port = 0;
       if (!parseUnsignedValue(value, port) || port < 1 || port > 65535) return false;
       loaded.deviceServicePort = static_cast<uint16_t>(port);
-    } else if (key == "digikey_client_id") {
-      if (!parseQuotedValue(value, loaded.digiKeyClientId) || loaded.digiKeyClientId.size() > kMaxDigiKeyFieldBytes) {
-        return false;
-      }
-    } else if (key == "digikey_account_id") {
-      if (!parseQuotedValue(value, loaded.digiKeyAccountId) ||
-          loaded.digiKeyAccountId.size() > kMaxDigiKeyFieldBytes) {
-        return false;
-      }
-    } else if (key == "digikey_site") {
-      if (!parseQuotedValue(value, loaded.digiKeySite) || loaded.digiKeySite.size() > kMaxDigiKeyLocaleFieldBytes) {
-        return false;
-      }
-    } else if (key == "digikey_language") {
-      if (!parseQuotedValue(value, loaded.digiKeyLanguage) ||
-          loaded.digiKeyLanguage.size() > kMaxDigiKeyLocaleFieldBytes) {
-        return false;
-      }
-    } else if (key == "digikey_currency") {
-      if (!parseQuotedValue(value, loaded.digiKeyCurrency) ||
-          loaded.digiKeyCurrency.size() > kMaxDigiKeyLocaleFieldBytes) {
-        return false;
-      }
-    } else if (key == "tme_country") {
-      if (!parseQuotedValue(value, loaded.tmeCountry) || loaded.tmeCountry.size() > kMaxTmeLocaleFieldBytes) {
-        return false;
-      }
-    } else if (key == "tme_language") {
-      if (!parseQuotedValue(value, loaded.tmeLanguage) || loaded.tmeLanguage.size() > kMaxTmeLocaleFieldBytes) {
-        return false;
-      }
-    } else if (key == "tme_currency") {
-      if (!parseQuotedValue(value, loaded.tmeCurrency) || loaded.tmeCurrency.size() > kMaxTmeLocaleFieldBytes) {
-        return false;
-      }
-    } else if (key == "digikey_enabled") {
-      if (!parseBoolValue(value, loaded.digiKeyEnabled)) return false;
-    } else if (key == "tme_enabled") {
-      if (!parseBoolValue(value, loaded.tmeEnabled)) return false;
-    } else if (key == "mouser_enabled") {
-      if (!parseBoolValue(value, loaded.mouserEnabled)) return false;
     } else if (key == "theme") {
       string text;
       if (!parseQuotedValue(value, text) || !parseAppearanceTheme(text, loaded.appearance.theme)) return false;
-      seenTheme = true;
     } else if (key == "symbol_standard") {
       string text;
       if (!parseQuotedValue(value, text) || !parseSymbolStandard(text, loaded.symbolStandard)) return false;
-      seenSymbolStandard = true;
     } else if (key == "low_stock_threshold") {
       uint64_t threshold = 0;
       if (!parseUnsignedValue(value, threshold) || threshold == 0 ||
           threshold > numeric_limits<int>::max()) return false;
       loaded.lowStockThreshold = static_cast<int>(threshold);
-    } else if (key.rfind("appearance_", 0) == 0) {
+    } else {
+      // What is left are the appearance_ colours.
       for (size_t index = 0; index < kAppearanceColorCount; ++index) {
-        const auto role = static_cast<AppearanceColorRole>(index);
-        if (key == string("appearance_") + appearanceColorKey(role)) {
-          string encoded;
-          string trailing;
-          if (!(value >> encoded) || (value >> trailing)) return false;
-          uint32_t parsed = loaded.appearance.colors[index];
-          if (!parseAppearanceColorHex(encoded, parsed)) {
-            malformedAppearance = true;
-          } else {
-            loaded.appearance.colors[index] = parsed;
-          }
-          break;
-        }
+        if (key != string("appearance_") + appearanceColorKey(static_cast<AppearanceColorRole>(index))) continue;
+        string encoded;
+        string trailing;
+        if (!(value >> encoded) || (value >> trailing)) return false;
+        if (!parseAppearanceColorHex(encoded, loaded.appearance.colors[index])) malformedAppearance = true;
+        break;
       }
     }
   }
-  string loadedDataDirectory;
-  try {
-    loadedDataDirectory = loaded.dataDirectory.u8string();
-  } catch (...) {
-    return false;
-  }
-  if (!input.eof() || malformedLine || (malformedAppearance && !legacyFormat) || loaded.schemaVersion < 1 ||
-      loaded.schemaVersion > 2 || loaded.lowStockThreshold <= 0 ||
-      loaded.lastUpdateCheckUnixSeconds < 0 || !validOptionalText(loadedDataDirectory, kMaxDataDirectoryBytes) ||
-      !validOptionalText(loaded.printerQueue, kMaxPrinterQueueBytes) ||
-      !validOptionalText(loaded.latestAvailableVersion, kMaxVersionBytes) ||
-      !validOptionalText(loaded.latestReleaseUrl, kMaxUrlBytes) ||
-      !validOptionalText(loaded.digiKeyClientId, kMaxDigiKeyFieldBytes) ||
-      !validOptionalText(loaded.digiKeyAccountId, kMaxDigiKeyFieldBytes) ||
-      !validOptionalText(loaded.digiKeySite, kMaxDigiKeyLocaleFieldBytes) ||
-      !validOptionalText(loaded.digiKeyLanguage, kMaxDigiKeyLocaleFieldBytes) ||
-      !validOptionalText(loaded.digiKeyCurrency, kMaxDigiKeyLocaleFieldBytes) ||
-      !validOptionalText(loaded.tmeCountry, kMaxTmeLocaleFieldBytes) ||
-      !validOptionalText(loaded.tmeLanguage, kMaxTmeLocaleFieldBytes) ||
-      !validOptionalText(loaded.tmeCurrency, kMaxTmeLocaleFieldBytes)) {
-    return false;
-  }
-  if (loaded.schemaVersion == 2) legacyFormat = true;
-  if (!legacyFormat && seenRequiredKeys != persistedSettingsKeys()) return false;
-  if (loaded.schemaVersion == 2) loaded.schemaVersion = 1;
+  if (!input.eof() || malformedLine || (malformedAppearance && !legacyFormat) || !validSettingTexts(loaded)) return false;
+  if (!legacyFormat && seenRequiredKeys != requiredSettingsKeys()) return false;
   // Files from before themes have no theme line; their colours decide it. A built-in theme always shows its
   // current palette, so a palette change in an update reaches everyone who did not pick their own colours.
-  if (!seenTheme) {
+  if (seenOptionalKeys.count("theme") == 0) {
     migrateAppearanceWithoutTheme(loaded.appearance);
   } else {
     selectAppearanceTheme(loaded.appearance, loaded.appearance.theme);
@@ -421,16 +334,12 @@ bool loadAppSettings(const filesystem::path& path, AppSettings& settings) {
 bool saveAppSettings(const filesystem::path& path, const AppSettings& settings) {
   if (!validAppSettings(settings)) return false;
 
-  string dataDirectory;
-  try {
-    dataDirectory = settings.dataDirectory.u8string();
-  } catch (...) {
-    return false;
-  }
+  const auto dataDirectory = settingPathText(settings.dataDirectory);
+  if (!dataDirectory) return false;
   ostringstream output;
   output << "schema_version=" << settings.schemaVersion << '\n'
          << "completed_onboarding_version=" << settings.completedOnboardingVersion << '\n'
-         << "data_directory=" << quoted(dataDirectory) << '\n'
+         << "data_directory=" << quoted(*dataDirectory) << '\n'
          << "printer_queue=" << quoted(settings.printerQueue) << '\n'
          << "auto_print_scanned_labels=" << (settings.autoPrintScannedLabels ? "true" : "false") << '\n'
          << "background_service_enabled=" << (settings.backgroundServiceEnabled ? "true" : "false") << '\n'

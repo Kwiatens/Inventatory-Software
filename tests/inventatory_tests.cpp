@@ -7047,7 +7047,7 @@ void testLabelHeaderUsesFullNameAndKeepsLogoGap() {
     label_printer_detail::writeBrandHeader(out, {text});
     const auto printed = labelHeaderTitle(out.str());
     assert(!printed.text.empty() && printed.size >= 12 && printed.size <= 16);
-    const auto end = printed.x + estimateFont0Width(printed.text, printed.size, printed.size);
+    const auto end = printed.x + estimateFont0Width(printed.text, printed.size);
     const auto gap = logoX - end;
     if (gap < label_printer_detail::headerLogoGap(printed.size)) {
       cerr << "Header \"" << printed.text << "\" at " << printed.size << " leaves " << gap << " dots to the mark\n";
@@ -7923,7 +7923,7 @@ void testCategoryHeadersAndPartDescriptors() {
   const auto wideRackFont = wideRackZpl.rfind("^A0N,", wideRackField);
   const auto wideRackSize = stoi(wideRackZpl.substr(wideRackFont + 5));
   assert(wideRackSize >= 13 && wideRackSize <= 17);
-  assert(estimateFont0Width("R123", wideRackSize, wideRackSize) <= 35);
+  assert(estimateFont0Width("R123", wideRackSize) <= 35);
   assert(wideRackZpl.find("^FDB2^FS") != string::npos);
   assert(zpl.find("^BC") == string::npos);
 
@@ -8057,7 +8057,7 @@ void testCategoryHeadersAndPartDescriptors() {
   assert(wideRackNumberField != string::npos);
   const auto wideRackNumberSize = stoi(wideRackLabelZpl.substr(wideRackLabelZpl.rfind("^A0N,", wideRackNumberField) + 5));
   assert(wideRackNumberSize >= 48 && wideRackNumberSize < 88);
-  assert(estimateFont0Width("128", wideRackNumberSize, wideRackNumberSize) <= 90);
+  assert(estimateFont0Width("128", wideRackNumberSize) <= 90);
   for (const auto* type : {"Resistors", "Capacitors", "Inductors", "Diodes", "Indicators", "Transistors",
                            "Integrated Circuits", "Timing", "Fuses", "Connectors", "smd widgets",
                            "Very long custom rack type name"}) {
@@ -8084,7 +8084,7 @@ void testCategoryHeadersAndPartDescriptors() {
         } else if (const auto font = field.find("^A0N,"); font != string::npos) {
           const auto size = stoi(field.substr(font + 5));
           const auto text = field.substr(field.find("^FD") + 3);
-          assert(fieldX + estimateFont0Width(text, size, size) <= 243 && fieldY + size <= 179 + 4);
+          assert(fieldX + estimateFont0Width(text, size) <= 243 && fieldY + size <= 179 + 4);
         }
       }
     }
@@ -8515,7 +8515,7 @@ void testPackageAndMosfetTiles() {
   const auto mainFont = zpl.rfind("^A0N,", mainField);
   const auto mainSize = stoi(zpl.substr(mainFont + 5));
   assert(mainSize >= 18 && mainSize <= 40);
-  assert(estimateFont0Width("IRLML6344TRPBF", mainSize, mainSize) <= 164);
+  assert(estimateFont0Width("IRLML6344TRPBF", mainSize) <= 164);
   assert(zpl.find("^FO12,84^A0N,16,16^FR^FDTO-263-3^FS") != string::npos);
   assert(zpl.find("^FDDRAIN-SOURCE V^FS") != string::npos);
   assert(zpl.find("^FD30V^FS") != string::npos);
@@ -8791,7 +8791,7 @@ void testFont0TruncationMatchesSearch() {
   assert((longOmegas.text.size() - 3) % 2 == 0);
 
   // A 1 MiB string's estimate must not overflow: 78 hundredths per "M" at size 40.
-  assert(estimateFont0Width(string(1u << 20, 'M'), 40, 40) == 32715572);
+  assert(estimateFont0Width(string(1u << 20, 'M'), 40) == 32715572);
 }
 
 void testUnitsManufacturersAndPackagesAgreeAcrossVendors() {
@@ -9116,7 +9116,7 @@ void testDiscreteSemiconductorKinds() {
   assert(labelTile(timerPlan, "FREQUENCY") == "100kHz");
   assert(labelTile(timerPlan, "REV. VOLTAGE").empty());
   // A hyphen prints wider than a digit; the estimate must not under-count it.
-  assert(estimateFont0Width("641-1127-1-ND", 22, 22) > estimateFont0Width("641112711ND", 22, 22) + 20);
+  assert(estimateFont0Width("641-1127-1-ND", 22) > estimateFont0Width("641112711ND", 22) + 20);
 }
 
 void testDigiKeyCsvMissingManufacturerPartNumber() {

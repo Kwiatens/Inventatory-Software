@@ -804,8 +804,7 @@ class App {
   // credential store cannot be read.
   bool stagedOrStoredSecret(bool staged, const std::string& stagedValue, const std::string& credentialName,
                             const std::string& description, std::string& secret);
-  void clearStagedTmeCredentials();
-  void clearStagedMouserCredentials();
+  void refreshStoredCredentials();
   void beginSettingsFieldEdit(int field);
   void commitSettingsFieldEdit();
   void resetSelectedAppearanceColor();

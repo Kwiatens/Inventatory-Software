@@ -106,8 +106,10 @@ class LabelPrinterService {
   string buildRackLabelZpl(const InventatoryRack& rack, SymbolStandard standard = SymbolStandard::Eu) const;
   bool printRackLabel(const InventatoryRack& rack, string* error, SymbolStandard standard = SymbolStandard::Eu) const;
 
-
  private:
+  // False, with the reason in `error`, when no printer is set up or it does not take the job.
+  bool sendLabel(const string& jobName, const string& zpl, string* error) const;
+
   // printer.conf as last loaded or written. saveConfig skips unchanged files and never replaces one
   // it could not read, so a transient failure cannot erase the printer choice.
   enum class ConfigFileState { Unknown, Missing, InSync, Unreadable };
@@ -120,7 +122,5 @@ class LabelPrinterService {
   mutable string persistedPrinter_;
   mutable bool printerChosenSinceLoad_ = false;
 };
-
-string sanitizeLabelText(const string& value);
 
 }  // namespace inventatory

@@ -5,6 +5,7 @@
 
 #include "App.h"
 
+#include "core/text/SecretText.h"
 #include "ui/shared/AppUiShared.h"
 
 #include <string>
@@ -50,16 +51,6 @@ const SetupVendorInfo& setupInfo(int vendor) {
 
 }  // namespace
 
-void App::clearStagedVendorCredentials() {
-  stagedDigiKeySecret_.assign(stagedDigiKeySecret_.size(), '\0');
-  stagedDigiKeySecret_.clear();
-  stagedDigiKeySecretChanged_ = false;
-  clearStagedTmeCredentials();
-  clearStagedMouserCredentials();
-  inputBuffer_.assign(inputBuffer_.size(), '\0');
-  inputBuffer_.clear();
-}
-
 void App::openVendorSetup(VendorSetupVendor vendor) {
   vendorSetupVendor_ = vendor;
   vendorSetupStep_ = 0;
@@ -71,6 +62,7 @@ void App::openVendorSetup(VendorSetupVendor vendor) {
   settingsDirty_ = false;
   settingsEditingField_ = false;
   clearStagedVendorCredentials();
+  wipeSecret(inputBuffer_);
   setMessage(string(setupInfo(static_cast<int>(vendor)).name) + " setup started", 3);
 }
 
@@ -135,6 +127,7 @@ void App::handleVendorSetupKey(const KeyEvent& key) {
     settingsDirty_ = false;
     settingsEditingField_ = false;
     clearStagedVendorCredentials();
+    wipeSecret(inputBuffer_);
     leave();
     setMessage(string(info.name) + " setup cancelled", 3);
     return;
@@ -159,8 +152,7 @@ void App::handleVendorSetupKey(const KeyEvent& key) {
     vendorSetupStep_ = 1;
   } else if (typing) {
     if (!commitVendorCredentialField(vendor, vendorSetupStep_ - 1)) return;  // Rejected: stay on the step
-    inputBuffer_.assign(inputBuffer_.size(), '\0');
-    inputBuffer_.clear();
+    wipeSecret(inputBuffer_);
     settingsDirty_ = true;
     ++vendorSetupStep_;
   } else {

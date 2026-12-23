@@ -22,10 +22,6 @@ using namespace std;
 
 namespace label_printer_detail {
 
-string shortCode(const string& value, size_t maxLength) {
-  return ellipsize(trim(value), maxLength);
-}
-
 string shortParameterLabel(const string& label) {
   const auto key = normalizeKey(label);
   if (key.empty()) {
@@ -152,9 +148,6 @@ string shortParameterLabel(const string& label) {
   if (key.find("accuracy") != string::npos) {
     return "Acc";
   }
-  if (key.find("features") != string::npos) {
-    return "Feat";
-  }
   if (key.find("pins") != string::npos || key.find("numberofpositions") != string::npos || key.find("pincount") != string::npos) {
     return "Pins";
   }
@@ -181,9 +174,6 @@ string shortParameterLabel(const string& label) {
   }
   if (key == "ram" || key == "memory") {
     return "RAM";
-  }
-  if (key.find("package") != string::npos) {
-    return "Pkg";
   }
 
   // DigiKey gives symbols in brackets: "Current - Average Rectified (Io)" is Io. Qualifiers
@@ -311,10 +301,6 @@ string normalizeResistanceValue(string value) {
   return value + u8"\u03A9";
 }
 
-string fitSingleLineLabel(const string& value, size_t maxLength) {
-  return fieldOrBlank(value, maxLength);
-}
-
 namespace {
 
 // Advance width of one byte of font 0 text, in hundredths of the ^A0 width, from test prints.
@@ -347,14 +333,13 @@ int saturateToInt(int64_t value) {
 
 }  // namespace
 
-int estimateFont0Width(const string& text, int height, int width) {
-  (void)height;
+int estimateFont0Width(const string& text, int width) {
   return saturateToInt(font0Width(font0Hundredths(text), width));
 }
 
 FittedLabelText fitFont0Text(const string& text, int maxWidth, initializer_list<int> sizes) {
   FittedLabelText fitted;
-  const auto cleaned = sanitiseZplFragment(text);
+  const auto cleaned = sanitizeLabelText(text);
   if (cleaned.empty() || sizes.size() == 0) return fitted;
   const auto cleanedHundredths = font0Hundredths(cleaned);
   for (const auto size : sizes) {
@@ -384,7 +369,7 @@ FittedLabelText fitFont0Text(const string& text, int maxWidth, initializer_list<
     const auto width = font0Width(visibleHundredths + ellipsisHundredths, size);
     if (width <= maxWidth) return {trim(cleaned.substr(0, end)) + "...", size, saturateToInt(width)};
   }
-  return {"...", size, estimateFont0Width("...", size, size)};
+  return {"...", size, estimateFont0Width("...", size)};
 }
 
 CableFlagFont cableFlagFont(const string& text) {
@@ -396,41 +381,22 @@ CableFlagFont cableFlagFont(const string& text) {
   return {28, 16};
 }
 
-string sanitiseZplFragment(const string& value) {
+string sanitizeLabelText(const string& value) {
   string output;
   output.reserve(value.size());
-  bool previousSpace = false;
-  for (char ch : value) {
-    unsigned char uch = static_cast<unsigned char>(ch);
-    if (ch == '^' || ch == '~') {
-      if (!previousSpace && !output.empty()) {
-        output.push_back(' ');
-        previousSpace = true;
-      }
-      continue;
+  for (const char ch : value) {
+    const auto byte = static_cast<unsigned char>(ch);
+    if (ch != '^' && ch != '~' && iscntrl(byte) == 0 && isspace(byte) == 0) {
+      output.push_back(ch);
+    } else if (!output.empty() && output.back() != ' ') {
+      output.push_back(' ');
     }
-    if (ch == '\r' || ch == '\n' || ch == '\t' || iscntrl(uch)) {
-      if (!previousSpace && !output.empty()) {
-        output.push_back(' ');
-        previousSpace = true;
-      }
-      continue;
-    }
-    if (isspace(uch) != 0) {
-      if (!previousSpace && !output.empty()) {
-        output.push_back(' ');
-        previousSpace = true;
-      }
-      continue;
-    }
-    output.push_back(ch);
-    previousSpace = false;
   }
   return trim(output);
 }
 
-string fieldOrBlank(const string& value, size_t maxLength) {
-  return sanitiseZplFragment(ellipsize(trim(value), maxLength));
+string clippedLabelText(const string& value, size_t maxLength) {
+  return sanitizeLabelText(ellipsize(trim(value), maxLength));
 }
 
 }  // namespace label_printer_detail

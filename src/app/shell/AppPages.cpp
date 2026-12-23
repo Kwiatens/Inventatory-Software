@@ -5,6 +5,7 @@
 
 #include "App.h"
 
+#include "core/text/SecretText.h"
 #include "ui/shared/AppUiShared.h"
 
 namespace inventatory {
@@ -76,21 +77,16 @@ void App::releasePageState(Page leaving) {
     case Page::ScanSetup:
       bleProvisioning_.stopDiscovery();
       bleWifiSsid_.clear();
-      bleWifiPassword_.assign(bleWifiPassword_.size(), '\0');
-      bleWifiPassword_.clear();
+      wipeSecret(bleWifiPassword_);
       blePairingCode_.clear();
-      inputBuffer_.assign(inputBuffer_.size(), '\0');
-      inputBuffer_.clear();
+      wipeSecret(inputBuffer_);
       break;
     case Page::VendorSetup:
       settingsDraft_ = settings_;
       settingsDirty_ = false;
       settingsEditingField_ = false;
-      stagedDigiKeySecret_.assign(stagedDigiKeySecret_.size(), '\0');
-      stagedDigiKeySecret_.clear();
-      stagedDigiKeySecretChanged_ = false;
-      inputBuffer_.assign(inputBuffer_.size(), '\0');
-      inputBuffer_.clear();
+      clearStagedVendorCredentials();
+      wipeSecret(inputBuffer_);
       break;
     case Page::Settings:
       if (settingsEditingField_ || appearancePickerOpen_) inputBuffer_.clear();

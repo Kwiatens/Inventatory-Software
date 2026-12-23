@@ -64,4 +64,15 @@ optional<string> parameterValue(const InventoryItem& item, initializer_list<cons
   return nullopt;
 }
 
+optional<string> inductanceValue(const InventoryItem& item) {
+  for (const auto* name : {"Inductance", "Value"}) {
+    for (const auto& parameter : item.parameters) {
+      if (!parameterLabelMatches(parameter.name, name)) continue;
+      const auto value = trim(parameter.value);
+      if (!looksLikePackagingValue(value) && value_text::looksLikeInductanceValue(value)) return value;
+    }
+  }
+  return value_text::extractInductance(item.notes + " " + item.partName + " " + item.sku);
+}
+
 }  // namespace inventatory

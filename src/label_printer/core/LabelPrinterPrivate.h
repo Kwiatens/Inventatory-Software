@@ -21,14 +21,15 @@ inline constexpr int kLabelTileWidth = 78;
 // The smallest size a tile value is printed at; longer values are left off.
 inline constexpr int kLabelTileMinSize = 13;
 
-string shortCode(const string& value, size_t maxLength = 14);
-string fieldOrBlank(const string& value, size_t maxLength);
-string sanitiseZplFragment(const string& value);
+// Text that is safe inside a ZPL field: "^", "~" and control characters would start a printer command, so
+// each run of them and of spaces becomes one space.
+string sanitizeLabelText(const string& value);
+// The same, cut to maxLength characters.
+string clippedLabelText(const string& value, size_t maxLength);
 string shortParameterLabel(const string& label);
 const std::unordered_map<std::string, std::string>& standardParameterCaptions();
 string standardParameterCaption(const string& upperCaption);
 string normalizeResistanceValue(string value);
-string fitSingleLineLabel(const string& value, size_t maxLength);
 
 struct CableFlagFont {
   int height;
@@ -42,17 +43,11 @@ struct FittedLabelText {
   int width = 0;
 };
 
-int estimateFont0Width(const string& text, int height, int width);
+int estimateFont0Width(const string& text, int width);
 FittedLabelText fitFont0Text(const string& text, int maxWidth, initializer_list<int> sizes);
 
 CableFlagFont cableFlagFont(const string& text);
-optional<string> parameterValueMatching(const InventoryItem& item,
-                                        initializer_list<const char*> names,
-                                        bool (*predicate)(const string&));
-optional<string> firstParameter(const InventoryItem& item, initializer_list<const char*> names);
-optional<string> firstInductanceParameter(const InventoryItem& item);
 bool itemTextContains(const InventoryItem& item, initializer_list<const char*> needles);
-bool hasParameter(const InventoryItem& item, initializer_list<const char*> names);
 
 string diodeMainLabelValue(const InventoryItem& item);
 bool isIcLikeItem(const InventoryItem& item);

@@ -28,49 +28,6 @@ bool categoryContains(const InventoryItem& item, initializer_list<const char*> n
   return false;
 }
 
-bool looksLikeFrequencyValue(const string& value) {
-  return normalizeKey(value).find("hz") != string::npos;
-}
-
-bool looksLikeInductanceValue(const string& value) {
-  const auto normalized = normalizeKey(value);
-  if (normalized.empty() || looksLikeFrequencyValue(value)) {
-    return false;
-  }
-  if (normalized.find("uh") != string::npos || normalized.find("nh") != string::npos ||
-      normalized.find("ph") != string::npos || normalized.find("henry") != string::npos) {
-    return true;
-  }
-  return normalized.find_first_of("0123456789") != string::npos && normalized.back() == 'h';
-}
-
-optional<string> extractInductanceFromText(const string& text) {
-  return value_text::extractInductance(text);
-}
-
-optional<string> parameterValueMatching(const InventoryItem& item, initializer_list<const char*> names,
-                                        bool (*predicate)(const string&)) {
-  for (const auto* name : names) {
-    for (const auto& parameter : item.parameters) {
-      if (!parameterLabelMatches(parameter.name, name)) {
-        continue;
-      }
-      const auto value = trim(parameter.value);
-      if (!value.empty() && !looksLikePackagingValue(value) && predicate(value)) {
-        return value;
-      }
-    }
-  }
-  return nullopt;
-}
-
-optional<string> inferredInductanceValue(const InventoryItem& item) {
-  if (const auto value = parameterValueMatching(item, {"Inductance", "Value"}, looksLikeInductanceValue)) {
-    return value;
-  }
-  return extractInductanceFromText(item.notes + " " + item.partName + " " + item.sku);
-}
-
 string prettyLabel(const string& label) {
   const auto trimmed = trim(label);
   if (!trimmed.empty()) {
@@ -210,7 +167,7 @@ vector<DetailField> electricalFieldsForItem(const InventoryItem& item) {
   }
 
   if (categoryContains(item, {"inductor", "choke", "coil"})) {
-    addValueAndPackage("Inductance", inferredInductanceValue(item), package);
+    addValueAndPackage("Inductance", inductanceValue(item), package);
     addField("Current Rating", parameterValue(item, {"Current Rating", "Current Rating (Amps)", "Current"}));
     addField("DC Resistance", parameterValue(item, {"DC Resistance", "DC Resistance (DCR)", "DCR"}));
     addField("Saturation Current", parameterValue(item, {"Saturation Current", "Current - Saturation (Isat)"}));
