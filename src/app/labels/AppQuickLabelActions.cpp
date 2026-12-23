@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - quick-label, wire-label, and stock-filter actions.
+// Inventatory - quick-label and stock-filter actions.
 
 #include "App.h"
 #include "app/common/AppActionSupport.h"
@@ -23,24 +23,6 @@ namespace inventatory {
 
 using namespace std;
 using namespace app_actions;
-
-bool App::printWireLabel(const string& text) {
-  if (!printerService_.hasConfiguredPrinter()) {
-    setMessage("No printer configured", 3);
-    openSettings(SettingsCategory::Printer);
-    return false;
-  }
-  auto work = beginPrinterJob(PrinterWorkKind::PrintWire);
-  if (!work) return false;
-  work->text = text;
-  return queuePrinterJob(move(*work));
-}
-
-void App::publishConfiguredPrinter() {
-  const string name = printerService_.configuredPrinter();
-  lock_guard<mutex> lock(quickLabelMutex_);
-  configuredPrinterSnapshot_ = name;
-}
 
 void App::storeQuickLabelPrintResult(const DeviceQuickLabelPrintResult& result,
                                      const QuickLabelPrintCacheIdentity& identity) {
@@ -126,14 +108,13 @@ bool App::printDeviceQuickLabel(const DeviceQuickLabelPrintRequest& request, con
       result = {request.requestId, "failed", "workspace_unavailable", "Workspace is changing"};
     } else {
       result = {request.requestId, "pending", "queued", "Label queued; poll with the same requestId"};
-      PrinterWork work;
-      work.kind = PrinterWorkKind::PrintWire;
-      work.workspaceGeneration = context->generation;
-      work.printerName = move(printerName);
-      work.text = move(text);
-      work.requestId = request.requestId;
-      work.quickLabelIdentity = identity;
-      if (!enqueuePrinterWork(move(work))) {
+      PrinterJob job;
+      job.kind = PrinterJobKind::PrintWire;
+      job.workspaceGeneration = context->generation;
+      job.printerName = move(printerName);
+      job.text = move(text);
+      job.quickLabel = identity;
+      if (!printerJobs_.add(move(job))) {
         result = {request.requestId, "failed", "printer_queue_full", "Printer queue is full"};
       }
     }
@@ -270,18 +251,17 @@ void App::testQuickLabelPreset() {
     setMessage("Printer unavailable while the workspace is changing", 4);
     return;
   }
-  if (printerWorkCompletion_ != nullptr) {
+  if (printerJobs_.running()) {
     setMessage("A printer job is already running; try again shortly", 3);
     return;
   }
-  PrinterWork work;
-  work.kind = PrinterWorkKind::PrintWire;
-  work.workspaceGeneration = context->generation;
-  work.printerName = settingsDraft_.printerQueue;
-  work.text = settingsDraft_.quickLabelPresets[settingsField_];
-  work.successPrefix = "Quick label sent";
-  if (enqueuePrinterWork(move(work))) setMessage("Printer job queued", 3);
-  else setMessage("Printer request queue is full; try again shortly", 4);
+  PrinterJob job;
+  job.kind = PrinterJobKind::PrintWire;
+  job.workspaceGeneration = context->generation;
+  job.printerName = settingsDraft_.printerQueue;
+  job.text = settingsDraft_.quickLabelPresets[settingsField_];
+  job.successPrefix = "Quick label sent";
+  queuePrinterJob(move(job));
 }
 
 }  // namespace inventatory

@@ -23,8 +23,11 @@
 #include "app/shell/AppBootstrap.h"
 #include "app/shell/AppNavigation.h"
 #include "app/common/SupplierRefresh.h"
+#include "app/labels/PrinterJobs.h"
+#include "app/labels/QuickLabelPrint.h"
 #include "app/scanner/ScannerEventStep.h"
 #include "app/persistence/InventorySaver.h"
+#include "app/workspace/WorkspaceContext.h"
 #include "import/digikey/DigiKeyCsvImport.h"
 #include "import/kicad/KicadBom.h"
 #include "platform/digikey/DigiKeyApi.h"
@@ -71,8 +74,6 @@ namespace inventatory {
 std::filesystem::path documentsInventatoryPath();
 std::filesystem::path discoverInventatoryDataPath();
 
-using WorkspaceGeneration = std::uint64_t;
-
 enum class UiMessageSeverity { Info, Success, Warning, Error };
 
 // Result of App::restartDeviceService(). DisabledUntilPaired is expected, not a failure.
@@ -107,43 +108,6 @@ inline constexpr bool uiMessageAcknowledgementPulseActive(long long startedAt, l
 }
 
 inline constexpr int uiMessageRowHeight() { return 1; }
-
-// Generation zero is never valid, so an uninitialized result fails closed.
-inline WorkspaceGeneration advanceWorkspaceGeneration(WorkspaceGeneration current) {
-  return current == std::numeric_limits<WorkspaceGeneration>::max() ? 1 : current + 1;
-}
-
-inline bool workspaceGenerationMatches(WorkspaceGeneration current, WorkspaceGeneration captured) {
-  return current != 0 && current == captured;
-}
-
-// Polling reuses the request id; only completed or failed ends the exchange. Pending is retryable.
-inline bool quickLabelResultIsTerminal(const DeviceQuickLabelPrintResult& result) {
-  return result.status == "completed" || result.status == "failed";
-}
-
-inline bool quickLabelResultMatchesRequest(const DeviceQuickLabelPrintResult& result,
-                                           const std::string& requestId) {
-  return !requestId.empty() && result.requestId == requestId;
-}
-
-// A cached quick-label result is reused only for the same payload, device and workspace.
-struct QuickLabelPrintCacheIdentity {
-  DeviceQuickLabelPrintRequest request;
-  std::string deviceId;
-  std::string labelText;
-  WorkspaceGeneration workspaceGeneration = 0;
-};
-
-inline bool quickLabelPrintCacheIdentityMatches(const QuickLabelPrintCacheIdentity& cached,
-                                                const QuickLabelPrintCacheIdentity& requested) {
-  return cached.workspaceGeneration == requested.workspaceGeneration &&
-         cached.deviceId == requested.deviceId &&
-         cached.request.requestId == requested.request.requestId &&
-         cached.request.presetIndex == requested.request.presetIndex &&
-         cached.request.revision == requested.request.revision &&
-         cached.labelText == requested.labelText;
-}
 
 // Printer selection is staged as a draft until the shared Settings Save runs.
 inline bool stagePrinterQueueSelection(const std::vector<PrinterQueueInfo>& queues,
@@ -435,12 +399,6 @@ class App {
     bool valid = false;
   };
 
-  // Immutable once published, so background work keeps its database across a folder change.
-  struct WorkspaceContext {
-    InventatoryDataPaths paths;
-    WorkspaceGeneration generation = 0;
-  };
-
   struct QueuedDeviceStatus {
     DeviceStatusReport report;
     WorkspaceGeneration workspaceGeneration = 0;
@@ -496,44 +454,9 @@ class App {
     WorkspaceGeneration workspaceGeneration = 0;
   };
 
-  // Printer work runs on a value snapshot with its own LabelPrinterService, never App state.
-  enum class PrinterWorkKind { Refresh, Probe, PrintItem, PrintWire, PrintRack };
-
   struct QuickLabelPrintCacheEntry {
     QuickLabelPrintCacheIdentity identity;
     DeviceQuickLabelPrintResult result;
-  };
-
-  struct PrinterWork {
-    PrinterWorkKind kind = PrinterWorkKind::Refresh;
-    WorkspaceGeneration workspaceGeneration = 0;
-    std::string printerName;
-    InventoryItem item;
-    InventatoryRack rack;
-    std::string text;
-    std::string rackLocation;
-    // Saved setting, captured when the rack label job is queued.
-    SymbolStandard symbolStandard = SymbolStandard::Eu;
-    std::string successPrefix;
-    std::string requestId;
-    std::optional<QuickLabelPrintCacheIdentity> quickLabelIdentity;
-  };
-
-  struct PrinterWorkResult {
-    PrinterWork work;
-    std::vector<PrinterQueueInfo> queues;
-    PrinterCheckResult check;
-    bool success = false;
-    std::string error;
-  };
-
-  // Printer workers publish only here; shutdown cancels it, so a stuck spooler call stays isolated.
-  struct PrinterWorkCompletion {
-    std::mutex completionMutex;
-    std::optional<PrinterWorkResult> result;
-    bool cancelled = false;
-    // Set before the worker starts and never changed; identifies the quick-label request.
-    std::string requestId;
   };
 
   struct ImportSyncBatchResult {
@@ -790,8 +713,9 @@ class App {
   // Clears the queued device status requests.
   void cancelPendingDeviceRequests();
   void stopPrinterWork();
+  void finishPrinterJob(const PrinterJobResult& result);
   // Records the durable effects of a print job that finished before stopPrinterWork() cancelled it.
-  void recordStoppedPrinterWork(const PrinterWorkResult& result);
+  void recordStoppedPrinterJob(const PrinterJobResult& result);
   std::shared_ptr<const WorkspaceContext> currentWorkspaceContext() const;
   void activateWorkspaceContext(const InventatoryDataPaths& paths);
   bool workspaceIsCurrent(WorkspaceGeneration generation) const;
@@ -804,9 +728,8 @@ class App {
   void refreshPrinterState();
   void publishConfiguredPrinter();
   bool enqueuePrinterProbe(const std::string& printerName);
-  bool enqueuePrinterWork(PrinterWork work);
-  std::optional<PrinterWork> beginPrinterJob(PrinterWorkKind kind);
-  bool queuePrinterJob(PrinterWork work);
+  std::optional<PrinterJob> beginPrinterJob(PrinterJobKind kind);
+  bool queuePrinterJob(PrinterJob job);
   void refreshInventoryMovements();
   // afterOwnSave: skip re-validating history; only the newest commit is checked.
   void refreshInventoryCommits(bool afterOwnSave = false);
@@ -1367,10 +1290,7 @@ class App {
   std::string rackDeleteConfirmationRackId_;
   time_t rackDeleteConfirmationUntil_ = 0;
   size_t printerSelection_ = 0;
-  std::deque<PrinterWork> printerWorkQueue_;
-  mutable std::mutex printerWorkMutex_;
-  std::shared_ptr<PrinterWorkCompletion> printerWorkCompletion_;
-  std::optional<PrinterWorkKind> printerWorkActiveKind_;
+  PrinterJobs printerJobs_;
   size_t bleSetupSelection_ = 0;
   std::string bleWifiSsid_;
   std::string bleWifiPassword_;

@@ -15,6 +15,7 @@ namespace {
 constexpr void (*kTestFiles[])(TestList&) = {
     registerRemainingTests,
     registerHistoryTests,
+    registerPrinterTests,
     registerScannerTests,
 };
 
