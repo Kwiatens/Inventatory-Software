@@ -4372,18 +4372,20 @@ if (!credentialStoreAvailable()) {
 } else {
   const string key = "release-readiness-credential-test-" +
                      to_string(static_cast<unsigned long long>(chrono::steady_clock::now().time_since_epoch().count()));
-  const bool initiallyErased = CredentialStore::erase(key);
-  const bool wrote = CredentialStore::write(key, "temporary-secret-value");
-  const auto stored = CredentialStore::read(key);
-  const bool erased = CredentialStore::write(key, "");
-  const bool missing = !CredentialStore::read(key).has_value();
-  // Clean up before asserting, so a failed test cannot leave a credential behind.
-  CredentialStore::erase(key);
-  assert(initiallyErased);
-  assert(wrote);
-  assert(stored.has_value() && *stored == "temporary-secret-value");
-  assert(erased);
-  assert(missing);
+  const TestCleanup cleanup([key] { CredentialStore::erase(key); });
+  assert(CredentialStore::lookup(key).status == CredentialReadStatus::NotFound);
+  for (const string value : {"inventatory-canary-first", "inventatory-canary-replacement"}) {
+    assert(CredentialStore::write(key, value));
+    const auto stored = CredentialStore::lookup(key);
+    assert(stored.status == CredentialReadStatus::Found);
+    assert(stored.secret == value);
+    assert(CredentialStore::read(key) == value);
+  }
+  assert(CredentialStore::write(key, ""));
+  const auto removed = CredentialStore::lookup(key);
+  assert(removed.status == CredentialReadStatus::NotFound);
+  assert(!removed.secret);
+  assert(CredentialStore::erase(key));
 }
 }
 
@@ -4437,6 +4439,8 @@ if (!credentialStoreAvailable()) {
   assert(inventatoryScanReplayStatePath({}).empty());
 
   assert(CredentialStore::eraseForWorkspace(workspaceA, key));
+  assert(CredentialStore::lookupForWorkspace(workspaceA, key).status == CredentialReadStatus::NotFound);
+  assert(CredentialStore::readForWorkspace(workspaceB, key) == scopedB);
   assert(CredentialStore::eraseForWorkspace(workspaceB, key));
   assert(CredentialStore::erase(legacyKey));
   filesystem::remove_all(scopeRoot, cleanupError);

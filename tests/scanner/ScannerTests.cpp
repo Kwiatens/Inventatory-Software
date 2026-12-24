@@ -433,6 +433,29 @@ void testScannerCredentialResolution() {
     }
   }
 
+#ifdef __linux__
+  // CTest runs this case again in a separate process with no session bus.
+  if (std::getenv("INVENTATORY_TEST_OFFLINE_KEYRING")) {
+    const auto workspace = testTempRoot() / "offline-keyring";
+    const auto lookup = CredentialStore::lookupForWorkspace(workspace, kInventatoryScanTokenCredential);
+    assert(lookup.status == CredentialReadStatus::Unavailable);
+    assert(!lookup.secret);
+    const auto outcome = resolveWorkspaceScannerCredential(workspace, InventatoryScanConfig{});
+    assert(outcome.credentialStoreUnavailable);
+    assert(outcome.status == WorkspaceScannerCredentialStatus::RequiresPairing);
+    assert(!outcome.token);
+  }
+#endif
+}
+
+void testScannerCredentialStorage() {
+  using namespace app_actions;
+  if (!credentialStoreAvailable()) {
+    skipMissingCredentialStore("scanner credential storage");
+    return;
+  }
+  // A valid synthetic token with a distinctive prefix checked by CTest.
+  const string validLower = "d00dcafe1234beef" + string(48, 'a');
   const auto testBase = testTempRoot() / "inventatory-credential-resolution-test";
   const auto workspace = testBase / ("workspace-" + to_string(static_cast<unsigned long long>(
                                                         chrono::steady_clock::now().time_since_epoch().count())));
@@ -2703,12 +2726,6 @@ void testDeviceSyncRequestParsing() {
   filesystem::remove(databasePath);
 }
 
-// Credential-backed groups skip themselves (and are counted) when the host has no unlocked keyring.
-void testScannerCredentialResolutionOrSkip() {
-  if (credentialStoreAvailable()) testScannerCredentialResolution();
-  else skipMissingCredentialStore("scanner credential resolution");
-}
-
 // A package from tools/sign_firmware.py in the firmware repository, signed with a throwaway P-256 key
 // that was deleted after signing. Only its public key appears here.
 constexpr char kScanFirmwareTestPublicKeyHex[] =
@@ -3079,5 +3096,6 @@ void inventatory_test::registerScannerTests(TestList& tests) {
 #endif
   tests.add("scanner", "DeviceSyncRetryBackoff", testDeviceSyncRetryBackoff);
   tests.add("scanner", "PendingDeviceEventsKeepArrivalOrder", testPendingDeviceEventsKeepArrivalOrder);
-  tests.add("scanner", "ScannerCredentialResolution", testScannerCredentialResolutionOrSkip);
+  tests.add("scanner", "ScannerCredentialResolution", testScannerCredentialResolution);
+  tests.add("scanner", "ScannerCredentialStorage", testScannerCredentialStorage);
 }

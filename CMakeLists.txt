@@ -418,6 +418,14 @@ if(BUILD_TESTING)
   # The full run in one process keeps catching order dependence between areas.
   add_test(NAME inventatory_core COMMAND inventatory_tests)
   set_tests_properties(inventatory_core PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE LABELS core)
+  # Reject synthetic credential values in stdout/stderr even if the variable has a generic name.
+  set_tests_properties(inventatory_core inventatory_core.credentials inventatory_core.scanner
+    PROPERTIES FAIL_REGULAR_EXPRESSION "inventatory-canary-;d00dcafe1234beef;workspace-[ab]-token;legacy-token")
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME inventatory_core.offline_keyring COMMAND inventatory_tests --filter ScannerCredentialResolution)
+    set_tests_properties(inventatory_core.offline_keyring PROPERTIES LABELS core TIMEOUT 20
+      ENVIRONMENT "DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null;INVENTATORY_TEST_OFFLINE_KEYRING=1")
+  endif()
   add_test(NAME inventatory_input COMMAND inventatory_input_tests)
   # Labels and vendor values must read the same in every language: no locale-dependent calls in src/.
   find_package(Python3 COMPONENTS Interpreter)
