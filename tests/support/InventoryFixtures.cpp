@@ -54,4 +54,33 @@ vector<InventoryItem> makeSampleInventory() {
   return items;
 }
 
+namespace {
+
+string refusedSql;
+int statementsUntilRefused = 0;
+bool refuseEvery = false;
+
+int refusingStep(sqlite3_stmt* statement) {
+  const char* sql = sqlite3_sql(statement);
+  if (sql != nullptr && string(sql).find(refusedSql) != string::npos &&
+      (--statementsUntilRefused == 0 || refuseEvery)) {
+    return SQLITE_ERROR;
+  }
+  return sqlite3_step(statement);
+}
+
+}  // namespace
+
+FailingStatement::FailingStatement(const string& sql, int number) {
+  assert(sqliteApi().step == &sqlite3_step);
+  refusedSql = sql;
+  refuseEvery = number == kEvery;
+  statementsUntilRefused = refuseEvery ? 1 : number;
+  sqliteApi().step = refusingStep;
+}
+
+FailingStatement::~FailingStatement() { sqliteApi().step = &sqlite3_step; }
+
+bool FailingStatement::happened() const { return statementsUntilRefused <= 0; }
+
 }  // namespace inventatory_test

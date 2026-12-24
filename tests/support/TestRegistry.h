@@ -38,6 +38,11 @@ using RegisterTests = void (*)(TestList& tests);
 std::vector<RegisterTests> testFiles();  // CoreTestFiles.cpp or app/AppTestFiles.cpp
 
 // One per test file, defined at the end of that file.
+void registerAppFolderTests(TestList& tests);       // app/FolderTests.cpp
+void registerAppImportTests(TestList& tests);       // app/ImportTests.cpp
+void registerAppOrderTests(TestList& tests);        // app/OrderTests.cpp
+void registerAppScanTests(TestList& tests);         // app/ScanTests.cpp
+void registerAppStockTests(TestList& tests);        // app/StockTests.cpp
 void registerStartTests(TestList& tests);           // app/StartTests.cpp
 void registerBomMatchingTests(TestList& tests);     // bom/BomMatchingTests.cpp
 void registerBomPickerTests(TestList& tests);       // bom/BomPickerTests.cpp

@@ -7,6 +7,11 @@
 
 std::vector<inventatory_test::RegisterTests> inventatory_test::testFiles() {
   return {
+      registerAppFolderTests,
+      registerAppImportTests,
+      registerAppOrderTests,
+      registerAppScanTests,
+      registerAppStockTests,
       registerStartTests,
   };
 }

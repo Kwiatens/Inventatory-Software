@@ -5,12 +5,17 @@
 
 #include "label_printer/core/LabelPrinter.h"
 #include "label_printer/core/LabelPrinterPrivate.h"
+#include "platform/digikey/DigiKeyApiPrivate.h"
 #include "platform/security/CredentialStore.h"
+#include "platform/system/Console.h"
 #include "platform/system/StartupRegistration.h"
 
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -19,6 +24,8 @@ std::mutex& standInMutex() {
   static std::mutex instance;
   return instance;
 }
+
+std::vector<std::string> labels;
 
 }  // namespace
 
@@ -29,23 +36,36 @@ Keyring& keyring() {
   return instance;
 }
 
-Printer& printer() {
-  static Printer instance;
+std::vector<std::string> printedLabels() {
+  const std::lock_guard<std::mutex> lock(standInMutex());
+  return labels;
+}
+
+Desktop& desktop() {
+  static Desktop instance;
+  return instance;
+}
+
+Web& web() {
+  static Web instance;
   return instance;
 }
 
 void resetStandIns() {
   const std::lock_guard<std::mutex> lock(standInMutex());
   keyring() = {};
-  printer() = {};
+  labels.clear();
+  desktop() = {};
+  web() = {};
 }
 
 }  // namespace inventatory_test
 
 namespace inventatory {
 
+using inventatory_test::desktop;
 using inventatory_test::keyring;
-using inventatory_test::printer;
+using inventatory_test::web;
 
 CredentialLookup CredentialStore::lookup(const std::string& key) {
   const std::lock_guard<std::mutex> lock(standInMutex());
@@ -106,11 +126,10 @@ class StandInPrinter final : public PrinterBackend {
     return {queue};
   }
   PrinterCheckResult probePrinter(const std::string&) const override { return {true, "Ready"}; }
-  bool sendRawJob(const std::string&, const std::string&, const std::string& zpl, std::string* error) const override {
+  bool sendRawJob(const std::string&, const std::string&, const std::string& zpl, std::string*) const override {
     const std::lock_guard<std::mutex> lock(standInMutex());
-    printer().jobs.push_back(zpl);
-    if (printer().jammed && error != nullptr) *error = "Out of paper";
-    return !printer().jammed;
+    labels.push_back(zpl);
+    return true;
   }
 };
 
@@ -126,5 +145,64 @@ bool setBackgroundStartupEnabled(bool, std::string&) { return true; }
 #ifndef _WIN32
 bool startBackgroundServiceUnit(std::string&) { return true; }
 #endif
+
+namespace {
+
+PathDialogResult pickPath(std::filesystem::path& selectedPath) {
+  if (desktop().pick.empty()) return PathDialogResult::Unavailable;
+  selectedPath = std::exchange(desktop().pick, {});
+  return PathDialogResult::Chosen;
+}
+
+}  // namespace
+
+PathDialogResult openCsvFileDialog(std::filesystem::path& selectedPath) { return pickPath(selectedPath); }
+PathDialogResult openFirmwareFileDialog(std::filesystem::path& selectedPath) { return pickPath(selectedPath); }
+PathDialogResult saveFileDialog(std::filesystem::path& selectedPath, const std::string&, const std::string&,
+                                const std::string&) {
+  return pickPath(selectedPath);
+}
+PathDialogResult openFolderDialog(std::filesystem::path& selectedPath, const std::string&) {
+  return pickPath(selectedPath);
+}
+
+bool openUrl(const std::string& url) {
+  desktop().openedPages.push_back(url);
+  return true;
+}
+bool copyToClipboard(const std::string&) { return true; }
+void setConsoleTitle(const std::string&) {}
+void requestTerminalAttention() {}
+void waitForAcknowledgement(int) {}
+void initializeConsoleWindow() {}
+bool ensureTerminalAttached(int, char*[]) { return true; }
+std::vector<std::string> privateLocalAddresses() { return {"127.0.0.1"}; }
+bool controlModifierPressed() { return false; }
+
+namespace digikey_detail {
+
+// The requests are plain ASCII, so a character is a byte.
+std::wstring widen(const std::string& value) { return std::wstring(value.begin(), value.end()); }
+std::string narrow(const std::wstring& value) {
+  std::string text;
+  for (const wchar_t character : value) text += static_cast<char>(character);
+  return text;
+}
+
+bool requestHttp(const std::wstring&, const std::wstring& url, const std::wstring&, const std::string& body,
+                 HttpResponse& response, std::string* error, const std::string&) {
+  std::function<std::string(const std::string&, const std::string&)> answer;
+  {
+    const std::lock_guard<std::mutex> lock(standInMutex());
+    answer = web().answer;
+  }
+  response = {};
+  response.body = answer ? answer(narrow(url), body) : std::string();
+  response.statusCode = 200;
+  if (response.body.empty() && error != nullptr) *error = "No network";
+  return !response.body.empty();
+}
+
+}  // namespace digikey_detail
 
 }  // namespace inventatory

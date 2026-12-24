@@ -4,11 +4,20 @@
 #include "support/TestSupport.h"
 #include "app/AppDriver.h"
 #include "app/StandIns.h"
+#include "support/InventoryFixtures.h"
+#include "support/DiskFaults.h"
 
+#include "app/common/AppActionSupport.h"
 #include "app/settings/AppSettings.h"
+#include "core/scanner/InventatoryScanProtocol.h"
+#include "platform/security/CredentialStore.h"
 
+#include <ftxui/component/mouse.hpp>
 #include <ftxui/dom/node.hpp>
 #include <ftxui/screen/screen.hpp>
+
+#include <algorithm>
+#include <fstream>
 
 using namespace inventatory;
 using namespace std;
@@ -51,6 +60,8 @@ AppFolder::AppFolder(const string& name) : root_(testTempRoot() / ("app-" + name
   filesystem::create_directories(appSettingsDirectory());
   assert(saveAppSettings(appSettingsPath(), settings));
   resetStandIns();
+  assert(CredentialStore::writeForWorkspace(data(), app_actions::kInventatoryScanTokenCredential, string(64, 'a')));
+  DiskFaults::install();  // so a test can break the disk while the app runs
 }
 
 AppFolder::~AppFolder() {
@@ -61,6 +72,7 @@ void AppFolder::save(const vector<InventoryItem>& items) const {
   InventoryStore store;
   store.items() = items;
   ensureInventoryIdentifiers(store.items());
+  reconcileRackAssignments(store);  // as the app leaves it, so its first save changes nothing else
   assert(store.save(database()));
   assert(ensureInventoryCommitHistory(database(), store));
 }
@@ -77,6 +89,30 @@ optional<int> AppFolder::count(const string& itemId) const {
   return item == nullptr ? nullopt : optional<int>(item->quantity);
 }
 
+void AppFolder::scan(const string& itemId, int delta) {
+  const auto store = load();
+  const auto* item = store.findById(itemId);
+  assert(item != nullptr);
+  scanCode("inventory.adjust", item->machineCode, delta);
+}
+
+void AppFolder::scanBag(const string& digiKeyNumber, const string& manufacturerNumber, int pieces) {
+  scanCode("inventory.receive", digiKeyBagCode(digiKeyNumber, manufacturerNumber), pieces);
+}
+
+void AppFolder::scanCode(const string& type, const string& code, int value) {
+  const auto id = "scan-" + to_string(++scans_);
+  DeviceSyncRequest request;
+  request.protocolVersion = 1;
+  request.requestId = id + "-sync";
+  request.deviceId = "device-a";
+  request.events = {{id, type, code, value, ""}};
+  DeviceSyncResponse response;
+  string error;
+  assert(acceptDeviceSyncEvents(database(), request, response, error));
+  assert(response.acceptedEventIds.size() == 1);
+}
+
 AppDriver::AppDriver(const AppFolder&) : app_(make_unique<App>(false, background_)) {}
 
 void AppDriver::press(const string& characters) {
@@ -85,6 +121,35 @@ void AppDriver::press(const string& characters) {
 
 void AppDriver::press(KeyType key, int times) {
   for (int count = 0; count < times; ++count) app_->handleKey({key, '\0', {}});
+}
+
+void AppDriver::click(const string& text) {
+  const auto lines = screen();
+  const auto found = lines.find(text);
+  setTestNote("click on " + text);
+  assert(found != string::npos);
+  const auto start = lines.rfind('\n', found);
+  const auto before = lines.substr(start == string::npos ? 0 : start + 1, found - (start == string::npos ? 0 : start + 1));
+  ftxui::Mouse mouse;
+  mouse.button = ftxui::Mouse::Left;
+  mouse.motion = ftxui::Mouse::Pressed;
+  mouse.y = static_cast<int>(count(lines.begin(), lines.begin() + static_cast<ptrdiff_t>(found), '\n'));
+  // Each cell is one character, but a line of a frame takes more than one byte.
+  mouse.x = static_cast<int>(count_if(before.begin(), before.end(), [](char ch) { return (ch & 0xC0) != 0x80; }));
+  assert(app_->handleMouse(mouse));
+  setTestNote("");
+}
+
+void AppDriver::scannerReports(int scansLeft) {
+  DeviceSyncRequest request;
+  request.protocolVersion = 1;
+  request.requestId = "report";
+  request.deviceId = "device-a";
+  request.queueDepth = scansLeft;
+  DeviceSyncResponse response;
+  string error;
+  assert(app_->scannerLink().handleSync(request, response, error));
+  tick();
 }
 
 void AppDriver::tick() { app_->processBackgroundWork(); }

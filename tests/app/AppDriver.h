@@ -30,7 +30,8 @@
 
 namespace inventatory_test {
 
-// The settings folder and the inventory folder of one test, with first setup already done.
+// The settings folder and the inventory folder of one test. First setup is done, and the token of the
+// scanner is in the keyring, as on a computer that has run the app before.
 class AppFolder {
  public:
   explicit AppFolder(const std::string& name);
@@ -49,8 +50,17 @@ class AppFolder {
   // The count on disk, or nothing if the part is not there.
   std::optional<int> count(const std::string& itemId) const;
 
+  // A scan arrives: the scanner adds (or takes) this many of a part. It waits in the database until
+  // the app gets to it, so follow it with AppDriver::waitUntil().
+  void scan(const std::string& itemId, int delta);
+  // The same for the code of a bag from DigiKey, with this many pieces in it.
+  void scanBag(const std::string& digiKeyNumber, const std::string& manufacturerNumber, int pieces);
+
  private:
+  void scanCode(const std::string& type, const std::string& code, int value);
+
   std::filesystem::path root_;
+  int scans_ = 0;
   std::vector<std::pair<std::string, std::optional<std::string>>> environment_;  // to put back
 };
 
@@ -61,6 +71,12 @@ class AppDriver {
 
   void press(const std::string& characters);  // One key for each character.
   void press(inventatory::KeyType key, int times = 1);
+  // Clicks on the first place where the screen shows this text.
+  void click(const std::string& text);
+  // Drops a file on the terminal.
+  void drop(const std::filesystem::path& file) { app_->importDroppedText(file.string()); }
+  // The scanner reports in, with this many scans still on it.
+  void scannerReports(int scansLeft);
   // The work that the app does ten times a second.
   void tick();
   // Ticks until `done`, for at most ten seconds. False if it never was.

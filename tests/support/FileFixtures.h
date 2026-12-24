@@ -1,10 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Environment variables and small text files for tests. Linux only.
+// Environment variables and small text files for tests. All but readTextFile is Linux only.
 #pragma once
-
-#ifndef _WIN32
 
 #include <cstdlib>
 #include <filesystem>
@@ -12,6 +10,10 @@
 #include <string>
 
 namespace inventatory_test {
+
+std::string readTextFile(const std::filesystem::path& path);
+
+#ifndef _WIN32
 
 // Sets or clears an environment variable, and puts the old value back at the end of the scope.
 class ScopedEnvironment final {
@@ -34,11 +36,9 @@ class ScopedEnvironment final {
   std::optional<std::string> previous_;
 };
 
-std::string readTextFile(const std::filesystem::path& path);
-
 // Creates the folder too. The file is readable by its owner only, like the files the app writes.
 void writeTextFile(const std::filesystem::path& path, const std::string& text, bool executable = false);
 
-}  // namespace inventatory_test
-
 #endif
+
+}  // namespace inventatory_test

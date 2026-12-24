@@ -3,8 +3,6 @@
 
 #include "support/FileFixtures.h"
 
-#ifndef _WIN32
-
 #include <fstream>
 #include <iterator>
 
@@ -16,6 +14,8 @@ string readTextFile(const filesystem::path& path) {
   ifstream stream(path, ios::binary);
   return string((istreambuf_iterator<char>(stream)), istreambuf_iterator<char>());
 }
+
+#ifndef _WIN32
 
 void writeTextFile(const filesystem::path& path, const string& text, bool executable) {
   filesystem::create_directories(path.parent_path());
@@ -29,6 +29,6 @@ void writeTextFile(const filesystem::path& path, const string& text, bool execut
                           filesystem::perm_options::replace);
 }
 
-}  // namespace inventatory_test
-
 #endif
+
+}  // namespace inventatory_test

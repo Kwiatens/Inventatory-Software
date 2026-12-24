@@ -145,6 +145,7 @@ int main(int argc, char** argv) {
   for (const TestCase* test : selected) labels.push_back(testLabel(*test));
   for (size_t index = 0; index < selected.size(); ++index) {
     currentTestLabel().store(labels[index].c_str());
+    setTestNote({});
     std::cout << "[ RUN  ] " << labels[index] << std::endl;
     const auto began = std::chrono::steady_clock::now();
     selected[index]->run();

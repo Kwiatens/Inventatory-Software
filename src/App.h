@@ -170,14 +170,19 @@ class App {
   bool workAbandoned() const { return workAbandoned_; }
   const std::filesystem::path& updateMarkerPath() const { return updateMarkerPath_; }
 
-  // What the main loop does for a key, ten times a second, for a frame and at the end. The tests of
-  // App (tests/app/AppDriver.h) call the same functions, without a terminal.
+  // What the main loop does for a key, for the mouse, for a file dropped on the terminal, ten times a
+  // second, for a frame and at the end. The tests of App (tests/app/AppDriver.h) call the same functions,
+  // without a terminal.
   void handleKey(const KeyEvent& key);
+  bool handleMouse(const ftxui::Mouse& mouse);
+  bool importDroppedText(const std::string& text);
   void processBackgroundWork();
   ftxui::Element renderUi() const;
   bool running() const { return running_; }
   // Stops the work of other threads, then saves. False if something could not be saved.
   bool stopAndSave();
+  // What the scanner's server calls when a scanner reports in.
+  ScannerLink& scannerLink() { return scannerLink_; }
 
  private:
   enum class Page {
@@ -600,7 +605,6 @@ class App {
   // Reserve a Surface before registering its inner targets; hit testing is newest-first.
   // Apply ftxui::reflect() to the returned box.
   ftxui::Box& reserveSurfaceTarget(std::string id) const;
-  bool handleMouse(const ftxui::Mouse& mouse);
   void moveUiFocus(int delta);
   bool activateFocusedTarget();
 
@@ -900,7 +904,6 @@ class App {
   bool finishBeforeImport();
   void beginCsvImportFile(const std::filesystem::path& selectedPath);
   // True when keys typed in one burst were a dropped file path and its import has started.
-  bool importDroppedText(const std::string& text);
   // Forgets the import. False if a save has put it on disk by now, so that it can no longer be cancelled.
   bool cancelImportSession();
   void leaveCancelledImport();

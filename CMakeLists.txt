@@ -224,7 +224,6 @@ add_library(inventatory_shared OBJECT
   src/platform/scanner/HttpServerLifecycle.cpp
   src/platform/scanner/HttpServerFirmware.cpp
   src/platform/scanner/ScanFirmwareCourier.cpp
-  ${INVENTATORY_CONSOLE_SOURCE}
   src/platform/system/Environment.cpp
   ${INVENTATORY_CHILD_PROCESS_SOURCE}
   ${INVENTATORY_WINDOWS_TEXT_SOURCE}
@@ -244,7 +243,6 @@ add_library(inventatory_shared OBJECT
   src/platform/digikey/DigiKeyProduct.cpp
   src/platform/digikey/DigiKeyProductDetails.cpp
   src/platform/digikey/DigiKeyTransportCommon.cpp
-  ${INVENTATORY_DIGIKEY_TRANSPORT_SOURCE}
   src/import/csv/CsvReader.cpp
   src/import/csv/CsvFormat.cpp
   src/import/kicad/KicadBom.cpp
@@ -330,10 +328,13 @@ else()
 endif()
 target_link_libraries(inventatory_shared PUBLIC sqlite3_amalgamation ftxui::screen ftxui::dom ftxui::component)
 
-# What reaches the rest of the computer: the keyring, the printer queues and the startup entry. The
-# tests of App link tests/app/StandIns.cpp instead, so they never touch the real ones.
+# What reaches the rest of the computer: the keyring, the printer queues, the startup entry, file
+# dialogs, the clipboard, the browser and the stores' web services. The tests of App link
+# tests/app/StandIns.cpp instead, so they never touch the real ones.
 add_library(inventatory_machine OBJECT
+  ${INVENTATORY_CONSOLE_SOURCE}
   ${INVENTATORY_CREDENTIAL_SOURCE}
+  ${INVENTATORY_DIGIKEY_TRANSPORT_SOURCE}
   ${INVENTATORY_PRINTER_SOURCE}
   ${INVENTATORY_STARTUP_SOURCE}
 )
@@ -360,6 +361,8 @@ add_executable(inventatory_tests
   tests/TestMain.cpp
   tests/CoreTestFiles.cpp
   tests/support/BomFixtures.cpp
+  tests/support/DatabaseCheck.cpp
+  tests/support/DiskFaults.cpp
   tests/support/FileFixtures.cpp
   tests/support/InventoryFixtures.cpp
   tests/support/LabelFixtures.cpp
@@ -405,14 +408,24 @@ if(NOT WIN32)
 endif()
 
 # The tests of App: they press keys, read the screen and look at the database afterwards. A program of
-# their own, because they need stand-ins for the keyring, the printer and the startup entry.
+# their own, because they need stand-ins for the keyring, the printer, file dialogs and the like.
 add_executable(inventatory_app_tests
   tests/TestMain.cpp
+  tests/support/BomFixtures.cpp
+  tests/support/DatabaseCheck.cpp
+  tests/support/DiskFaults.cpp
+  tests/support/FileFixtures.cpp
   tests/support/InventoryFixtures.cpp
   tests/support/TestSupport.cpp
   tests/app/AppDriver.cpp
   tests/app/AppTestFiles.cpp
+  tests/app/FolderTests.cpp
+  tests/app/ImportTests.cpp
+  tests/app/OrderTests.cpp
+  tests/app/ProjectFixtures.cpp
+  tests/app/ScanTests.cpp
   tests/app/StandIns.cpp
+  tests/app/StockTests.cpp
   tests/app/StartTests.cpp
 )
 target_include_directories(inventatory_app_tests PRIVATE tests)

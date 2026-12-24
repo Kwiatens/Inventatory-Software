@@ -1,0 +1,323 @@
+// SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
+// SPDX-License-Identifier: GPL-3.0-only
+
+// What App does with scans, the pairing token and labels.
+
+// TestSupport.h comes first: it keeps assert() active in Release builds.
+#include "support/TestSupport.h"
+#include "app/AppDriver.h"
+#include "app/StandIns.h"
+#include "support/DatabaseCheck.h"
+#include "support/DiskFaults.h"
+#include "support/InventoryFixtures.h"
+#include "support/TestRegistry.h"
+
+#include "app/settings/AppSettings.h"
+#include "core/scanner/InventatoryScanProtocol.h"
+#include "label_printer/core/LabelPrinter.h"
+
+using namespace inventatory;
+using namespace inventatory_test;
+using namespace std;
+
+namespace {
+
+// A printer that is already chosen for this inventory.
+void choosePrinter(const AppFolder& folder) {
+  LabelPrinterService service;
+  service.setConfiguredPrinter(kTestPrinterName);
+  assert(service.saveConfig(folder.data() / "printer.conf"));
+}
+
+DeviceSyncEventRecord onlyScan(const AppFolder& folder) {
+  const auto records = loadDeviceSyncEventRecords(folder.database());
+  assert(records.size() == 1);
+  return records.front();
+}
+
+// Scans
+
+void testAScanAndAKeyBothCount() {
+  AppFolder folder("scan");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  folder.scan("led", 3);
+  assert(app.waitUntil([&] { return folder.count("led") == 8; }));
+  app.press("+");
+  assert(folder.count("led") == 9);
+  assert(onlyScan(folder).state == "completed");
+  databaseSummary(folder.database());
+}
+
+void testAScanWaitsForAnUnsavedChange() {
+  AppFolder folder("scan-waits");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  {
+    const DiskFaults faults(DiskFaults::Kind::DiskFull, 1, DiskFaults::Then::Works);
+    app.press("a20");
+    app.press(KeyType::Enter);
+    assert(faults.happened());
+  }
+  folder.scan("led", 3);
+  app.tick();
+  assert(folder.count("led") == 5);
+  app.press("R");
+  assert(app.waitUntil([&] { return folder.count("led") == 23; }));
+}
+
+// The keyring has no token for this inventory, so a new one is made. A scan that comes in afterwards
+// may be an old one from before: the user decides about it.
+void testAScanAfterANewTokenIsHeld() {
+  AppFolder folder("scan-held");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  keyring().secrets.clear();
+  AppDriver app(folder);
+  folder.scan("led", 3);
+  app.tick();
+  assert(folder.count("led") == 5);
+  assert(deviceSyncEventHeld(onlyScan(folder)));
+}
+
+// The token
+
+void testTheScannerServiceNeedsAStoredToken() {
+  AppFolder folder("token-not-stored");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  AppDriver app(folder);
+  app.press("6");
+  app.press(KeyType::Right, 5);  // Scan R1
+  keyring().locked = true;
+  app.press("rr");  // A new token, which cannot be stored.
+  app.press("h");   // Restart the service.
+  assert(app.shows("disabled"));
+}
+
+// Labels
+
+void testTheLabelOfARackSlotIsForThePartInIt() {
+  AppFolder folder("label-rack");
+  folder.save({mergeTestItem("a", "First fuse", 5), mergeTestItem("b", "Second fuse", 5)});
+  choosePrinter(folder);
+  const auto store = folder.load();
+  assert(!store.findById("b")->rackSlot.empty());
+  AppDriver app(folder);
+  app.press("2");
+  app.press(KeyType::Down);  // The slot of the second fuse. On the Stock page the first is selected.
+  app.press("p");
+  assert(app.waitUntil([] { return !printedLabels().empty(); }));
+  assert(printedLabels().front().find(store.findById("b")->machineCode) != string::npos);
+}
+
+// Store credentials
+
+// The settings file cannot be written, so the new keys must not stay in the keyring without it.
+void testAFailedSettingsSavePutsTheOldKeysBack() {
+  AppFolder folder("credentials-back");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  auto& secrets = keyring().secrets;
+  secrets["digikey-client-secret"] = "old-digikey";
+  secrets["tme-app-token"] = "old-tme-token";
+  secrets["tme-app-secret"] = "old-tme-secret";
+  secrets["mouser-api-key"] = "old-mouser";
+  const auto before = secrets;
+  AppDriver app(folder);
+  filesystem::remove(appSettingsPath());
+  filesystem::create_directories(appSettingsPath() / "in-the-way");
+  // Opens the setup of the next store on the page, fills it in, saves and leaves it.
+  const auto setUpNextStore = [&](const vector<string>& fields) {
+    app.press(KeyType::Down);  // from the switch of the store to its key
+    app.press("e");
+    app.press(KeyType::Enter);
+    for (const auto& field : fields) {
+      app.press(field);
+      app.press(KeyType::Enter);
+    }
+    app.press(KeyType::Enter);
+    assert(app.shows("Unable to save"));
+    app.press(KeyType::Escape);
+    app.press(KeyType::Down);
+  };
+  app.press("6");
+  app.press(KeyType::Right, 6);  // Vendors
+  setUpNextStore({"my-id", "new-digikey", "my-account"});
+  setUpNextStore({"new-tme-token", "new-tme-secret"});
+  setUpNextStore({"new-mouser"});
+  assert(secrets == before);
+}
+
+// The bag of a part that is not in stock. Its label is printed when DigiKey has told what it is, and by
+// then the user has another part selected.
+void testTheLabelOfAScannedBagIsForThatPart() {
+  AppFolder folder("label-bag");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  choosePrinter(folder);
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.autoPrintScannedLabels = true;
+  settings.digiKeyClientId = "my-id";
+  assert(saveAppSettings(appSettingsPath(), settings));
+  keyring().secrets["digikey-client-secret"] = "my-secret";
+  web().answer = [](const string& url, const string&) -> string {
+    if (url.find("oauth2/token") != string::npos) return R"({"access_token":"token","expires_in":600})";
+    return R"({"Product":{"Description":{"ProductDescription":"FUSE 1A 0603"},"Manufacturer":{"Name":"Maker"},
+               "ManufacturerProductNumber":"FUSE-1A","ProductVariations":[]}})";
+  };
+  AppDriver app(folder);
+  // The printer does one job at a time, and the app asks for its state when it starts.
+  assert(app.waitUntil([&] {
+    if (printedLabels().empty()) app.press("p");
+    return app.shows("Printed label for");
+  }));
+  const auto before = printedLabels().size();
+  folder.scanBag("FUSE-1A-ND", "FUSE-1A", 50);
+  assert(app.waitUntil([&] { return printedLabels().size() > before; }));
+  const auto store = folder.load();
+  assert(store.items().size() == 2);
+  const auto& scanned = store.items()[0].id == "led" ? store.items()[1] : store.items()[0];
+  assert(scanned.quantity == 50);
+  assert(printedLabels().size() == before + 1);
+  assert(printedLabels().back().find(scanned.machineCode) != string::npos);
+}
+
+// Scans from before a new token or a restore. The user decides about each of them.
+vector<string> heldScans(const AppFolder& folder) {
+  vector<string> held;
+  for (const auto& record : loadDeviceSyncEventRecords(folder.database())) {
+    if (deviceSyncEventHeld(record)) held.push_back(record.event.eventId);
+  }
+  sort(held.begin(), held.end());
+  return held;
+}
+
+// Three parts at 5 pieces each, and an older scan of +1 for every one of them: scan-1, scan-2, scan-3.
+struct HeldScansCase {
+  explicit HeldScansCase(const string& name) : folder(name) {
+    folder.save({mergeTestItem("a", "A part", 5), mergeTestItem("b", "B part", 5), mergeTestItem("c", "C part", 5)});
+    keyring().secrets.clear();
+    app.emplace(folder);
+    for (const char* part : {"a", "b", "c"}) folder.scan(part, 1);
+    app->press("6");
+    app->press(KeyType::Right, 5);  // Scan R1
+    app->press("r");                // no key of this page, but the list is read again
+    app->tick();
+    assert(heldScans(folder).size() == 3);
+  }
+  string counts() const {
+    string text;
+    for (const char* part : {"a", "b", "c"}) text += to_string(*folder.count(part)) + " ";
+    return text;
+  }
+  // Longer than a scan needs to get into the stock.
+  void settle() {
+    for (int tick = 0; tick < 20; ++tick) app->tick();
+  }
+
+  AppFolder folder;
+  optional<AppDriver> app;
+};
+
+void testAnOlderScanIsAppliedAlone() {
+  HeldScansCase scans("held-apply");
+  scans.app->press(KeyType::Down, 3);  // past "Begin setup" and "Older scans" to the second scan
+  scans.app->press(KeyType::Enter);
+  scans.settle();
+  assert(scans.counts() == "5 6 5 ");
+  assert(heldScans(scans.folder) == vector<string>({"scan-1", "scan-3"}));
+}
+
+void testAnOlderScanIsDroppedAloneAndOnTheSecondPress() {
+  HeldScansCase scans("held-drop");
+  scans.app->press(KeyType::Down, 3);
+  scans.app->press("d");
+  assert(heldScans(scans.folder).size() == 3);
+  scans.app->press("d");
+  assert(heldScans(scans.folder) == vector<string>({"scan-1", "scan-3"}));
+  scans.settle();
+  assert(scans.counts() == "5 5 5 ");
+}
+
+// The first scan leaves the list while the cursor is on the second one.
+void testTheCursorStaysOnItsOlderScan() {
+  HeldScansCase scans("held-cursor");
+  scans.app->press(KeyType::Down, 3);
+  size_t changed = 0;
+  assert(decideHeldDeviceScans(scans.folder.database(), HeldScanDecision::Apply, "scan-1", changed));
+  assert(scans.app->waitUntil([&] { return scans.counts() == "6 5 5 "; }));
+  scans.app->press(KeyType::Enter);
+  scans.settle();
+  assert(scans.counts() == "6 6 5 ");
+}
+
+// A scan arrives between the two presses. The user has not seen it, so they are asked again.
+void testDroppingAllOlderScansCoversOnlyWhatWasShown() {
+  HeldScansCase scans("held-drop-all");
+  scans.app->click("Drop all");
+  scans.folder.scan("a", 1);
+  scans.app->click("Drop all");
+  assert(heldScans(scans.folder).size() == 4);
+  scans.app->click("Drop all");
+  assert(heldScans(scans.folder).empty());
+}
+
+// The label of this scan belongs to no part, so it failed.
+void testFailedScansAreDiscardedOnTheSecondPress() {
+  AppFolder folder("discard-failed");
+  folder.save({mergeTestItem("led", "Red LED", 5), mergeTestItem("gone", "Gone", 5)});
+  folder.scan("gone", 1);
+  auto store = folder.load();
+  store.items().erase(find_if(store.items().begin(), store.items().end(), [](const auto& item) { return item.id == "gone"; }));
+  assert(store.save(folder.database()));
+  const auto failed = [&] {
+    const auto records = loadDeviceSyncEventRecords(folder.database());
+    return count_if(records.begin(), records.end(), deviceSyncEventFailed);
+  };
+  AppDriver app(folder);
+  assert(app.waitUntil([&] { return failed() == 1; }));
+  app.press("6");
+  app.press(KeyType::Right, 5);
+  app.click("Discard");
+  assert(failed() == 1);
+  app.click("Discard");
+  assert(failed() == 0);
+}
+
+// Two scans are still on the scanner. They belong to this inventory, so the first press only says so.
+void testScansOnTheScannerWarnBeforeAFolderChange() {
+  AppFolder folder("switch-scanner");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto other = folder.root() / "other";
+  filesystem::create_directories(other);
+  filesystem::copy_file(folder.database(), other / "inventory.db");
+  AppDriver app(folder);
+  app.scannerReports(2);
+  desktop().pick = other;
+  app.press("6b");
+  app.press("s");
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  assert(settings.dataDirectory == folder.data());
+  assert(app.shows("2 scans are not in stock yet"));
+}
+
+}  // namespace
+
+void inventatory_test::registerAppScanTests(TestList& tests) {
+  tests.add("app", "AScanAndAKeyBothCount", testAScanAndAKeyBothCount);
+  tests.add("app", "AScanWaitsForAnUnsavedChange", testAScanWaitsForAnUnsavedChange);
+  tests.add("app", "AScanAfterANewTokenIsHeld", testAScanAfterANewTokenIsHeld);
+  tests.add("app", "TheScannerServiceNeedsAStoredToken", testTheScannerServiceNeedsAStoredToken);
+  tests.add("app", "TheLabelOfARackSlotIsForThePartInIt", testTheLabelOfARackSlotIsForThePartInIt);
+  tests.add("app", "AFailedSettingsSavePutsTheOldKeysBack", testAFailedSettingsSavePutsTheOldKeysBack);
+  tests.add("app", "TheLabelOfAScannedBagIsForThatPart", testTheLabelOfAScannedBagIsForThatPart);
+  tests.add("app", "AnOlderScanIsAppliedAlone", testAnOlderScanIsAppliedAlone);
+  tests.add("app", "AnOlderScanIsDroppedAloneAndOnTheSecondPress", testAnOlderScanIsDroppedAloneAndOnTheSecondPress);
+  tests.add("app", "TheCursorStaysOnItsOlderScan", testTheCursorStaysOnItsOlderScan);
+  tests.add("app", "DroppingAllOlderScansCoversOnlyWhatWasShown", testDroppingAllOlderScansCoversOnlyWhatWasShown);
+  tests.add("app", "FailedScansAreDiscardedOnTheSecondPress", testFailedScansAreDiscardedOnTheSecondPress);
+  tests.add("app", "ScansOnTheScannerWarnBeforeAFolderChange", testScansOnTheScannerWarnBeforeAFolderChange);
+}

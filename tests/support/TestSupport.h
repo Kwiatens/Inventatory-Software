@@ -67,6 +67,21 @@ inline std::atomic<const char*>& currentTestLabel() {
   return label;
 }
 
+// Waits until `done`, for at most ten seconds. Use this, never a fixed wait: a busy computer can take
+// far longer than expected, and an idle one should not wait at all. False if it never was.
+template <typename Done>
+bool waitFor(const Done& done) {
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!done()) {
+    if (std::chrono::steady_clock::now() > deadline) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  return true;
+}
+
+// A test that runs many cases says here which one it is at, and a failed assert prints it.
+void setTestNote(const std::string& note);
+
 // Runs an action on scope exit, or before a failing assert exits the process. Use it for
 // state outside the temp root (for example credential-store entries) that would otherwise leak.
 class TestCleanup final {
