@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace inventatory_test {
 
@@ -35,6 +36,9 @@ inline inventatory::InventoryItem mergeTestItem(const std::string& id, const std
   item.createdAt = 1700000000;
   return item;
 }
+
+// A few parts of different kinds, with values, locations and links.
+std::vector<inventatory::InventoryItem> makeSampleInventory();
 
 // Turns a database back into schema version 2, which kept every part again in every commit.
 inline void storeAsFullSnapshots(const std::filesystem::path& path) {

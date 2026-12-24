@@ -33,10 +33,36 @@ class TestList final {
 };
 
 // One per test file, defined at the end of that file.
-void registerHistoryTests(TestList& tests);    // history/HistoryRowsTests.cpp
-void registerPrinterTests(TestList& tests);    // printer/PrinterJobsTests.cpp
-void registerScannerTests(TestList& tests);    // scanner/ScannerTests.cpp
-void registerScannerLinkTests(TestList& tests);  // scanner/ScannerLinkTests.cpp
-void registerRemainingTests(TestList& tests);  // inventatory_tests.cpp, until its areas move out
+void registerAppTests(TestList& tests);             // app/AppTests.cpp
+void registerBomMatchingTests(TestList& tests);     // bom/BomMatchingTests.cpp
+void registerBomPickerTests(TestList& tests);       // bom/BomPickerTests.cpp
+void registerBomProjectTests(TestList& tests);      // bom/BomProjectTests.cpp
+void registerBomReadingTests(TestList& tests);      // bom/BomReadingTests.cpp
+void registerCredentialTests(TestList& tests);      // credentials/CredentialTests.cpp
+void registerDigiKeyTests(TestList& tests);         // digikey/DigiKeyTests.cpp
+void registerCommitTests(TestList& tests);          // history/CommitTests.cpp
+void registerHistoryTests(TestList& tests);         // history/HistoryRowsTests.cpp
+void registerCsvReaderTests(TestList& tests);       // import/CsvReaderTests.cpp
+void registerDigiKeyImportTests(TestList& tests);   // import/DigiKeyImportTests.cpp
+void registerInventorySearchTests(TestList& tests); // inventory/InventorySearchTests.cpp
+void registerInventoryTests(TestList& tests);       // inventory/InventoryTests.cpp
+void registerPhysicalValueTests(TestList& tests);   // inventory/PhysicalValueTests.cpp
+void registerStorageLocationTests(TestList& tests); // inventory/StorageLocationTests.cpp
+void registerLabelTests(TestList& tests);           // label/LabelTests.cpp
+void registerPartDescriptorTests(TestList& tests);  // label/PartDescriptorTests.cpp
+void registerMouserTests(TestList& tests);          // mouser/MouserTests.cpp
+void registerPlatformTests(TestList& tests);        // platform/PlatformTests.cpp
+void registerPrinterTests(TestList& tests);         // printer/PrinterJobsTests.cpp
+void registerPrinterSetupTests(TestList& tests);    // printer/PrinterTests.cpp
+void registerScanTests(TestList& tests);            // scan/ScanTests.cpp
+void registerScannerLinkTests(TestList& tests);     // scanner/ScannerLinkTests.cpp
+void registerScannerTests(TestList& tests);         // scanner/ScannerTests.cpp
+void registerSettingsTests(TestList& tests);        // settings/SettingsTests.cpp
+void registerStorageTests(TestList& tests);         // storage/StorageTests.cpp
+void registerTmeTests(TestList& tests);             // tme/TmeTests.cpp
+void registerTransferTests(TestList& tests);        // transfer/TransferTests.cpp
+void registerUiTests(TestList& tests);              // ui/UiTests.cpp
+void registerUpdateTests(TestList& tests);          // update/UpdateTests.cpp
+void registerVendorTests(TestList& tests);          // vendor/VendorTests.cpp
 
 }  // namespace inventatory_test

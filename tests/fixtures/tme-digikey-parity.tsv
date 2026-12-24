@@ -1,6 +1,6 @@
 # TME and DigiKey records for the same manufacturer part numbers, as the application parses them from the
 # live catalogues (captured 2026-10-13). A part appears when both vendors list it. The label each vendor
-# produces from its own record must agree: tests/inventatory_tests.cpp checks that every line here yields the
+# produces from its own record must agree: tests/tme/TmeTests.cpp checks that every line here yields the
 # same label fields and the same rack. A check that TME cannot meet is listed as an exempt line with the reason.
 # Keys: part, tme.*, dk.* (one value per line, repeatable keys: tme.mpn, tme.param, dk.param, tme.mpn).
 

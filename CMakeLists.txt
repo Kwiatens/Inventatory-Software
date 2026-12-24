@@ -350,12 +350,43 @@ target_link_libraries(inventatory PRIVATE sqlite3_amalgamation ftxui::screen ftx
 # or more areas and registers them (see tests/support/TestRegistry.h).
 add_executable(inventatory_tests
   tests/TestMain.cpp
+  tests/support/BomFixtures.cpp
+  tests/support/FileFixtures.cpp
+  tests/support/InventoryFixtures.cpp
+  tests/support/LabelFixtures.cpp
   tests/support/TestSupport.cpp
-  tests/inventatory_tests.cpp
+  tests/support/VendorParityFixture.cpp
+  tests/app/AppTests.cpp
+  tests/bom/BomMatchingTests.cpp
+  tests/bom/BomPickerTests.cpp
+  tests/bom/BomProjectTests.cpp
+  tests/bom/BomReadingTests.cpp
+  tests/credentials/CredentialTests.cpp
+  tests/digikey/DigiKeyTests.cpp
+  tests/history/CommitTests.cpp
   tests/history/HistoryRowsTests.cpp
+  tests/import/CsvReaderTests.cpp
+  tests/import/DigiKeyImportTests.cpp
+  tests/inventory/InventorySearchTests.cpp
+  tests/inventory/InventoryTests.cpp
+  tests/inventory/PhysicalValueTests.cpp
+  tests/inventory/StorageLocationTests.cpp
+  tests/label/LabelTests.cpp
+  tests/label/PartDescriptorTests.cpp
+  tests/mouser/MouserTests.cpp
+  tests/platform/PlatformTests.cpp
   tests/printer/PrinterJobsTests.cpp
+  tests/printer/PrinterTests.cpp
+  tests/scan/ScanTests.cpp
   tests/scanner/ScannerLinkTests.cpp
   tests/scanner/ScannerTests.cpp
+  tests/settings/SettingsTests.cpp
+  tests/storage/StorageTests.cpp
+  tests/tme/TmeTests.cpp
+  tests/transfer/TransferTests.cpp
+  tests/ui/UiTests.cpp
+  tests/update/UpdateTests.cpp
+  tests/vendor/VendorTests.cpp
 )
 target_include_directories(inventatory_tests PRIVATE tests)
 target_link_libraries(inventatory_tests PRIVATE inventatory_shared)
