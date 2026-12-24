@@ -1444,7 +1444,7 @@ void testStocktakeCountsGoInOnce() {
   InventoryStore store;
   for (const auto* id : {"part-a", "part-b", "part-c"}) store.items().push_back(mergeTestItem(id, id, 5));
   Stocktake stocktake;
-  stocktake.counts = {{"part-a", 5}, {"part-b", 7}};
+  stocktake.counts = {{"part-a", {5, 5}}, {"part-b", {7, 5}}};
   assert(applyStocktakeCounts(stocktake, store, 100) == 1);
   assert(store.findById("part-b")->quantity == 7);
   assert(store.findById("part-b")->lastUpdated == 100);
@@ -1454,7 +1454,7 @@ void testStocktakeCountsGoInOnce() {
   store.findById("part-b")->quantity = 8;  // the first save worked after all, then a scan added one
   assert(applyStocktakeCounts(stocktake, store, 200) == 0);
   assert(store.findById("part-b")->quantity == 8);
-  stocktake.counts["part-a"] = 9;
+  stocktake.counts["part-a"] = {9, 5};
   assert(applyStocktakeCounts(stocktake, store, 300) == 1);
   assert(store.findById("part-a")->quantity == 9);
   assert(store.findById("part-b")->quantity == 8);

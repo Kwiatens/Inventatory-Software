@@ -417,6 +417,21 @@ void testAScanWhileACountIsTypedIsAdded() {
   assert(folder.count("led") == 10);
 }
 
+// Five are counted, then somebody scans three more into the drawer before the stocktake is finished.
+void testAScanAfterTheCountIsAdded() {
+  AppFolder folder("stocktake-scan");
+  folder.save({mergeTestItem("led", "Red LED", 6)});
+  AppDriver app(folder);
+  app.press("t");
+  app.press(KeyType::Enter);
+  app.press("5");
+  app.press(KeyType::Enter);
+  folder.scan("led", 3);
+  assert(app.waitUntil([&] { return folder.count("led") == 9; }));
+  app.press("s");
+  assert(folder.count("led") == 8);
+}
+
 // The app asks whether to go back to the change before. A scan arrives, and the list below the question moves.
 void testAScanEndsTheQuestionAboutARestore() {
   AppFolder folder("restore-question");
@@ -475,6 +490,7 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "ANewPartAboveDoesNotTakeTheTypedCount", testANewPartAboveDoesNotTakeTheTypedCount);
   tests.add("app", "TheSelectionStaysOnItsPart", testTheSelectionStaysOnItsPart);
   tests.add("app", "AScanWhileACountIsTypedIsAdded", testAScanWhileACountIsTypedIsAdded);
+  tests.add("app", "AScanAfterTheCountIsAdded", testAScanAfterTheCountIsAdded);
   tests.add("app", "AScanEndsTheQuestionAboutARestore", testAScanEndsTheQuestionAboutARestore);
   tests.add("app", "ATypedCountGoesToAPartThatLeftTheList", testATypedCountGoesToAPartThatLeftTheList);
 }
