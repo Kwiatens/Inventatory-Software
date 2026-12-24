@@ -31,6 +31,7 @@ std::vector<inventatory_test::RegisterTests> inventatory_test::testFiles() {
       registerScannerLinkTests,
       registerScannerTests,
       registerSettingsTests,
+      registerDiskFaultTests,
       registerStorageTests,
       registerTmeTests,
       registerTransferTests,

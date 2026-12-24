@@ -38,6 +38,7 @@ using RegisterTests = void (*)(TestList& tests);
 std::vector<RegisterTests> testFiles();  // CoreTestFiles.cpp or app/AppTestFiles.cpp
 
 // One per test file, defined at the end of that file.
+void registerAppDiskFaultTests(TestList& tests);    // app/DiskFaultTests.cpp
 void registerAppFolderTests(TestList& tests);       // app/FolderTests.cpp
 void registerAppImportTests(TestList& tests);       // app/ImportTests.cpp
 void registerAppOrderTests(TestList& tests);        // app/OrderTests.cpp
@@ -68,6 +69,7 @@ void registerScanTests(TestList& tests);            // scan/ScanTests.cpp
 void registerScannerLinkTests(TestList& tests);     // scanner/ScannerLinkTests.cpp
 void registerScannerTests(TestList& tests);         // scanner/ScannerTests.cpp
 void registerSettingsTests(TestList& tests);        // settings/SettingsTests.cpp
+void registerDiskFaultTests(TestList& tests);       // storage/DiskFaultTests.cpp
 void registerStorageTests(TestList& tests);         // storage/StorageTests.cpp
 void registerTmeTests(TestList& tests);             // tme/TmeTests.cpp
 void registerTransferTests(TestList& tests);        // transfer/TransferTests.cpp

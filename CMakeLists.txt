@@ -105,6 +105,9 @@ add_library(sqlite3_amalgamation STATIC
 target_include_directories(sqlite3_amalgamation PUBLIC ${sqlite3_amalgamation_SOURCE_DIR})
 # Fortify makes GCC report a known false positive in SQLite's column code.
 target_compile_options(sqlite3_amalgamation PRIVATE $<$<C_COMPILER_ID:GNU>:-Wno-stringop-overread>)
+# The tests run SQLite thousands of times with a failing disk, which takes minutes without this.
+target_compile_options(sqlite3_amalgamation PRIVATE
+  $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:GNU,Clang>>:-O2>)
 
 FetchContent_Declare(ftxui
   GIT_REPOSITORY https://github.com/ArthurSonzogni/FTXUI.git
@@ -392,6 +395,7 @@ add_executable(inventatory_tests
   tests/scanner/ScannerLinkTests.cpp
   tests/scanner/ScannerTests.cpp
   tests/settings/SettingsTests.cpp
+  tests/storage/DiskFaultTests.cpp
   tests/storage/StorageTests.cpp
   tests/tme/TmeTests.cpp
   tests/transfer/TransferTests.cpp
@@ -419,6 +423,7 @@ add_executable(inventatory_app_tests
   tests/support/TestSupport.cpp
   tests/app/AppDriver.cpp
   tests/app/AppTestFiles.cpp
+  tests/app/DiskFaultTests.cpp
   tests/app/FolderTests.cpp
   tests/app/ImportTests.cpp
   tests/app/OrderTests.cpp
