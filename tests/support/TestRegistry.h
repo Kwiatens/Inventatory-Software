@@ -51,6 +51,7 @@ void registerBomPickerTests(TestList& tests);       // bom/BomPickerTests.cpp
 void registerBomProjectTests(TestList& tests);      // bom/BomProjectTests.cpp
 void registerBomReadingTests(TestList& tests);      // bom/BomReadingTests.cpp
 void registerCredentialTests(TestList& tests);      // credentials/CredentialTests.cpp
+void registerFuzzReplayTests(TestList& tests);      // fuzz/FuzzReplayTests.cpp
 void registerDigiKeyTests(TestList& tests);         // digikey/DigiKeyTests.cpp
 void registerCommitTests(TestList& tests);          // history/CommitTests.cpp
 void registerHistoryTests(TestList& tests);         // history/HistoryRowsTests.cpp

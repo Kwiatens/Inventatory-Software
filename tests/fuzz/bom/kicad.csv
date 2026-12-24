@@ -1,0 +1,4 @@
+"Id";"Designator";"Footprint";"Quantity";"Designation";"Supplier and ref";
+1;"C1, C15";"C_0603_1608Metric";2;"1uF";;;
+6;"REF**, REF**";"TestPoint";2;"TestPoint";;;
+7;"U2";"JST_PH";1;"2.13" ePaper";;;

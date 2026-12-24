@@ -91,6 +91,16 @@ else()
   set(INVENTATORY_WINDOWS_TEXT_SOURCE)
 endif()
 
+# Finds inputs that break the readers, see docs/testing.md. Everything is built to be watched by it.
+option(INVENTATORY_BUILD_FUZZERS "Build the fuzz targets (clang only)" OFF)
+if(INVENTATORY_BUILD_FUZZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "The fuzz targets need clang: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++")
+  endif()
+  add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 # Compiled in so releases never need an ambient sqlite3.dll. The hash pins the source.
 FetchContent_Declare(sqlite3_amalgamation
   URL https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip
@@ -363,6 +373,8 @@ set_source_files_properties(src/app/AppUpdate.cpp PROPERTIES COMPILE_DEFINITIONS
 add_executable(inventatory_tests
   tests/TestMain.cpp
   tests/CoreTestFiles.cpp
+  tests/fuzz/FuzzReplayTests.cpp
+  tests/fuzz/FuzzTargets.cpp
   tests/support/BomFixtures.cpp
   tests/support/DatabaseCheck.cpp
   tests/support/DiskFaults.cpp
@@ -460,6 +472,27 @@ target_include_directories(inventatory_input_tests PRIVATE ${ftxui_SOURCE_DIR}/s
 target_link_libraries(inventatory_input_tests PRIVATE ftxui::screen ftxui::dom ftxui::component)
 target_link_libraries(inventatory_input_tests PRIVATE Threads::Threads)
 
+set_source_files_properties(tests/fuzz/FuzzReplayTests.cpp PROPERTIES COMPILE_DEFINITIONS
+  "INVENTATORY_FUZZ_FOLDER=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz\"")
+if(INVENTATORY_BUILD_FUZZERS)
+  # One program per target: fuzz_csv, fuzz_bom and so on. docs/testing.md tells how to run them.
+  foreach(fuzz_target IN ITEMS csv bom scanner update)
+    add_executable(fuzz_${fuzz_target}
+      tests/fuzz/FuzzMain.cpp
+      tests/fuzz/FuzzTargets.cpp
+      tests/support/InventoryFixtures.cpp
+      tests/support/TestSupport.cpp
+    )
+    target_include_directories(fuzz_${fuzz_target} PRIVATE tests)
+    target_compile_definitions(fuzz_${fuzz_target} PRIVATE INVENTATORY_FUZZ_TARGET="${fuzz_target}")
+    target_link_libraries(fuzz_${fuzz_target} PRIVATE inventatory_machine inventatory_shared)
+    target_link_options(fuzz_${fuzz_target} PRIVATE -fsanitize=fuzzer)
+    if(NOT WIN32)
+      target_sources(fuzz_${fuzz_target} PRIVATE src/platform/scanner/MdnsService.cpp)
+    endif()
+  endforeach()
+endif()
+
 # Storage benchmark (plan section 6). Off by default: it is a measuring tool, not a test, and
 # it is never part of CI or a release. See tools/bench/README.md.
 option(INVENTATORY_BUILD_BENCHMARKS "Build the inventory storage benchmark" OFF)
@@ -489,7 +522,7 @@ if(BUILD_TESTING)
   endforeach()
   foreach(test_file IN LISTS INVENTATORY_TEST_FILES)
     file(RELATIVE_PATH test_file "${CMAKE_CURRENT_SOURCE_DIR}" "${test_file}")
-    if(NOT test_file IN_LIST INVENTATORY_LISTED_TEST_FILES)
+    if(NOT test_file IN_LIST INVENTATORY_LISTED_TEST_FILES AND NOT test_file STREQUAL "tests/fuzz/FuzzMain.cpp")
       message(FATAL_ERROR "${test_file} is in no test program. Add it to CMakeLists.txt.")
     endif()
     file(STRINGS "${test_file}" register_function REGEX "^void inventatory_test::register[A-Za-z]+\\(")
