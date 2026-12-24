@@ -791,6 +791,9 @@ class App {
   const PrinterQueueInfo* selectedPrinterQueue() const;
   void syncSelectionToFilter();
   bool selectStockItemById(const std::string& itemId, bool keepView = false);
+  // For a change that the user did not make: a scan, or the answer of a store. The selection stays on its
+  // part, also when a new part now stands above it in the list.
+  void keepStockSelection(const std::function<void()>& change);
   void moveSelection(int delta);
   void changePage(Page page);
   static Page pageFor(app_navigation::PrimaryPage page);
@@ -893,7 +896,8 @@ class App {
   void handleStorageChoiceKey(const KeyEvent& key);
   void saveWorkingCopy();
   void adjustQuantity(int delta);
-  void setSelectedQuantityFromInput(const std::string& value);
+  void beginQuantityPrompt();
+  void setQuantityFromInput(const std::string& value);
   void beginStocktake();
   void cancelStocktake();
   void finishStocktake();
@@ -1050,6 +1054,12 @@ class App {
   StockDateFilter stockDateFilter_ = StockDateFilter::All;
   StockSortOrder stockSortOrder_ = StockSortOrder::Az;
   Stocktake stocktake_;
+  // The part whose count is being typed, and how many the app had when the user started. Scans go on.
+  struct CountPrompt {
+    std::string itemId;
+    int inStock = 0;
+  };
+  CountPrompt countPrompt_;
   // Keyboard focus in the Sort / Filter panel: row and option.
   int stockFilterRow_ = 0;
   int stockFilterOption_ = 0;

@@ -362,6 +362,61 @@ void testNothingIsCalledSavedWhenItIsNot() {
   }
 }
 
+// A regulator that a new fuse is listed above, once somebody scans a bag of fuses.
+void saveRegulator(const AppFolder& folder) {
+  auto regulator = mergeTestItem("regulator", "Regulator", 5);
+  regulator.category = "Voltage regulators";
+  folder.save({regulator});
+}
+
+void scanNewFuses(AppDriver& app, AppFolder& folder) {
+  folder.scanBag("FUSE-1A-ND", "FUSE-1A", 50);
+  assert(app.waitUntil([&] { return folder.load().items().size() == 2; }));
+}
+
+int fusesIn(const AppFolder& folder) {
+  const auto store = folder.load();
+  const auto& items = store.items();
+  assert(items.size() == 2);
+  return items[items.front().id == "regulator" ? 1 : 0].quantity;
+}
+
+void testANewPartAboveDoesNotTakeTheTypedCount() {
+  AppFolder folder("count-scan");
+  saveRegulator(folder);
+  AppDriver app(folder);
+  app.press("a");
+  scanNewFuses(app, folder);
+  app.press("7");
+  app.press(KeyType::Enter);
+  assert(folder.count("regulator") == 7);
+  assert(fusesIn(folder) == 50);
+}
+
+void testTheSelectionStaysOnItsPart() {
+  AppFolder folder("select-scan");
+  saveRegulator(folder);
+  AppDriver app(folder);
+  app.press("+");
+  scanNewFuses(app, folder);
+  app.press("+");
+  assert(folder.count("regulator") == 7);
+  assert(fusesIn(folder) == 50);
+}
+
+// Three more arrive while the user types how many there were.
+void testAScanWhileACountIsTypedIsAdded() {
+  AppFolder folder("count-scan-same");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  app.press("a");
+  folder.scan("led", 3);
+  assert(app.waitUntil([&] { return folder.count("led") == 8; }));
+  app.press("7");
+  app.press(KeyType::Enter);
+  assert(folder.count("led") == 10);
+}
+
 // The app asks whether to go back to the change before. A scan arrives, and the list below the question moves.
 void testAScanEndsTheQuestionAboutARestore() {
   AppFolder folder("restore-question");
@@ -375,6 +430,23 @@ void testAScanEndsTheQuestionAboutARestore() {
   assert(app.waitUntil([&] { return folder.count("led") == 14; }));
   app.press(KeyType::Enter);
   assert(folder.count("led") == 14);
+}
+
+// The list shows only parts that run low. A scan brings the counted part out of that list, and the
+// selection has to go to another part.
+void testATypedCountGoesToAPartThatLeftTheList() {
+  AppFolder folder("count-list-left");
+  folder.save({mergeTestItem("a", "A part", 1), mergeTestItem("b", "B part", 1)});
+  AppDriver app(folder);
+  app.press("/status:low");
+  app.press(KeyType::Enter);
+  app.press("a");
+  folder.scan("a", 500);
+  assert(app.waitUntil([&] { return folder.count("a") == 501; }));
+  app.press("3");
+  app.press(KeyType::Enter);
+  assert(folder.count("b") == 1);
+  assert(folder.count("a") == 503);
 }
 
 }  // namespace
@@ -400,5 +472,9 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "ARackThatHoldsAPartIsNotDeleted", testARackThatHoldsAPartIsNotDeleted);
   tests.add("app", "AnUndoSavedWhileQuittingIsStillAnUndo", testAnUndoSavedWhileQuittingIsStillAnUndo);
   tests.add("app", "NothingIsCalledSavedWhenItIsNot", testNothingIsCalledSavedWhenItIsNot);
+  tests.add("app", "ANewPartAboveDoesNotTakeTheTypedCount", testANewPartAboveDoesNotTakeTheTypedCount);
+  tests.add("app", "TheSelectionStaysOnItsPart", testTheSelectionStaysOnItsPart);
+  tests.add("app", "AScanWhileACountIsTypedIsAdded", testAScanWhileACountIsTypedIsAdded);
   tests.add("app", "AScanEndsTheQuestionAboutARestore", testAScanEndsTheQuestionAboutARestore);
+  tests.add("app", "ATypedCountGoesToAPartThatLeftTheList", testATypedCountGoesToAPartThatLeftTheList);
 }

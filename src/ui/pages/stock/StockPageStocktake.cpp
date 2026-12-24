@@ -54,6 +54,7 @@ void App::beginStocktakeCount() {
     setMessage("No part selected for counting", 2);
     return;
   }
+  countPrompt_ = {item->id, item->quantity};
   inputBuffer_.clear();
   inputReplaceOnType_ = false;
   inputMode_ = InputMode::StocktakeCount;
@@ -96,7 +97,7 @@ void App::handleStocktakeCountKey(const KeyEvent& key) {
     return;
   }
 
-  auto* item = selectedItem();
+  const auto* item = store_.findById(countPrompt_.itemId);
   if (item == nullptr) {
     inputBuffer_.clear();
     inputMode_ = InputMode::None;

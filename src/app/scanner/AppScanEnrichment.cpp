@@ -82,9 +82,13 @@ void App::processScanDigiKeyEnrichment() {
     if (result.details) {
       if (auto* item = store_.findById(result.itemId); item != nullptr) {
         // Reconcile now, so a label printed next shows the merged part's slot.
-        const bool merged = mergeDigiKeyMetadata(*item, *result.details);
+        bool merged = false;
+        bool placed = false;
+        keepStockSelection([&] {
+          merged = mergeDigiKeyMetadata(*item, *result.details);
+          placed = reconcileRackAssignment(store_, *item);
+        });
         saveItemOffers(*item, kVendorProviderDigiKey, result.details->offers);
-        const bool placed = reconcileRackAssignment(store_, *item);
         if (merged) logActivity("scan", "Synced DigiKey metadata for " + item->partName);
         if (merged || placed) saveState("digikey", result.itemId, "DigiKey enrichment");
       }
@@ -157,7 +161,9 @@ void App::processDigiKeyRefresh() {
         ++run.errors;
         run.lastError = "An inventory item disappeared during refresh";
       } else {
-        if (mergeDigiKeyMetadata(*item, *result->details)) run.changed = true;
+        keepStockSelection([&] {
+          if (mergeDigiKeyMetadata(*item, *result->details)) run.changed = true;
+        });
         // The lookup already carried the prices, so they are saved without another request.
         saveItemOffers(*item, kVendorProviderDigiKey, result->details->offers);
         ++run.succeeded;

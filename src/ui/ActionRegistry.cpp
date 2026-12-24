@@ -122,12 +122,7 @@ vector<App::Action> App::currentActions() const {
       if (hasItem) add("copy part", "Edit", "C", chr('C'), [self] { self->beginCopyCurrentItem(); });
       if (hasItem) add("add one", "Edit", "+", chr('+'), [self] { self->adjustQuantity(1); });
       if (hasItem) add("remove one", "Edit", "-", chr('-'), [self] { self->adjustQuantity(-1); });
-      if (hasItem) add("set quantity", "Edit", "a", chr('a'), [self] {
-        self->inputBuffer_ = to_string(self->selectedItem()->quantity);
-        self->inputReplaceOnType_ = true;
-        self->inputMode_ = App::InputMode::QuantityAdjust;
-        self->setMessage("Enter the total quantity on hand", 3);
-      });
+      if (hasItem) add("set quantity", "Edit", "a", chr('a'), [self] { self->beginQuantityPrompt(); });
       if (hasItem) add("datasheet", "Links", "d", chr('d'), openDatasheet);
       if (hasItem) add("product", "Links", "o", chr('o'), openProduct);
       if (hasItem) add("DigiKey", "Links", "g", chr('g'), openDigiKey);

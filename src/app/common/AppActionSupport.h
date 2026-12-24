@@ -610,9 +610,11 @@ void App::applyCatalogueResult(Run& run, const Result& result, const std::string
     run.lastError = supplier + "'s " + field + " for " + item->partName + " disagrees with the stored part; not merged";
     logActivity("sync", run.lastError);
   } else {
-    if (merge(*item, *result.details)) run.changed = true;
-    // Reconcile now, so a label printed next shows the part's merged slot.
-    if (reconcileRackAssignment(store_, *item)) run.changed = true;
+    keepStockSelection([&] {
+      if (merge(*item, *result.details)) run.changed = true;
+      // Reconcile now, so a label printed next shows the part's merged slot.
+      if (reconcileRackAssignment(store_, *item)) run.changed = true;
+    });
     ++run.succeeded;
   }
 }
