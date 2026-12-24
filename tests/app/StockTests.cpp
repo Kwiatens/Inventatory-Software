@@ -464,6 +464,22 @@ void testATypedCountGoesToAPartThatLeftTheList() {
   assert(folder.count("a") == 503);
 }
 
+// The list shows only parts that run low. A scan brings the part out of that list while the app asks
+// whether to delete it, and the selection has to go to the other part.
+void testTheAskedPartIsDeletedAlsoAfterItLeftTheList() {
+  AppFolder folder("delete-list-left");
+  folder.save({mergeTestItem("a", "A part", 1), mergeTestItem("b", "B part", 1)});
+  AppDriver app(folder);
+  app.press("/status:low");
+  app.press(KeyType::Enter);
+  app.press(KeyType::Delete);
+  folder.scan("a", 500);
+  assert(app.waitUntil([&] { return folder.count("a") == 501; }));
+  app.press(KeyType::Enter);
+  assert(folder.count("b") == 1);
+  assert(!folder.count("a").has_value());
+}
+
 }  // namespace
 
 void inventatory_test::registerAppStockTests(TestList& tests) {
@@ -493,4 +509,5 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "AScanAfterTheCountIsAdded", testAScanAfterTheCountIsAdded);
   tests.add("app", "AScanEndsTheQuestionAboutARestore", testAScanEndsTheQuestionAboutARestore);
   tests.add("app", "ATypedCountGoesToAPartThatLeftTheList", testATypedCountGoesToAPartThatLeftTheList);
+  tests.add("app", "TheAskedPartIsDeletedAlsoAfterItLeftTheList", testTheAskedPartIsDeletedAlsoAfterItLeftTheList);
 }
