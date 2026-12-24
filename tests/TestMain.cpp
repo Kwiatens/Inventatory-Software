@@ -11,41 +11,6 @@ using namespace inventatory_test;
 
 namespace {
 
-// Test files in run order. See TestRegistry.h.
-constexpr void (*kTestFiles[])(TestList&) = {
-    registerAppTests,
-    registerBomMatchingTests,
-    registerBomPickerTests,
-    registerBomProjectTests,
-    registerBomReadingTests,
-    registerCredentialTests,
-    registerDigiKeyTests,
-    registerCommitTests,
-    registerHistoryTests,
-    registerCsvReaderTests,
-    registerDigiKeyImportTests,
-    registerInventorySearchTests,
-    registerInventoryTests,
-    registerPhysicalValueTests,
-    registerStorageLocationTests,
-    registerLabelTests,
-    registerPartDescriptorTests,
-    registerMouserTests,
-    registerPlatformTests,
-    registerPrinterTests,
-    registerPrinterSetupTests,
-    registerScanTests,
-    registerScannerLinkTests,
-    registerScannerTests,
-    registerSettingsTests,
-    registerStorageTests,
-    registerTmeTests,
-    registerTransferTests,
-    registerUiTests,
-    registerUpdateTests,
-    registerVendorTests,
-};
-
 std::string testLabel(const TestCase& test) { return test.area + "/" + test.name; }
 
 std::string lowerAscii(std::string text) {
@@ -102,7 +67,7 @@ int main(int argc, char** argv) {
   }
 
   TestList registered;
-  for (const auto registerFile : kTestFiles) registerFile(registered);
+  for (const auto registerFile : testFiles()) registerFile(registered);
 
   // Two tests with one name cannot be told apart in a filter or a failure message.
   std::set<std::string> seen;
@@ -190,15 +155,15 @@ int main(int argc, char** argv) {
   currentTestLabel().store("(finished)");
 
   if (skippedLocaleTests > 0) {
-    std::cout << "Inventatory core tests passed, but " << skippedLocaleTests
+    std::cout << "Inventatory tests passed, but " << skippedLocaleTests
               << " locale test(s) were SKIPPED: no comma-decimal locale is installed\n";
     return 77;  // CTest SKIP_RETURN_CODE
   }
   if (skippedKeyringTests > 0) {
-    std::cout << "Inventatory core tests passed, but " << skippedKeyringTests
+    std::cout << "Inventatory tests passed, but " << skippedKeyringTests
               << " keyring test group(s) were SKIPPED: no unlocked keyring available\n";
     return 77;  // CTest SKIP_RETURN_CODE
   }
-  std::cout << "Inventatory core tests passed (" << selected.size() << " tests)\n";
+  std::cout << "Inventatory tests passed (" << selected.size() << " tests)\n";
   return 0;
 }

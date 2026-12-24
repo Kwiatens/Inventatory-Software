@@ -3,10 +3,12 @@
 
 // How the core test program finds its tests.
 //
-// Every test file ends with one register...Tests() function that adds its tests, in the order
-// they should run, with an area and a name. The runner (TestMain.cpp) calls those functions in
-// the order of kTestFiles below. The full name of a test is "area/name"; `--list` prints them
-// and `--area <area>` runs one area. CMake runs each area as its own CTest case.
+// There are two programs with the same runner (TestMain.cpp): inventatory_app_tests holds tests/app/,
+// inventatory_tests holds the rest. Every test file ends with one register...Tests() function that
+// adds its tests, in the order they should run, with an area and a name. The runner calls the
+// functions listed in CoreTestFiles.cpp or app/AppTestFiles.cpp. The full name of a test is
+// "area/name"; `--list` prints them and `--area <area>` runs one area. CMake runs each area as its
+// own CTest case.
 //
 // To add a test: write the function in the file of its area, then add it to that file's
 // register function. A test that is not registered never runs.
@@ -32,8 +34,11 @@ class TestList final {
   std::vector<TestCase> tests_;
 };
 
+using RegisterTests = void (*)(TestList& tests);
+std::vector<RegisterTests> testFiles();  // CoreTestFiles.cpp or app/AppTestFiles.cpp
+
 // One per test file, defined at the end of that file.
-void registerAppTests(TestList& tests);             // app/AppTests.cpp
+void registerStartTests(TestList& tests);           // app/StartTests.cpp
 void registerBomMatchingTests(TestList& tests);     // bom/BomMatchingTests.cpp
 void registerBomPickerTests(TestList& tests);       // bom/BomPickerTests.cpp
 void registerBomProjectTests(TestList& tests);      // bom/BomProjectTests.cpp

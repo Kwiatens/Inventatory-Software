@@ -124,21 +124,7 @@ int App::run() {
     runInteractiveLoop();
   }
 
-  // Stop producers before the final save, so no late callback mutates the store after the snapshot.
-  // Drop parked device reports first.
-  scannerLink_.dropContacts();
-  mdnsService_.stop();
-  server_.stop();
-  // Update work is cancelled rather than waited for, within the same deadline.
-  const auto shutdownDeadline = chrono::steady_clock::now() + chrono::seconds(3);
-  stopUpdateWorkUntil(shutdownDeadline);
-  stopWorkspaceBoundWorkUntil(shutdownDeadline);
-  const bool finalSaveSucceeded = discardOnExit_ || saveState();
-  if (!finalSaveSucceeded) {
-    // No frame is left to show this, so report on stderr and keep the state until App destruction.
-    cerr << "Inventatory shutdown save failed: "
-         << (persistenceError_.empty() ? "unknown persistence error" : persistenceError_) << '\n';
-  }
+  const bool finalSaveSucceeded = stopAndSave();
   // A window that handed over to a new launch leaves the background service to that window.
   const bool handedOver = backgroundController_.handoverRequested();
   backgroundController_.stop();
@@ -158,6 +144,23 @@ int App::run() {
     }
   }
   return finalSaveSucceeded && !backgroundServiceUnavailable ? 0 : 1;
+}
+
+bool App::stopAndSave() {
+  // Stop producers before the final save, so no late callback mutates the store after the snapshot.
+  // Drop parked device reports first.
+  scannerLink_.dropContacts();
+  mdnsService_.stop();
+  server_.stop();
+  // Update work is cancelled rather than waited for, within the same deadline.
+  const auto shutdownDeadline = chrono::steady_clock::now() + chrono::seconds(3);
+  stopUpdateWorkUntil(shutdownDeadline);
+  stopWorkspaceBoundWorkUntil(shutdownDeadline);
+  if (discardOnExit_ || saveState()) return true;
+  // No frame is left to show this, so report on stderr and keep the state until App destruction.
+  cerr << "Inventatory shutdown save failed: "
+       << (persistenceError_.empty() ? "unknown persistence error" : persistenceError_) << '\n';
+  return false;
 }
 
 void App::processBackgroundWork() {

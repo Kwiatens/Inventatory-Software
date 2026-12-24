@@ -170,6 +170,15 @@ class App {
   bool workAbandoned() const { return workAbandoned_; }
   const std::filesystem::path& updateMarkerPath() const { return updateMarkerPath_; }
 
+  // What the main loop does for a key, ten times a second, for a frame and at the end. The tests of
+  // App (tests/app/AppDriver.h) call the same functions, without a terminal.
+  void handleKey(const KeyEvent& key);
+  void processBackgroundWork();
+  ftxui::Element renderUi() const;
+  bool running() const { return running_; }
+  // Stops the work of other threads, then saves. False if something could not be saved.
+  bool stopAndSave();
+
  private:
   enum class Page {
     Stock,
@@ -490,7 +499,6 @@ class App {
   void syncHistorySelectionToFilter();
   void cancelHistoryAction();
   bool applyHistoryRevert(InventoryRevertMode mode);
-  void handleKey(const KeyEvent& key);
   void handleStockKey(const KeyEvent& key);
   void handleRackManagementKey(const KeyEvent& key);
   void handleInventatoryScanSetupKey(const KeyEvent& key);
@@ -528,7 +536,6 @@ class App {
   void handleHistoryKey(const KeyEvent& key);
   void handleExitConfirmationKey(const KeyEvent& key);
 
-  ftxui::Element renderUi() const;
   ftxui::Element renderHeaderUi() const;
   std::string pageName() const;
   ftxui::Element renderStockUi() const;
@@ -607,7 +614,6 @@ class App {
   bool workspaceBlockedByTerminalSize() const;
   bool startScannerServer();
   DeviceServiceRestart restartDeviceService();
-  void processBackgroundWork();
   void processPrinterWork();
   void processScanDigiKeyEnrichment();
   void beginDigiKeyRefresh();

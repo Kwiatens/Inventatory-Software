@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// What the app decides around the open folder.
+// Starting and leaving the app.
 
 // TestSupport.h comes first: it keeps assert() active in Release builds.
 #include "support/TestSupport.h"
+#include "app/AppDriver.h"
+#include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
 #include "app/labels/QuickLabelPrint.h"
@@ -57,9 +59,19 @@ assert(!onboardingRequired(false, true, 1));
 assert(!onboardingRequired(true, false, 0));
 }
 
+void testStartShowsTheInventory() {
+  AppFolder folder("start");
+  folder.save({mergeTestItem("r1", "Red LED", 5)});
+  AppDriver app(folder);
+  assert(app.shows("Red LED"));
+  assert(app.quit());
+  assert(folder.count("r1") == 5);
+}
+
 }  // namespace
 
-void inventatory_test::registerAppTests(TestList& tests) {
+void inventatory_test::registerStartTests(TestList& tests) {
   tests.add("app", "WorkspaceGenerationAndQuickLabelCache", testWorkspaceGenerationAndQuickLabelCache);
   tests.add("app", "OnboardingRequired", testOnboardingRequired);
+  tests.add("app", "StartShowsTheInventory", testStartShowsTheInventory);
 }
