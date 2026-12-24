@@ -49,6 +49,10 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
                           const UpdateDownloadProgress& progress, std::string& error);
 bool verifyReleaseFileSha256(const std::filesystem::path& path, const std::string& expectedHash,
                              std::string& error);
+// The archive and the installer against the checksums of their release. The installer runs with the rights
+// of the user, so a changed one is as bad as a changed archive.
+bool verifyReleaseFiles(const std::filesystem::path& checksumsFile, const std::filesystem::path& archive,
+                        const std::filesystem::path& installer, std::string& error);
 // New, empty, private "Inventatory-update-*" folder under `parent` (system temp folder when empty).
 // Never reuses a folder; empty on failure. Mode 0700 on Linux. The installer removes it when done.
 std::filesystem::path createUpdateDownloadDirectory(const std::filesystem::path& parent = {});

@@ -39,7 +39,6 @@ namespace {
 
 constexpr size_t kMaximumMarkerBytes = 4096U;
 constexpr size_t kMaximumNotesBytes = 64U * 1024U;
-constexpr size_t kMaximumChecksumsBytes = 1U * 1024U * 1024U;
 
 // False for a file larger than `maximum`. One byte more than that is read to tell, never the whole file.
 bool readBoundedFile(const filesystem::path& path, size_t maximum, string& contents) {
@@ -282,25 +281,10 @@ void App::beginUpdateVerification() {
       result.error = "Update verification cancelled.";
       return result;
     }
-    string checksums;
-    if (!readBoundedFile(result.package.checksumsPath, kMaximumChecksumsBytes, checksums)) {
-      result.error = "The checksum manifest is missing or too large.";
+    if (!verifyReleaseFiles(result.package.checksumsPath, result.package.archivePath, result.package.installerPath,
+                            result.error)) {
       return result;
     }
-    string archiveHash;
-    string installerHash;
-    if (!parseSha256Checksum(checksums, kUpdateArchiveAsset, archiveHash) ||
-        !parseSha256Checksum(checksums, kUpdateInstallerAsset, installerHash)) {
-      result.error = "The release checksum manifest does not contain the update assets.";
-      return result;
-    }
-    if (!verifyReleaseFileSha256(result.package.archivePath, archiveHash, result.error)) return result;
-    if (state != nullptr && state->cancelRequested.load()) {
-      result.cancelled = true;
-      result.error = "Update verification cancelled.";
-      return result;
-    }
-    if (!verifyReleaseFileSha256(result.package.installerPath, installerHash, result.error)) return result;
     if (state != nullptr && state->cancelRequested.load()) {
       result.cancelled = true;
       result.error = "Update verification cancelled.";
