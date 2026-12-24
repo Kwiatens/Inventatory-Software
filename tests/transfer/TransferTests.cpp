@@ -1386,6 +1386,68 @@ void testCorruptRestoreJournalLeavesWorkspaceAlone() {
   filesystem::remove_all(root, cleanupError);
 }
 
+// A workspace with 7 pieces, a backup of another one with 3, and settings that name the workspace.
+struct RestoreCase {
+  explicit RestoreCase(const string& name) : root(testTempRoot() / name) {
+    createTransferTestWorkspace(root / "other");
+    InventoryStore store;
+    assert(store.load(other()));
+    store.items().front().quantity = 3;
+    assert(store.save(other()));
+    assert(ensureInventoryCommitHistory(other(), store));
+    saveSettings(root / "other.conf", root / "other");
+    string error;
+    assert(createInventatoryBackup(root / "other", root / "other.conf", bundle, "1.0.0", error));
+    createTransferTestWorkspace(workspace);
+    saveSettings(settings, workspace);
+  }
+  static void saveSettings(const filesystem::path& path, const filesystem::path& dataDirectory) {
+    AppSettings values;
+    values.completedOnboardingVersion = 1;
+    values.dataDirectory = dataDirectory;
+    assert(saveAppSettings(path, values));
+  }
+  filesystem::path other() const { return root / "other" / "inventory.db"; }
+  int pieces() const {
+    InventoryStore store;
+    assert(store.load(workspace / "inventory.db"));
+    return store.items().front().quantity;
+  }
+
+  filesystem::path root;
+  filesystem::path bundle = root / "bundle";
+  filesystem::path workspace = root / "workspace";
+  filesystem::path settings = root / "home" / "settings.conf";
+};
+
+#ifndef _WIN32
+// The data folder is a link to another disk. The app stopped just after it had moved the old data aside, so
+// the link leads to nothing. The next start finds the old data and puts it back.
+void testRecoveryFindsTheOldDataBehindALink() {
+  RestoreCase restore("restore-behind-link");
+  const auto linked = restore.root / "linked";
+  filesystem::create_directory_symlink(restore.workspace, linked);
+  RestoreCase::saveSettings(restore.settings, linked);
+  InventoryTransferTestHooks hooks;
+  hooks.renamePath = [&](const filesystem::path& from, const filesystem::path& to, string& error) {
+    if (to == restore.workspace) {
+      error = "stopped here";
+      return false;
+    }
+    filesystem::rename(from, to);
+    return true;
+  };
+  string error;
+  assert(!restoreInventatoryBackup(restore.bundle, linked, restore.settings, error, &hooks));
+  assert(!filesystem::exists(linked));
+
+  recoverInventatoryRestore(linked, restore.settings, error);
+  assert(filesystem::is_symlink(linked));
+  assert(restore.pieces() == 7);
+  assert(recoverInventatoryRestore(linked, restore.settings, error));
+}
+#endif
+
 }  // namespace
 
 void inventatory_test::registerTransferTests(TestList& tests) {
@@ -1404,4 +1466,7 @@ void inventatory_test::registerTransferTests(TestList& tests) {
   tests.add("transfer", "BackupBundleDetectsSameSizeCorruption", testBackupBundleDetectsSameSizeCorruption);
   tests.add("transfer", "BackupBundleHoldsOnlyDocumentedFiles", testBackupBundleHoldsOnlyDocumentedFiles);
   tests.add("transfer", "CorruptRestoreJournalLeavesWorkspaceAlone", testCorruptRestoreJournalLeavesWorkspaceAlone);
+#ifndef _WIN32
+  tests.add("transfer", "RecoveryFindsTheOldDataBehindALink", testRecoveryFindsTheOldDataBehindALink);
+#endif
 }

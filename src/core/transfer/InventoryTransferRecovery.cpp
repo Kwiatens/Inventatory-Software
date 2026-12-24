@@ -184,10 +184,27 @@ bool cleanupCommittedRestore(const RestoreJournal& journal, const TransferOps& o
 
 using namespace inventory_transfer_detail;
 
-bool recoverInventatoryRestore(const filesystem::path& destinationDirectory, const filesystem::path& appSettingsPath,
+namespace {
+
+// A restore works on the folder that a linked data folder leads to. While that folder is moved aside the
+// link leads nowhere, and canonical() cannot follow it. The link itself still says where it was.
+filesystem::path folderBehindLinks(filesystem::path folder) {
+  error_code linkError;
+  for (int links = 0; links < 40 && filesystem::is_symlink(folder, linkError); ++links) {
+    const auto target = filesystem::read_symlink(folder, linkError);
+    if (linkError) break;
+    folder = target.is_absolute() ? target : folder.parent_path() / target;
+  }
+  return folder;
+}
+
+}  // namespace
+
+bool recoverInventatoryRestore(const filesystem::path& dataDirectory, const filesystem::path& appSettingsPath,
                                string& error) {
   try {
   error.clear();
+  const auto destinationDirectory = folderBehindLinks(dataDirectory);
   bool overlap = false;
   if (!pathsOverlap(destinationDirectory, appSettingsPath, overlap, error)) return false;
   if (overlap) {
