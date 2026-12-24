@@ -376,6 +376,7 @@ void testLatestUndoableInventoryCommit() {
     result.sequence = sequence;
     result.revertedCommitId = reverted;
     result.corrective = !reverted.empty();
+    result.source = reverted.empty() ? "manual" : "undo";
     result.changedItemCount = changed;
     return result;
   };

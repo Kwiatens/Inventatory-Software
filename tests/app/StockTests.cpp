@@ -140,6 +140,46 @@ void testUndoWaitsForAnUnsavedChange() {
   assert(folder.count("led") == 51);
 }
 
+// A change is reversed in the history, then Ctrl+Z. It takes back the reverse and nothing else.
+void testUndoTakesBackAReverse() {
+  AppFolder folder("undo-after-reverse");
+  folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 10)});
+  AppDriver app(folder);
+  app.press("a50");  // LED 5 -> 50
+  app.press(KeyType::Enter);
+  app.press(KeyType::Down);
+  app.press("a11");  // Fuse 10 -> 11
+  app.press(KeyType::Enter);
+  app.press("5");  // History: reverse the LED change
+  app.press(KeyType::Down);
+  app.press("v");
+  app.press(KeyType::Enter);
+  assert(folder.count("led") == 5);
+  assert(folder.count("fuse") == 11);
+
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("led") == 50);
+  assert(folder.count("fuse") == 11);
+  // The next one goes further back, to the fuse.
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("led") == 50);
+  assert(folder.count("fuse") == 10);
+}
+
+void testUndoTakesBackARestoredSnapshot() {
+  AppFolder folder("undo-after-snapshot");
+  folder.save({mergeTestItem("led", "Red LED", 1)});
+  AppDriver app(folder);
+  app.press("+++");  // 2, 3, 4
+  app.press("5");
+  app.press(KeyType::Down, 2);  // the change to 2
+  app.press("s");
+  app.press(KeyType::Enter);
+  assert(folder.count("led") == 2);
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("led") == 4);
+}
+
 void testReverseKeepsLaterChanges() {
   AppFolder folder("reverse");
   folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 10)});
@@ -325,6 +365,8 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "AnyOtherKeyCancelsADelete", testAnyOtherKeyCancelsADelete);
   tests.add("app", "UndoTakesBackOneChangeAtATime", testUndoTakesBackOneChangeAtATime);
   tests.add("app", "UndoWaitsForAnUnsavedChange", testUndoWaitsForAnUnsavedChange);
+  tests.add("app", "UndoTakesBackAReverse", testUndoTakesBackAReverse);
+  tests.add("app", "UndoTakesBackARestoredSnapshot", testUndoTakesBackARestoredSnapshot);
   tests.add("app", "ReverseKeepsLaterChanges", testReverseKeepsLaterChanges);
   tests.add("app", "StocktakeNeedsEveryPart", testStocktakeNeedsEveryPart);
   tests.add("app", "StocktakeStaysOpenUntilItIsSaved", testStocktakeStaysOpenUntilItIsSaved);
