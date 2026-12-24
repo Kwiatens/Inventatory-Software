@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Rack label plans, ZPL, and summary helpers.
-
 #include "label_printer/core/LabelPrinterPrivate.h"
 
 #include "core/parts/PartDescriptor.h"
@@ -40,7 +38,7 @@ string rackDisplayCategory(string value) {
   if (value.empty()) {
     return "RACK";
   }
-  return toUpper(fieldOrBlank(value, 20));
+  return toUpper(clippedLabelText(value, 20));
 }
 
 // "R12" -> "12", "R7" -> "07"; a code that is not an R-number prints as typed.
@@ -52,7 +50,7 @@ string rackNumberText(const string& code) {
     return out.str();
   }
   const auto cleaned = trim(code);
-  return cleaned.empty() ? string("RACK") : toUpper(fieldOrBlank(cleaned, 6));
+  return cleaned.empty() ? string("RACK") : toUpper(clippedLabelText(cleaned, 6));
 }
 
 // Friendlier short forms for the long built-in type names; custom types have none.
@@ -95,9 +93,9 @@ bool shortNameCutsWords(const string& shortName, const string& fullName) {
     if (word.back() == '.') return true;  // marked as cut: "Conv.", "Ref."
     const bool acronym = none_of(word.begin(), word.end(), [](char ch) { return ch >= 'a' && ch <= 'z'; });
     if (acronym) continue;
-    const auto lowered = asciiLower(word);
+    const auto lowered = toLower(word);
     for (const auto& full : fullWords) {
-      const auto fullLowered = asciiLower(full);
+      const auto fullLowered = toLower(full);
       if (fullLowered.size() > lowered.size() && fullLowered.compare(0, lowered.size(), lowered) == 0) return true;
     }
   }
@@ -155,7 +153,7 @@ NameLayout twoLineName(const string& name, int maxWidth, initializer_list<int> s
     const auto first = join(vector<string>(tokens.begin(), tokens.begin() + split), ' ');
     const auto second = join(vector<string>(tokens.begin() + split, tokens.end()), ' ');
     for (const auto size : sizes) {
-      if (estimateFont0Width(first, size, size) > maxWidth || estimateFont0Width(second, size, size) > maxWidth) continue;
+      if (estimateFont0Width(first, size) > maxWidth || estimateFont0Width(second, size) > maxWidth) continue;
       if (size > best.size) best = {{first, second}, size};
       break;
     }
@@ -191,13 +189,7 @@ NameLayout chooseName(const InventatoryRackLabelPlan& plan, int maxWidth) {
 string LabelPrinterService::buildRackLabelZpl(const InventatoryRack& rack, SymbolStandard standard) const {
   const auto plan = buildRackLabelPlan(rack);
   ostringstream out;
-  out << "^XA\r\n";
-  out << "^CI28\r\n";
-  out << "^PW256\r\n";
-  out << "^LL200\r\n";
-  out << "^LH0,0\r\n";
-  out << "^PR3\r\n";
-  out << "^MD12\r\n";
+  writeLabelStart(out);
   out << "\r\n";
 
   out << "^FX --- Header: logo and title ---\r\n";
@@ -207,7 +199,7 @@ string LabelPrinterService::buildRackLabelZpl(const InventatoryRack& rack, Symbo
   out << "^FX --- Rack number block ---\r\n";
   writeBox(out, kBlockX, kBlockY, kBlockWidth, kBlockHeight, kBlockWidth, 1);
   const auto blockCenterX = kBlockX + kBlockWidth / 2;
-  writeText(out, centeredLeft(blockCenterX, 0, estimateFont0Width("RACK", 16, 16)), 38, 16, 16, "RACK", "^FR");
+  writeText(out, centeredLeft(blockCenterX, 0, estimateFont0Width("RACK", 16)), 38, 16, 16, "RACK", "^FR");
   // Largest size that fits the block; three-digit racks step down, never cut.
   const auto numberSize = fitFont0Text(plan.rackNumber, kBlockWidth - 10, {112, 104, 96, 88, 80, 72, 64, 56, 48});
   const auto numberRegionTop = 62;
@@ -235,7 +227,7 @@ string LabelPrinterService::buildRackLabelZpl(const InventatoryRack& rack, Symbo
 
   out << "^FX --- Type name ---\r\n";
   for (size_t index = 0; index < name.lines.size(); ++index) {
-    const auto width = estimateFont0Width(name.lines[index], name.size, name.size);
+    const auto width = estimateFont0Width(name.lines[index], name.size);
     writeText(out, centeredLeft(kRightCenterX, 0, width), firstTop + static_cast<int>(index) * pitch, name.size,
               name.size, name.lines[index]);
   }
@@ -245,26 +237,7 @@ string LabelPrinterService::buildRackLabelZpl(const InventatoryRack& rack, Symbo
 }
 
 bool LabelPrinterService::printRackLabel(const InventatoryRack& rack, string* error, SymbolStandard standard) const {
-  if (backend_ == nullptr) {
-    if (error != nullptr) {
-      *error = "Printer backend unavailable";
-    }
-    return false;
-  }
-
-  if (!hasConfiguredPrinter()) {
-    if (error != nullptr) {
-      *error = "No printer configured";
-    }
-    return false;
-  }
-
-  const auto zpl = buildRackLabelZpl(rack, standard);
-  return backend_->sendRawJob(configuredPrinter_, makeRackJobName(rack), zpl, error);
-}
-
-string sanitizeLabelText(const string& value) {
-  return sanitiseZplFragment(value);
+  return sendLabel(makeRackJobName(rack), buildRackLabelZpl(rack, standard), error);
 }
 
 }  // namespace inventatory

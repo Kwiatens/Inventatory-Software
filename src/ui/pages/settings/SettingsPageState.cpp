@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Settings state and persistence.
-
 #include "App.h"
+#include "core/text/SecretText.h"
 #include "ui/pages/settings/SettingsPagePrivate.h"
 
 #include "platform/security/CredentialStore.h"
@@ -52,17 +51,9 @@ void App::openSettings(SettingsCategory category) {
   settingsDirty_ = false;
   settingsEditingField_ = false;
   appearancePickerOpen_ = false;
-  stagedDigiKeySecret_.assign(stagedDigiKeySecret_.size(), '\0');
-  stagedDigiKeySecret_.clear();
-  stagedDigiKeySecretChanged_ = false;
-  clearStagedTmeCredentials();
-  clearStagedMouserCredentials();
-  bleWifiPassword_.assign(bleWifiPassword_.size(), '\0');
-  bleWifiPassword_.clear();
-  hasStoredDigiKeySecret_ = credentialPresence(CredentialStore::lookup(kDigiKeySecretName), hasStoredDigiKeySecret_);
-  hasStoredTmeToken_ = credentialPresence(CredentialStore::lookup(kTmeTokenCredentialName), hasStoredTmeToken_);
-  hasStoredTmeSecret_ = credentialPresence(CredentialStore::lookup(kTmeSecretCredentialName), hasStoredTmeSecret_);
-  hasStoredMouserKey_ = credentialPresence(CredentialStore::lookup(kMouserApiKeyCredentialName), hasStoredMouserKey_);
+  clearStagedVendorCredentials();
+  wipeSecret(bleWifiPassword_);
+  refreshStoredCredentials();
   inputBuffer_.clear();
   applyUiAppearance(settings_.appearance);
   changePage(Page::Settings);
@@ -134,7 +125,7 @@ bool App::testStagedDigiKey() {
   config.site = settingsDraft_.digiKeySite;
   config.language = settingsDraft_.digiKeyLanguage;
   config.currency = settingsDraft_.digiKeyCurrency;
-  if (!stagedOrStoredSecret(stagedDigiKeySecretChanged_, stagedDigiKeySecret_, kDigiKeySecretName, "DigiKey secret",
+  if (!stagedOrStoredSecret(stagedDigiKeySecretChanged_, stagedDigiKeySecret_, kDigiKeySecretCredentialName, "DigiKey secret",
                             config.clientSecret)) {
     return false;
   }
@@ -202,24 +193,25 @@ void App::finishSupplierTest(future<SupplierTestResult>& testFuture, const strin
   }
 }
 
-bool App::settingsFieldIsSecret() const {
-  // Vendor secrets are typed in the setup form, never in a Settings row.
-  return false;
-}
-
-void App::clearStagedTmeCredentials() {
-  stagedTmeToken_.assign(stagedTmeToken_.size(), '\0');
-  stagedTmeToken_.clear();
+void App::clearStagedVendorCredentials() {
+  wipeSecret(stagedDigiKeySecret_);
+  wipeSecret(stagedTmeToken_);
+  wipeSecret(stagedTmeSecret_);
+  wipeSecret(stagedMouserKey_);
+  stagedDigiKeySecretChanged_ = false;
   stagedTmeTokenChanged_ = false;
-  stagedTmeSecret_.assign(stagedTmeSecret_.size(), '\0');
-  stagedTmeSecret_.clear();
   stagedTmeSecretChanged_ = false;
+  stagedMouserKeyChanged_ = false;
 }
 
-void App::clearStagedMouserCredentials() {
-  stagedMouserKey_.assign(stagedMouserKey_.size(), '\0');
-  stagedMouserKey_.clear();
-  stagedMouserKeyChanged_ = false;
+void App::refreshStoredCredentials() {
+  const auto refresh = [](bool& stored, const char* name) {
+    stored = credentialPresence(CredentialStore::lookup(name), stored);
+  };
+  refresh(hasStoredDigiKeySecret_, kDigiKeySecretCredentialName);
+  refresh(hasStoredTmeToken_, kTmeTokenCredentialName);
+  refresh(hasStoredTmeSecret_, kTmeSecretCredentialName);
+  refresh(hasStoredMouserKey_, kMouserApiKeyCredentialName);
 }
 
 void App::beginSettingsFieldEdit(int field) {
@@ -366,11 +358,10 @@ bool App::commitVendorCredentialField(VendorSetupVendor vendor, int local) {
           setMessage("Client secret cannot be empty", 4);
           return false;
         }
-        stagedDigiKeySecret_.assign(stagedDigiKeySecret_.size(), '\0');
+        wipeSecret(stagedDigiKeySecret_);
         stagedDigiKeySecret_ = inputBuffer_;
         stagedDigiKeySecretChanged_ = true;
-        inputBuffer_.assign(inputBuffer_.size(), '\0');
-        inputBuffer_.clear();
+        wipeSecret(inputBuffer_);
         break;
       case 2:
         if (tooLong("DigiKey account ID", kMaxDigiKeyFieldBytes, value)) return false;
@@ -393,11 +384,10 @@ bool App::commitVendorCredentialField(VendorSetupVendor vendor, int local) {
           return false;
         }
         if (tooLong("TME token", kMaxTmeFieldBytes, inputBuffer_)) return false;
-        stagedTmeToken_.assign(stagedTmeToken_.size(), '\0');
+        wipeSecret(stagedTmeToken_);
         stagedTmeToken_ = inputBuffer_;
         stagedTmeTokenChanged_ = true;
-        inputBuffer_.assign(inputBuffer_.size(), '\0');
-        inputBuffer_.clear();
+        wipeSecret(inputBuffer_);
         break;
       case 1:
         if (trim(inputBuffer_).empty()) {
@@ -405,11 +395,10 @@ bool App::commitVendorCredentialField(VendorSetupVendor vendor, int local) {
           return false;
         }
         if (tooLong("TME application secret", kMaxTmeFieldBytes, inputBuffer_)) return false;
-        stagedTmeSecret_.assign(stagedTmeSecret_.size(), '\0');
+        wipeSecret(stagedTmeSecret_);
         stagedTmeSecret_ = inputBuffer_;
         stagedTmeSecretChanged_ = true;
-        inputBuffer_.assign(inputBuffer_.size(), '\0');
-        inputBuffer_.clear();
+        wipeSecret(inputBuffer_);
         break;
       default: break;
     }
@@ -429,11 +418,10 @@ bool App::commitVendorCredentialField(VendorSetupVendor vendor, int local) {
       setMessage("Mouser API key cannot contain spaces or control characters", 4);
       return false;
     }
-    stagedMouserKey_.assign(stagedMouserKey_.size(), '\0');
+    wipeSecret(stagedMouserKey_);
     stagedMouserKey_ = move(key);
     stagedMouserKeyChanged_ = true;
-    inputBuffer_.assign(inputBuffer_.size(), '\0');
-    inputBuffer_.clear();
+    wipeSecret(inputBuffer_);
   }
   return true;
 }
@@ -534,13 +522,8 @@ void App::cancelSettingsDraft() {
   settingsDirty_ = false;
   settingsEditingField_ = false;
   appearancePickerOpen_ = false;
-  stagedDigiKeySecret_.assign(stagedDigiKeySecret_.size(), '\0');
-  stagedDigiKeySecret_.clear();
-  stagedDigiKeySecretChanged_ = false;
-  clearStagedTmeCredentials();
-  clearStagedMouserCredentials();
-  inputBuffer_.assign(inputBuffer_.size(), '\0');
-  inputBuffer_.clear();
+  clearStagedVendorCredentials();
+  wipeSecret(inputBuffer_);
   setMessage("Settings changes discarded", 3);
 }
 
@@ -567,7 +550,7 @@ void App::focusVendorRow(VendorSetupVendor vendor) {
 namespace inventatory {
 
 void App::hideVendorKeys() {
-  for (auto& [label, value] : revealedVendorValues_) value.assign(value.size(), '\0');
+  for (auto& [label, value] : revealedVendorValues_) wipeSecret(value);
   revealedVendorValues_.clear();
   revealedVendorField_ = -1;
 }
@@ -596,16 +579,16 @@ void App::requestVendorKeyReveal(int keyField) {
     auto config = loadDigiKeyConfig();
     revealedVendorValues_ = {{"Client ID", config.clientId}, {"Client secret", config.clientSecret}};
     if (!trim(config.accountId).empty()) revealedVendorValues_.emplace_back("Account ID", config.accountId);
-    config.clientSecret.assign(config.clientSecret.size(), '\0');
+    wipeSecret(config.clientSecret);
   } else if (keyField == kTmeKeyField) {
     auto config = loadTmeConfig();
     revealedVendorValues_ = {{"Token", config.token}, {"Application secret", config.applicationSecret}};
-    config.token.assign(config.token.size(), '\0');
-    config.applicationSecret.assign(config.applicationSecret.size(), '\0');
+    wipeSecret(config.token);
+    wipeSecret(config.applicationSecret);
   } else {
     auto config = loadMouserConfig();
     revealedVendorValues_ = {{"API key", config.apiKey}};
-    config.apiKey.assign(config.apiKey.size(), '\0');
+    wipeSecret(config.apiKey);
   }
   for (auto& [label, value] : revealedVendorValues_) {
     if (value.empty()) value = "Unavailable";

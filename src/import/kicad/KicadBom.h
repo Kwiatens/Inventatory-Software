@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// KiCad grouped BOM parsing.
-
 #pragma once
 
 #include <filesystem>
@@ -23,7 +21,7 @@ struct BomLine {
   string designation;          // "1uF", "ESP32-S3-WROOM-1"
   int quantityPerBoard = 0;
   string supplierRef;
-  // Identity columns from EasyEDA exports. Empty for KiCad BOMs.
+  // Identity columns of EasyEDA and Altium exports. Empty for KiCad BOMs.
   string supplier;               // "LCSC", "DigiKey"
   string supplierPartNumber;     // "C25744" for LCSC, a DigiKey part number for DigiKey
   string manufacturerPartNumber; // "CL05B104KO5NNNC"
@@ -43,7 +41,6 @@ struct KicadBomFile {
 bool isNonOrderableDesignator(const string& designator, const string& footprint);
 
 KicadBomFile parseKicadBomText(const string& text, const string& projectName);
-KicadBomFile loadKicadBomFile(const filesystem::path& path);
 
 // Human-friendly project name derived from a BOM filename stem.
 string projectNameFromPath(const filesystem::path& path);

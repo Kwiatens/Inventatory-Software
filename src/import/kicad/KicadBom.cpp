@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// KiCad grouped BOM parsing.
-
 #include "import/kicad/KicadBom.h"
 
 #include "core/inventory/Inventory.h"
@@ -73,19 +71,11 @@ bool isNonOrderableDesignator(const string& designator, const string& footprint)
     return true;
   }
 
-  const auto loweredFootprint = toLower(footprint);
+  const auto compact = normalizeKey(footprint);
   static const initializer_list<const char*> kFootprints = {"testpoint", "mountinghole", "fiducial", "logo",
                                                             "netie", "solderjumper"};
-  return any_of(kFootprints.begin(), kFootprints.end(), [&](const char* needle) {
-    string compact;
-    compact.reserve(loweredFootprint.size());
-    for (unsigned char ch : loweredFootprint) {
-      if (isalnum(ch)) {
-        compact.push_back(static_cast<char>(ch));
-      }
-    }
-    return compact.find(needle) != string::npos;
-  });
+  return any_of(kFootprints.begin(), kFootprints.end(),
+                [&](const char* needle) { return compact.find(needle) != string::npos; });
 }
 
 KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
@@ -173,13 +163,6 @@ string projectNameFromPath(const filesystem::path& path) {
   replace(stem.begin(), stem.end(), '-', ' ');
   const auto trimmed = trim(stem);
   return trimmed.empty() ? string("Untitled project") : trimmed;
-}
-
-KicadBomFile loadKicadBomFile(const filesystem::path& path) {
-  string decoded;
-  KicadBomFile bom;
-  if (!readCsvFile(path, "BOM", decoded, bom.error)) return bom;
-  return parseKicadBomText(decoded, projectNameFromPath(path));
 }
 
 }  // namespace inventatory

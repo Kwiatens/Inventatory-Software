@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Private inventory-transfer implementation contracts.
-
 #pragma once
 
 #include "core/transfer/InventoryTransfer.h"
@@ -51,12 +49,10 @@ struct TransferOps {
   bool replace(const std::filesystem::path& source, const std::filesystem::path& destination, string& error) const;
 };
 
-string hexBytes(const unsigned char* data, size_t count);
 bool sha256File(const std::filesystem::path& path, string& hash, string& error);
 bool containsLineBreakOrTab(const string& value);
 vector<string> splitManifestRow(string line);
 bool supportedBackupName(const string& name);
-bool isSha256Digest(const string& value);
 bool parseManifestSize(const string& text, uintmax_t& value);
 bool writeManifest(const std::filesystem::path& destination, const string& applicationVersion,
                    const vector<BackupEntry>& entries, string& error);
@@ -101,7 +97,6 @@ bool createUniqueDirectory(const std::filesystem::path& base, const string& suff
                            std::filesystem::path& result, string& error);
 bool atomicWriteText(const std::filesystem::path& target, const string& text,
                      const TransferOps& ops, string& error);
-string hexEncode(const string& value);
 bool hexDecode(const string& value, string& result);
 std::filesystem::path restoreJournalPath(const std::filesystem::path& settings);
 bool writeRestoreJournal(const std::filesystem::path& path, const RestoreJournal& journal,

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - quick-label actions.
-
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 
@@ -55,22 +53,12 @@ void App::testQuickLabelPreset() {
     setMessage("No printer configured", 4);
     return;
   }
-  const auto context = currentWorkspaceContext();
-  if (context == nullptr) {
-    setMessage("Printer unavailable while the workspace is changing", 4);
-    return;
-  }
-  if (printerJobs_.running()) {
-    setMessage("A printer job is already running; try again shortly", 3);
-    return;
-  }
-  PrinterJob job;
-  job.kind = PrinterJobKind::PrintWire;
-  job.workspaceGeneration = context->generation;
-  job.printerName = settingsDraft_.printerQueue;
-  job.text = settingsDraft_.quickLabelPresets[settingsField_];
-  job.successPrefix = "Quick label sent";
-  queuePrinterJob(move(job));
+  auto job = beginPrinterJob(PrinterJobKind::PrintWire);
+  if (!job) return;
+  job->printerName = settingsDraft_.printerQueue;  // the printer chosen on this page, saved or not
+  job->text = settingsDraft_.quickLabelPresets[settingsField_];
+  job->successPrefix = "Quick label sent";
+  queuePrinterJob(move(*job));
 }
 
 }  // namespace inventatory

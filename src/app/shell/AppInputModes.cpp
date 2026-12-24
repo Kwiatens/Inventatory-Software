@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Modal prompts: their text and their keys.
+// Modal prompts: their text and their keys.
 
 #include "App.h"
 #include "core/inventory/VendorProvider.h"

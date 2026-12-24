@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Inventatory - what the Projects page shows and where the user is on it.
+// What the Projects page shows and where the user is on it.
 //
 // Only the main loop reads or writes it; a part search hands its answer over through a future in App.
 // It is made from the open inventory: the analysis, the waiting orders and the parts to pick name its
@@ -67,7 +67,7 @@ struct BomPartPicker {
   std::string designation;
   std::string query;    // the words searched: the typed words, or the line's first search
   std::string reading;  // what the typed words name, "0.28 ohm"; empty when they name no value
-  std::string store;    // the vendor key the picker searches: DigiKey or TME
+  std::string store;    // the vendor key the picker searches: DigiKey, TME or Mouser
   std::uint64_t quantity = 1;
   std::vector<BomPickerEntry> entries;
   std::size_t selection = 0;

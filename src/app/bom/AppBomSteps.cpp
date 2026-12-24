@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - the project page's steps: confirm stock matches, choose parts to buy, order them and
+// The project page's steps: confirm stock matches, choose parts to buy, order them and
 // receive them. Find in racks never waits for these; they only get the parts a full build still lacks.
 
 #include "App.h"
@@ -163,7 +163,7 @@ void App::applyBomChoicesFromOtherProjects() {
       reused = true;
     }
   }
-  if (reused) saveBomProjects();
+  if (reused) saveBomProject(project->id);
   refreshBomProgress();
 }
 
@@ -172,6 +172,7 @@ void App::openBomOverview() {
   closeBomPartPicker();
   projects_.orderConfirm = false;
   projects_.view = BomView::Overview;
+  refreshBomAnalysis();  // a scan may have changed stock while the step was open
   dirty_ = true;
 }
 
@@ -223,7 +224,7 @@ void App::openBomStep(size_t step, const string& atLineKey) {
     // The store this project buys from is kept once the user starts choosing.
     if (!namedStore(bomPreferredVendor(project->enrichment))) {
       project->enrichment[kBomPreferredVendorKey] = bomProjectStore();
-      saveBomProjects();
+      saveBomProject(project->id);
     }
     projects_.view = BomView::Choose;
     showBomStepLine();
@@ -439,7 +440,7 @@ void App::useBomConfirmCandidate() {
   project->overrides[key] = encodeBomConfirmation({item->id, bomItemFingerprint(*item)});
   projects_.suggestions.erase(key);
   refreshBomAnalysis();
-  const bool saved = saveBomProjects();
+  const bool saved = saveBomProject(project->id);
   setMessage(saved ? name + " is used for " + line : "Confirmation changed in memory; press R to retry saving the project",
              saved ? 3 : 5, saved ? UiMessageSeverity::Success : UiMessageSeverity::Error);
   advanceBomStep(true);
@@ -455,7 +456,7 @@ void App::markBomLineNotInStock() {
   project->overrides[key] = kBomNotInStock;
   projects_.suggestions.erase(key);
   refreshBomAnalysis();
-  saveBomProjects();
+  saveBomProject(project->id);
   setMessage(line + " goes to the parts to buy", 3);
   advanceBomStep(true);
 }
@@ -487,7 +488,7 @@ void App::cycleBomStore() {
   const auto found = find(choices.begin(), choices.end(), current);
   const auto next = found == choices.end() || found + 1 == choices.end() ? choices.front() : *(found + 1);
   project->enrichment[kBomPreferredVendorKey] = next;
-  saveBomProjects();
+  saveBomProject(project->id);
   setMessage("Buying from " + vendorDisplayName(next), 2);
   if (projects_.view == BomView::Choose) showBomStepLine();
   dirty_ = true;
@@ -605,8 +606,7 @@ void App::markBomOrdered(bool confirmed) {
   }
   const auto count = static_cast<int>(rows.size());
   projects_.orderConfirm = false;
-  saveBomProjects();
-  refreshBomProgress();
+  saveBomProject(project->id);
   openBomOverview();
   projects_.overviewSelection = kLastStep;
   setMessage(voiceCount(count, "part is", "parts are") + " marked as ordered. Receive " + string(count == 1 ? "it" : "them") + " when " + string(count == 1 ? "it arrives." : "they arrive."), 4,
@@ -718,12 +718,15 @@ void App::handleBomReceiveKey(const KeyEvent& key) {
   const auto* item = store_.findById(itemId);
   const auto name = item == nullptr ? purchase.part : item->partName;
   logActivity("receipt", name + " received " + to_string(received) + " for " + project->name);
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
-  saveBomProjects();
   refreshBomAnalysis();
-  setMessage(saved ? "Received " + to_string(received) + " of " + name + (place.empty() ? "." : ". Put them in " + place + ".")
-                   : "The receipt is in memory; press R to retry saving",
-             saved ? 6 : 7, saved ? UiMessageSeverity::Success : UiMessageSeverity::Error);
+  if (saved) {
+    setMessage("Received " + to_string(received) + " of " + name + (place.empty() ? "." : ". Put them in " + place + "."),
+               6, UiMessageSeverity::Success);
+  } else if (inventorySaver_.waiting()) {
+    setMessage("The receipt is in memory; press R to retry saving", 7, UiMessageSeverity::Error);
+  }
   if (bomPurchasesIn(BomLineState::Ordered).empty()) openBomOverview();
 }
 
@@ -744,14 +747,16 @@ void App::receiveAllBomOrders() {
     logActivity("receipt", name + " received " + to_string(quantity) + " for " + project->name);
     if (!place.empty()) places += (places.empty() ? "" : ", ") + name + " in " + place;
   }
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
-  saveBomProjects();
-  refreshBomAnalysis();
   openBomOverview();
-  setMessage(saved ? "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + "." +
-                         (places.empty() ? string() : " Put " + places + ".")
-                   : "The receipt is in memory; press R to retry saving",
-             saved ? 8 : 7, saved ? UiMessageSeverity::Success : UiMessageSeverity::Error);
+  if (saved) {
+    setMessage("Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + "." +
+                   (places.empty() ? string() : " Put " + places + "."),
+               8, UiMessageSeverity::Success);
+  } else if (inventorySaver_.waiting()) {
+    setMessage("The receipt is in memory; press R to retry saving", 7, UiMessageSeverity::Error);
+  }
 }
 
 }  // namespace inventatory

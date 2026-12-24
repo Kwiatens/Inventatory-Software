@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - BOM project lifecycle, analysis, build, and export actions.
-
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 
@@ -111,22 +109,28 @@ const BomProject* App::activeBomProject() const {
   return const_cast<App*>(this)->activeBomProject();
 }
 
-bool App::saveBomProjects() {
+bool App::saveBomProject(const string& id) {
+  unsavedBomProjects_.insert(id);
+  return saveUnsavedBomProjects();
+}
+
+bool App::saveUnsavedBomProjects() {
+  if (unsavedBomProjects_.empty()) return true;
   if (inventoryRecoveryRequired_) {
     persistenceError_ = inventoryRecoveryDetail_.empty()
                             ? "Inventory recovery is required before BOM projects can be saved."
                             : inventoryRecoveryDetail_ + ". BOM projects were not changed.";
     return false;
   }
-  const bool saved = inventatory::saveBomProjects(inventoryPath_, bomProjects_);
-  if (!saved) {
-    bomProjectsDirty_ = true;
+  // The stock goes first: a received order must not be gone from the disk while its parts are only in memory.
+  if (inventorySaver_.waiting()) return false;
+  if (!inventatory::saveBomProjects(inventoryPath_, bomProjects_, unsavedBomProjects_)) {
     persistenceError_ = "Could not save BOM projects; changes remain in memory.";
     setMessage(persistenceError_ + " Press R to retry.", 6);
-  } else {
-    bomProjectsDirty_ = false;
+    return false;
   }
-  return saved;
+  unsavedBomProjects_.clear();
+  return true;
 }
 
 void App::beginBomProject(const string& bomText, const string& name, const filesystem::path& sourcePath) {
@@ -179,7 +183,7 @@ void App::beginBomProject(const string& bomText, const string& name, const files
   refreshBomAnalysis();
   applyBomChoicesFromOtherProjects();
   // Save now so an imported BOM survives a restart.
-  const bool projectSaved = saveBomProjects();
+  const bool projectSaved = saveBomProject(project.id);
   changePage(Page::Projects);
 
   string summary = to_string(projects_.analysis.readyCount) + " ready, " +
@@ -255,7 +259,7 @@ void App::openSelectedBomProject() {
   projects_.overviewSelection = 0;
   refreshBomAnalysis();
   applyBomChoicesFromOtherProjects();
-  saveBomProjects();
+  saveBomProject(project.id);
 }
 
 void App::moveBomSelection(int delta) {
@@ -292,7 +296,7 @@ void App::adjustBomBoards(int delta) {
   }
   project->boards = boards;
   refreshBomAnalysis();
-  const bool saved = saveBomProjects();
+  const bool saved = saveBomProject(project->id);
   setMessage(saved ? to_string(boards) + (boards == 1 ? " board" : " boards")
                   : "Board count changed in memory; press R to retry saving the project",
              saved ? 2 : 5);
@@ -321,7 +325,7 @@ void App::deleteSelectedBomProject() {
   }
   bomProjects_.erase(bomProjects_.begin() + static_cast<long>(index));
   projects_.projectSelection = bomProjects_.empty() ? 0 : min(index, bomProjects_.size() - 1);
-  if (!saveBomProjects()) {
+  if (!saveBomProject(selectedId)) {
     setMessage("Could not save project deletion; press R to retry", 5);
     return;
   }

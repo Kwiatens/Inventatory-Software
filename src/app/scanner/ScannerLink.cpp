@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - the one place where the Scan R1 server's threads and the main loop meet.
-
 #include "app/scanner/ScannerLink.h"
 
 #include "core/inventory/Inventory.h"

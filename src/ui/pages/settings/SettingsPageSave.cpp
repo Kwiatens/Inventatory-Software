@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - settings validation and persistence workflow.
-
 #include "App.h"
+#include "core/text/SecretText.h"
 #include "ui/pages/settings/SettingsPagePrivate.h"
 
 #include "platform/security/CredentialStore.h"
@@ -50,7 +49,7 @@ bool App::saveSettingsDraft() {
   // Read the candidate fully before stopping the service or changing settings. A missing
   // database is an empty workspace; an existing one must load.
   InventoryStore candidateStore;
-  AppSettings oldSettings = settings_;
+  const AppSettings oldSettings = settings_;
   const auto oldPaths = makeInventatoryDataPaths(dataPath_);
   const auto oldContext = currentWorkspaceContext();
   vector<ActivityEntry> candidateActivities;
@@ -69,7 +68,8 @@ bool App::saveSettingsDraft() {
       if (!validateInventoryDatabase(candidateConnection, &candidateValidationError)) {
         setMessage("The selected folder contains an unsupported or invalid inventory database", 6);
         return false;
-      } else if (!candidateStore.load(candidatePaths.inventory)) {
+      }
+      if (!candidateStore.load(candidatePaths.inventory)) {
         setMessage("The selected folder contains an inventory database Inventatory cannot load", 5);
         return false;
       }
@@ -125,12 +125,12 @@ bool App::saveSettingsDraft() {
   const auto restartOldService = [&] {
     if (serviceWasRunning) restartDeviceService();
   };
-  const auto oldDigiKeySecret = CredentialStore::lookup(kDigiKeySecretName);
+  const auto oldDigiKeySecret = CredentialStore::lookup(kDigiKeySecretCredentialName);
   const auto oldTmeToken = CredentialStore::lookup(kTmeTokenCredentialName);
   const auto oldTmeSecret = CredentialStore::lookup(kTmeSecretCredentialName);
   const auto oldMouserKey = CredentialStore::lookup(kMouserApiKeyCredentialName);
   bool startupChanged = false;
-  bool credentialChanged = false;
+  bool digiKeySecretChanged = false;
   bool tmeTokenChanged = false;
   bool tmeSecretChanged = false;
   bool mouserKeyChanged = false;
@@ -142,11 +142,22 @@ bool App::saveSettingsDraft() {
       CredentialStore::erase(name);
     }
   };
-  const auto rollbackCredentials = [&] {
-    if (credentialChanged) restoreCredential(kDigiKeySecretName, oldDigiKeySecret);
+  // Puts back what earlier steps of this save changed outside the settings file.
+  const auto undoSystemChanges = [&] {
+    if (startupChanged) {
+      string ignored;
+      setBackgroundStartupEnabled(oldSettings.backgroundServiceEnabled, ignored);
+    }
+    if (digiKeySecretChanged) restoreCredential(kDigiKeySecretCredentialName, oldDigiKeySecret);
     if (tmeTokenChanged) restoreCredential(kTmeTokenCredentialName, oldTmeToken);
     if (tmeSecretChanged) restoreCredential(kTmeSecretCredentialName, oldTmeSecret);
     if (mouserKeyChanged) restoreCredential(kMouserApiKeyCredentialName, oldMouserKey);
+  };
+  const auto fail = [&](const string& message, int seconds) {
+    undoSystemChanges();
+    restartOldService();
+    setMessage(message, seconds, UiMessageSeverity::Error);
+    return false;
   };
 
   if (dataChanged) {
@@ -154,33 +165,24 @@ bool App::saveSettingsDraft() {
     server_.stop();
     stopWorkspaceBoundWork();
     if (!saveState()) {
-      restartOldService();
-      setMessage(persistenceError_.empty() ? "Unable to save the current Inventatory data" : persistenceError_, 5,
-                 UiMessageSeverity::Error);
-      return false;
+      return fail(persistenceError_.empty() ? "Unable to save the current Inventatory data" : persistenceError_, 5);
     }
   }
-  if (stagedDigiKeySecretChanged_ && !CredentialStore::write(kDigiKeySecretName, stagedDigiKeySecret_)) {
-    restartOldService();
-    setMessage("Unable to save the DigiKey secret securely", 5, UiMessageSeverity::Error);
-    return false;
+  if (stagedDigiKeySecretChanged_) {
+    if (!CredentialStore::write(kDigiKeySecretCredentialName, stagedDigiKeySecret_)) {
+      return fail("Unable to save the DigiKey secret securely", 5);
+    }
+    digiKeySecretChanged = true;
   }
-  credentialChanged = stagedDigiKeySecretChanged_;
   if (stagedTmeTokenChanged_) {
     if (!CredentialStore::write(kTmeTokenCredentialName, stagedTmeToken_)) {
-      rollbackCredentials();
-      restartOldService();
-      setMessage("Unable to save the TME token securely", 5, UiMessageSeverity::Error);
-      return false;
+      return fail("Unable to save the TME token securely", 5);
     }
     tmeTokenChanged = true;
   }
   if (stagedTmeSecretChanged_) {
     if (!CredentialStore::write(kTmeSecretCredentialName, stagedTmeSecret_)) {
-      rollbackCredentials();
-      restartOldService();
-      setMessage("Unable to save the TME application secret securely", 5, UiMessageSeverity::Error);
-      return false;
+      return fail("Unable to save the TME application secret securely", 5);
     }
     tmeSecretChanged = true;
   }
@@ -188,58 +190,39 @@ bool App::saveSettingsDraft() {
     // An empty staged key means the key was cleared, so the stored one is erased.
     const bool stored = stagedMouserKey_.empty() ? CredentialStore::erase(kMouserApiKeyCredentialName)
                                                  : CredentialStore::write(kMouserApiKeyCredentialName, stagedMouserKey_);
-    if (!stored) {
-      rollbackCredentials();
-      restartOldService();
-      setMessage("Unable to save the Mouser API key securely", 5, UiMessageSeverity::Error);
-      return false;
-    }
+    if (!stored) return fail("Unable to save the Mouser API key securely", 5);
     mouserKeyChanged = true;
   }
   if (backgroundChanged) {
     string startupError;
     if (!setBackgroundStartupEnabled(settingsDraft_.backgroundServiceEnabled, startupError)) {
-      rollbackCredentials();
-      restartOldService();
 #ifdef _WIN32
-      setMessage(startupError.empty() ? "Unable to update Windows startup" : startupError, 5, UiMessageSeverity::Error);
+      const char* unnamed = "Unable to update Windows startup";
 #else
-      setMessage(startupError.empty() ? "Unable to update background service" : startupError, 5, UiMessageSeverity::Error);
+      const char* unnamed = "Unable to update background service";
 #endif
-      return false;
+      return fail(startupError.empty() ? unnamed : startupError, 5);
     }
     startupChanged = true;
     settingsDraft_.backgroundConsentAsked = true;
   }
-  if (!saveAppSettings(settingsPath_, settingsDraft_)) {
-    if (startupChanged) {
-      string ignored;
-      setBackgroundStartupEnabled(settings_.backgroundServiceEnabled, ignored);
-    }
-    rollbackCredentials();
-    restartOldService();
-    setMessage("Unable to save Inventatory settings", 5, UiMessageSeverity::Error);
-    return false;
-  }
+  if (!saveAppSettings(settingsPath_, settingsDraft_)) return fail("Unable to save Inventatory settings", 5);
   appSettingsSavePending_ = false;
 
-  if (dataChanged && quickLabelsChanged &&
-      !saveQuickLabels(quickLabelsPath(settingsDraft_.dataDirectory), settingsDraft_.quickLabelPresets,
-                       settingsDraft_.quickLabelRevision)) {
+  // Quick labels have a file of their own, in the data folder this save ends up with.
+  if (quickLabelsChanged && !saveQuickLabels(quickLabelsPath(settingsDraft_.dataDirectory),
+                                             settingsDraft_.quickLabelPresets, settingsDraft_.quickLabelRevision)) {
     const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
-    settings_ = oldSettings;
-    // Keep the draft so the user can retry or pick another folder without re-entering it.
+    // The draft stays, so the user can retry or pick another folder without typing it again.
     settingsDirty_ = true;
-    if (startupChanged) {
-      string ignored;
-      setBackgroundStartupEnabled(settings_.backgroundServiceEnabled, ignored);
+    if (dataChanged) {
+      return fail(rollbackSaved ? "Unable to save Quick Labels in the selected data folder"
+                                : "Unable to save Quick Labels and restore previous settings; verify the settings file",
+                  7);
     }
-    rollbackCredentials();
-    restartOldService();
-    setMessage(rollbackSaved ? "Unable to save Quick Labels in the selected data folder"
-                             : "Unable to save Quick Labels and restore previous settings; verify the settings file",
-               7, UiMessageSeverity::Error);
-    return false;
+    return fail(rollbackSaved ? "Unable to save quick-label settings"
+                              : "Unable to save quick-label settings; previous settings could not be restored",
+                7);
   }
 
   if (dataChanged) {
@@ -262,17 +245,8 @@ bool App::saveSettingsDraft() {
       settings_ = oldSettings;
       settingsDraft_ = oldSettings;
       const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
-      // Also undo the credential and startup changes made earlier in this save.
-      if (startupChanged) {
-        string ignored;
-        setBackgroundStartupEnabled(oldSettings.backgroundServiceEnabled, ignored);
-      }
-      rollbackCredentials();
-      stagedDigiKeySecret_.assign(stagedDigiKeySecret_.size(), '\0');
-      stagedDigiKeySecret_.clear();
-      stagedDigiKeySecretChanged_ = false;
-      clearStagedTmeCredentials();
-      clearStagedMouserCredentials();
+      undoSystemChanges();
+      clearStagedVendorCredentials();
       settingsDirty_ = false;
       if (oldContext != nullptr) {
         activateWorkspaceContext(oldContext->paths);
@@ -291,25 +265,6 @@ bool App::saveSettingsDraft() {
     }
     server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
                                  inventatoryScanReplayStatePath(dataPath_));
-  }
-
-  if (quickLabelsChanged && !dataChanged &&
-      !saveQuickLabels(quickLabelsPath_, settingsDraft_.quickLabelPresets, settingsDraft_.quickLabelRevision)) {
-    const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
-    settings_ = oldSettings;
-    // Keep the draft so the user can retry.
-    settingsDirty_ = true;
-    if (startupChanged) {
-      string ignored;
-      setBackgroundStartupEnabled(settings_.backgroundServiceEnabled, ignored);
-    }
-    rollbackCredentials();
-    restartOldService();
-    setMessage(rollbackSaved
-                   ? "Unable to save quick-label settings"
-                   : "Unable to save quick-label settings; previous settings could not be restored",
-               7, UiMessageSeverity::Error);
-    return false;
   }
 
   settings_ = settingsDraft_;
@@ -361,13 +316,8 @@ bool App::saveSettingsDraft() {
   }
   settingsDirty_ = false;
   appearancePickerOpen_ = false;
-  stagedDigiKeySecret_.assign(stagedDigiKeySecret_.size(), '\0');
-  stagedDigiKeySecret_.clear();
-  stagedDigiKeySecretChanged_ = false;
-  clearStagedTmeCredentials();
-  clearStagedMouserCredentials();
-  bleWifiPassword_.assign(bleWifiPassword_.size(), '\0');
-  bleWifiPassword_.clear();
+  clearStagedVendorCredentials();
+  wipeSecret(bleWifiPassword_);
   if (backgroundStartFailed) {
     if (!backgroundDisabledSaved) {
       persistenceError_ = "Background service could not start and its disabled state could not be saved.";

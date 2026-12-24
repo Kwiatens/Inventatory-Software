@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Safe environment-variable access shared by Windows integrations.
-
 #pragma once
 
 #include <filesystem>

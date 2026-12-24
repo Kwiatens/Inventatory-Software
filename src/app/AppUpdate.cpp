@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - in-app GitHub release update workflow.
-
 #include "App.h"
 #include "core/text/AsciiText.h"
 
@@ -41,21 +39,16 @@ namespace {
 
 constexpr size_t kMaximumMarkerBytes = 4096U;
 constexpr size_t kMaximumNotesBytes = 64U * 1024U;
-#ifdef _WIN32
-constexpr const char* kUpdateArchiveAsset = "Inventatory-win-x64.zip";
-constexpr const char* kUpdateChecksumsAsset = "SHA256SUMS.txt";
-constexpr const char* kUpdateInstallerAsset = "Install-Inventatory.ps1";
-#else
-constexpr const char* kUpdateArchiveAsset = "Inventatory-linux-x64.tar.gz";
-constexpr const char* kUpdateChecksumsAsset = "SHA256SUMS-linux.txt";
-constexpr const char* kUpdateInstallerAsset = "Install-Inventatory.sh";
-#endif
+constexpr size_t kMaximumChecksumsBytes = 1U * 1024U * 1024U;
 
+// False for a file larger than `maximum`. One byte more than that is read to tell, never the whole file.
 bool readBoundedFile(const filesystem::path& path, size_t maximum, string& contents) {
   contents.clear();
   ifstream input(path, ios::binary);
   if (!input) return false;
-  contents.assign(istreambuf_iterator<char>(input), istreambuf_iterator<char>());
+  contents.resize(maximum + 1);
+  input.read(contents.data(), static_cast<streamsize>(contents.size()));
+  contents.resize(static_cast<size_t>(input.gcount()));
   return contents.size() <= maximum;
 }
 
@@ -290,7 +283,7 @@ void App::beginUpdateVerification() {
       return result;
     }
     string checksums;
-    if (!readBoundedFile(result.package.checksumsPath, 1U * 1024U * 1024U, checksums)) {
+    if (!readBoundedFile(result.package.checksumsPath, kMaximumChecksumsBytes, checksums)) {
       result.error = "The checksum manifest is missing or too large.";
       return result;
     }

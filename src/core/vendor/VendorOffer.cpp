@@ -276,22 +276,6 @@ OfferCost offerCost(const VendorOffer& offer, uint64_t needed) {
   return cost;
 }
 
-optional<OfferCost> cheaperLargerOrder(const VendorOffer& offer, uint64_t needed) {
-  const auto base = offerCost(offer, needed);
-  if (!base.priced) return std::nullopt;
-  optional<OfferCost> best;
-  for (const auto& entry : offer.breaks) {
-    if (entry.quantity <= base.orderQuantity) continue;
-    const auto larger = offerCost(offer, entry.quantity);
-    if (!larger.priced || larger.totalMicros >= base.totalMicros) continue;
-    if (!best.has_value() || larger.totalMicros < best->totalMicros) {
-      best = larger;
-      best->extra = larger.orderQuantity - needed;
-    }
-  }
-  return best;
-}
-
 OfferLine describeOffer(const VendorOffer& offer, const string& sharedCurrency, std::time_t now) {
   OfferLine line;
   line.sku = offer.sku;

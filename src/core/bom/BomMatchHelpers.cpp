@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - BOM matching helpers.
-
 #include "BomMatchPrivate.h"
 #include "core/text/AsciiText.h"
 #include "core/parts/DecimalParse.h"
@@ -172,17 +170,6 @@ optional<double> parseNumberWithMultiplier(const string& body, NumberNotation no
   return result;
 }
 
-string compactKey(const string& value) {
-  string compact;
-  compact.reserve(value.size());
-  for (unsigned char ch : value) {
-    if (isalnum(ch)) {
-      compact.push_back(static_cast<char>(asciiToLower(ch)));
-    }
-  }
-  return compact;
-}
-
 // Unit spellings that DigiKey-style descriptions put in their own word.
 bool isStandaloneUnitWord(const string& word) {
   static const unordered_set<string> kUnitWords = {"ohm", "ohms", "hz",  "khz", "mhz", "f",  "uf", "nf",
@@ -257,7 +244,7 @@ optional<string> itemPackage(const InventoryItem& item) {
     return package;
   }
   // Fall back to a chip code sitting in the description.
-  const auto compact = compactKey(item.partName);
+  const auto compact = normalizeKey(item.partName);
   for (const auto* code : kChipCodes) {
     if (compact.find(code) != string::npos) {
       return string(code);
@@ -267,8 +254,8 @@ optional<string> itemPackage(const InventoryItem& item) {
 }
 
 bool samePartNumber(const string& lhs, const string& rhs) {
-  const auto left = compactKey(lhs);
-  return !left.empty() && left == compactKey(rhs);
+  const auto left = normalizeKey(lhs);
+  return !left.empty() && left == normalizeKey(rhs);
 }
 
 bool partNumberWordIn(const string& text, const string& needle) {
@@ -277,7 +264,7 @@ bool partNumberWordIn(const string& text, const string& needle) {
   }
   string word;
   const auto wordMatches = [&] {
-    const bool matches = !word.empty() && compactKey(word) == needle;
+    const bool matches = !word.empty() && normalizeKey(word) == needle;
     word.clear();
     return matches;
   };
@@ -292,7 +279,7 @@ bool partNumberWordIn(const string& text, const string& needle) {
 }
 
 bool partNameHasToken(const InventoryItem& item, const string& designation) {
-  const auto needle = compactKey(designation);
+  const auto needle = normalizeKey(designation);
   if (needle.size() < 4) {
     return false;
   }
@@ -303,7 +290,17 @@ namespace {
 
 // Parsing "4k7" and "4700" can differ in the last digits; anything larger is another value.
 constexpr double kSameValue = 1e-6;
+// Up to 1% away is offered as a near value, such as 12.1k for a 12k line.
 constexpr double kNearValue = 0.01;
+
+// The scores. A part is listed from kBomMatchThreshold (60) up, and a value match counts by itself from 90 up.
+//   100  a part number of the line is one of the item's own
+//    85  a part number of the line is a word in the item's name
+//    90  same value, same package
+//    70  same value, one of the packages unknown
+//    68  near value, same package
+//    62  near value, one of the packages unknown
+//    30  another package, so it is not listed
 
 CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& bomPackage,
                                        optional<double> bomValue, optional<double> candidateValue) {
@@ -329,12 +326,12 @@ CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& 
 // The DigiKey part number an item holds, from either field that can carry it.
 string digiKeyNumberOf(const InventoryItem& item) {
   if (!item.digikeyPartNumber.empty()) return item.digikeyPartNumber;
-  if (compactKey(item.vendorMetadata.provider) == "digikey") return item.vendorMetadata.providerProductNumber;
+  if (normalizeKey(item.vendorMetadata.provider) == "digikey") return item.vendorMetadata.providerProductNumber;
   return {};
 }
 
 bool isDigiKeySupplier(const BomLine& line) {
-  return compactKey(line.supplier) == "digikey";
+  return normalizeKey(line.supplier) == "digikey";
 }
 
 }  // namespace
@@ -357,13 +354,13 @@ CandidateScore scoreItem(const InventoryItem& item, const BomLine& line, const s
   if (!line.supplierPartNumber.empty() && !isDigiKeySupplier(line)) {
     // A TME symbol or Mouser number counts as the item's source or as a vendor record
     // kept beside another source.
-    const bool tmeLine = compactKey(line.supplier) == "tme";
-    const bool mouserLine = compactKey(line.supplier) == "mouser";
+    const bool tmeLine = normalizeKey(line.supplier) == "tme";
+    const bool mouserLine = normalizeKey(line.supplier) == "mouser";
     if (samePartNumber(line.supplierPartNumber, item.sku) ||
         (tmeLine && samePartNumber(line.supplierPartNumber, tmeProductSymbol(item))) ||
         (mouserLine && samePartNumber(line.supplierPartNumber, mouserPartNumberOf(item))) ||
         (!item.vendorMetadata.provider.empty() &&
-         compactKey(item.vendorMetadata.provider) == compactKey(line.supplier) &&
+         normalizeKey(item.vendorMetadata.provider) == normalizeKey(line.supplier) &&
          samePartNumber(line.supplierPartNumber, item.vendorMetadata.providerProductNumber))) {
       return {100, true};
     }

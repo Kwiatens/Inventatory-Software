@@ -24,6 +24,8 @@ using std::string;
 using std::time_t;
 using std::vector;
 
+inline constexpr const char* kDigiKeySecretCredentialName = "digikey-client-secret";
+
 struct DigiKeyConfig {
   string clientId;
   string clientSecret;

@@ -10,7 +10,7 @@ It runs the same functions the App runs, in the same order, on generated invento
 |---|---|---|
 | `open` | Start, or switch to a workspace | `App::loadState()` |
 | `edit` | Change one quantity and save, 20 times in a row | `App::saveInventoryState()` |
-| `write-variants` | The same change written three ways, to split live rows, movements and history | `InventoryStore::save`, `saveWithMovements`, `saveWithCommit` |
+| `write-variants` | The same change written with and without movements and history | `InventoryStore::save`, `saveWithCommit` |
 | `noop-save` | Save with no stock change (after a label print, at quit, before a workspace switch) | `App::saveState()` |
 | `scan` | 100 Scan R1 events in the inbox, applied one per UI tick | `App::processDeviceSyncEvents()` |
 | `import` | 500 new parts saved at once | `App::saveInventoryState()` with source `import` |

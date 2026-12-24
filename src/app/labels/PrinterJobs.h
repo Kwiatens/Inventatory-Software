@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Inventatory - printer jobs, one at a time and off the main loop.
+// Printer jobs, one at a time and off the main loop.
 //
 //   add()           any thread: puts a job in the queue
 //   takeFinished()  main loop, every tick: the job that has just ended, if any

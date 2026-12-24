@@ -73,9 +73,6 @@ std::vector<std::string> bomPickProblems(const std::vector<BomPickCommit>& commi
 VoiceLine bomPickStopTitle(const BomPickStop& stop);
 // Line under the pick list: "Then Rack 2: 4 pieces from 4 slots." or "That is the last stop."
 VoiceLine bomPickNextStop(const BomPickPlan& plan, size_t stopIndex);
-// Project summary under the project name: "You have 15 of 43 parts. The other 28 need ordering, 21
-// have a supplier match."
-VoiceLine bomProjectSummary(const BomAnalysis& analysis, int suggestedMatches);
 // Finish screen title: "All 40 pieces are picked" or "38 of 40 pieces are picked".
 VoiceLine bomPickFinishTitle(int taken, int planned);
 // Finish screen line 2: "Deducting leaves 1uF and 10nF low. 28 lines are still on the shopping list."

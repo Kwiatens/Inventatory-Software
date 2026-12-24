@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Tells apart different parts that share one name.
-
 #include "core/inventory/SameNameParts.h"
 
 #include <algorithm>

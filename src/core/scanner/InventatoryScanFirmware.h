@@ -34,7 +34,7 @@ struct ScanFirmwareKey {
 
 // Parses 130 hex characters, as `tools/sign_firmware.py pubkey` prints a key.
 bool scanFirmwareKeyFromHex(const std::string& publicKeyHex, ScanFirmwareKey& key);
-// Keys that may sign packages. Empty until the owner's key is added, so nothing is offered.
+// Keys that may sign packages. While there are none, nothing is offered.
 std::vector<ScanFirmwareKey> trustedScanFirmwareKeys();
 
 struct ScanFirmwarePackage {
@@ -78,7 +78,6 @@ bool parseScanFirmwareStatusJson(const std::string& body, ScanFirmwareStatusRepo
 // The offer answer. An empty `packageHex` means that nothing is offered.
 std::string scanFirmwareOfferJson(const std::string& packageHex);
 
-std::string scanFirmwareHex(const std::string& bytes);
 // Plain words for a scanner's failure reason code: "battery too low" for "battery_low". Empty stays empty.
 std::string scanFirmwareReasonText(const std::string& reason);
 // The message for a scanner's install state. Empty for states that need no message, such as "installing".

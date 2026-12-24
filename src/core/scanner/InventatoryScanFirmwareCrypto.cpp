@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// SHA-256 and ECDSA P-256 verification for Scan R1 firmware packages.
-
 #include "core/scanner/InventatoryScanFirmware.h"
 
 #include <cstring>

@@ -13,6 +13,9 @@
 #pragma once
 
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace inventatory {
 
@@ -20,14 +23,47 @@ namespace inventatory {
 constexpr int asciiToLower(int ch) noexcept { return ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch; }
 constexpr int asciiToUpper(int ch) noexcept { return ch >= 'a' && ch <= 'z' ? ch - 'a' + 'A' : ch; }
 
-inline std::string asciiLower(std::string value) {
+inline std::string toLower(std::string value) {
   for (auto& ch : value) ch = static_cast<char>(asciiToLower(static_cast<unsigned char>(ch)));
   return value;
 }
 
-inline std::string asciiUpper(std::string value) {
+inline std::string toUpper(std::string value) {
   for (auto& ch : value) ch = static_cast<char>(asciiToUpper(static_cast<unsigned char>(ch)));
   return value;
+}
+
+constexpr bool isAsciiLetterOrDigit(char ch) noexcept {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+}
+
+// Letters and digits only, in lower case, so "RC0603FR-0710KL" and "rc0603fr 0710kl" compare equal.
+// Part numbers, parameter names and CSV headers are compared this way. Some keys are stored in the
+// database (bomLineKey), so the result must not change.
+inline std::string normalizeKey(std::string_view value) {
+  std::string key;
+  key.reserve(value.size());
+  for (const char ch : value) {
+    if (isAsciiLetterOrDigit(ch)) key.push_back(static_cast<char>(asciiToLower(ch)));
+  }
+  return key;
+}
+
+// The words of `value` in lower case, split at everything that is not a letter or digit:
+// "IC BUF SC70-5" gives "ic", "buf", "sc70" and "5".
+inline std::vector<std::string> normalizedWords(std::string_view value) {
+  std::vector<std::string> words;
+  std::string word;
+  for (const char ch : value) {
+    if (isAsciiLetterOrDigit(ch)) {
+      word.push_back(static_cast<char>(asciiToLower(ch)));
+    } else if (!word.empty()) {
+      words.push_back(std::move(word));
+      word.clear();
+    }
+  }
+  if (!word.empty()) words.push_back(std::move(word));
+  return words;
 }
 
 }  // namespace inventatory

@@ -258,7 +258,6 @@ add_library(inventatory_shared OBJECT
   src/core/bom/BomProjectProgress.cpp
   src/core/bom/BomMatchHelpers.cpp
   src/core/bom/BomProjectStore.cpp
-  src/core/bom/BomMouserSuggestion.cpp
   src/core/bom/BomVendorMatch.cpp
   src/ui/shared/AppUiShared.cpp
   src/ui/shared/AppUiItemDetails.cpp

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Item and wire label plans, ZPL, and dispatch.
-
 #include "label_printer/core/LabelPrinterPrivate.h"
 
 #include "core/inventory/InventoryInternals.h"
@@ -30,9 +28,6 @@ InventatoryLabelPlan LabelPrinterService::buildLabelPlan(const InventoryItem& it
   plan.parameters = parameterTilesForItem(item);
   plan.inventatoryId = trim(item.inventatoryId);
   plan.scannerHint = buildVisibleInventatoryId(item);
-  if (trim(plan.scannerHint).empty()) {
-    plan.scannerHint = shortCode(plan.inventatoryId, 16);
-  }
   plan.barcodeHint = normalizeMachineCode(item.machineCode);
   plan.rackLocation = trim(rackLocation);
   splitRackLocation(plan.rackLocation, plan.rackCode, plan.rackCell);
@@ -76,7 +71,7 @@ constexpr char kPlusMinus[] = "\xC2\xB1";
 
 // One line of text centred in the left column and on centerY.
 void writeCenteredLine(ostringstream& out, double centerY, int size, const string& text) {
-  writeText(out, centeredLeft(kLeft, kLeftColumnWidth, estimateFont0Width(text, size, size)), centeredTop(centerY, size),
+  writeText(out, centeredLeft(kLeft, kLeftColumnWidth, estimateFont0Width(text, size)), centeredTop(centerY, size),
             size, size, text);
 }
 
@@ -90,10 +85,10 @@ void writeMainValue(ostringstream& out, const InventatoryLabelPlan& plan) {
     constexpr int toleranceGap = 7;
     for (const auto size : {46, 42, 38, 34}) {
       const auto unitSize = scaledDots(size, 0.72);
-      const auto numberWidth = estimateFont0Width(number, size, size);
-      const auto unitWidth = unit.empty() ? 0 : estimateFont0Width(unit, unitSize, unitSize) + 1;
+      const auto numberWidth = estimateFont0Width(number, size);
+      const auto unitWidth = unit.empty() ? 0 : estimateFont0Width(unit, unitSize) + 1;
       const auto toleranceWidth =
-          tolerance.empty() ? 0 : estimateFont0Width(tolerance, toleranceSize, toleranceSize) + toleranceGap;
+          tolerance.empty() ? 0 : estimateFont0Width(tolerance, toleranceSize) + toleranceGap;
       const auto groupWidth = numberWidth + unitWidth + toleranceWidth;
       if (groupWidth > kLeftColumnWidth) continue;
       // Number, unit and tolerance share one baseline; the group is centred.
@@ -108,7 +103,7 @@ void writeMainValue(ostringstream& out, const InventatoryLabelPlan& plan) {
         const auto toleranceY = y + scaledDots(size - toleranceSize, kCapHeight);
         // The font draws "±" about 3 dots below the digits' centre line.
         if (tolerance.rfind(kPlusMinus, 0) == 0) {
-          const auto signWidth = estimateFont0Width(kPlusMinus, toleranceSize, toleranceSize);
+          const auto signWidth = estimateFont0Width(kPlusMinus, toleranceSize);
           writeText(out, toleranceX, toleranceY - 3, toleranceSize, toleranceSize, kPlusMinus);
           writeText(out, toleranceX + signWidth, toleranceY, toleranceSize, toleranceSize,
                     tolerance.substr(sizeof(kPlusMinus) - 1));
@@ -138,18 +133,18 @@ void writeMainValue(ostringstream& out, const InventatoryLabelPlan& plan) {
       for (const auto& token : tokens) {
         if (second.empty()) {
           const auto candidate = first.empty() ? token : first + " " + token;
-          if (estimateFont0Width(candidate, size, size) <= kLeftColumnWidth) {
+          if (estimateFont0Width(candidate, size) <= kLeftColumnWidth) {
             first = candidate;
           } else {
             second = token;
-            if (estimateFont0Width(second, size, size) > kLeftColumnWidth) {
+            if (estimateFont0Width(second, size) > kLeftColumnWidth) {
               fits = false;
               break;
             }
           }
         } else {
           second += " " + token;
-          if (estimateFont0Width(second, size, size) > kLeftColumnWidth) {
+          if (estimateFont0Width(second, size) > kLeftColumnWidth) {
             fits = false;
             break;
           }
@@ -158,9 +153,9 @@ void writeMainValue(ostringstream& out, const InventatoryLabelPlan& plan) {
       if (fits && !first.empty() && !second.empty()) {
         const auto pitch = size + 2;
         const auto blockTop = kValueCenterY - (pitch + size * kCapHeight) / 2;
-        writeText(out, centeredLeft(kLeft, kLeftColumnWidth, estimateFont0Width(first, size, size)),
+        writeText(out, centeredLeft(kLeft, kLeftColumnWidth, estimateFont0Width(first, size)),
                   static_cast<int>(blockTop + 0.5), size, size, first);
-        writeText(out, centeredLeft(kLeft, kLeftColumnWidth, estimateFont0Width(second, size, size)),
+        writeText(out, centeredLeft(kLeft, kLeftColumnWidth, estimateFont0Width(second, size)),
                   static_cast<int>(blockTop + 0.5) + pitch, size, size, second);
         return;
       }
@@ -239,13 +234,7 @@ void writeSlot(ostringstream& out, const InventatoryLabelPlan& plan) {
 string LabelPrinterService::buildZpl(const InventoryItem& item, string rackLocation) const {
   const auto plan = buildLabelPlan(item, move(rackLocation));
   ostringstream out;
-  out << "^XA\r\n";
-  out << "^CI28\r\n";
-  out << "^PW256\r\n";
-  out << "^LL200\r\n";
-  out << "^LH0,0\r\n";
-  out << "^PR3\r\n";
-  out << "^MD12\r\n";
+  writeLabelStart(out);
   out << "\r\n";
 
   out << "^FX --- Header: logo and category ---\r\n";
@@ -317,31 +306,15 @@ string LabelPrinterService::buildZpl(const InventoryItem& item, string rackLocat
 }
 
 bool LabelPrinterService::printItemLabel(const InventoryItem& item, string* error, string rackLocation) const {
-  if (backend_ == nullptr) {
-    if (error != nullptr) {
-      *error = "Printer backend unavailable";
-    }
-    return false;
-  }
-
-  if (!hasConfiguredPrinter()) {
-    if (error != nullptr) {
-      *error = "No printer configured";
-    }
-    return false;
-  }
-
-  const auto zpl = buildZpl(item, move(rackLocation));
-  return backend_->sendRawJob(configuredPrinter_, makeJobName(item), zpl, error);
+  return sendLabel(makeJobName(item), buildZpl(item, move(rackLocation)), error);
 }
 
 string LabelPrinterService::buildWireLabelZpl(const string& text) const {
-  const auto label = fitSingleLineLabel(text, 18);
+  const auto label = clippedLabelText(text, 18);
   if (label.empty()) return {};
   const auto font = cableFlagFont(label);
   ostringstream out;
-  out << "^XA\r\n";
-  out << "^CI28\r\n^PW256\r\n^LL200\r\n^LH0,0\r\n^PR3\r\n^MD12\r\n";
+  writeLabelStart(out);
   out << "^FX --- Cable flag: normal-facing half ---\r\n";
   out << "^FO10,12^A0N," << font.height << ',' << font.width << "^FB236,1,0,C^FD"
       << sanitizeLabelText(label) << "^FS\r\n";
@@ -355,6 +328,15 @@ string LabelPrinterService::buildWireLabelZpl(const string& text) const {
 }
 
 bool LabelPrinterService::printWireLabel(const string& text, string* error) const {
+  const auto zpl = buildWireLabelZpl(text);
+  if (zpl.empty()) {
+    if (error != nullptr) *error = "Wire label text is empty";
+    return false;
+  }
+  return sendLabel("Inventatory Wire Label", zpl, error);
+}
+
+bool LabelPrinterService::sendLabel(const string& jobName, const string& zpl, string* error) const {
   if (backend_ == nullptr) {
     if (error != nullptr) *error = "Printer backend unavailable";
     return false;
@@ -363,12 +345,7 @@ bool LabelPrinterService::printWireLabel(const string& text, string* error) cons
     if (error != nullptr) *error = "No printer configured";
     return false;
   }
-  const auto zpl = buildWireLabelZpl(text);
-  if (zpl.empty()) {
-    if (error != nullptr) *error = "Wire label text is empty";
-    return false;
-  }
-  return backend_->sendRawJob(configuredPrinter_, "Inventatory Wire Label", zpl, error);
+  return backend_->sendRawJob(configuredPrinter_, jobName, zpl, error);
 }
 
 }  // namespace inventatory

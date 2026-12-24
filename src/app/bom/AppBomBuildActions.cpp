@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - BOM build walkthrough and shortage export actions.
-
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 
@@ -70,9 +68,8 @@ void App::advanceBomBuild(int delta) {
   projects_.mapScroll = 0;
   const auto plan = bomPickPlan();
   if (plan.empty()) {
-    projects_.view = BomView::Overview;
     projects_.deductPrompt = false;
-    dirty_ = true;
+    openBomOverview();
     return;
   }
 
@@ -87,9 +84,8 @@ void App::advanceBomBuild(int delta) {
 
   const auto next = static_cast<int>(projects_.buildStep) + delta;
   if (next < 0) {
-    projects_.view = BomView::Overview;
     projects_.buildStep = 0;
-    dirty_ = true;
+    openBomOverview();
     return;
   }
   if (next >= static_cast<int>(plan.stops.size())) {
@@ -165,12 +161,8 @@ void App::finishBomBuild(bool subtractFromStock) {
   // With no stock taken, the project is all there is to save.
   bool projectSaved = true;
   if (project != nullptr && complete && pieces == 0) {
-    const auto previousLastBuilt = project->lastBuilt;
     project->lastBuilt = time(nullptr);
-    if (!saveBomProjects()) {
-      project->lastBuilt = previousLastBuilt;
-      projectSaved = false;
-    }
+    projectSaved = saveBomProject(project->id);
   }
 
   const auto name = project == nullptr ? string("Project") : project->name;
@@ -189,11 +181,14 @@ void App::finishBomBuild(bool subtractFromStock) {
   projects_.view = BomView::Overview;
   refreshBomAnalysis();
   if (!stockSaved) {
-    setMessage("Build stock changes are in memory; press R to retry saving", 7, UiMessageSeverity::Error);
+    // When only a smaller file failed, saveInventoryState() has already said which one.
+    if (inventorySaver_.waiting()) {
+      setMessage("Build stock changes are in memory; press R to retry saving", 7, UiMessageSeverity::Error);
+    }
     return;
   }
   if (!projectSaved) {
-    setMessage("Build stock was saved, but the project timestamp was not; press R to retry", 7);
+    setMessage("The build is finished, but its date is not saved yet. Press R to try again.", 7);
     return;
   }
   string message = subtractFromStock ? voiceCount(pieces, "piece", "pieces") + " taken out of stock. Ctrl+Z puts them back."

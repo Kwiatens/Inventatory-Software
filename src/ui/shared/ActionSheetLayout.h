@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - pure layout rules for the bottom action sheet.
+// Pure layout rules for the bottom action sheet.
 //
 // Keeps the cursor row visible and every action reachable on short terminals. No FTXUI or
 // App state, so these helpers can be unit tested.

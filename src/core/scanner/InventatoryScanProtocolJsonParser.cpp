@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - bounded JSON syntax and member-location parsing.
-
 #include "core/scanner/InventatoryScanProtocolPrivate.h"
+#include "core/text/HexText.h"
 #include "core/text/Utf8.h"
 
 #include <cctype>
@@ -15,13 +14,6 @@
 namespace inventatory::scan_protocol_detail {
 
 using namespace std;
-
-int hexDigit(char ch) {
-  if (ch >= '0' && ch <= '9') return ch - '0';
-  if (ch >= 'a' && ch <= 'f') return 10 + (ch - 'a');
-  if (ch >= 'A' && ch <= 'F') return 10 + (ch - 'A');
-  return -1;
-}
 
 // The scanner refuses a whole response that holds malformed UTF-8, so each malformed byte becomes U+FFFD.
 string jsonEscape(const string& value) {

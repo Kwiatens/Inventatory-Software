@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Core inventory string, identifier, and item helpers.
-
 #include "core/inventory/InventoryInternals.h"
 #include "core/text/AsciiText.h"
 
@@ -143,20 +141,6 @@ string trim(const string& value) {
   }
 
   return string(begin, end);
-}
-
-string toLower(string value) {
-  transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-    return static_cast<char>(asciiToLower(ch));
-  });
-  return value;
-}
-
-string toUpper(string value) {
-  transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-    return static_cast<char>(asciiToUpper(ch));
-  });
-  return value;
 }
 
 string nowTimestampString(time_t value) {

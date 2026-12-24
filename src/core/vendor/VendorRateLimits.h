@@ -41,7 +41,6 @@ bool isVendorLimitMessage(const std::string& error);
 const VendorSpec& vendorSpec(Vendor vendor);
 std::optional<Vendor> vendorFromService(const std::string& service);
 
-// Usage in one window.
 struct WindowUsage {
   std::string label;
   std::int64_t seconds = 0;
@@ -110,8 +109,6 @@ class VendorRateLimits {
   std::string limitMessage(Vendor vendor, std::int64_t now) const;
   std::string limitMessage(Vendor vendor) const;
 
-  // One line for Settings, e.g. "Mouser: 912 of 1000 per day, 3 of 30 per minute".
-  static std::string usageLine(const VendorUsageSnapshot& snapshot);
   // The same without the vendor name, for a Settings row that is already labelled.
   static std::string usageSummary(const VendorUsageSnapshot& snapshot);
 

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - DigiKey product extraction and search matching.
-
 #include "platform/digikey/DigiKeyApiPrivate.h"
 #include "core/text/AsciiText.h"
 
@@ -16,17 +14,6 @@
 namespace inventatory {
 using namespace std;
 namespace digikey_detail {
-
-string normalizeParameterKey(const string& value) {
-  string normalized;
-  normalized.reserve(value.size());
-  for (unsigned char ch : value) {
-    if (isalnum(ch)) {
-      normalized.push_back(static_cast<char>(asciiToLower(ch)));
-    }
-  }
-  return normalized;
-}
 
 optional<string> readParameterText(const JsonPtr& entry, const string& label) {
   vector<string> candidates;
@@ -43,7 +30,7 @@ optional<string> readParameterText(const JsonPtr& entry, const string& label) {
     return nullopt;
   }
 
-  const auto normalizedLabel = normalizeParameterKey(label);
+  const auto normalizedLabel = normalizeKey(label);
   const auto chooseFirstMatching = [&](auto predicate) -> optional<string> {
     for (const auto& candidate : candidates) {
       if (predicate(candidate)) {
@@ -76,13 +63,7 @@ optional<string> readParameterText(const JsonPtr& entry, const string& label) {
 }
 
 bool looksLikePackagingType(const string& value) {
-  string normalized;
-  normalized.reserve(value.size());
-  for (unsigned char ch : value) {
-    if (isalnum(ch)) {
-      normalized.push_back(static_cast<char>(asciiToLower(ch)));
-    }
-  }
+  const auto normalized = normalizeKey(value);
   if (normalized.empty()) {
     return false;
   }
@@ -102,17 +83,6 @@ optional<string> readParameterValue(const JsonPtr& product, initializer_list<con
     return nullopt;
   }
 
-  const auto normalize = [](const string& value) {
-    string normalized;
-    normalized.reserve(value.size());
-    for (unsigned char ch : value) {
-      if (isalnum(ch)) {
-        normalized.push_back(static_cast<char>(asciiToLower(ch)));
-      }
-    }
-    return normalized;
-  };
-
   // An exact label beats a loose one: "Package" must not shadow "Package / Case" by list order.
   for (const bool exact : {true, false}) {
     for (const auto& entry : *entries) {
@@ -122,12 +92,12 @@ optional<string> readParameterValue(const JsonPtr& product, initializer_list<con
         continue;
       }
 
-      const auto normalizedLabel = normalize(*label);
+      const auto normalizedLabel = normalizeKey(*label);
       if (normalizedLabel.empty()) {
         continue;  // a label such as "-" would otherwise match every needle
       }
       for (const auto* name : names) {
-        const auto normalizedNeedle = normalize(name);
+        const auto normalizedNeedle = normalizeKey(name);
         const bool matches = exact ? normalizedLabel == normalizedNeedle
                                    : normalizedLabel.find(normalizedNeedle) != string::npos ||
                                          normalizedNeedle.find(normalizedLabel) != string::npos;
@@ -143,47 +113,19 @@ optional<string> readParameterValue(const JsonPtr& product, initializer_list<con
   return nullopt;
 }
 
-string normalizeSearchKey(string value) {
-  string normalized;
-  normalized.reserve(value.size());
-  for (unsigned char ch : value) {
-    if (isalnum(ch)) {
-      normalized.push_back(static_cast<char>(asciiToLower(ch)));
-    }
-  }
-  return normalized;
-}
-
-vector<string> tokenizeSearchKey(const string& value) {
-  vector<string> tokens;
-  string current;
-  for (unsigned char ch : value) {
-    if (isalnum(ch)) {
-      current.push_back(static_cast<char>(asciiToLower(ch)));
-    } else if (!current.empty()) {
-      tokens.push_back(current);
-      current.clear();
-    }
-  }
-  if (!current.empty()) {
-    tokens.push_back(current);
-  }
-  return tokens;
-}
-
 bool tokenAppears(const string& haystack, const string& needle) {
-  const auto normalizedHaystack = normalizeSearchKey(haystack);
-  const auto normalizedNeedle = normalizeSearchKey(needle);
+  const auto normalizedHaystack = normalizeKey(haystack);
+  const auto normalizedNeedle = normalizeKey(needle);
   return !normalizedNeedle.empty() && normalizedHaystack.find(normalizedNeedle) != string::npos;
 }
 
 int scoreSearchMatch(const SearchMatch& match, const string& query, bool exactBucket) {
-  const auto normalizedQuery = normalizeSearchKey(query);
-  const auto queryTokens = tokenizeSearchKey(query);
+  const auto normalizedQuery = normalizeKey(query);
+  const auto queryTokens = normalizedWords(query);
 
   const auto scoreCandidate = [&](const string& candidate, int exactScore, int containsScore) {
     int score = 0;
-    const auto normalizedCandidate = normalizeSearchKey(candidate);
+    const auto normalizedCandidate = normalizeKey(candidate);
     if (normalizedCandidate.empty()) {
       return score;
     }
@@ -259,12 +201,12 @@ optional<SearchMatch> extractSearchMatch(const JsonPtr& product) {
 // Accept a keyword result only if the query is one of its DigiKey numbers or its MPN.
 // A weaker match could merge another part's data.
 optional<string> identifiedProductNumber(const SearchMatch& match, const string& query) {
-  const auto wanted = normalizeSearchKey(query);
+  const auto wanted = normalizeKey(query);
   if (wanted.empty()) return nullopt;
   for (const auto& number : match.productNumbers) {
-    if (normalizeSearchKey(number) == wanted) return number;
+    if (normalizeKey(number) == wanted) return number;
   }
-  if (normalizeSearchKey(match.manufacturerPartNumber) == wanted) return match.productNumber;
+  if (normalizeKey(match.manufacturerPartNumber) == wanted) return match.productNumber;
   return nullopt;
 }
 

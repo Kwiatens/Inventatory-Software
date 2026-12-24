@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Scan code resolution for vendor bags (DigiKey and TME), machine codes and TME label payloads.
-
 #include "core/inventory/InventoryInternals.h"
 #include "core/text/AsciiText.h"
 #include "core/inventory/VendorBagCode.h"
@@ -36,7 +34,7 @@ bool isTmeLabelIdentifier(const string& value, bool allowAsterisk) {
 }
 
 bool parseTmeQuantity(const string& value, int& quantity) {
-  if (value.empty() || value.size() > 6) return false;
+  if (value.empty() || value.size() > 6) return false;  // six digits always fit in an int
   for (const char character : value) {
     if (!isdigit(static_cast<unsigned char>(character))) return false;
   }
@@ -119,24 +117,13 @@ ScanResolution resolveDigiKeyBag(InventoryStore& store, const VendorBagIdentity&
   return {true, true, store.items().back().id, "Created a placeholder item from the DigiKey bag"};
 }
 
-// Lower case with only letters and digits, so "RC0603FR-0710KL" and "rc0603fr0710kl" agree.
-string partNumberKey(const string& value) {
-  string key;
-  for (const char character : value) {
-    if (isalnum(static_cast<unsigned char>(character))) {
-      key.push_back(static_cast<char>(asciiToLower(static_cast<unsigned char>(character))));
-    }
-  }
-  return key;
-}
-
 // A Mouser bag names no Mouser number, so it matches a part Mouser supplied by manufacturer part number.
 InventoryItem* findMouserPart(InventoryStore& store, const VendorBagIdentity& identity) {
-  const auto number = partNumberKey(identity.manufacturerPartNumber);
+  const auto number = normalizeKey(identity.manufacturerPartNumber);
   if (number.empty()) return nullptr;
   for (auto& item : store.items()) {
     if (originProvider(item) != "mouser") continue;
-    if (partNumberKey(item.vendorMetadata.manufacturerPartNumber) == number || partNumberKey(item.sku) == number) {
+    if (normalizeKey(item.vendorMetadata.manufacturerPartNumber) == number || normalizeKey(item.sku) == number) {
       return &item;
     }
   }

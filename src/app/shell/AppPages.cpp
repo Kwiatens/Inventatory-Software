@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - moving between pages, and what a page lets go of when it is left.
+// Moving between pages, and what a page lets go of when it is left.
 
 #include "App.h"
 
+#include "core/text/SecretText.h"
 #include "ui/shared/AppUiShared.h"
 
 namespace inventatory {
@@ -62,6 +63,10 @@ void App::changePage(Page page) {
     }
     projects_.deleteConfirmationProjectId.clear();
     projects_.deleteConfirmationUntil = 0;
+  } else if (projects_.analysisValid) {
+    // Stock may have changed on another page since the project was last compared with it.
+    refreshBomAnalysis();
+    if (projects_.view == BomView::Confirm) showBomStepLine();  // its cursor points into the new candidates
   }
   dirty_ = true;
 }
@@ -72,21 +77,16 @@ void App::releasePageState(Page leaving) {
     case Page::ScanSetup:
       bleProvisioning_.stopDiscovery();
       bleWifiSsid_.clear();
-      bleWifiPassword_.assign(bleWifiPassword_.size(), '\0');
-      bleWifiPassword_.clear();
+      wipeSecret(bleWifiPassword_);
       blePairingCode_.clear();
-      inputBuffer_.assign(inputBuffer_.size(), '\0');
-      inputBuffer_.clear();
+      wipeSecret(inputBuffer_);
       break;
     case Page::VendorSetup:
       settingsDraft_ = settings_;
       settingsDirty_ = false;
       settingsEditingField_ = false;
-      stagedDigiKeySecret_.assign(stagedDigiKeySecret_.size(), '\0');
-      stagedDigiKeySecret_.clear();
-      stagedDigiKeySecretChanged_ = false;
-      inputBuffer_.assign(inputBuffer_.size(), '\0');
-      inputBuffer_.clear();
+      clearStagedVendorCredentials();
+      wipeSecret(inputBuffer_);
       break;
     case Page::Settings:
       if (settingsEditingField_ || appearancePickerOpen_) inputBuffer_.clear();

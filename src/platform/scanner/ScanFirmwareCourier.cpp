@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Offer and chunk answers for the checked Scan R1 firmware package.
-
 #include "platform/scanner/ScanFirmwareCourier.h"
 
+#include "core/text/HexText.h"
 #include "platform/system/UpdateService.h"
 
 #include <algorithm>
@@ -21,12 +20,6 @@ filesystem::path scanFirmwarePackagePath(const filesystem::path& dataPath) {
 void ScanFirmwareCourier::setPackage(ScanFirmwarePackage package) {
   lock_guard<mutex> lock(mutex_);
   package_ = move(package);
-  resetTransfer();
-}
-
-void ScanFirmwareCourier::clear() {
-  lock_guard<mutex> lock(mutex_);
-  package_.reset();
   resetTransfer();
 }
 
@@ -52,7 +45,7 @@ int ScanFirmwareCourier::offer(const ScanFirmwareOfferRequest& request, string& 
   lock_guard<mutex> lock(mutex_);
   const bool sameDevice = request.product == kScanFirmwareProduct && request.hardware == kScanFirmwareHardware;
   if (sameDevice && offeredTo(request.version, request.securityCounter)) {
-    body = scanFirmwareOfferJson(scanFirmwareHex(package_->header));
+    body = scanFirmwareOfferJson(hexText(package_->header));
   } else {
     body = scanFirmwareOfferJson({});
   }

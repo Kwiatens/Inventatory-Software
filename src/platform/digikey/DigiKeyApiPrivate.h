@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Private DigiKey implementation contracts.
-
 #pragma once
 
 #include "core/parts/PhysicalValue.h"
@@ -30,6 +28,7 @@ using std::string;
 using std::vector;
 using std::wstring;
 
+// Bounds for one request and its answer, so a broken answer cannot fill the memory.
 inline constexpr std::size_t kMaximumDigiKeyResponseBytes = 4U * 1024U * 1024U;
 inline constexpr unsigned kMaximumJsonDepth = 64;
 inline constexpr std::size_t kMaximumJsonContainerEntries = 100000;
@@ -114,7 +113,6 @@ optional<string> readStringPath(const JsonPtr& root, initializer_list<const char
 optional<string> readFirstMember(const JsonPtr& root, initializer_list<const char*> keys);
 vector<string> extractCategoryPath(const JsonPtr& product);
 
-string normalizeParameterKey(const string& value);
 using value_text::looksLikeFrequencyValue;
 using value_text::looksLikeInductanceValue;
 optional<string> readParameterText(const JsonPtr& entry, const string& label);

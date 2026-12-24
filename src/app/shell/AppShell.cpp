@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - start, main loop and shutdown.
+// Start, main loop and shutdown.
 
 #include "App.h"
 
@@ -175,7 +175,6 @@ void App::processBackgroundWork() {
   }
   processDeviceSyncEvents();
   clearMessageIfExpired();
-  clearDeleteConfirmationIfExpired();
   processUpdateCheck();
   processSoftwareUpdate();
   processScanFirmwareCheck();
@@ -319,8 +318,7 @@ void App::runInteractiveLoop() {
   thread ticker([this, &screen, &tick] {
     while (running_) {
       screen.Post(tick);
-      // Tick faster only while the wordmark reveal animates.
-      this_thread::sleep_for(chrono::milliseconds(wordmarkRevealRunning() ? 33 : 100));
+      this_thread::sleep_for(chrono::milliseconds(100));
     }
   });
 

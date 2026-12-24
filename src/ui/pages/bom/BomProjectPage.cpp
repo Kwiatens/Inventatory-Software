@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// KiCad BOM project input: pinned list, BOM comparison, Find in racks workflow.
-
 #include "App.h"
 #include "core/text/AsciiText.h"
 
@@ -40,8 +38,7 @@ void App::handleBomProjectKey(const KeyEvent& key) {
       projects_.buildStep = 0;
       projects_.commits.clear();
       projects_.commitTaken.clear();
-      projects_.view = BomView::Overview;
-      dirty_ = true;
+      openBomOverview();
     }
     return;  // Registered actions (y, n, +, -, Backspace) are dispatched first.
   }
@@ -54,9 +51,8 @@ void App::handleBomProjectKey(const KeyEvent& key) {
     } else if (key.type == KeyType::Right) {
       advanceBomBuild(1);
     } else if (key.type == KeyType::Escape) {
-      projects_.view = BomView::Overview;
       projects_.buildStep = 0;
-      dirty_ = true;
+      openBomOverview();
     }
     return;
   }

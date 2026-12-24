@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Parsing and checks for signed Scan R1 firmware packages and the firmware device API.
-
 #include "core/scanner/InventatoryScanFirmware.h"
 
 #include "core/scanner/InventatoryScanProtocolPrivate.h"
+#include "core/text/HexText.h"
 
 #include <algorithm>
 #include <fstream>
@@ -35,8 +34,8 @@ constexpr size_t kPublicKeySize = 65;
 constexpr size_t kPublicKeyHexSize = 130;
 constexpr size_t kSha256Size = 32;
 
-// Public keys that may sign Scan R1 packages, 130 hex characters each. Empty until the owner's key
-// is added, so no package is offered.
+// Public keys that may sign Scan R1 packages, 130 hex characters each. There is no signing key yet, so the
+// list is empty and no package is offered.
 const vector<string>& trustedScanFirmwareKeyHex() {
   static const vector<string> keys{};
   return keys;
@@ -94,7 +93,7 @@ bool scanFirmwareKeyFromHex(const string& publicKeyHex, ScanFirmwareKey& key) {
   }
   const auto digest = scanFirmwareSha256(publicKey);
   if (digest.size() != kSha256Size) return false;
-  key.id = scanFirmwareHex(digest.substr(0, kKeyIdSize));
+  key.id = hexText(digest.substr(0, kKeyIdSize));
   key.publicKey = publicKey;
   return true;
 }
@@ -128,7 +127,7 @@ bool parseScanFirmwarePackage(const string& package, const vector<ScanFirmwareKe
     return false;
   }
 
-  const auto keyId = scanFirmwareHex(header.substr(kKeyIdOffset, kKeyIdSize));
+  const auto keyId = hexText(header.substr(kKeyIdOffset, kKeyIdSize));
   const ScanFirmwareKey* trusted = nullptr;
   for (const auto& key : keys) {
     if (key.id == keyId) trusted = &key;
@@ -169,7 +168,7 @@ bool parseScanFirmwarePackage(const string& package, const vector<ScanFirmwareKe
   result.version = version;
   result.securityCounter = readLittleEndian32(header, kCounterOffset);
   result.keyId = keyId;
-  result.imageSha256 = scanFirmwareHex(imageHash);
+  result.imageSha256 = hexText(imageHash);
   result.header = header;
   result.image = image;
   return true;
@@ -241,18 +240,6 @@ bool parseScanFirmwareStatusJson(const string& body, ScanFirmwareStatusReport& r
 string scanFirmwareOfferJson(const string& packageHex) {
   if (packageHex.empty()) return R"({"available":false})";
   return R"({"available":true,"package":")" + packageHex + R"("})";
-}
-
-string scanFirmwareHex(const string& bytes) {
-  static constexpr char kDigits[] = "0123456789abcdef";
-  string hex;
-  hex.reserve(bytes.size() * 2U);
-  for (const char ch : bytes) {
-    const auto value = static_cast<unsigned char>(ch);
-    hex.push_back(kDigits[value >> 4U]);
-    hex.push_back(kDigits[value & 0x0fU]);
-  }
-  return hex;
 }
 
 string scanFirmwareReasonText(const string& reason) {

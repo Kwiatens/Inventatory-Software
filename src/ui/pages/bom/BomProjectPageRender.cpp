@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// KiCad BOM project rendering: pinned list, BOM comparison, Find in racks workflow.
-
 #include "App.h"
 
 #include "core/racks/StorageGridLayout.h"
@@ -67,7 +65,7 @@ ftxui::Element App::renderBomProjectUi() const {
   const auto surface = uiSurfaceBg();
 
   const auto dirtyRow = [&]() -> ftxui::Element {
-    if (!bomProjectsDirty_) return ftxui::emptyElement();
+    if (unsavedBomProjects_.empty()) return ftxui::emptyElement();
     return fullLine(" Project changes are not saved yet. Press R to retry.", uiDangerColor(), uiDangerBg());
   };
 

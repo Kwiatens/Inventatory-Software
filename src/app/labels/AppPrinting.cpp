@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - printing labels, and what the user is told about each job.
+// Printing labels, and what the user is told about each job.
 //
 // A print action checks that a printer is configured, fills a PrinterJob and queues it. The main
 // loop calls processPrinterWork() on every tick, which reports the finished job and starts the

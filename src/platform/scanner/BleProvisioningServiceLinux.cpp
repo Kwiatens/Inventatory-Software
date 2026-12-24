@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Scan R1 BLE discovery and authenticated provisioning through BlueZ.
-
 #include "platform/scanner/BleProvisioningService.h"
 #include "core/text/AsciiText.h"
+#include "core/text/HexText.h"
 
 #include <algorithm>
 #include <array>
@@ -58,23 +57,14 @@ bool validPairingCode(const std::string& value) {
          std::all_of(value.begin(), value.end(), [](unsigned char ch) { return std::isdigit(ch) != 0; });
 }
 
-std::string lowercase(std::string value) {
-  std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-    return static_cast<char>(asciiToLower(ch));
-  });
-  return value;
-}
-
 bool parseBluetoothAddress(const std::string& value, uint64_t& address) {
   address = 0;
   unsigned digits = 0;
-  for (const unsigned char ch : value) {
+  for (const char ch : value) {
     if (ch == ':') continue;
-    if (!std::isxdigit(ch)) return false;
-    const unsigned nibble = ch >= '0' && ch <= '9' ? ch - '0' :
-                            static_cast<unsigned>(asciiToLower(ch) - 'a' + 10);
-    if (++digits > 12U) return false;
-    address = (address << 4U) | nibble;
+    const int digit = hexDigit(ch);
+    if (digit < 0 || ++digits > 12U) return false;
+    address = (address << 4U) | static_cast<unsigned>(digit);
   }
   return digits == 12U;
 }
@@ -134,7 +124,7 @@ bool hasServiceUuid(GVariant* properties) {
   g_variant_iter_init(&iterator, uuids);
   const gchar* uuid = nullptr;
   while (g_variant_iter_next(&iterator, "&s", &uuid)) {
-    if (uuid != nullptr && lowercase(uuid) == kSetupServiceUuid) {
+    if (uuid != nullptr && toLower(uuid) == kSetupServiceUuid) {
       found = true;
       break;
     }
@@ -197,7 +187,7 @@ bool findGattCharacteristics(GVariant* objects, const std::string& devicePath,
   while (g_variant_iter_next(&serviceIterator, "{&o@a{sa{sv}}}", &objectPath, &interfaces)) {
     auto* service = g_variant_lookup_value(interfaces, "org.bluez.GattService1", G_VARIANT_TYPE("a{sv}"));
     if (service != nullptr) {
-      if (lowercase(stringProperty(service, "UUID")) == kSetupServiceUuid &&
+      if (toLower(stringProperty(service, "UUID")) == kSetupServiceUuid &&
           objectPathProperty(service, "Device") == devicePath) {
         servicePaths.emplace_back(objectPath);
       }
@@ -213,7 +203,7 @@ bool findGattCharacteristics(GVariant* objects, const std::string& devicePath,
     auto* characteristic = g_variant_lookup_value(interfaces, "org.bluez.GattCharacteristic1",
                                                   G_VARIANT_TYPE("a{sv}"));
     if (characteristic != nullptr) {
-      const auto characteristicUuid = lowercase(stringProperty(characteristic, "UUID"));
+      const auto characteristicUuid = toLower(stringProperty(characteristic, "UUID"));
       const auto parentService = objectPathProperty(characteristic, "Service");
       const bool owned = std::find(servicePaths.begin(), servicePaths.end(), parentService) != servicePaths.end();
       if (owned) {
@@ -597,7 +587,7 @@ class BluezAgent final {
       const gchar* devicePath = nullptr;
       const gchar* uuid = nullptr;
       g_variant_get(parameters, "(&o&s)", &devicePath, &uuid);
-      if (!agent->isExpectedDevice(devicePath) || uuid == nullptr || lowercase(uuid) != kSetupServiceUuid ||
+      if (!agent->isExpectedDevice(devicePath) || uuid == nullptr || toLower(uuid) != kSetupServiceUuid ||
           !agent->verified()) {
         g_dbus_method_invocation_return_dbus_error(invocation, "org.bluez.Error.Rejected",
                                                    "Only the verified Inventatory setup service is authorized");

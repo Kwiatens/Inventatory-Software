@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Bounded HTTP parsing and replay-state persistence.
-
 #include "platform/scanner/HttpServerProtocolInternal.h"
 
 #include "core/inventory/Inventory.h"

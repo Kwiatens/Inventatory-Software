@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Workspace and background-work lifecycle.
+// Opening and closing a workspace, and stopping the work that runs in the background.
 
 #include "App.h"
 

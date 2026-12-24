@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Delimiter-agnostic CSV scanning shared by every importer.
-
 #include "import/csv/CsvReader.h"
 
 #include "core/inventory/Inventory.h"
@@ -19,6 +17,7 @@ using namespace std;
 
 namespace {
 
+// Far beyond a real order or parts list. They stop a wrong file before it fills the memory.
 constexpr size_t kMaximumCsvRows = 100000;
 constexpr size_t kMaximumCsvFieldsPerRow = 512;
 constexpr size_t kMaximumCsvFieldBytes = 1024U * 1024U;
@@ -114,29 +113,22 @@ bool decodeCsvBytes(const string& bytes, string& utf8, string& error) {
   return true;
 }
 
-bool readCsvFile(const filesystem::path& path, const string& kind, string& utf8, string& error) {
-  error_code fileError;
-  const auto size = filesystem::file_size(path, fileError);
-  if (fileError) {
-    error = "Unable to inspect " + kind + " file";
-    return false;
-  }
-  if (size > kMaximumCsvInputBytes) {
-    error = kind + " import exceeds the 25 MiB safety limit";
-    return false;
-  }
+bool readCsvFile(const filesystem::path& path, string& utf8, string& error) {
   ifstream input(path, ios::binary);
   if (!input) {
-    error = "Unable to open " + kind + " file";
+    error = "Unable to open " + path.filename().u8string();
+    return false;
+  }
+  error_code fileError;
+  if (const auto size = filesystem::file_size(path, fileError); fileError || size > kMaximumCsvInputBytes) {
+    error = "CSV import exceeds the 25 MiB safety limit";
     return false;
   }
   ostringstream buffer;
   buffer << input.rdbuf();
-  if (input.bad()) {
-    error = "Unable to read " + kind + " file";
-    return false;
-  }
-  return decodeCsvBytes(buffer.str(), utf8, error);
+  if (decodeCsvBytes(buffer.str(), utf8, error)) return true;
+  error = "CSV import failed: " + error;
+  return false;
 }
 
 char sniffDelimiter(const string& text) {
@@ -341,22 +333,10 @@ vector<vector<string>> parseCsvBackslashQuotes(const string& text, char delimite
   return scanCsv(text, delimiter, error, (numeric_limits<size_t>::max)(), true, rowLines);
 }
 
-string normalizeHeader(string value) {
-  value = toLower(trim(value));
-  string normalized;
-  normalized.reserve(value.size());
-  for (unsigned char ch : value) {
-    if (isalnum(ch)) {
-      normalized.push_back(static_cast<char>(ch));
-    }
-  }
-  return normalized;
-}
-
 bool anyHeaderMatches(const string& header, initializer_list<const char*> aliases) {
-  const auto normalized = normalizeHeader(header);
+  const auto normalized = normalizeKey(header);
   for (const auto* alias : aliases) {
-    if (normalized == normalizeHeader(alias)) {
+    if (normalized == normalizeKey(alias)) {
       return true;
     }
   }

@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Inventatory - which data folder is open.
+// Which data folder is open.
 //
 // Work that runs on another thread takes the generation with it. When it comes back, a different
 // generation means the user has opened another folder or restored a backup in the meantime, and

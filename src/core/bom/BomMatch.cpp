@@ -93,7 +93,7 @@ string packageFromFootprint(const string& footprint) {
   }
 
   // Through-hole electrolytics carry their body diameter instead of a code.
-  if (compactKey(trimmed).find("radial") != string::npos) {
+  if (normalizeKey(trimmed).find("radial") != string::npos) {
     const auto diameter = diameterToken(tokens);
     return diameter.empty() ? string("Radial") : "Radial " + diameter + "mm";
   }
@@ -130,8 +130,8 @@ bool packageMatches(const string& lhs, const string& rhs) {
   const auto rightCode = chipCodeOfPackage(rhs);
   if (!leftCode.empty() && !rightCode.empty()) return leftCode == rightCode;
 
-  const auto left = compactKey(lhs);
-  const auto right = compactKey(rhs);
+  const auto left = normalizeKey(lhs);
+  const auto right = normalizeKey(rhs);
   if (left.empty() || right.empty()) {
     return false;
   }
@@ -262,12 +262,12 @@ bool looksLikePartNumber(const string& designation) {
 string bomLineKey(const BomLine& line) {
   // Keys without supplier or MPN match those from before identity columns. Other part numbers
   // get their own key, so a confirmation never applies to the wrong row.
-  string key = compactKey(line.designation) + "|" + compactKey(line.footprint);
+  string key = normalizeKey(line.designation) + "|" + normalizeKey(line.footprint);
   if (!line.supplierPartNumber.empty()) {
-    key += "|" + compactKey(line.supplier) + ":" + compactKey(line.supplierPartNumber);
+    key += "|" + normalizeKey(line.supplier) + ":" + normalizeKey(line.supplierPartNumber);
   }
   if (!line.manufacturerPartNumber.empty()) {
-    key += "|mpn:" + compactKey(line.manufacturerPartNumber);
+    key += "|mpn:" + normalizeKey(line.manufacturerPartNumber);
   }
   return key;
 }
@@ -403,17 +403,6 @@ optional<BomConfirmation> decodeBomConfirmation(const string& value) {
     return nullopt;
   }
   return confirmation;
-}
-
-bool bomSuggestionFitsLine(const BomLine& line, const InventoryItem& suggestion) {
-  const auto bomPackage = packageFromFootprint(line.footprint);
-  ValueKind bomKind = ValueKind::None;
-  const auto bomValue = parseElectricalValue(line.designation, bomKind);
-  const auto scored = scoreItem(suggestion, line, bomPackage, bomValue, bomKind, precomputeItemValues(suggestion));
-  // A line naming a part is verified only by that part.
-  // Otherwise value and package verify it, as for stock.
-  if (carriesPartIdentifier(line)) return scored.identity;
-  return scored.score >= 90;
 }
 
 BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& items, int boards,

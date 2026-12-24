@@ -126,15 +126,6 @@ bool memberIsTrue(const JsonPtr& node, const char* key) {
   return toLower(trim(scalarText(*member))) == "true";
 }
 
-// A part number with its letter case and punctuation removed.
-string partNumberKey(const string& partNumber) {
-  string key;
-  for (const unsigned char character : partNumber) {
-    if (isalnum(character)) key += static_cast<char>(asciiToUpper(character));
-  }
-  return key;
-}
-
 string withoutSeparators(string text) {
   text.erase(remove_if(text.begin(), text.end(), [](char character) { return character == ',' || character == ' '; }),
              text.end());
@@ -505,10 +496,10 @@ bool parseMouserSearchResponse(const string& body, vector<MouserProductDetails>&
 }
 
 bool mouserPartNumberMatches(const string& partNumber, const MouserProductDetails& product) {
-  const auto wanted = partNumberKey(partNumber);
+  const auto wanted = normalizeKey(partNumber);
   if (wanted.empty()) return false;
-  return partNumberKey(product.vendorMetadata.manufacturerPartNumber) == wanted ||
-         partNumberKey(product.vendorMetadata.providerProductNumber) == wanted;
+  return normalizeKey(product.vendorMetadata.manufacturerPartNumber) == wanted ||
+         normalizeKey(product.vendorMetadata.providerProductNumber) == wanted;
 }
 
 vector<MouserProductDetails> keepMouserMatches(const vector<MouserProductDetails>& products, const string& partNumber) {

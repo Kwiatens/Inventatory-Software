@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Core inventory serialization helpers.
-
 #include "core/inventory/InventoryInternals.h"
 
 #include "core/storage/AtomicFile.h"
@@ -23,6 +21,7 @@ namespace {
 
 constexpr const char* kStructuredStoragePrefix = "v1:";
 constexpr const char* kLegacyStructuredStoragePrefix = "v2:";
+// The same limits hold for writing and reading, so the app never writes a file it would refuse to load.
 constexpr size_t kMaxActivityFileBytes = 16U * 1024U * 1024U;
 constexpr size_t kMaxActivityLineBytes = 64U * 1024U;
 constexpr size_t kMaxActivityKindBytes = 256U;
@@ -440,9 +439,7 @@ bool sameRackRecord(const InventatoryRack& lhs, const InventatoryRack& rhs) {
          columns1 == columns2 && createdAt1 == createdAt2;
 }
 
-namespace {
-
-bool deserializeItemImpl(const string& line, InventoryItem& item, bool strict) {
+bool deserializeItemStrict(const string& line, InventoryItem& item) {
   istringstream input(line);
   InventoryItem parsed;
   string tags;
@@ -454,84 +451,34 @@ bool deserializeItemImpl(const string& line, InventoryItem& item, bool strict) {
     return false;
   }
 
-  if (strict) {
-    if (!deserializeTagsFromStorageStrict(tags, parsed.tags) ||
-        !deserializeParametersFromStorageStrict(parameters, parsed.parameters)) return false;
-    string categoryPath;
-    string vendorParameters;
-    string rackMode;
-    if (!(input >> quoted(parsed.inventatoryId) >> parsed.createdAt >> quoted(parsed.machineCode) >>
-          quoted(parsed.rackId) >> quoted(parsed.rackSlot) >> quoted(rackMode) >> quoted(parsed.labelOverride) >>
-          quoted(parsed.vendorMetadata.provider) >> quoted(parsed.vendorMetadata.providerProductNumber) >>
-          quoted(parsed.vendorMetadata.manufacturerPartNumber) >> quoted(parsed.vendorMetadata.categoryId) >>
-          quoted(categoryPath) >> quoted(parsed.vendorMetadata.title) >>
-          quoted(parsed.vendorMetadata.detailedDescription) >> quoted(vendorParameters) >>
-          quoted(parsed.vendorMetadata.productUrl) >> quoted(parsed.vendorMetadata.locale))) return false;
-    const auto mode = toLower(trim(rackMode));
-    if (mode == "manual") parsed.rackAssignment = RackAssignmentMode::Manual;
-    else if (mode == "unassigned") parsed.rackAssignment = RackAssignmentMode::Unassigned;
-    else if (mode == "automatic") parsed.rackAssignment = RackAssignmentMode::Automatic;
-    else return false;
-    if (!deserializeTagsFromStorageStrict(categoryPath, parsed.vendorMetadata.categoryPath) ||
-        !deserializeParametersFromStorageStrict(vendorParameters, parsed.vendorMetadata.parameters)) return false;
-    // Records written before vendor sources existed end here.
-    string vendorSources;
-    input >> ws;
-    if (!input.eof() && !(input >> quoted(vendorSources))) return false;
-    input >> ws;
-    if (!input.eof()) return false;
-    if (!deserializeVendorSourcesFromStorageStrict(vendorSources, parsed.vendorSources)) return false;
-    item = move(parsed);
-    return true;
-  }
-
-  parsed.tags = deserializeTagsFromStorage(tags);
-  parsed.parameters = deserializeParametersFromStorage(parameters);
-  parsed.machineCode.clear();
-
-  if (parsed.lastUpdated == 0) {
-    parsed.lastUpdated = nowEpoch();
-  }
-  parsed.createdAt = parsed.lastUpdated;
-  if (input >> quoted(parsed.inventatoryId)) {
-    if (!(input >> parsed.createdAt) || parsed.createdAt == 0) {
-      parsed.createdAt = parsed.lastUpdated;
-    }
-    if (!(input >> quoted(parsed.machineCode))) {
-      parsed.machineCode.clear();
-    }
-    string rackMode;
-    if (input >> quoted(parsed.rackId) >> quoted(parsed.rackSlot) >> quoted(rackMode)) {
-      parsed.rackAssignment = parseRackAssignmentMode(rackMode);
-    }
-    string categoryPath;
-    string vendorParameters;
-    if (input >> quoted(parsed.labelOverride) >> quoted(parsed.vendorMetadata.provider) >> quoted(parsed.vendorMetadata.providerProductNumber) >>
-        quoted(parsed.vendorMetadata.manufacturerPartNumber) >> quoted(parsed.vendorMetadata.categoryId) >> quoted(categoryPath) >>
-        quoted(parsed.vendorMetadata.title) >> quoted(parsed.vendorMetadata.detailedDescription) >> quoted(vendorParameters) >>
-        quoted(parsed.vendorMetadata.productUrl) >> quoted(parsed.vendorMetadata.locale)) {
-      parsed.vendorMetadata.categoryPath = deserializeTagsFromStorage(categoryPath);
-      parsed.vendorMetadata.parameters = deserializeParametersFromStorage(vendorParameters);
-      string vendorSources;
-      input >> ws;
-      if (!input.eof() && (input >> quoted(vendorSources))) {
-        parsed.vendorSources = deserializeVendorSourcesFromStorage(vendorSources);
-      }
-    }
-  }
-
+  if (!deserializeTagsFromStorageStrict(tags, parsed.tags) ||
+      !deserializeParametersFromStorageStrict(parameters, parsed.parameters)) return false;
+  string categoryPath;
+  string vendorParameters;
+  string rackMode;
+  if (!(input >> quoted(parsed.inventatoryId) >> parsed.createdAt >> quoted(parsed.machineCode) >>
+        quoted(parsed.rackId) >> quoted(parsed.rackSlot) >> quoted(rackMode) >> quoted(parsed.labelOverride) >>
+        quoted(parsed.vendorMetadata.provider) >> quoted(parsed.vendorMetadata.providerProductNumber) >>
+        quoted(parsed.vendorMetadata.manufacturerPartNumber) >> quoted(parsed.vendorMetadata.categoryId) >>
+        quoted(categoryPath) >> quoted(parsed.vendorMetadata.title) >>
+        quoted(parsed.vendorMetadata.detailedDescription) >> quoted(vendorParameters) >>
+        quoted(parsed.vendorMetadata.productUrl) >> quoted(parsed.vendorMetadata.locale))) return false;
+  const auto mode = toLower(trim(rackMode));
+  if (mode == "manual") parsed.rackAssignment = RackAssignmentMode::Manual;
+  else if (mode == "unassigned") parsed.rackAssignment = RackAssignmentMode::Unassigned;
+  else if (mode == "automatic") parsed.rackAssignment = RackAssignmentMode::Automatic;
+  else return false;
+  if (!deserializeTagsFromStorageStrict(categoryPath, parsed.vendorMetadata.categoryPath) ||
+      !deserializeParametersFromStorageStrict(vendorParameters, parsed.vendorMetadata.parameters)) return false;
+  // Records written before vendor sources existed end here.
+  string vendorSources;
+  input >> ws;
+  if (!input.eof() && !(input >> quoted(vendorSources))) return false;
+  input >> ws;
+  if (!input.eof()) return false;
+  if (!deserializeVendorSourcesFromStorageStrict(vendorSources, parsed.vendorSources)) return false;
   item = move(parsed);
   return true;
-}
-
-}  // namespace
-
-bool deserializeItem(const string& line, InventoryItem& item) {
-  return deserializeItemImpl(line, item, false);
-}
-
-bool deserializeItemStrict(const string& line, InventoryItem& item) {
-  return deserializeItemImpl(line, item, true);
 }
 
 string serializeActivity(const ActivityEntry& entry) {

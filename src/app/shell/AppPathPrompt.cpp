@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - choosing a file or folder: the desktop's dialog, or a typed path when there is none.
+// Choosing a file or folder: the desktop's dialog, or a typed path when there is none.
 
 #include "App.h"
 

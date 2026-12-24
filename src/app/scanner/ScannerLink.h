@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Inventatory - the one place where the Scan R1 server's threads and the main loop meet.
+// The one place where the Scan R1 server's threads and the main loop meet.
 //
 // LocalHttpServer calls handleSync() on its own threads while the main loop draws and edits. Those
 // threads see this class, inventory.db, the printer queue and the firmware courier. They never see

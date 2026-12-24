@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - disk space needed by a backup or restore, checked before anything is written.
+// Disk space needed by a backup or restore, checked before anything is written.
 
 #include "core/transfer/InventoryTransferPrivate.h"
 

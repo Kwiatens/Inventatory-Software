@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - one Storage field for racks, organizers and named places.
+// The Storage field of a part: a slot in a rack or organizer, or a named place.
 
 #include "core/inventory/Inventory.h"
 

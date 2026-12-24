@@ -4,6 +4,7 @@
 // Windows Credential Manager implementation for user-scoped secrets.
 
 #include "platform/security/CredentialStore.h"
+#include "core/text/HexText.h"
 #include "platform/system/WindowsText.h"
 
 #ifndef NOMINMAX
@@ -30,17 +31,6 @@ namespace {
 
 wstring targetName(const string& key) {
   return L"Inventatory/" + utf8ToWide(key);
-}
-
-string hexBytes(const unsigned char* bytes, size_t size) {
-  static constexpr char kHex[] = "0123456789abcdef";
-  string result;
-  result.reserve(size * 2U);
-  for (size_t index = 0; index < size; ++index) {
-    result.push_back(kHex[(bytes[index] >> 4U) & 0x0fU]);
-    result.push_back(kHex[bytes[index] & 0x0fU]);
-  }
-  return result;
 }
 
 optional<string> workspaceDigest(const filesystem::path& workspaceDirectory) {
@@ -88,7 +78,7 @@ optional<string> workspaceDigest(const filesystem::path& workspaceDirectory) {
   }
   BCryptDestroyHash(hash);
   BCryptCloseAlgorithmProvider(algorithm, 0);
-  return hexBytes(digest.data(), digest.size());
+  return hexText(digest.data(), digest.size());
 }
 
 }  // namespace

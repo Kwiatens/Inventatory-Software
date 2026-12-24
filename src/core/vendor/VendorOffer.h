@@ -105,10 +105,6 @@ struct OfferCost {
 // the multiple, and priced at the largest break at or below it. Not priced when needed is 0.
 OfferCost offerCost(const VendorOffer& offer, std::uint64_t needed);
 
-// A larger order that costs less in total than offerCost(offer, needed), such as 100 pieces costing
-// less than 90. The cheapest such break, or nullopt when buying the needed amount is cheapest.
-std::optional<OfferCost> cheaperLargerOrder(const VendorOffer& offer, std::uint64_t needed);
-
 // One offer as two stock detail lines: the vendor part number and its price, then the facts and the
 // status. Every vendor fills both lines the same way.
 enum class OfferStatus { None, OldPrice, OtherCurrency, NotSold, EndOfLife };

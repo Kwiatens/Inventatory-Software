@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Internal SQLite helpers shared by inventory persistence files.
-
 #include "core/storage/InventorySqlite.h"
 #include "core/history/InventoryVersionInternal.h"
 

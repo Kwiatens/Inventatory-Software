@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Label text and electrical-value formatting helpers.
-
 #include "label_printer/core/LabelPrinterPrivate.h"
 
 #include "core/inventory/InventoryInternals.h"
@@ -15,34 +13,6 @@ namespace inventatory {
 using namespace std;
 
 namespace label_printer_detail {
-
-optional<string> parameterValueMatching(const InventoryItem& item, initializer_list<const char*> names,
-                                        bool (*predicate)(const string&)) {
-  for (const auto* name : names) {
-    for (const auto& parameter : item.parameters) {
-      if (!parameterLabelMatches(parameter.name, name)) {
-        continue;
-      }
-      const auto value = trim(parameter.value);
-      if (!value.empty() && !looksLikePackagingValue(value) && predicate(value)) {
-        return value;
-      }
-    }
-  }
-  return nullopt;
-}
-
-optional<string> firstParameter(const InventoryItem& item, initializer_list<const char*> names) {
-  return parameterValue(item, names);
-}
-
-optional<string> firstInductanceParameter(const InventoryItem& item) {
-  if (const auto value =
-          parameterValueMatching(item, {"Inductance", "Value"}, value_text::looksLikeInductanceValue)) {
-    return value;
-  }
-  return value_text::extractInductance(item.notes + " " + item.partName + " " + item.sku);
-}
 
 bool itemTextContains(const InventoryItem& item, initializer_list<const char*> needles) {
   const auto textMatches = [&](const string& text) {
@@ -75,10 +45,6 @@ bool itemTextContains(const InventoryItem& item, initializer_list<const char*> n
   }
 
   return false;
-}
-
-bool hasParameter(const InventoryItem& item, initializer_list<const char*> names) {
-  return findParameter(item.parameters, names) != nullptr;
 }
 
 }  // namespace label_printer_detail

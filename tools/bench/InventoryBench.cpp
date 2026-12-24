@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - inventory storage benchmark (plan section 6). Measurement only.
+// Inventory storage benchmark. Measurement only.
 //
 // It drives the same functions the App calls, in the same order, on generated inventories:
 // reopen, one edit, a queue of Scan R1 events, a bulk import, undo, a history restore and a
@@ -95,8 +95,7 @@ uintmax_t fileSize(const fs::path& path) {
   return error ? 0 : size;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Deterministic inventory generator
+// The inventory generator. The same seed always gives the same inventory.
 
 struct CategorySpec {
   const char* category;
@@ -273,8 +272,7 @@ int generate(const fs::path& out, size_t items, size_t commits, uint64_t seed) {
   return 0;
 }
 
-// ---------------------------------------------------------------------------------------------
-// App-side steps mirrored from the App
+// What the App does around each core call, repeated here without the App.
 
 // App::refreshInventoryCommits(afterOwnSave): the commit list and the selected commit's detail
 // (selection 0, the newest, as after a fresh start).
@@ -341,9 +339,6 @@ void changeOneQuantity(InventoryStore& live, std::mt19937_64& random) {
   item.quantity += 1 + static_cast<int>(random() % 5);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Scenarios
-
 int scenarioOpen(const fs::path& templateDb, const fs::path& workDir, size_t repeats) {
   for (size_t sample = 0; sample < repeats; ++sample) {
     const auto path = freshCopy(templateDb, workDir, "open.db");
@@ -375,7 +370,7 @@ int scenarioEdit(const fs::path& templateDb, const fs::path& workDir, size_t rep
   return 0;
 }
 
-// The same one-part change written three ways, to split the live write from movements and history.
+// The same one-part change written with and without movements and history.
 int scenarioWriteVariants(const fs::path& templateDb, const fs::path& workDir, size_t repeats) {
   std::mt19937_64 random(13);
   for (size_t sample = 0; sample < repeats * 5; ++sample) {
@@ -385,8 +380,6 @@ int scenarioWriteVariants(const fs::path& templateDb, const fs::path& workDir, s
     changeOneQuantity(live, random);
     const auto movements = inventoryMovementDiff(saved, live, "manual");
     timed("write-variants", "live_rows_only", sample, [&] { return live.save(path); });
-    path = freshCopy(templateDb, workDir, "variants.db");
-    timed("write-variants", "live_rows_and_movement", sample, [&] { return live.saveWithMovements(path, movements); });
     path = freshCopy(templateDb, workDir, "variants.db");
     InventoryCommitDraft draft;
     draft.source = "manual";

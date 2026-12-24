@@ -38,7 +38,6 @@ class ScanFirmwareCourier {
  public:
   // Replaces the offered package. Only a package that parseScanFirmwarePackage accepted may be set.
   void setPackage(ScanFirmwarePackage package);
-  void clear();
   // The offered version, or empty when no package is held.
   std::string packageVersion() const;
   // Whether a sync response should say that an update waits for a scanner running `scannerVersion`.

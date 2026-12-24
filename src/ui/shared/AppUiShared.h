@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Shared terminal UI formatting and inventory detail helpers.
-
 #pragma once
 
 #include "core/text/ByteText.h"
@@ -203,7 +201,6 @@ bool categoryContains(const InventoryItem& item, initializer_list<const char*> n
 string prettyLabel(const string& label);
 
 vector<DetailField> electricalFieldsForItem(const InventoryItem& item);
-vector<DetailField> stockPreviewFields(const InventoryItem& item, string rack = {});
 vector<DetailField> detailCoreFields(const InventoryItem& item, string rack = {});
 ftxui::Element detailFieldLine(const DetailField& field, int width);
 

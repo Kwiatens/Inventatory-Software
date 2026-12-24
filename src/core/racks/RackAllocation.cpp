@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Rack classification, allocation, and manual placement validation.
-
 #include "core/inventory/Inventory.h"
 #include "core/text/AsciiText.h"
 
@@ -34,14 +32,8 @@ bool containsAny(const string& text, initializer_list<const char*> values) {
   return any_of(values.begin(), values.end(), [&](const char* value) { return containsInsensitive(text, value); });
 }
 
-string normalizedRackType(string value) {
-  value = toLower(trim(value));
-  value.erase(remove_if(value.begin(), value.end(), [](unsigned char ch) { return !isalnum(ch); }), value.end());
-  return value;
-}
-
 bool sameRackType(const string& lhs, const string& rhs) {
-  return normalizedRackType(lhs) == normalizedRackType(rhs);
+  return normalizeKey(lhs) == normalizeKey(rhs);
 }
 
 // True when the word stands alone in the text, so "led" is an LED and not the end of "controlled".
@@ -376,54 +368,6 @@ bool reconcileRackAssignments(InventoryStore& store) {
   bool changed = false;
   for (auto& item : store.items()) changed = reconcileRackAssignmentWithIndex(store, item, slots) || changed;
   return changed;
-}
-
-bool setManualRackLocation(InventoryStore& store, InventoryItem& item, const string& value, string& error) {
-  const auto requested = trim(value);
-  error.clear();
-  if (requested.empty()) {
-    item.rackId.clear();
-    item.rackSlot.clear();
-    item.rackAssignment = RackAssignmentMode::Unassigned;
-    return true;
-  }
-  if (toLower(requested) == "auto") {
-    item.rackId.clear();
-    item.rackSlot.clear();
-    item.rackAssignment = RackAssignmentMode::Automatic;
-    return true;
-  }
-  const auto dash = requested.rfind('-');
-  if (dash == string::npos) {
-    error = "Use R3-E3, AUTO, or leave blank";
-    return false;
-  }
-  const auto code = toLower(trim(requested.substr(0, dash)));
-  auto slot = toLower(trim(requested.substr(dash + 1)));
-  transform(slot.begin(), slot.end(), slot.begin(), [](unsigned char ch) { return static_cast<char>(asciiToUpper(ch)); });
-  if (!isValidRackSlot(slot)) {
-    error = "A slot is a letter and a number, such as B4";
-    return false;
-  }
-  const auto rack = find_if(store.racks().begin(), store.racks().end(), [&](const InventatoryRack& candidate) {
-    return toLower(candidate.code) == code;
-  });
-  if (rack == store.racks().end()) {
-    error = "Rack " + requested.substr(0, dash) + " does not exist";
-    return false;
-  }
-  if (!rackSupportsSlot(*rack, slot)) {
-    error = rack->code + " does not contain slot " + slot;
-    return false;
-  }
-  if (slotOccupied(store, rack->id, slot, &item)) {
-    error = rack->code + "-" + slot + " is already occupied";
-    return false;
-  }
-  item.rackId = rack->id;
-  item.rackSlot = slot;
-  item.rackAssignment = RackAssignmentMode::Manual;
-  return true;
 }
 
 bool storageHasSlot(const InventatoryRack& rack, const string& slot) {

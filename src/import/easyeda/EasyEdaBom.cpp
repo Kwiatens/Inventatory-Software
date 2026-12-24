@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// EasyEDA BOM export parsing (Standard and Pro CSV exports).
-
 #include "import/easyeda/EasyEdaBom.h"
 #include "core/text/AsciiText.h"
 
@@ -50,10 +48,7 @@ EasyEdaColumns mapEasyEdaColumns(const vector<string>& headers) {
 
 // Footprints of parts that are never bought. Excluded only when the row has no part number.
 bool isNonElectricalFootprint(const string& footprint) {
-  string compact;
-  for (const unsigned char ch : footprint) {
-    if (isalnum(ch)) compact.push_back(static_cast<char>(asciiToLower(ch)));
-  }
+  const auto compact = normalizeKey(footprint);
   static const initializer_list<const char*> kNeedles = {"castellated", "fiducial", "mountinghole", "testpoint",
                                                          "logo", "netie", "solderjumper"};
   return any_of(kNeedles.begin(), kNeedles.end(),

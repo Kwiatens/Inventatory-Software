@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - GitHub release update discovery for public releases.
-
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "platform/system/UpdateService.h"
 #include "core/text/AsciiText.h"
 
+#include "core/text/HexText.h"
+#include "core/text/Utf8.h"
 #include "core/transfer/InventoryTransferPrivate.h"
 #include "platform/system/Environment.h"
 #include "platform/system/WindowsText.h"
@@ -35,20 +35,11 @@
 #include <sstream>
 #include <vector>
 
-#ifdef _WIN32
-constexpr const char* kApplicationArchiveName = "Inventatory-win-x64.zip";
-constexpr const char* kApplicationChecksumsName = "SHA256SUMS.txt";
-constexpr const char* kApplicationInstallerName = "Install-Inventatory.ps1";
-#else
-constexpr const char* kApplicationArchiveName = "Inventatory-linux-x64.tar.gz";
-constexpr const char* kApplicationChecksumsName = "SHA256SUMS-linux.txt";
-constexpr const char* kApplicationInstallerName = "Install-Inventatory.sh";
-#endif
-
 namespace inventatory {
 namespace {
 
 constexpr std::int64_t kUpdateCheckIntervalSeconds = 24 * 60 * 60;
+// Far above what a release needs. Anything larger is refused, so a wrong answer cannot fill the memory or the disk.
 constexpr size_t kMaximumReleaseMetadataBytes = 1U * 1024U * 1024U;
 constexpr size_t kMaximumReleaseNotesBytes = 64U * 1024U;
 constexpr std::uint64_t kMaximumUpdateAssetBytes = 512ULL * 1024ULL * 1024ULL;
@@ -80,27 +71,9 @@ std::wstring quoteWindowsArgument(const std::wstring& value) {
 }
 #endif
 
-bool isHexDigest(const std::string& value) {
-  return value.size() == 64U && std::all_of(value.begin(), value.end(), [](unsigned char ch) {
-    return std::isxdigit(ch) != 0;
-  });
-}
-
-std::string lowercaseAscii(std::string value) {
-  std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-    return static_cast<char>(asciiToLower(ch));
-  });
-  return value;
-}
-
 bool allowedReleaseAsset(const std::string& assetName) {
-#ifdef _WIN32
-  return assetName == "Inventatory-win-x64.zip" || assetName == "SHA256SUMS.txt" ||
-         assetName == "Install-Inventatory.ps1" || assetName == "Install-Inventatory.cmd";
-#else
-  return assetName == "Inventatory-linux-x64.tar.gz" || assetName == "SHA256SUMS-linux.txt" ||
-         assetName == "Install-Inventatory.sh";
-#endif
+  return assetName == kUpdateArchiveAsset || assetName == kUpdateChecksumsAsset ||
+         assetName == kUpdateInstallerAsset || assetName == kScanFirmwareAsset;
 }
 
 std::string trimVersionPrefix(std::string value) {
@@ -184,48 +157,28 @@ bool parseJsonString(const std::string& text, size_t& position, std::string& out
       case 'r': output.push_back('\r'); break;
       case 't': output.push_back('\t'); break;
       case 'u': {
-        if (position + 4U > text.size()) return false;
+        const auto readCodeUnit = [&](unsigned int& unit) {
+          if (position + 4U > text.size()) return false;
+          unit = 0;
+          for (size_t index = 0; index < 4U; ++index) {
+            const int digit = hexDigit(text[position++]);
+            if (digit < 0) return false;
+            unit = (unit << 4U) | static_cast<unsigned int>(digit);
+          }
+          return true;
+        };
         unsigned int codePoint = 0;
-        for (size_t index = 0; index < 4U; ++index) {
-          const unsigned char digit = static_cast<unsigned char>(text[position++]);
-          codePoint <<= 4U;
-          if (digit >= '0' && digit <= '9') codePoint += digit - '0';
-          else if (digit >= 'a' && digit <= 'f') codePoint += digit - 'a' + 10U;
-          else if (digit >= 'A' && digit <= 'F') codePoint += digit - 'A' + 10U;
-          else return false;
-        }
+        if (!readCodeUnit(codePoint)) return false;
         if (codePoint >= 0xD800U && codePoint <= 0xDBFFU) {
           if (position + 6U > text.size() || text[position] != '\\' || text[position + 1U] != 'u') return false;
           position += 2U;
           unsigned int low = 0;
-          for (size_t index = 0; index < 4U; ++index) {
-            const unsigned char digit = static_cast<unsigned char>(text[position++]);
-            low <<= 4U;
-            if (digit >= '0' && digit <= '9') low += digit - '0';
-            else if (digit >= 'a' && digit <= 'f') low += digit - 'a' + 10U;
-            else if (digit >= 'A' && digit <= 'F') low += digit - 'A' + 10U;
-            else return false;
-          }
-          if (low < 0xDC00U || low > 0xDFFFU) return false;
+          if (!readCodeUnit(low) || low < 0xDC00U || low > 0xDFFFU) return false;
           codePoint = 0x10000U + ((codePoint - 0xD800U) << 10U) + (low - 0xDC00U);
         } else if (codePoint >= 0xDC00U && codePoint <= 0xDFFFU) {
           return false;
         }
-        if (codePoint <= 0x7FU) {
-          output.push_back(static_cast<char>(codePoint));
-        } else if (codePoint <= 0x7FFU) {
-          output.push_back(static_cast<char>(0xC0U | (codePoint >> 6U)));
-          output.push_back(static_cast<char>(0x80U | (codePoint & 0x3FU)));
-        } else if (codePoint <= 0xFFFFU) {
-          output.push_back(static_cast<char>(0xE0U | (codePoint >> 12U)));
-          output.push_back(static_cast<char>(0x80U | ((codePoint >> 6U) & 0x3FU)));
-          output.push_back(static_cast<char>(0x80U | (codePoint & 0x3FU)));
-        } else {
-          output.push_back(static_cast<char>(0xF0U | (codePoint >> 18U)));
-          output.push_back(static_cast<char>(0x80U | ((codePoint >> 12U) & 0x3FU)));
-          output.push_back(static_cast<char>(0x80U | ((codePoint >> 6U) & 0x3FU)));
-          output.push_back(static_cast<char>(0x80U | (codePoint & 0x3FU)));
-        }
+        appendUtf8(output, codePoint);
         break;
       }
       default: return false;
@@ -608,9 +561,9 @@ UpdateCheckResult parseReleaseMetadata(const std::string& json, const std::strin
       releaseNotes.size() > kMaximumReleaseNotesBytes) {
     return {};
   }
-  const bool hasArchive = jsonContainsStringValue(releaseObject, "name", kApplicationArchiveName);
-  const bool hasChecksums = jsonContainsStringValue(releaseObject, "name", kApplicationChecksumsName);
-  const bool hasInstaller = jsonContainsStringValue(releaseObject, "name", kApplicationInstallerName);
+  const bool hasArchive = jsonContainsStringValue(releaseObject, "name", kUpdateArchiveAsset);
+  const bool hasChecksums = jsonContainsStringValue(releaseObject, "name", kUpdateChecksumsAsset);
+  const bool hasInstaller = jsonContainsStringValue(releaseObject, "name", kUpdateInstallerAsset);
   if (requireUpdateAssets && (!hasArchive || !hasChecksums || !hasInstaller)) {
     return {};
   }
@@ -638,13 +591,13 @@ bool parseSha256Checksum(const std::string& checksums, const std::string& assetN
     std::istringstream row(line);
     std::string digest;
     std::string file;
-    if (!(row >> digest >> file) || digest.size() != 64U || !isHexDigest(digest)) continue;
+    if (!(row >> digest >> file) || !isSha256Text(digest)) continue;
     std::string extra;
     if (row >> extra) continue;
     if (!file.empty() && file.front() == '*') file.erase(file.begin());
     if (file != assetName) continue;
     if (found) return false;
-    expectedHash = lowercaseAscii(digest);
+    expectedHash = toLower(digest);
     found = true;
   }
   return found;
@@ -901,13 +854,13 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
 
 bool verifyReleaseFileSha256(const std::filesystem::path& path, const std::string& expectedHash,
                              std::string& error) {
-  if (!isHexDigest(expectedHash)) {
+  if (!isSha256Text(expectedHash)) {
     error = "The release checksum is invalid";
     return false;
   }
   std::string actualHash;
   if (!inventory_transfer_detail::sha256File(path, actualHash, error)) return false;
-  if (lowercaseAscii(actualHash) != lowercaseAscii(expectedHash)) {
+  if (toLower(actualHash) != toLower(expectedHash)) {
     error = "The downloaded update failed checksum verification";
     return false;
   }
@@ -1132,7 +1085,7 @@ bool downloadScanFirmwarePackage(const std::string& tag, const std::filesystem::
     error = "Scan R1 firmware releases are not configured";
     return false;
   }
-  const auto url = buildReleaseAssetUrl(kScanFirmwareRepository, tag, "firmware.ota");
+  const auto url = buildReleaseAssetUrl(kScanFirmwareRepository, tag, kScanFirmwareAsset);
   return downloadReleaseAsset(url, destination, progress, error);
 }
 

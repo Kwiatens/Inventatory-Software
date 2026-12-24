@@ -408,7 +408,7 @@ ftxui::Element App::renderBomChoose(int screenWidth) const {
                                                   [self] { self->beginBomPartSearchEdit(); })
                                          : ftxui::text(""),
                               ftxui::filler()}));
-  // A store whose answers are less reliable says so, wrapped to the screen, for as long as it is the store.
+  // The warning about a store with less reliable answers stays up while that store is selected.
   if (const auto note = bomPickerStoreNote(projects_.picker.store); !note.empty()) {
     body.push_back(ftxui::hbox({ftxui::text(" "), ftxui::paragraphAlignLeft(note) | ftxui::color(uiWarnColor()) | ftxui::flex}));
   }

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - backup, restore, and inventory export workflows.
-
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 
@@ -258,11 +256,7 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
                7);
     return false;
   }
-  hasStoredDigiKeySecret_ =
-      credentialPresence(CredentialStore::lookup("digikey-client-secret"), hasStoredDigiKeySecret_);
-  hasStoredTmeToken_ = credentialPresence(CredentialStore::lookup(kTmeTokenCredentialName), hasStoredTmeToken_);
-  hasStoredTmeSecret_ = credentialPresence(CredentialStore::lookup(kTmeSecretCredentialName), hasStoredTmeSecret_);
-  hasStoredMouserKey_ = credentialPresence(CredentialStore::lookup(kMouserApiKeyCredentialName), hasStoredMouserKey_);
+  refreshStoredCredentials();
   applyUiAppearance(settings_.appearance);
   settingsDirty_ = false;
   restartDeviceService();

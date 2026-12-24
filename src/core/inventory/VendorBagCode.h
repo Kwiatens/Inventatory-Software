@@ -23,9 +23,7 @@ struct VendorBagIdentity {
   // The vendor's own part number: a DigiKey part number ("445-15749-1-ND") or a TME symbol. Empty for Mouser: its
   // bag names no Mouser number, so the lookup runs on the manufacturer part number.
   std::string providerProductNumber;
-  // The manufacturer part number the bag prints, when it carries one.
   std::string manufacturerPartNumber;
-  // The vendor's product page, when the code gives one.
   std::string productUrl;
   // The manufacturer the bag prints, when it carries one. Only a Mouser bag reads it, to tell products apart.
   std::string manufacturer;

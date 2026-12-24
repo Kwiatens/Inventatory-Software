@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - where a project stands on the way to a full build. Each BOM line is in one state, and
+// Where a project stands on the way to a full build. Each BOM line is in one state, and
 // the project page reads its counts from here, so no screen counts on its own.
 
 #pragma once
@@ -69,9 +69,6 @@ struct BomProjectProgress {
 
 BomProjectProgress bomProjectProgress(const BomAnalysis& analysis, const std::map<std::string, std::string>& enrichment,
                                       const InventoryStore& store);
-
-// Line 2 of the project page: "2 boards. 41 of 48 parts are in stock. 7 are not yet."
-std::string bomOverviewSummary(const BomProjectProgress& progress, int boards);
 
 // One row of the project page's steps.
 struct BomStepRow {

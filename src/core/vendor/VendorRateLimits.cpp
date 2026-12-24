@@ -44,11 +44,6 @@ int64_t clockNow() {
 
 size_t indexOf(Vendor vendor) { return static_cast<size_t>(vendor); }
 
-string lower(string text) {
-  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(asciiToLower(c)); });
-  return text;
-}
-
 bool localTime(int64_t seconds, std::tm& out) {
   const std::time_t value = static_cast<std::time_t>(seconds);
 #ifdef _WIN32
@@ -63,9 +58,9 @@ bool localTime(int64_t seconds, std::tm& out) {
 const VendorSpec& vendorSpec(Vendor vendor) { return specs()[indexOf(vendor)]; }
 
 std::optional<Vendor> vendorFromService(const string& service) {
-  const auto wanted = lower(service);
+  const auto wanted = toLower(service);
   for (const auto& spec : specs()) {
-    if (lower(spec.name) == wanted) return spec.vendor;
+    if (toLower(spec.name) == wanted) return spec.vendor;
   }
   return std::nullopt;
 }
@@ -318,10 +313,6 @@ string VendorRateLimits::limitMessage(Vendor vendor, int64_t now) const {
 
 string VendorRateLimits::limitMessage(Vendor vendor) const { return limitMessage(vendor, clockNow()); }
 
-string VendorRateLimits::usageLine(const VendorUsageSnapshot& snapshot) {
-  return snapshot.name + ": " + usageSummary(snapshot);
-}
-
 string VendorRateLimits::usageSummary(const VendorUsageSnapshot& snapshot) {
   string text;
   if (snapshot.windows.empty()) {
@@ -409,7 +400,7 @@ void VendorRateLimits::saveLocked() const {
     out << kStorageHeader << '\n';
     for (const auto& spec : specs()) {
       const auto& state = states_[indexOf(spec.vendor)];
-      const auto name = lower(spec.name);
+      const auto name = toLower(spec.name);
       if (state.blockedUntil > 0) out << name << " blocked " << state.blockedUntil << '\n';
       if (!state.requests.empty()) {
         out << name << " requests";

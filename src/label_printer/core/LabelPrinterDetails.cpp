@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Item label detail selection helpers.
-
 #include "label_printer/core/LabelPrinterPrivate.h"
 
 #include "core/inventory/InventoryInternals.h"
@@ -196,16 +194,16 @@ string measuredMainValue(const InventoryItem& item) {
   const auto compactValue = [](string value) {
     value = normalizedUnitValue(trim(value));
     value.erase(remove(value.begin(), value.end(), ' '), value.end());
-    return fieldOrBlank(value, 16);
+    return clippedLabelText(value, 16);
   };
   if (categoryContains(item, {"capacitor"})) {
-    return compactValue(firstParameter(item, {"Capacitance", "Value"}).value_or(string{}));
+    return compactValue(parameterValue(item, {"Capacitance", "Value"}).value_or(string{}));
   }
   if (categoryContains(item, {"resistor"})) {
-    return compactValue(normalizeResistanceValue(firstParameter(item, {"Resistance", "Value"}).value_or(string{})));
+    return compactValue(normalizeResistanceValue(parameterValue(item, {"Resistance", "Value"}).value_or(string{})));
   }
   if (categoryContains(item, {"inductor", "choke", "coil"})) {
-    return compactValue(firstInductanceParameter(item).value_or(string{}));
+    return compactValue(inductanceValue(item).value_or(string{}));
   }
   return {};
 }
@@ -453,7 +451,7 @@ bool looksLikeMountingValue(const string& value) {
 
 // A tile value is printed whole or not at all; a clipped value reads as data.
 bool fitsTile(const string& value) {
-  return estimateFont0Width(value, kLabelTileMinSize, kLabelTileMinSize) <= kLabelTileWidth;
+  return estimateFont0Width(value, kLabelTileMinSize) <= kLabelTileWidth;
 }
 
 size_t nameWordCount(const string& name) {
@@ -513,6 +511,12 @@ string rangeValue(const string& low, const string& high) {
   return from + " to " + trim(high);
 }
 
+// A value worth a tile: a real one that carries the expected unit and fits whole.
+bool fitsAsTile(const string& value, Unit unit) {
+  return !isPlaceholderValue(value) && !(unit != Unit::Any && everyFigureIsZero(value)) && !looksLikeMountingValue(value) &&
+         fitsTile(value) && hasUnit(value, unit);
+}
+
 class TileCollector {
  public:
   explicit TileCollector(const InventoryItem& item) : item_(item) {}
@@ -536,7 +540,7 @@ class TileCollector {
           const auto value = trim(parameter.value);
           if (isPlaceholderValue(value) || looksLikePackagingValue(value)) continue;
           const auto cleaned = labelTileValue(value);
-          if (!acceptable(cleaned, unit)) continue;
+          if (!fitsAsTile(cleaned, unit)) continue;
           used_.push_back(index);
           addValue(caption, cleaned, unit);
           return;
@@ -551,7 +555,7 @@ class TileCollector {
     const auto high = unusedParameter(string(name) + " (Max)");
     if (low == string::npos || high == string::npos) return false;
     const auto range = rangeValue(labelTileValue(item_.parameters[low].value), labelTileValue(item_.parameters[high].value));
-    if (!acceptable(range, unit)) return false;
+    if (!fitsAsTile(range, unit)) return false;
     used_.push_back(low);
     used_.push_back(high);
     addValue(caption, range, unit);
@@ -571,7 +575,7 @@ class TileCollector {
 
   void addValue(const string& caption, const string& value, Unit unit = Unit::Any) {
     const auto cleaned = trim(value);
-    if (tiles_.size() >= kMaxTiles || !acceptable(cleaned, unit)) {
+    if (tiles_.size() >= kMaxTiles || !fitsAsTile(cleaned, unit)) {
       return;
     }
     for (const auto& tile : tiles_) {
@@ -584,11 +588,6 @@ class TileCollector {
   bool empty() const { return tiles_.empty(); }
 
  private:
-  static bool acceptable(const string& value, Unit unit) {
-    return !isPlaceholderValue(value) && !(unit != Unit::Any && everyFigureIsZero(value)) && !looksLikeMountingValue(value) &&
-           fitsTile(value) && hasUnit(value, unit);
-  }
-
   static constexpr size_t kMaxTiles = 4;
   const InventoryItem& item_;
   vector<size_t> used_;
@@ -634,19 +633,12 @@ string mainLabelValue(const InventoryItem& item) {
   // The name may be the title in TME's readable form ("Fuse: PTC; 100mA" as "FUSE PTC 100MA", or a
   // connector as "Female 40 Pin Connector 2.54mm"), so letters and digits are compared, and the TME
   // form of the title is accepted too.
-  const auto letters = [](const string& text) {
-    string key;
-    for (const unsigned char character : text) {
-      if (isalnum(character)) key += static_cast<char>(asciiToLower(character));
-    }
-    return key;
-  };
   const auto partNumber = trim(item.vendorMetadata.manufacturerPartNumber);
-  const auto name = letters(item.partName);
+  const auto name = normalizeKey(item.partName);
   const bool namedBySupplier =
-      name == letters(item.vendorMetadata.title) ||
+      name == normalizeKey(item.vendorMetadata.title) ||
       (toLower(trim(item.vendorMetadata.provider)) == "tme" &&
-       name == letters(tmeReadableName(item.vendorMetadata.title, item.parameters)));
+       name == normalizeKey(tmeReadableName(item.vendorMetadata.title, item.parameters)));
   if (!partNumber.empty() && namedBySupplier) {
     return partNumber;
   }
@@ -664,7 +656,7 @@ string mainLabelTolerance(const InventoryItem& item) {
   if (!isMeasuredValueItem(item)) {
     return {};
   }
-  const auto tolerance = firstParameter(item, {"Tolerance"});
+  const auto tolerance = parameterValue(item, {"Tolerance"});
   if (!tolerance || isPlaceholderValue(*tolerance)) {
     return {};
   }
@@ -674,7 +666,7 @@ string mainLabelTolerance(const InventoryItem& item) {
     value = trim(value.substr(0, to)) + "/+" + trim(value.substr(to + 4));
   }
   value.erase(remove(value.begin(), value.end(), ' '), value.end());
-  return fieldOrBlank(value, 8);
+  return clippedLabelText(value, 8);
 }
 
 // The package line is at most 12 characters and never clipped: cut to its first word, or left off.
@@ -743,7 +735,7 @@ string shortPackageLine(const InventoryItem& item) {
   for (const auto names : {initializer_list<const char*>{"Supplier Device Package", "Device Package"},
                            initializer_list<const char*>{"Package / Case", "Package Case", "Case / Package",
                                                          "Case Package", "Package"}}) {
-    auto package = firstParameter(item, names);
+    auto package = parameterValue(item, names);
     if (package) {
       replaceAll(*package, u8"®", "");
       replaceAll(*package, u8"™", "");
@@ -755,7 +747,7 @@ string shortPackageLine(const InventoryItem& item) {
       }
     }
   }
-  if (const auto size = firstParameter(item, {"Size / Dimension", "Dimensions"})) {
+  if (const auto size = parameterValue(item, {"Size / Dimension", "Dimensions"})) {
     if (auto cylinder = cylinderLine(*size); !cylinder.empty()) {
       return cylinder;
     }
@@ -771,7 +763,7 @@ string shortPackageLine(const InventoryItem& item) {
 }
 
 string manufacturerLine(const InventoryItem& item) {
-  return fieldOrBlank(trim(item.manufacturer), 64);
+  return clippedLabelText(trim(item.manufacturer), 64);
 }
 
 vector<string> manufacturerWordCandidates(const string& name) {
@@ -781,7 +773,7 @@ vector<string> manufacturerWordCandidates(const string& name) {
       "industry", "industries", "international", "group", "systems", "devices", "microelectronics", "company",
       "instruments", "usa", "america", "americas", "europe", "asia", "us", "uk"};
   vector<string> candidates;
-  const auto full = fieldOrBlank(trim(name), 32);
+  const auto full = clippedLabelText(trim(name), 32);
   if (full.empty()) return candidates;
   candidates.push_back(full);
   vector<string> words;
@@ -815,7 +807,7 @@ vector<string> manufacturerWordCandidates(const string& name) {
 // Short brand names ("ST") come after every word cut.
 vector<string> manufacturerCandidates(const string& name) {
   auto candidates = manufacturerWordCandidates(name);
-  const auto full = fieldOrBlank(trim(name), 32);
+  const auto full = clippedLabelText(trim(name), 32);
   for (const auto& [long_name, short_name] : {pair<const char*, const char*>{"stmicroelectronics", "ST"},
                                               {"texasinstruments", "TI"},
                                               {"analogdevices", "ADI"}}) {
@@ -843,7 +835,7 @@ string normalizedShieldingLine(const optional<string>& value) {
   if (normalized.find("semi") != string::npos) {
     return "Semi";
   }
-  return fitSingleLineLabel(cleaned, 16);
+  return clippedLabelText(cleaned, 16);
 }
 
 string labelTileValue(const string& value) {
@@ -889,7 +881,7 @@ string labelTileValue(const string& value) {
   if (startsWithInsensitive(text, "ARM ") && text.size() > 4) {
     text = trim(text.substr(4));
   }
-  return sanitiseZplFragment(normalizedUnitValue(text));
+  return sanitizeLabelText(normalizedUnitValue(text));
 }
 
 void splitMeasuredValue(const string& value, string& number, string& unit) {
@@ -979,11 +971,7 @@ vector<LabelParameterTile> fallbackParameterTiles(const InventoryItem& item, siz
     const auto meaning = fieldConcept(field.label);
     if (meaning.rank < 0) continue;
     auto value = labelTileValue(field.value);
-    if (isPlaceholderValue(value) || (meaning.unit != Unit::Any && everyFigureIsZero(value)) || value == main ||
-        looksLikeMountingValue(value) || !fitsTile(value) ||
-        !hasUnit(value, meaning.unit)) {
-      continue;
-    }
+    if (value == main || !fitsAsTile(value, meaning.unit)) continue;
     if (meaning.colour) value[0] = static_cast<char>(asciiToUpper(static_cast<unsigned char>(value[0])));
     auto caption = standardParameterCaption(toUpper(shortParameterLabel(field.label)));
     while (!caption.empty() && (caption.back() == ':' || caption.back() == ' ')) caption.pop_back();
@@ -1047,7 +1035,7 @@ vector<LabelParameterTile> specificParameterTiles(const InventoryItem& item) {
     tiles.add("RATED", {"Current Rating (Amps)", "Current Rating", "Current"}, Unit::Amp);
     tiles.add("ISAT", {"Current - Saturation (Isat)", "Saturation Current", "Current - Saturation"}, Unit::Amp);
     tiles.add("DCR", {"DC Resistance (DCR)", "DC Resistance", "DCR"}, Unit::Ohm);
-    tiles.addValue("SHIELD", normalizedShieldingLine(firstParameter(item, {"Shielding"})));
+    tiles.addValue("SHIELD", normalizedShieldingLine(parameterValue(item, {"Shielding"})));
     tiles.add("SRF", {"Frequency - Self Resonant"}, Unit::Hertz);
     if (!tiles.empty()) return tiles.take();
   }
@@ -1114,7 +1102,7 @@ vector<LabelParameterTile> specificParameterTiles(const InventoryItem& item) {
 
   if (isTvs || categoryContains(item, {"circuit protection"}) ||
       itemTextContains(item, {"tvs", "transient voltage suppressor", "surge protection", "esd protection"})) {
-    if (hasParameter(item, {"Voltage - Reverse Standoff (Typ)", "Reverse Standoff"})) {
+    if (findParameter(item.parameters, {"Voltage - Reverse Standoff (Typ)", "Reverse Standoff"}) != nullptr) {
       tiles.add("VST", {"Voltage - Reverse Standoff (Typ)", "Reverse Standoff"}, Unit::Volt);
     } else {
       tiles.add("VBR", {"Voltage - Breakdown (Min)", "Breakdown"}, Unit::Volt);

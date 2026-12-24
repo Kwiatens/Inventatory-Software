@@ -3,8 +3,6 @@
 
 #pragma once
 
-// Private helpers for the App action source files. Not part of the public interface.
-
 #include "App.h"
 #include "core/inventory/VendorBagCode.h"
 #include "core/inventory/VendorProvider.h"
@@ -28,7 +26,6 @@ namespace inventatory {
 
 namespace app_actions {
 
-constexpr std::uintmax_t kMaximumImportBytes = 25U * 1024U * 1024U;
 constexpr const char* kInventatoryScanTokenCredential = "inventatory-scanner-pairing-token";
 
 // Retry delay after a failed scanner commit: 2 s, doubling up to 60 s.
@@ -147,6 +144,7 @@ inline bool isSameParameterName(const std::string& stored, const std::string& na
   return isPackageParameterName(stored) && isPackageParameterName(name);
 }
 
+// Sets the parameter, or adds it. An empty value changes nothing. True when the list changed.
 inline bool upsertParameter(std::vector<Parameter>& parameters, const std::string& name, const std::string& value) {
   const auto trimmedValue = trim(value);
   if (trimmedValue.empty()) {
@@ -269,19 +267,10 @@ bool mergeCatalogueMetadata(InventoryItem& item, const Details& details, const c
   for (const auto& parameter : details.parameters) {
     if (upsertParameter(item.parameters, parameter.name, parameter.value)) changed = true;
   }
-  if (!trim(details.packageName).empty() && upsertParameter(item.parameters, "Package", details.packageName)) {
-    changed = true;
-  }
-  if (!trim(details.quantityAvailable).empty() &&
-      upsertParameter(item.parameters, "Quantity Available", details.quantityAvailable)) {
-    changed = true;
-  }
-  if (!trim(details.unitPrice).empty() && upsertParameter(item.parameters, "Unit Price", details.unitPrice)) {
-    changed = true;
-  }
-  if (!trim(details.productStatus).empty() && upsertParameter(item.parameters, "Product Status", details.productStatus)) {
-    changed = true;
-  }
+  if (upsertParameter(item.parameters, "Package", details.packageName)) changed = true;
+  if (upsertParameter(item.parameters, "Quantity Available", details.quantityAvailable)) changed = true;
+  if (upsertParameter(item.parameters, "Unit Price", details.unitPrice)) changed = true;
+  if (upsertParameter(item.parameters, "Product Status", details.productStatus)) changed = true;
 
   // A matched record marks the item as synced.
   if (item.syncStatus != "synced") {
@@ -367,7 +356,6 @@ inline bool setTmeSymbol(InventoryItem& item, const std::string& symbol) {
 // Lookup order: TME symbol, manufacturer part number, then SKU. A SKU is often a supplier order
 // number that TME does not know, so it comes last.
 inline TmeIdentifier tmeRefreshIdentifier(const InventoryItem& item) {
-  // Only a part that came from TME is refreshed from TME.
   if (originProvider(item) != "tme") return {};
   if (const auto symbol = tmeProductSymbol(item); !symbol.empty()) return {true, symbol, {}};
   if (const auto partNumber = trim(item.vendorMetadata.manufacturerPartNumber); !partNumber.empty()) {
@@ -396,7 +384,6 @@ inline bool mergeMouserMetadata(InventoryItem& item, const MouserProductDetails&
 
 // Lookup order: Mouser part number, manufacturer part number, then SKU.
 inline std::string mouserRefreshLookup(const InventoryItem& item) {
-  // Only a part that came from Mouser is refreshed from Mouser.
   if (originProvider(item) != kVendorProviderMouser) return {};
   if (const auto partNumber = mouserPartNumberOf(item); !partNumber.empty()) return partNumber;
   if (const auto partNumber = trim(item.vendorMetadata.manufacturerPartNumber); !partNumber.empty()) return partNumber;
@@ -506,46 +493,14 @@ inline bool mergeDigiKeyMetadata(InventoryItem& item, const DigiKeyProductDetail
     }
   }
 
-  if (!trim(details.packagingType).empty()) {
-    if (upsertParameter(item.parameters, "Packaging", details.packagingType)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.packageName).empty()) {
-    if (upsertParameter(item.parameters, "Package", details.packageName)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.rohsStatus).empty()) {
-    if (upsertParameter(item.parameters, "RoHS", details.rohsStatus)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.leadStatus).empty()) {
-    if (upsertParameter(item.parameters, "Lead Status", details.leadStatus)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.productStatus).empty()) {
-    if (upsertParameter(item.parameters, "Product Status", details.productStatus)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.manufacturerLeadWeeks).empty()) {
-    if (upsertParameter(item.parameters, "Lead Time", details.manufacturerLeadWeeks)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.quantityAvailable).empty()) {
-    if (upsertParameter(item.parameters, "Quantity Available", details.quantityAvailable)) {
-      changed = true;
-    }
-  }
-  if (!trim(details.unitPrice).empty()) {
-    if (upsertParameter(item.parameters, "Unit Price", details.unitPrice)) {
-      changed = true;
-    }
-  }
+  if (upsertParameter(item.parameters, "Packaging", details.packagingType)) changed = true;
+  if (upsertParameter(item.parameters, "Package", details.packageName)) changed = true;
+  if (upsertParameter(item.parameters, "RoHS", details.rohsStatus)) changed = true;
+  if (upsertParameter(item.parameters, "Lead Status", details.leadStatus)) changed = true;
+  if (upsertParameter(item.parameters, "Product Status", details.productStatus)) changed = true;
+  if (upsertParameter(item.parameters, "Lead Time", details.manufacturerLeadWeeks)) changed = true;
+  if (upsertParameter(item.parameters, "Quantity Available", details.quantityAvailable)) changed = true;
+  if (upsertParameter(item.parameters, "Unit Price", details.unitPrice)) changed = true;
   if (!trim(details.detailedDescription).empty() && item.notes.empty()) {
     item.notes = trim(details.detailedDescription);
     changed = true;
@@ -577,7 +532,6 @@ inline DigiKeyApiHandle createDigiKeyApi() {
 }
 
 inline std::string digiKeyRefreshLookup(const InventoryItem& item) {
-  // Only a part that came from DigiKey is refreshed from DigiKey.
   if (originProvider(item) != "digikey") return {};
   const auto provider = toLower(trim(item.vendorMetadata.provider));
   if (!trim(item.digikeyPartNumber).empty()) {

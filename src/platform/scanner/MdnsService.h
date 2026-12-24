@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Platform DNS-SD registration for Inventatory Scan discovery.
+// Announces the scanner service on the local network (DNS-SD), so the Scan R1 can find this computer.
 
 #pragma once
 

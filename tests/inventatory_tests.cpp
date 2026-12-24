@@ -44,6 +44,7 @@
 #include "core/transfer/InventoryTransferPrivate.h"
 #include "core/transfer/CsvExport.h"
 #include "core/text/AsciiFold.h"
+#include "core/text/HexText.h"
 #ifdef near
 #undef near
 #endif
@@ -66,7 +67,6 @@
 #include "core/bom/BomMatch.h"
 #include "core/bom/BomPickPlan.h"
 #include "core/bom/BomProjectProgress.h"
-#include "core/bom/BomMouserSuggestion.h"
 #include "platform/digikey/DigiKeyApiPrivate.h"
 #include "core/bom/BomProjectStore.h"
 #include "core/bom/BomVendorMatch.h"
@@ -1492,7 +1492,7 @@ vector<string> installedUtf8Locales() {
   char line[256];
   while (fgets(line, sizeof line, pipe) != nullptr) {
     const string name = trim(line);
-    const auto lowered = asciiLower(name);
+    const auto lowered = toLower(name);
     if (lowered.find("utf8") != string::npos || lowered.find("utf-8") != string::npos) names.push_back(name);
   }
   pclose(pipe);
@@ -3574,9 +3574,12 @@ void testPackageGHardening() {
     }
     filesystem::resize_file(oversizedCsvPath, 25U * 1024U * 1024U + 1U, fileError);
     assert(!fileError);
-    const auto oversizedCsvFile = loadDigiKeyCsvFile(oversizedCsvPath, {});
-    assert(!oversizedCsvFile.ok);
-    assert(oversizedCsvFile.error.find("25 MiB") != string::npos);
+    string fileText;
+    string fileMessage;
+    assert(!readCsvFile(oversizedCsvPath, fileText, fileMessage) && fileText.empty());
+    assert(fileMessage == "CSV import exceeds the 25 MiB safety limit");
+    assert(!readCsvFile(testTempRoot() / "no-such-file.csv", fileText, fileMessage));
+    assert(fileMessage == "Unable to open no-such-file.csv");
     filesystem::remove(oversizedCsvPath, fileError);
     assert(!fileError);
   }
@@ -3605,22 +3608,6 @@ void testPackageGHardening() {
     const auto oversizedTextResult = parseKicadBomText(oversizedText, "oversized");
     assert(!oversizedTextResult.ok);
     assert(oversizedTextResult.error.find("25 MiB") != string::npos);
-
-    const auto oversizedBomPath = testTempRoot() / "inventatory-package-g-oversized-bom.csv";
-    error_code fileError;
-    filesystem::remove(oversizedBomPath, fileError);
-    {
-      ofstream output(oversizedBomPath, ios::binary | ios::trunc);
-      output << 'x';
-    }
-    filesystem::resize_file(oversizedBomPath, 25U * 1024U * 1024U + 1U, fileError);
-    assert(!fileError);
-    const auto oversizedBomFile = loadKicadBomFile(oversizedBomPath);
-    assert(!oversizedBomFile.ok);
-    assert(oversizedBomFile.error.find("25 MiB") != string::npos);
-    filesystem::remove(oversizedBomPath, fileError);
-    assert(!fileError);
-
     const auto oversizedNumber = packageFromFootprint("JST_PH_999999999999999999999x999999999999999999999");
     assert(oversizedNumber == "JST PH");
     assert(packageFromFootprint("JST_PH_B8B-PH-K_1x08_P2.00mm") == "JST PH 8");
@@ -3692,9 +3679,9 @@ void testPackageGHardening() {
     assert(normalized.items().back().rackSlot == "B2");
 
     string error;
-    assert(setManualRackLocation(normalized, normalized.items().back(), "r9-c3", error));
+    assert(moveItemToRackSlot(normalized, normalized.items().back(), normalized.racks().front(), "c3", error));
     assert(normalized.items().back().rackSlot == "C3");
-    assert(!setManualRackLocation(normalized, normalized.items().back(), "r9-f1", error));
+    assert(!moveItemToRackSlot(normalized, normalized.items().back(), normalized.racks().front(), "f1", error));
     assert(!moveItemToRackSlot(normalized, normalized.items().back(), normalized.racks().front(), "A6", error));
 
     InventoryStore noWrap;
@@ -4289,36 +4276,7 @@ void testUiMessagePresentation() {
   assert(uiMessageRowHeight() == 1);
 }
 
-void testRackPageSlotGeometry() {
-  assert(rack_page_detail::equalRackSlotHeight(39, 5) == 7);
-  assert(rack_page_detail::equalRackSlotHeight(40, 5) == 8);
-  assert(rack_page_detail::equalRackSlotHeight(15, 5) == 3);
-  assert(rack_page_detail::equalRackSlotHeight(16, 5) == 3);
-  assert(rack_page_detail::equalRackSlotWidth(35, 5) == 7);
-  assert(rack_page_detail::equalRackSlotWidth(39, 5) == 7);
-  assert(rack_page_detail::equalRackSlotWidth(40, 5) == 8);
-  assert(rack_page_detail::equalRackSlotWidth(100, 5) == 20);
-
-  // Floor division keeps slots within the available rows at every terminal height.
-  for (int availableRows = 15; availableRows <= 100; ++availableRows) {
-    const int height = rack_page_detail::equalRackSlotHeight(availableRows, 5);
-    assert(height >= 3);
-    assert(height * 5 <= availableRows);
-    // Slots plus the remainder (under one row per slot) fill the available rows exactly.
-    const int remainder = rack_page_detail::rackSlotRemainderRows(availableRows, 5, height);
-    assert(height * 5 + remainder == availableRows);
-    assert(remainder < 5);
-  }
-  assert(rack_page_detail::rackSlotRemainderRows(46, 5, 9) == 1);
-  assert(rack_page_detail::rackSlotRemainderRows(45, 5, 9) == 0);
-  assert(rack_page_detail::rackSlotRemainderRows(10, 5, 3) == 0);
-  // Floor division keeps slot widths within the available columns at every width.
-  for (int availableCols = 35; availableCols <= 250; ++availableCols) {
-    const int width = rack_page_detail::equalRackSlotWidth(availableCols, 5);
-    assert(width >= 7);
-    assert(width * 5 <= availableCols);
-  }
-
+void testRackShortComponentType() {
   assert(rack_page_detail::shortComponentType("Integrated Circuits") == "ICs");
   assert(rack_page_detail::shortComponentType("integrated circuits") == "ICs");
   assert(rack_page_detail::shortComponentType("Integrated circuits") == "ICs");
@@ -4367,14 +4325,6 @@ void testWorkspaceGenerationAndQuickLabelCache() {
   assert(!workspaceGenerationMatches(second, first));
   assert(!workspaceGenerationMatches(0, first));
   assert(advanceWorkspaceGeneration(numeric_limits<WorkspaceGeneration>::max()) == 1);
-  const DeviceQuickLabelPrintResult pending{"request-1", "pending", "queued", "poll again"};
-  const DeviceQuickLabelPrintResult completed{"request-1", "completed", "", "Label sent"};
-  const DeviceQuickLabelPrintResult failed{"request-1", "failed", "printer_failed", "Printer failed"};
-  assert(!quickLabelResultIsTerminal(pending));
-  assert(quickLabelResultIsTerminal(completed));
-  assert(quickLabelResultIsTerminal(failed));
-  assert(quickLabelResultMatchesRequest(pending, "request-1"));
-  assert(!quickLabelResultMatchesRequest(pending, "request-2"));
   QuickLabelPrintCacheIdentity labelIdentity;
   labelIdentity.request = {"request-1", 2, 3};
   labelIdentity.deviceId = "r1-a";
@@ -5328,7 +5278,10 @@ void testRackAssignmentAndSlots() {
 
   string error;
   auto& manuallyPlaced = rackStore.items()[26];
-  assert(setManualRackLocation(rackStore, manuallyPlaced, "R2-E5", error));
+  const auto rackTwo = find_if(rackStore.racks().begin(), rackStore.racks().end(),
+                               [](const InventatoryRack& rack) { return rack.code == "R2"; });
+  assert(rackTwo != rackStore.racks().end());
+  assert(moveItemToRackSlot(rackStore, manuallyPlaced, *rackTwo, "E5", error));
   assert(manuallyPlaced.rackAssignment == RackAssignmentMode::Manual);
   assert(rackLocation(manuallyPlaced, rackStore.racks()) == "R2-E5");
   manuallyPlaced.category = "Integrated Circuits";
@@ -5336,38 +5289,23 @@ void testRackAssignmentAndSlots() {
   reconcileRackAssignment(rackStore, manuallyPlaced);
   assert(rackLocation(manuallyPlaced, rackStore.racks()) == "R2-E5");
 
-  assert(!setManualRackLocation(rackStore, manuallyPlaced, "R2-A1", error));
+  assert(!moveItemToRackSlot(rackStore, manuallyPlaced, *rackTwo, "A1", error));
   assert(error.find("occupied") != string::npos);
-  assert(!setManualRackLocation(rackStore, manuallyPlaced, "R99-A1", error));
-  assert(error.find("does not exist") != string::npos);
-  assert(!setManualRackLocation(rackStore, manuallyPlaced, "R2-Z9", error));
+  assert(!moveItemToRackSlot(rackStore, manuallyPlaced, *rackTwo, "Z9", error));
   assert(error.find("does not contain slot Z9") != string::npos);
-  assert(!setManualRackLocation(rackStore, manuallyPlaced, "R2-9Z", error));
+  assert(!moveItemToRackSlot(rackStore, manuallyPlaced, *rackTwo, "9Z", error));
   assert(error.find("letter and a number") != string::npos);
 
-  assert(setManualRackLocation(rackStore, manuallyPlaced, "", error));
+  assert(unassignItemFromRack(manuallyPlaced));
   reconcileRackAssignment(rackStore, manuallyPlaced);
   assert(manuallyPlaced.rackAssignment == RackAssignmentMode::Unassigned);
   assert(rackLocation(manuallyPlaced, rackStore.racks()).empty());
-  assert(setManualRackLocation(rackStore, manuallyPlaced, "AUTO", error));
-  reconcileRackAssignment(rackStore, manuallyPlaced);
+  assert(restoreAutomaticRackAssignment(rackStore, manuallyPlaced));
   assert(manuallyPlaced.rackAssignment == RackAssignmentMode::Manual);
   assert(!rackLocation(manuallyPlaced, rackStore.racks()).empty());
   const auto automaticLocation = rackLocation(manuallyPlaced, rackStore.racks());
   assert(matchesQuery(manuallyPlaced, "rack:" + automaticLocation, rackStore.racks()));
   assert(matchesQuery(manuallyPlaced, automaticLocation, rackStore.racks()));
-  const auto stockFields = stockPreviewFields(manuallyPlaced, automaticLocation);
-  assert(!stockFields.empty());
-  assert(stockFields.front().label == "Inventatory rack: ");
-  assert(stockFields.front().value == automaticLocation);
-  bool foundAtAGlance = false;
-  for (const auto& field : stockFields) {
-    if (field.label == "At a glance: ") {
-      foundAtAGlance = true;
-      assert(!field.value.empty());
-    }
-  }
-  assert(foundAtAGlance);
   const auto coreFields = detailCoreFields(manuallyPlaced, automaticLocation);
   assert(!coreFields.empty());
   assert(coreFields.front().value == automaticLocation);
@@ -5453,8 +5391,7 @@ void testScanPlaceholderStaysPendingForRacking() {
   const auto second = resolveScanCode(scanStore, digiKeyBagCode("311-22KHRCT-ND", "RC0603FR-0722KL"));
   auto* optedOut = scanStore.findById(second.itemId);
   assert(optedOut != nullptr);
-  string unassignError;
-  assert(setManualRackLocation(scanStore, *optedOut, "", unassignError));
+  unassignItemFromRack(*optedOut);
   optedOut->category = "Resistors";
   optedOut->partName = "RES 22K OHM 1% 1/10W 0603";
   optedOut->parameters = {{"Package / Case", "0603 (1608 Metric)"}, {"Mounting Type", "Surface Mount"}};
@@ -5496,7 +5433,7 @@ void testItemSerializationRoundTrip() {
 
   const auto line = serializeItem(item);
   InventoryItem restored;
-  assert(deserializeItem(line, restored));
+  assert(deserializeItemStrict(line, restored));
   assert(restored.partName == item.partName);
   assert(restored.parameters.size() == 2);
   assert(restored.tags.size() == 2);
@@ -5672,7 +5609,7 @@ void testMovementDiffBetweenStores() {
   error_code cleanupError;
   filesystem::remove(databasePath, cleanupError);
   assert(before.save(databasePath));
-  assert(after.saveWithMovements(databasePath, movements));
+  assert(after.saveWithCommit(databasePath, before, {}, movements));
   const auto loadedMovements = loadInventoryMovements(databasePath, 10);
   assert(loadedMovements.size() == 3);
   assert(loadedMovements.front().occurredAt == 1710000200);
@@ -7110,7 +7047,7 @@ void testLabelHeaderUsesFullNameAndKeepsLogoGap() {
     label_printer_detail::writeBrandHeader(out, {text});
     const auto printed = labelHeaderTitle(out.str());
     assert(!printed.text.empty() && printed.size >= 12 && printed.size <= 16);
-    const auto end = printed.x + estimateFont0Width(printed.text, printed.size, printed.size);
+    const auto end = printed.x + estimateFont0Width(printed.text, printed.size);
     const auto gap = logoX - end;
     if (gap < label_printer_detail::headerLogoGap(printed.size)) {
       cerr << "Header \"" << printed.text << "\" at " << printed.size << " leaves " << gap << " dots to the mark\n";
@@ -7672,8 +7609,8 @@ void testCategoryHeadersAndPartDescriptors() {
     // The full name prints when the short one cuts words and the full one fits; otherwise the short one.
     const auto zpl = service.buildZpl(candidate);
     const bool printsFull = !plan.categoryHeaderFull.empty() &&
-                            zpl.find("^FR^FD" + asciiUpper(plan.categoryHeaderFull) + "^FS") != string::npos;
-    assert(printsFull || zpl.find("^FR^FD" + asciiUpper(expected) + "^FS") != string::npos);
+                            zpl.find("^FR^FD" + toUpper(plan.categoryHeaderFull) + "^FS") != string::npos;
+    assert(printsFull || zpl.find("^FR^FD" + toUpper(expected) + "^FS") != string::npos);
     return plan;
   };
 
@@ -7903,10 +7840,6 @@ void testCategoryHeadersAndPartDescriptors() {
   assert(overridden.printLabel == "Workshop custom fuse");
   assert(overridden.source == PartLabelSource::ManualOverride);
 
-  const auto info = service.configuredPrinterInfo();
-  assert(info.has_value());
-  assert(info->portName == "USB001");
-
   const auto check = service.probeConfiguredPrinter();
   assert(check.ok);
 
@@ -7990,7 +7923,7 @@ void testCategoryHeadersAndPartDescriptors() {
   const auto wideRackFont = wideRackZpl.rfind("^A0N,", wideRackField);
   const auto wideRackSize = stoi(wideRackZpl.substr(wideRackFont + 5));
   assert(wideRackSize >= 13 && wideRackSize <= 17);
-  assert(estimateFont0Width("R123", wideRackSize, wideRackSize) <= 35);
+  assert(estimateFont0Width("R123", wideRackSize) <= 35);
   assert(wideRackZpl.find("^FDB2^FS") != string::npos);
   assert(zpl.find("^BC") == string::npos);
 
@@ -8124,7 +8057,7 @@ void testCategoryHeadersAndPartDescriptors() {
   assert(wideRackNumberField != string::npos);
   const auto wideRackNumberSize = stoi(wideRackLabelZpl.substr(wideRackLabelZpl.rfind("^A0N,", wideRackNumberField) + 5));
   assert(wideRackNumberSize >= 48 && wideRackNumberSize < 88);
-  assert(estimateFont0Width("128", wideRackNumberSize, wideRackNumberSize) <= 90);
+  assert(estimateFont0Width("128", wideRackNumberSize) <= 90);
   for (const auto* type : {"Resistors", "Capacitors", "Inductors", "Diodes", "Indicators", "Transistors",
                            "Integrated Circuits", "Timing", "Fuses", "Connectors", "smd widgets",
                            "Very long custom rack type name"}) {
@@ -8151,7 +8084,7 @@ void testCategoryHeadersAndPartDescriptors() {
         } else if (const auto font = field.find("^A0N,"); font != string::npos) {
           const auto size = stoi(field.substr(font + 5));
           const auto text = field.substr(field.find("^FD") + 3);
-          assert(fieldX + estimateFont0Width(text, size, size) <= 243 && fieldY + size <= 179 + 4);
+          assert(fieldX + estimateFont0Width(text, size) <= 243 && fieldY + size <= 179 + 4);
         }
       }
     }
@@ -8582,7 +8515,7 @@ void testPackageAndMosfetTiles() {
   const auto mainFont = zpl.rfind("^A0N,", mainField);
   const auto mainSize = stoi(zpl.substr(mainFont + 5));
   assert(mainSize >= 18 && mainSize <= 40);
-  assert(estimateFont0Width("IRLML6344TRPBF", mainSize, mainSize) <= 164);
+  assert(estimateFont0Width("IRLML6344TRPBF", mainSize) <= 164);
   assert(zpl.find("^FO12,84^A0N,16,16^FR^FDTO-263-3^FS") != string::npos);
   assert(zpl.find("^FDDRAIN-SOURCE V^FS") != string::npos);
   assert(zpl.find("^FD30V^FS") != string::npos);
@@ -8858,7 +8791,7 @@ void testFont0TruncationMatchesSearch() {
   assert((longOmegas.text.size() - 3) % 2 == 0);
 
   // A 1 MiB string's estimate must not overflow: 78 hundredths per "M" at size 40.
-  assert(estimateFont0Width(string(1u << 20, 'M'), 40, 40) == 32715572);
+  assert(estimateFont0Width(string(1u << 20, 'M'), 40) == 32715572);
 }
 
 void testUnitsManufacturersAndPackagesAgreeAcrossVendors() {
@@ -9183,7 +9116,7 @@ void testDiscreteSemiconductorKinds() {
   assert(labelTile(timerPlan, "FREQUENCY") == "100kHz");
   assert(labelTile(timerPlan, "REV. VOLTAGE").empty());
   // A hyphen prints wider than a digit; the estimate must not under-count it.
-  assert(estimateFont0Width("641-1127-1-ND", 22, 22) > estimateFont0Width("641112711ND", 22, 22) + 20);
+  assert(estimateFont0Width("641-1127-1-ND", 22) > estimateFont0Width("641112711ND", 22) + 20);
 }
 
 void testDigiKeyCsvMissingManufacturerPartNumber() {
@@ -10200,6 +10133,9 @@ void testReleaseMetadataParsing() {
          string("https://github.com/Kwiatens/Inventatory-Software/releases/download/v1.2.3-rc.1/") + kTestApplicationArchive);
   assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Software", "v0.2.0-rc.2", kTestApplicationArchive) ==
          string("https://github.com/Kwiatens/Inventatory-Software/releases/download/v0.2.0-rc.2/") + kTestApplicationArchive);
+  assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Firmware", "v0.2.9", "firmware.ota") ==
+         "https://github.com/Kwiatens/Inventatory-Firmware/releases/download/v0.2.9/firmware.ota");
+  assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Software", "v1.2.3", "Other-File.zip").empty());
   assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Software", "v1.2", kTestApplicationArchive).empty());
   assert(buildReleaseAssetUrl("evil/repo/extra", "v1.2.3", kTestApplicationArchive).empty());
 
@@ -10354,8 +10290,10 @@ void testCsvEncodingValidation() {
   };
   const string digiKeyHeader = "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n";
   writeBytes(encodingRoot / "cp1250.csv", digiKeyHeader + "1,100-1-ND,MPN-1,Acme,CAP CER 10\xB5" "F,2\n");
-  const auto legacy = loadDigiKeyCsvFile(encodingRoot / "cp1250.csv", {});
-  assert(!legacy.ok && legacy.error.find("UTF-8") != string::npos && legacy.candidates.empty());
+  string text;
+  string error;
+  assert(!readCsvFile(encodingRoot / "cp1250.csv", text, error) && text.empty());
+  assert(error.rfind("CSV import failed: CSV is not valid UTF-8", 0) == 0);
   string digiKeyUtf16 = string("\xFF\xFE", 2);
   for (const unsigned char ch : string("Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,"
                                        "Quantity\n1,100-1-ND,MPN-1,Acme,RES 10K OHM,2\n")) {
@@ -10363,12 +10301,12 @@ void testCsvEncodingValidation() {
     digiKeyUtf16.push_back('\0');
   }
   writeBytes(encodingRoot / "utf16.csv", digiKeyUtf16);
-  const auto converted = loadDigiKeyCsvFile(encodingRoot / "utf16.csv", {});
+  assert(readCsvFile(encodingRoot / "utf16.csv", text, error));
+  const auto converted = parseDigiKeyCsvText(text, {});
   assert(converted.ok && converted.candidates.size() == 1);
   assert(converted.candidates.front().item.partName == "RES 10K OHM");
   writeBytes(encodingRoot / "legacy-bom.csv", "Id;Designator;Footprint;Quantity;Designation\n1;R1;R_0603;1;10k\xB5\n");
-  const auto legacyBom = loadKicadBomFile(encodingRoot / "legacy-bom.csv");
-  assert(!legacyBom.ok && legacyBom.error.find("UTF-8") != string::npos);
+  assert(!readCsvFile(encodingRoot / "legacy-bom.csv", text, error) && error.find("UTF-8") != string::npos);
   filesystem::remove_all(encodingRoot, encodingCleanup);
 }
 
@@ -10497,7 +10435,11 @@ void testKicadBomAnyLanguage() {
   assert(reordered.lines.front().quantityPerBoard == 3);
 
   // The real export that failed on 2026-11-23.
-  const auto real = loadKicadBomFile(filesystem::path(Inventatory_TEST_SOURCE_DIR) / "tests" / "fixtures" / "kicad-polish-headers.csv");
+  string exported;
+  string error;
+  assert(readCsvFile(filesystem::path(Inventatory_TEST_SOURCE_DIR) / "tests" / "fixtures" / "kicad-polish-headers.csv",
+                     exported, error));
+  const auto real = parseKicadBomText(exported, "kicad polish headers");
   assert(real.ok && real.lines.size() == 51U);  // JP1 is a solder jumper, not a part to buy
   assert(real.warnings.size() == 1U);
 }
@@ -11164,7 +11106,6 @@ void testBomNearValueNeedsConfirmation() {
   assert(!offered.confirmed && !offered.sufficient && offered.check == BomCheckReason::NearValue);
   assert(offered.candidates.size() == 1U && fabs(offered.candidates.front().valueDifference - 0.1 / 12.0) < 1e-9);
   assert(match("12.1k", {exact}).candidates.front().valueDifference < 0.0);
-  assert(!bomSuggestionFitsLine(bomTestLine("12k", "R0402", 1), near));
 
   // The right value is still taken on its own, whichever is listed first and however large the other reel is.
   auto plenty = near;
@@ -11739,32 +11680,6 @@ void testBomUnconfirmedLinesAreNeverPicked() {
   assert(plan.unconfirmedMatches == vector<size_t>{0});
   assert(!bomBuildReady(analysis));
   assert(analysis.confirmCount == 1 && analysis.shortCount == 0);
-  assert(voiceText(bomProjectSummary(analysis, 0)) == "You have 0 of 1 parts. 1 needs your confirmation.");
-}
-
-void testBomSuggestionVerification() {
-  // A supplier suggestion is verified against its line by the same rules that accept stock.
-  InventoryItem capacitor;
-  capacitor.partName = "CAP CER 100NF 16V X7R 0402";
-  capacitor.parameters = {{"Capacitance", "100 nF"}, {"Package / Case", "0402 (1005 Metric)"}};
-  const auto valueLine = bomTestLine("100nF", "C0402", 4);
-  assert(bomSuggestionFitsLine(valueLine, capacitor));
-
-  InventoryItem wrongPackage = capacitor;
-  wrongPackage.parameters = {{"Capacitance", "100 nF"}, {"Package / Case", "0603 (1608 Metric)"}};
-  assert(!bomSuggestionFitsLine(valueLine, wrongPackage));
-
-  InventoryItem unknownPackage = capacitor;
-  unknownPackage.partName = "CAP CER 100NF 16V X7R";  // no package in the parameters or the name
-  unknownPackage.parameters = {{"Capacitance", "100 nF"}};
-  assert(!bomSuggestionFitsLine(valueLine, unknownPackage));
-
-  // A line that names a manufacturer part is only verified by that part, never by value alone.
-  const auto mpnLine = bomTestLine("100nF", "C0402", 4, "", "", "CL05B104KO5NNNC");
-  InventoryItem samePart = capacitor;
-  samePart.sku = "CL05B104KO5NNNC";
-  assert(bomSuggestionFitsLine(mpnLine, samePart));
-  assert(!bomSuggestionFitsLine(mpnLine, capacitor));
 }
 
 void testBomPickPlanRoute() {
@@ -11830,15 +11745,7 @@ void testBomPickPlanRoute() {
   assert(voiceText(bomPickNextStop(plan, 1)) == "Then 2 pieces kept outside racks.");
   assert(voiceText(bomPickNextStop(plan, 2)) == "This is the last stop.");
 
-  // Project summary and finish lines.
-  assert(voiceText(bomProjectSummary(analysis, 1)) ==
-         "You have 4 of 7 parts. The other 3 need ordering, 1 has a supplier match.");
-  BomAnalysis covered = analysis;
-  covered.shortCount = 0;
-  assert(voiceText(bomProjectSummary(covered, 0)) == "You have all 7 parts for 1 board.");
-  BomAnalysis none = analysis;
-  none.readyCount = 0;
-  assert(voiceText(bomProjectSummary(none, 0)) == "None of the 7 parts are in stock.");
+  // Finish lines.
   assert(voiceText(bomPickFinishTitle(27, 27)) == "All 27 pieces are picked");
   assert(voiceText(bomPickFinishTitle(25, 27)) == "25 of 27 pieces are picked");
   assert(voiceText(bomPickFinishGuide({"1uF", "10nF"}, 3)) ==
@@ -11933,7 +11840,8 @@ void testProjectStorePersistence() {
   project.overrides = {{"100nf|c06031608metric", "cap-100nf-0603"}, {"a=b;c", "weird|id"}};
   project.enrichment = {{"100uf|cpradiald50mmp250mm", "493-13399-ND"}};
 
-  assert(saveBomProjects(path, {project}));
+  assert(InventoryStore().save(path));
+  assert(saveBomProjects(path, {project}, {project.id}));
   vector<BomProject> loaded;
   assert(loadBomProjects(path, loaded));
   assert(loaded.size() == 1);
@@ -11953,8 +11861,8 @@ void testProjectStorePersistence() {
   loaded.clear();
   assert(!loadBomProjects(path, loaded));
 
-  // Saving is a full snapshot, so an empty list clears the table.
-  assert(saveBomProjects(path, {}));
+  // A changed project that is no longer in the list is deleted, even when its row cannot be read.
+  assert(saveBomProjects(path, {}, {project.id}));
   vector<BomProject> empty;
   assert(loadBomProjects(path, empty));
   assert(empty.empty());
@@ -11962,31 +11870,77 @@ void testProjectStorePersistence() {
   filesystem::remove(path, cleanupError);
 }
 
-void testEnrichmentCacheRules() {
-  // A failed DigiKey lookup must never be cached (it would stop the line from being retried);
-  // only an authoritative answer is. The shortage export never shows the markers.
-  assert(!bomEnrichmentEntry(BomLookupOutcome::Failed, "ignored").has_value());
-  assert(!bomEnrichmentEntry(BomLookupOutcome::Failed, "").has_value());
-  assert(bomEnrichmentEntry(BomLookupOutcome::Found, " 493-13399-ND ") == string("493-13399-ND"));
-  assert(bomEnrichmentEntry(BomLookupOutcome::Found, "") == string(kBomEnrichmentNoMatch));
-  assert(bomEnrichmentEntry(BomLookupOutcome::Found, "-") == string(kBomEnrichmentNoMatch));
-  assert(bomEnrichmentEntry(BomLookupOutcome::NoMatch, "") == string(kBomEnrichmentNoMatch));
+void testProjectSaveKeepsOtherRows() {
+  const auto path = testTempRoot() / "inventatory-bom-projects-two-writers.db";
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+  const auto named = [](const string& id, int boards, time_t opened) {
+    BomProject project;
+    project.id = id;
+    project.name = id;
+    project.boards = boards;
+    project.createdAt = 1710000000;
+    project.lastOpened = opened;
+    project.bomText = kicadBom;
+    return project;
+  };
+  vector<BomProject> open = {named("mine", 1, 1710000300), named("forgotten", 1, 1710000200)};
+  // The data folder was moved away: a new database would hold one project and nothing else.
+  assert(!saveBomProjects(path, open, {"mine"}) && !filesystem::exists(path));
 
-  map<string, string> enrichment = {{"kept", "493-13399-ND"},
-                                    {"nomatch", kBomEnrichmentNoMatch},
-                                    {"legacy", "-"},
-                                    {"blank", ""}};
-  assert(bomEnrichmentCached(enrichment, "kept"));
-  assert(bomEnrichmentCached(enrichment, "nomatch"));
-  assert(!bomEnrichmentCached(enrichment, "legacy"));  // stored by earlier versions for any failure
-  assert(!bomEnrichmentCached(enrichment, "blank"));
-  assert(!bomEnrichmentCached(enrichment, "absent"));
+  assert(InventoryStore().save(path));
+  assert(saveBomProjects(path, open, {"mine", "forgotten"}));
 
-  assert(bomEnrichmentExportText("493-13399-ND") == "493-13399-ND");
-  assert(bomEnrichmentExportText("-").empty());
-  assert(bomEnrichmentExportText(kBomEnrichmentNoMatch).empty());
-  assert(bomEnrichmentExportText("").empty());
+  // Another program adds a project and changes one that is not being edited here.
+  assert(saveBomProjects(path, {named("added", 5, 1710000100), named("forgotten", 9, 1710000200)}, {"added", "forgotten"}));
 
+  open[0].boards = 4;
+  assert(saveBomProjects(path, open, {"mine"}));
+  vector<BomProject> loaded;
+  assert(loadBomProjects(path, loaded) && loaded.size() == 3U);
+  assert(loaded[0].id == "mine" && loaded[0].boards == 4);
+  assert(loaded[1].id == "forgotten" && loaded[1].boards == 9);
+  assert(loaded[2].id == "added" && loaded[2].boards == 5);
+
+  open.pop_back();
+  assert(saveBomProjects(path, open, {"forgotten"}));
+  assert(loadBomProjects(path, loaded) && loaded.size() == 2U);
+  assert(loaded[0].id == "mine" && loaded[1].id == "added");
+
+  filesystem::remove(path, cleanupError);
+}
+
+void testTextKeysAndHex() {
+  // Part numbers and names are compared by letters and digits. Anything outside ASCII is dropped.
+  assert(normalizeKey(" RC0603FR-0710KL ") == "rc0603fr0710kl" && normalizeKey(u8"10kΩ ±1%") == "10k1");
+  assert(normalizeKey("- / -").empty());
+  assert((normalizedWords("IC BUF 5.5V SC70-5") == vector<string>{"ic", "buf", "5", "5v", "sc70", "5"}));
+  assert(normalizedWords(" ,;").empty());
+
+  assert(hexText(string("\x00\x7F\xFF", 3)) == "007fff");
+  assert(hexDigit('9') == 9 && hexDigit('a') == 10 && hexDigit('F') == 15 && hexDigit('g') == -1);
+  assert(isSha256Text(string(64, 'A')) && !isSha256Text(string(63, 'a')) && !isSha256Text(string(63, 'a') + "g"));
+
+  // The checksum written into backups: the published SHA-256 values for "abc" and for no bytes at all.
+  const auto path = testTempRoot() / "inventatory-sha256.bin";
+  string hash;
+  string error;
+  { ofstream(path, ios::binary) << "abc"; }
+  assert(inventory_transfer_detail::sha256File(path, hash, error));
+  assert(hash == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  { ofstream(path, ios::binary | ios::trunc); }
+  assert(inventory_transfer_detail::sha256File(path, hash, error));
+  assert(hash == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  // One byte more than the read buffer, so the file is read in two pieces.
+  { ofstream(path, ios::binary | ios::trunc) << string(64U * 1024U + 1U, 'a'); }
+  assert(inventory_transfer_detail::sha256File(path, hash, error));
+  assert(hash == "008ffc88d3c96a9f307524eb361e47c5222a887fc45fa0c1fb8d429c5c23b430");
+  error_code cleanupError;
+  filesystem::remove(path, cleanupError);
+  assert(!inventory_transfer_detail::sha256File(path, hash, error) && !error.empty());
+}
+
+void testShortageExport() {
   // The shortage export keeps markers out, cells formula-safe, and in-stock lines out.
   KicadBomFile shortageBom;
   shortageBom.ok = true;
@@ -12027,22 +11981,21 @@ void testEnrichmentCacheRules() {
 
   // A verified suggestion is exported as verified, and the prefix never reaches the part number.
   map<string, string> verifiedEnrichment;
-  verifiedEnrichment[bomLineKey(shortageBom.lines[0])] = bomEnrichmentEntry(BomLookupOutcome::Found, "493-13399-ND", true).value();
+  verifiedEnrichment[bomLineKey(shortageBom.lines[0])] = "verified\x1e" "493-13399-ND";
   const auto verifiedCsv = buildBomShortageCsv(shortageAnalysis, verifiedEnrichment);
   assert(verifiedCsv.text.find("\"493-13399-ND\",\"DigiKey\",\"verified\"") != string::npos);
   assert(verifiedCsv.text.find(kBomEnrichmentVerified) == string::npos);
   assert(bomEnrichmentPart(verifiedEnrichment[bomLineKey(shortageBom.lines[0])]) == "493-13399-ND");
-  assert(bomEnrichmentVerified(verifiedEnrichment[bomLineKey(shortageBom.lines[0])]));
-  assert(!bomEnrichmentVerified("493-13399-ND"));  // stored before verification existed
+  assert(bomEnrichmentFlags(verifiedEnrichment[bomLineKey(shortageBom.lines[0])]).verified);
+  assert(!bomEnrichmentFlags("493-13399-ND").verified);  // stored before verification existed
   assert(bomEnrichmentSupplier("493-13399-ND") == "DigiKey");
 
   // A TME suggestion has its own marker: the part reads back without it, and the supplier is TME.
-  const auto tmeEntry = bomEnrichmentEntry(BomLookupOutcome::Found, "0ZCM0010FF2G", true, true).value();
+  const string tmeEntry = "verified\x1etme\x1e" "0ZCM0010FF2G";
   assert(bomEnrichmentPart(tmeEntry) == "0ZCM0010FF2G");
   assert(bomEnrichmentSupplier(tmeEntry) == "TME");
-  assert(bomEnrichmentVerified(tmeEntry));
-  assert(bomEnrichmentPart(bomEnrichmentEntry(BomLookupOutcome::Found, "0ZCM0010FF2G", false, true).value())
-         == "0ZCM0010FF2G");
+  assert(bomEnrichmentFlags(tmeEntry).verified);
+  assert(bomEnrichmentPart("tme\x1e" "0ZCM0010FF2G") == "0ZCM0010FF2G");
   assert(bomEnrichmentSupplier(kBomEnrichmentNoMatch).empty());
   map<string, string> tmeEnrichment;
   tmeEnrichment[bomLineKey(shortageBom.lines[0])] = tmeEntry;
@@ -14912,7 +14865,7 @@ void testVendorRateLimitWithoutPublishedLimit() {
   assert(limits.waitSeconds(Vendor::Tme, start + 500) == 0);
   const auto snapshot = limits.snapshot(Vendor::Tme, start + 500);
   assert(snapshot.windows.empty() && snapshot.requestsLastDay == 500);
-  assert(VendorRateLimits::usageLine(snapshot).find("500 requests") != string::npos);
+  assert(VendorRateLimits::usageSummary(snapshot).find("500 requests") != string::npos);
   assert(limits.takeNotices().empty());
   // A 429 from TME still blocks and is reported.
   limits.recordLimitReached(Vendor::Tme, start + 500, std::nullopt);
@@ -15259,7 +15212,7 @@ void testBomPartSpecReading() {
   assert(spec.kind == BomPartKind::PartNumber && spec.partNumbers.front() == "CL05B104KO5NNNC");
 }
 
-void testVendorQuantityAndStandardValues() {
+void testVendorQuantity() {
   assert(parseVendorQuantity("10 kOhms", "Ohm") == 10000.0);
   assert(fabs(*parseVendorQuantity("280 mOhms", "Ohm") - 0.28) < 1e-12);
   assert(parseVendorQuantity("0 Ohms", "Ohm") == 0.0);
@@ -15271,135 +15224,62 @@ void testVendorQuantityAndStandardValues() {
   assert(parseVendorQuantity("16V", "V") == 16.0);
   assert(!parseVendorQuantity("-", "V").has_value());
   assert(!parseVendorQuantity("10 kOhms", "F").has_value());
-  // Values outside the series move to the nearest standard one; standard values stay.
-  assert(nearestStandardValue(19000, BomPartKind::Resistor) == 19100.0);
-  assert(nearestStandardValue(42000, BomPartKind::Resistor) == 42200.0);
-  assert(nearestStandardValue(500000, BomPartKind::Resistor) == 499000.0);
-  assert(!nearestStandardValue(5100, BomPartKind::Resistor).has_value());
-  assert(!nearestStandardValue(0.28, BomPartKind::Resistor).has_value());
-  assert(!nearestStandardValue(19100, BomPartKind::Resistor).has_value());
-  assert(!nearestStandardValue(20e-12, BomPartKind::Capacitor).has_value());
-  assert(!nearestStandardValue(1e-8, BomPartKind::Capacitor).has_value());
 }
 
-void testBomVendorMatchByValue() {
-  const auto resistor = [](const string& mpn, const string& value, const string& package, uint64_t stock, double price,
+void testBomPickerFitsByValue() {
+  const auto resistor = [](const string& mpn, const string& value, const string& package, double price,
                            const string& tolerance = "\xC2\xB1" "1%") {
     return syntheticCandidate(mpn, "Synthetic", {{"Resistance", value}, {"Package / Case", package}, {"Tolerance", tolerance}},
-                              stock, price);
+                              5000, price);
   };
-  // The fuzzy search answers 19K with 619k and 6.19k; only the parameters decide.
-  vector<string> asked;
-  const BomVendorSearch fuzzy = [&](const string& words) -> optional<vector<VendorCandidate>> {
-    asked.push_back(words);
-    return vector<VendorCandidate>{
-        resistor("R-619K", "619 kOhms", "0603 (1608 Metric)", 5000, 0.01),
-        resistor("R-6K19", "6.19 kOhms", "0603 (1608 Metric)", 5000, 0.01),
-        resistor("R-19K1-0201", "19.1 kOhms", "0201 (0603 Metric)", 5000, 0.01),
-        resistor("R-19K1-NONE", "19.1 kOhms", "0603 (1608 Metric)", 0, 0.01),
-        resistor("R-19K1", "19.1 kOhms", "0603 (1608 Metric)", 5000, 0.09),
-    };
-  };
-  auto answer = matchBomLineAtVendor(syntheticBomLine("19k", "R_0603_1608Metric"), 10, fuzzy);
-  assert(answer.outcome == BomLookupOutcome::Found && answer.part->manufacturerPartNumber == "R-19K1");
-  assert(answer.verified && answer.check && answer.note.find("19.1k (+0.5%)") != string::npos);
-  assert(answer.requests == 3 && asked.front() == "19K 0603" && asked[1] == "RES 19K OHM 0603" && asked[2] == "19.1K 0603");
+  // A vendor's fuzzy search answers 19.1K with 619k and 6.19k; only the parameters decide.
+  const auto line = syntheticBomLine("19.1k", "R_0603_1608Metric");
+  assert(bomPickerFits(line, resistor("R-19K1", "19.1 kOhms", "0603 (1608 Metric)", 0.09)));
+  assert(!bomPickerFits(line, resistor("R-619K", "619 kOhms", "0603 (1608 Metric)", 0.01)));
+  assert(!bomPickerFits(line, resistor("R-6K19", "6.19 kOhms", "0603 (1608 Metric)", 0.01)));
+  // KiCad 0603 is imperial: DigiKey's "0201 (0603 Metric)" is another part.
+  assert(!bomPickerFits(line, resistor("R-19K1-0201", "19.1 kOhms", "0201 (0603 Metric)", 0.01)));
 
   // 1% beats 5% when both are in stock; then the cheaper order.
-  const BomVendorSearch tenK = [&](const string&) -> optional<vector<VendorCandidate>> {
-    return vector<VendorCandidate>{resistor("R-10K-5", "10 kOhms", "0603 (1608 Metric)", 9000, 0.01, "\xC2\xB1" "5%"),
-                                   resistor("R-10K-1B", "10 kOhms", "0603 (1608 Metric)", 9000, 0.05),
-                                   resistor("R-10K-1A", "10 kOhms", "0603 (1608 Metric)", 9000, 0.02)};
+  const auto ranking = rankBomPickerCandidates(syntheticBomLine("10K", "R_0603_1608Metric"), 10,
+                                               {resistor("R-10K-5", "10 kOhms", "0603 (1608 Metric)", 0.01, "\xC2\xB1" "5%"),
+                                                resistor("R-10K-1B", "10 kOhms", "0603 (1608 Metric)", 0.05),
+                                                resistor("R-10K-1A", "10 kOhms", "0603 (1608 Metric)", 0.02)});
+  assert(ranking.entries.size() == 3 && ranking.entries[0].candidate.manufacturerPartNumber == "R-10K-1A");
+  assert(ranking.entries[1].candidate.manufacturerPartNumber == "R-10K-1B");
+
+  // A radial can: the SMD body never fits, and one rated below 16 V comes after one that is not.
+  const auto can = [](const string& mpn, const string& package, const string& voltage, double price) {
+    return syntheticCandidate(mpn, "Synthetic", {{"Capacitance", "100 \xC2\xB5" "F"}, {"Package / Case", package},
+                                                 {"Size / Dimension", "0.197\" Dia (5.00mm)"}, {"Voltage - Rated", voltage}},
+                              900, price);
   };
-  answer = matchBomLineAtVendor(syntheticBomLine("10K", "R_0603_1608Metric"), 10, tenK);
-  assert(answer.part->manufacturerPartNumber == "R-10K-1A" && !answer.check && answer.requests == 1);
-
-  // KiCad 0603 is imperial: DigiKey's "0201 (0603 Metric)" is another part.
-  const BomVendorSearch metricOnly = [&](const string&) -> optional<vector<VendorCandidate>> {
-    return vector<VendorCandidate>{resistor("R-10K-0201", "10 kOhms", "0201 (0603 Metric)", 9000, 0.01)};
-  };
-  answer = matchBomLineAtVendor(syntheticBomLine("10K", "R_0603_1608Metric"), 10, metricOnly);
-  assert(answer.outcome == BomLookupOutcome::NoMatch && !answer.part.has_value() && answer.requests == 2);
-
-  // A failed request leaves the line for a later try.
-  const BomVendorSearch broken = [](const string&) -> optional<vector<VendorCandidate>> { return nullopt; };
-  answer = matchBomLineAtVendor(syntheticBomLine("10K", "R_0603_1608Metric"), 10, broken);
-  assert(answer.outcome == BomLookupOutcome::Failed && answer.requests == 1);
-
-  // A radial can without a voltage in the BOM is flagged with the voltage chosen.
-  const BomVendorSearch cans = [&](const string&) -> optional<vector<VendorCandidate>> {
-    return vector<VendorCandidate>{
-        syntheticCandidate("CAN-SMD", "Synthetic", {{"Capacitance", "100 \xC2\xB5" "F"}, {"Package / Case", "Radial, Can - SMD"},
-                                                    {"Size / Dimension", "0.197\" Dia (5.00mm)"}, {"Voltage - Rated", "25 V"}}, 900, 0.01),
-        syntheticCandidate("CAN-6V3", "Synthetic", {{"Capacitance", "100 \xC2\xB5" "F"}, {"Package / Case", "Radial, Can"},
-                                                    {"Size / Dimension", "0.197\" Dia (5.00mm)"}, {"Voltage - Rated", "6.3 V"}}, 900, 0.05),
-        syntheticCandidate("CAN-25V", "Synthetic", {{"Capacitance", "100 \xC2\xB5" "F"}, {"Package / Case", "Radial, Can"},
-                                                    {"Size / Dimension", "0.197\" Dia (5.00mm)"}, {"Voltage - Rated", "25 V"}}, 900, 0.20)};
-  };
-  answer = matchBomLineAtVendor(syntheticBomLine("100uF", "CP_Radial_D5.0mm_P2.50mm"), 2, cans);
-  assert(answer.part->manufacturerPartNumber == "CAN-25V" && answer.check && answer.note.find("25 V") != string::npos);
-
-  // Many parts fit a header or a colourless LED: nothing is searched and the user picks.
-  answer = matchBomLineAtVendor(syntheticBomLine("MPB", "SW_PUSH_6mm_H5mm"), 1, broken);
-  assert(answer.outcome == BomLookupOutcome::NoMatch && answer.needsChoice && answer.requests == 0);
-  answer = matchBomLineAtVendor(syntheticBomLine("LED", "LED_0603_1608Metric"), 1, broken);
-  assert(answer.outcome == BomLookupOutcome::NoMatch && answer.needsChoice && answer.requests == 0);
+  const auto cans = rankBomPickerCandidates(syntheticBomLine("100uF", "CP_Radial_D5.0mm_P2.50mm"), 2,
+                                            {can("CAN-SMD", "Radial, Can - SMD", "25 V", 0.01),
+                                             can("CAN-6V3", "Radial, Can", "6.3 V", 0.05),
+                                             can("CAN-25V", "Radial, Can", "25 V", 0.20)});
+  assert(cans.entries.size() == 3 && cans.entries[0].candidate.manufacturerPartNumber == "CAN-25V");
+  assert(cans.entries[1].candidate.manufacturerPartNumber == "CAN-6V3" && cans.entries[1].fits && !cans.entries[2].fits);
 }
 
-void testBomVendorMatchByPartNumber() {
+void testBomPickerFitsByPartNumber() {
   const auto part = [](const string& mpn, const string& maker, const string& package, uint64_t stock, double price) {
     return syntheticCandidate(mpn, maker, {{"Package / Case", package}}, stock, price);
   };
-  vector<VendorCandidate> products;
-  const BomVendorSearch search = [&](const string&) -> optional<vector<VendorCandidate>> { return products; };
-
-  // The ordering suffix is accepted, and the BOM line names no reel code.
-  products = {part("AP63203WU-7", "Diodes", "SOT-23-6 Thin, TSOT-23-6", 3000, 0.78)};
-  auto answer = matchBomLineAtVendor(syntheticBomLine("AP63203WU", "TSOT-23-6"), 1, search);
-  assert(answer.outcome == BomLookupOutcome::Found && answer.part->manufacturerPartNumber == "AP63203WU-7");
-  assert(answer.verified && !answer.check);
-
-  // The footprint's package decides between the TSSOP and the SOIC part.
-  products = {part("74HC595PW", "Nexperia", "16-TSSOP (0.173\", 4.40mm Width)", 9000, 0.10),
-              part("74HC595D", "Nexperia", "16-SOIC (0.154\", 3.90mm Width)", 9000, 0.25)};
-  answer = matchBomLineAtVendor(syntheticBomLine("74HC595", "SOIC-16_3.9x9.9mm_P1.27mm"), 1, search);
-  assert(answer.part->manufacturerPartNumber == "74HC595D" && !answer.check);
-
-  // A glued letter can be another part (PCF8574A has another address): the shortest code wins.
-  products = {part("PCF8574ADWR", "TI", "16-SOIC (0.295\", 7.50mm Width)", 9000, 1.00),
-              part("PCF8574DWR", "TI", "16-SOIC (0.295\", 7.50mm Width)", 9000, 1.40)};
-  answer = matchBomLineAtVendor(syntheticBomLine("PCF8574", "SOIC-16W_7.5x10.3mm_P1.27mm"), 1, search);
-  assert(answer.part->manufacturerPartNumber == "PCF8574DWR");
-
-  // The maker sells several options of the number: one is chosen and the line is flagged.
-  products = {part("ESP32-S3-WROOM-1-N8", "Espressif", "SMD Module", 900, 5.20),
-              part("ESP32-S3-WROOM-1-N4", "Espressif", "SMD Module", 900, 4.57),
-              part("ESP32-S3-WROOM-1U-N4", "Espressif", "SMD Module", 900, 4.00)};
-  answer = matchBomLineAtVendor(syntheticBomLine("ESP32-S3-WROOM-1", "ESP32-S3-WROOM-1"), 1, search);
-  assert(answer.part->manufacturerPartNumber == "ESP32-S3-WROOM-1-N4");
-  assert(answer.check && answer.note.find("variants: N4, N8") != string::npos);
-  // Plating and reel codes are the same part, so they are no options to choose from.
-  products = {part("B3B-PH-K-S", "JST", "-", 9000, 0.14), part("B3B-PH-K", "JST", "-", 9000, 0.18)};
-  answer = matchBomLineAtVendor(syntheticBomLine("RGBW_Strip", "JST_PH_B3B-PH-K_1x03_P2.00mm_Vertical"), 1, search);
-  assert(answer.part->manufacturerPartNumber == "B3B-PH-K" && !answer.check);
-
-  // Only another package exists: no part, and the note says why.
-  products = {part("TPS26601RHFT", "TI", "24-VFQFN Exposed Pad", 2000, 3.00)};
-  answer = matchBomLineAtVendor(syntheticBomLine("TPS26601PWP", "HTSSOP-16-1EP_4.4x5mm_P0.65mm"), 1, search);
-  assert(answer.outcome == BomLookupOutcome::NoMatch && answer.note.find("not sold as 16-HTSSOP") != string::npos);
-
+  // The ordering suffix is accepted.
+  assert(bomPickerFits(syntheticBomLine("AP63203WU", "TSOT-23-6"),
+                       part("AP63203WU-7", "Diodes", "SOT-23-6 Thin, TSOT-23-6", 3000, 0.78)));
   // Microchip's tape code inside the number still reads as the same part.
-  products = {part("MCP1700T-3302E/TT", "Microchip", "TO-236-3, SC-59, SOT-23-3", 3000, 0.30)};
-  answer = matchBomLineAtVendor(syntheticBomLine("MCP1700-3302E", "SOT-23"), 1, search);
-  assert(answer.outcome == BomLookupOutcome::Found && answer.part->manufacturerPartNumber == "MCP1700T-3302E/TT");
-
-  // A series code from the footprint: any variant fits, and the user is told one was chosen.
-  products = {part("SKRKAHE020", "Alps", "-", 3000, 0.40), part("SKRKAEE020", "Alps", "-", 9000, 0.36)};
-  answer = matchBomLineAtVendor(syntheticBomLine("RST", "SW_Push_SPST_NO_Alps_SKRK"), 2, search);
-  assert(answer.part->manufacturerPartNumber == "SKRKAEE020" && answer.check);
+  assert(bomPickerFits(syntheticBomLine("MCP1700-3302E", "SOT-23"),
+                       part("MCP1700T-3302E/TT", "Microchip", "TO-236-3, SC-59, SOT-23-3", 3000, 0.30)));
+  // The right number in another package does not fit the board.
+  assert(!bomPickerFits(syntheticBomLine("TPS26601PWP", "HTSSOP-16-1EP_4.4x5mm_P0.65mm"),
+                        part("TPS26601RHFT", "TI", "24-VFQFN Exposed Pad", 2000, 3.00)));
+  assert(!bomPickerFits(syntheticBomLine("AP63203WU", "TSOT-23-6"), part("LM1117", "TI", "TSOT-23-6", 10, 0.50)));
 
   // The picker lists fitting parts first.
-  products = {part("74HC595PW", "Nexperia", "16-TSSOP (0.173\", 4.40mm Width)", 9000, 0.10),
+  const vector<VendorCandidate> products = {
+              part("74HC595PW", "Nexperia", "16-TSSOP (0.173\", 4.40mm Width)", 9000, 0.10),
               part("74HC595D", "Nexperia", "16-SOIC (0.154\", 3.90mm Width)", 9000, 0.25)};
   const auto picker = rankBomPickerCandidates(syntheticBomLine("74HC595", "SOIC-16_3.9x9.9mm_P1.27mm"), 1, products);
   assert(picker.entries.size() == 2 && picker.entries[0].fits &&
@@ -15661,28 +15541,8 @@ void testBomPickerSummaryWords() {
   assert(bomPickerSummary("TME", 1, 0) == "TME has 1 part in stock at a normal price.");
   assert(bomPickerSummary("DigiKey", 6, 4) ==
          "DigiKey has 6 parts in stock at a normal price. 4 left out: out of stock or not at a normal price.");
-  assert(bomPickerContext("TME", 2) == "TME, need 2 pieces. Only parts in stock at a normal price are listed.");
   assert(bomPickerSearchable(kVendorProviderDigiKey) && bomPickerSearchable(kVendorProviderTme));
   assert(bomPickerSearchable(kVendorProviderMouser) && !bomPickerSearchable("farnell"));
-}
-
-void testBomMatchSkipsUnavailableParts() {
-  // Only an out-of-stock part answers the search: the line has no match, so no unavailable part is suggested.
-  const auto line = syntheticBomLine("280R", "R_0603_1608Metric");
-  const auto search = [](const string& keywords) {
-    (void)keywords;
-    return optional<vector<VendorCandidate>>(
-        vector<VendorCandidate>{syntheticCandidate("ONLY-OUT", "Vendor", {{"Resistance", "280 Ohms"}, {"Package / Case", "0603 (1608 Metric)"}}, 0, 0.05)});
-  };
-  assert(matchBomLineAtVendor(line, 2, search).outcome == BomLookupOutcome::NoMatch);
-  const auto stocked = [](const string& keywords) {
-    (void)keywords;
-    return optional<vector<VendorCandidate>>(
-        vector<VendorCandidate>{syntheticCandidate("ONLY-IN", "Vendor", {{"Resistance", "280 Ohms"}, {"Package / Case", "0603 (1608 Metric)"}}, 100, 0.05)});
-  };
-  const auto answer = matchBomLineAtVendor(line, 2, stocked);
-  assert(answer.outcome == BomLookupOutcome::Found && answer.part.has_value());
-  assert(answer.part->manufacturerPartNumber == "ONLY-IN");
 }
 
 void testTmeCandidateNotSold() {
@@ -15754,13 +15614,10 @@ void testBomProjectProgress() {
   assert(progress.noLocation == 1 && progress.places == vector<string>{"Drawer 4"});
   assert(progress.noLocationParts == vector<string>{"1k 0603"});
   assert(progress.toConfirm == 1 && progress.toChoose == 2 && progress.chosen == 0 && progress.ordered == 0);
-  assert(bomOverviewSummary(progress, 2) == "2 boards. 3 of 6 parts are in stock. 3 are not yet.");
 
   // A chosen part, then an order for it.
   const auto capacitorKey = bomLineKey(bom.lines[4]);
-  BomEnrichmentFlags flags;
-  flags.chosen = true;
-  enrichment[capacitorKey] = *bomEnrichmentEntry(BomLookupOutcome::Found, "CL21A226MAQNNNE", flags, kVendorProviderTme);
+  enrichment[capacitorKey] = encodeBomChoice("CL21A226MAQNNNE", false, kVendorProviderTme);
   progress = bomProjectProgress(analysis, enrichment, store);
   assert(progress.toChoose == 1 && progress.chosen == 1);
   auto steps = bomProjectSteps(progress, "1.20 EUR", "TME");
@@ -15786,39 +15643,30 @@ void testBomProjectProgress() {
   store.items().back() = header;
   analysis = analyzeBom(bom, store.items(), 1, confirmations);
   assert(bomProjectProgress(analysis, enrichment, store).inStock == 3);
-  progress.inStock = progress.lines;
-  assert(bomOverviewSummary(progress, 1) == "1 board. All 6 parts are in stock.");
 }
 
 void testBomEnrichmentFlags() {
-  BomEnrichmentFlags flags;
-  flags.verified = true;
-  flags.check = true;
-  flags.note = "variants: N4, N8\x1e";
-  const auto stored = bomEnrichmentEntry(BomLookupOutcome::Found, " ESP32-S3-WROOM-1-N4 ", flags, kVendorProviderDigiKey);
-  assert(stored.has_value() && bomEnrichmentPart(*stored) == "ESP32-S3-WROOM-1-N4");
-  assert(bomEnrichmentVerified(*stored) && bomEnrichmentProvider(*stored) == kVendorProviderDigiKey);
-  const auto read = bomEnrichmentFlags(*stored);
-  assert(read.verified && read.check && !read.chosen && read.note == "variants: N4, N8");
-  assert(bomSuggestionCheckText(*stored) == "check: variants: N4, N8");
-  // A TME suggestion keeps its supplier behind the flags.
-  flags = {};
-  flags.chosen = true;
-  const auto tme = bomEnrichmentEntry(BomLookupOutcome::Found, "0ZCM0010FF2G", flags, kVendorProviderTme).value();
+  // A part the user picked: stored with its store, and with whether the vendor's record fits the line.
+  const auto tme = encodeBomChoice("0ZCM0010FF2G", false, kVendorProviderTme);
+  assert(tme == "chosen\x1etme\x1e" "0ZCM0010FF2G");
   assert(bomEnrichmentProvider(tme) == kVendorProviderTme && bomEnrichmentChosen(tme));
   assert(bomSuggestionCheckText(tme) == "chosen by you");
+  const auto fitting = encodeBomChoice(" SYN-0001-ND ", true, kVendorProviderDigiKey);
+  assert(fitting == "verified\x1e" "chosen\x1eSYN-0001-ND");
+  assert(bomEnrichmentPart(fitting) == "SYN-0001-ND" && bomEnrichmentFlags(fitting).verified);
+  assert(bomEnrichmentProvider(fitting) == kVendorProviderDigiKey);
+
+  // What the automatic lookup of older versions left behind still reads.
+  const string variant = "verified\x1e" "check\x1enote\x1fvariants: N4, N8\x1e" "ESP32-S3-WROOM-1-N4";
+  assert(bomEnrichmentPart(variant) == "ESP32-S3-WROOM-1-N4");
+  const auto read = bomEnrichmentFlags(variant);
+  assert(read.verified && read.check && !read.chosen && read.note == "variants: N4, N8");
+  assert(bomSuggestionCheckText(variant) == "check: variants: N4, N8");
   // No part: the note says why, and a line many parts fit waits for the user's pick.
-  flags = {};
-  flags.note = "not sold as 16-HTSSOP at DigiKey";
-  const auto missing = bomEnrichmentEntry(BomLookupOutcome::NoMatch, "", flags, "").value();
-  assert(bomEnrichmentPart(missing).empty() && bomEnrichmentProvider(missing).empty() && !bomEnrichmentNeedsChoice(missing));
+  const string missing = "note\x1fnot sold as 16-HTSSOP at DigiKey\x1e(no match)";
+  assert(bomEnrichmentPart(missing).empty() && bomEnrichmentProvider(missing).empty());
   assert(bomSuggestionCheckText(missing) == "not sold as 16-HTSSOP at DigiKey");
-  flags = {};
-  flags.needsChoice = true;
-  const auto pick = bomEnrichmentEntry(BomLookupOutcome::NoMatch, "", flags, "").value();
-  assert(pick == kBomEnrichmentNeedsChoice && bomEnrichmentNeedsChoice(pick) && bomEnrichmentPart(pick).empty());
-  assert(bomSuggestionCheckText(pick) == "pick a part");
-  assert(!bomEnrichmentEntry(BomLookupOutcome::Failed, "X", flags, "").has_value());
+  assert(bomEnrichmentPart("(pick a part)").empty() && bomSuggestionCheckText("(pick a part)") == "pick a part");
   // Values written before the flags read as they did.
   assert(bomSuggestionCheckText("verified\x1eSYN-1") == "verified" && !bomEnrichmentFlags("verified\x1eSYN-1").check);
   assert(bomSuggestionCheckText("SYN-1") == "check before ordering");
@@ -15937,11 +15785,6 @@ void testVendorOfferCost() {
   const auto ninety = offerCost(offer, 90);
   assert(ninety.priced && ninety.orderQuantity == 90 && ninety.extra == 0);
   assert(ninety.unitMicros == 14400 && ninety.totalMicros == 1296000);
-  // 100 pieces cost less than 90; that is offered, not chosen.
-  const auto larger = cheaperLargerOrder(offer, 90);
-  assert(larger.has_value() && larger->orderQuantity == 100 && larger->extra == 10);
-  assert(larger->totalMicros == 1220000);
-  assert(!cheaperLargerOrder(offer, 100).has_value());
   assert(!offerCost(offer, 0).priced);
 
   // A reel: the minimum order and the multiple raise the order; the reeling fee is added once.
@@ -16551,25 +16394,14 @@ void testMouserKeyAcceptedChecksTheAnswer() {
   assert(mouserKeyAccepted(200, "{}", nullptr));
 }
 
-// Mouser suggestions carry their own marker; DigiKey and TME storage is unchanged.
-void testBomMouserSuggestionStorage() {
-  // The stored forms are a compatibility contract: DigiKey parts are bare; TME and Mouser parts
-  // carry their supplier marker after the verification marker.
-  assert(bomEnrichmentEntry(BomLookupOutcome::Found, "SYN-0001-ND") == string("SYN-0001-ND"));
-  assert(bomEnrichmentEntry(BomLookupOutcome::Found, "SYN-0001-ND", true) == string("verified\x1eSYN-0001-ND"));
-  assert(bomEnrichmentEntry(BomLookupOutcome::Found, "SYN-TME-0001", false, true) == string("tme\x1eSYN-TME-0001"));
-  assert(bomEnrichmentEntry(BomLookupOutcome::Found, "SYN-TME-0001", true, true) ==
-         string("verified\x1etme\x1eSYN-TME-0001"));
-  const auto mouserEntry =
-      bomEnrichmentEntry(BomLookupOutcome::Found, " 999-SYN-OPA-0001 ", false, false, true).value();
-  const auto verifiedMouserEntry =
-      bomEnrichmentEntry(BomLookupOutcome::Found, "999-SYN-OPA-0001", true, false, true).value();
-  assert(mouserEntry == string("mouser\x1e" "999-SYN-OPA-0001"));
-  assert(verifiedMouserEntry == string("verified\x1emouser\x1e" "999-SYN-OPA-0001"));
-  // A Mouser answer with no part is stored as the plain marker, and a failure is never stored.
-  assert(bomEnrichmentEntry(BomLookupOutcome::NoMatch, "", false, false, true) == string(kBomEnrichmentNoMatch));
-  assert(bomEnrichmentEntry(BomLookupOutcome::Found, " ", true, false, true) == string(kBomEnrichmentNoMatch));
-  assert(!bomEnrichmentEntry(BomLookupOutcome::Failed, "999-SYN-OPA-0001", true, false, true).has_value());
+// How a part to buy is stored, for every supplier.
+void testStoredPartFormats() {
+  // Existing databases hold these forms: DigiKey parts are bare, TME and Mouser parts carry their
+  // supplier's marker after the flags.
+  const string mouserEntry = "mouser\x1e" "999-SYN-OPA-0001";
+  const string verifiedMouserEntry = "verified\x1emouser\x1e" "999-SYN-OPA-0001";
+  assert(encodeBomChoice("999-SYN-OPA-0001", true, kVendorProviderMouser) ==
+         "verified\x1e" "chosen\x1emouser\x1e" "999-SYN-OPA-0001");
   // The Mouser marker is not the start of any other marker, and none of them is the start of it.
   for (const char* other : {kBomEnrichmentTme, kBomEnrichmentVerified, kBomEnrichmentNoMatch}) {
     assert(string(other).rfind(kBomEnrichmentMouser, 0) != 0);
@@ -16579,11 +16411,8 @@ void testBomMouserSuggestionStorage() {
   // The stored suggestion reads back as its part number, with its verification and its supplier.
   assert(bomEnrichmentPart(mouserEntry) == "999-SYN-OPA-0001");
   assert(bomEnrichmentPart(verifiedMouserEntry) == "999-SYN-OPA-0001");
-  assert(!bomEnrichmentVerified(mouserEntry));
-  assert(bomEnrichmentVerified(verifiedMouserEntry));
-  assert(bomEnrichmentExportText(mouserEntry) == "999-SYN-OPA-0001");
-  assert(bomEnrichmentExportText(verifiedMouserEntry) == "999-SYN-OPA-0001");
-  assert(bomEnrichmentCached({{"line", mouserEntry}}, "line"));
+  assert(!bomEnrichmentFlags(mouserEntry).verified);
+  assert(bomEnrichmentFlags(verifiedMouserEntry).verified);
   assert(bomEnrichmentPart(kBomEnrichmentMouser).empty());
 
   assert(bomEnrichmentSupplier(mouserEntry) == "Mouser");
@@ -16612,7 +16441,8 @@ void testBomMouserSuggestionStorage() {
                         {"mouser", verifiedMouserEntry},
                         {"mouser-check", mouserEntry},
                         {"none", kBomEnrichmentNoMatch}};
-  assert(saveBomProjects(path, {project}));
+  assert(InventoryStore().save(path));
+  assert(saveBomProjects(path, {project}, {project.id}));
   vector<BomProject> loaded;
   assert(loadBomProjects(path, loaded));
   assert(loaded.size() == 1);
@@ -16681,71 +16511,6 @@ void testBomMouserLineMatching() {
   beside.vendorSources = {mouserRecord};
   const auto besideMatch = analyzeBom(bomTestFile({mouserLine}), {digiKeyItem, beside}, 1, {}).matches.front();
   assert(besideMatch.confirmed && besideMatch.chosenItemId() == "opa-beside");
-}
-
-// Mouser is asked by the line's part number, and its record is suggested only if it can sell it.
-void testBomMouserSuggestionChoice() {
-  // The query: the Mouser number on a Mouser line, else the manufacturer part number, else a
-  // designation that looks like a part number. Value-only or other-supplier lines are not sent.
-  assert(bomMouserQuery(bomTestLine("Dual amplifier", "SOIC-8", 1, "Mouser", " 999-SYN-OPA-0001 ", "SYN-OPA-0001")) ==
-         "999-SYN-OPA-0001");
-  assert(bomMouserQuery(bomTestLine("Dual amplifier", "SOIC-8", 1, "LCSC", "C99999", "SYN-OPA-0001")) ==
-         "SYN-OPA-0001");
-  assert(bomMouserQuery(bomTestLine("Dual amplifier", "SOIC-8", 1, "DigiKey", "SYN-OPA-0001-ND")).empty());
-  assert(bomMouserQuery(bomTestLine("SYN-OPA-0001", "SOIC-8", 1)) == "SYN-OPA-0001");
-  assert(bomMouserQuery(bomTestLine("100nF", "C0402", 4)).empty());
-  assert(bomMouserQuery(bomTestLine("100nF", "C0402", 4, "LCSC", "C60474")).empty());
-
-  // A part that fits the line is chosen and verified, by manufacturer or Mouser part number.
-  const auto product = syntheticMouserProduct();
-  const auto mpnLine = bomTestLine("Dual amplifier", "SOIC-8_3.9x4.9mm_P1.27mm", 1, "", "", "SYN-OPA-0001");
-  auto chosen = bomMouserSuggestion(mpnLine, product);
-  assert(chosen.outcome == BomLookupOutcome::Found);
-  assert(chosen.suggestion == "999-SYN-OPA-0001" && chosen.verified);
-  const auto mouserLine = bomTestLine("Dual amplifier", "SOIC-8_3.9x4.9mm_P1.27mm", 1, "Mouser", "999-SYN-OPA-0001");
-  chosen = bomMouserSuggestion(mouserLine, product);
-  assert(chosen.outcome == BomLookupOutcome::Found && chosen.verified);
-
-  // A line with no part number is verified by value and package, as stock is.
-  MouserProductDetails capacitor = product;
-  capacitor.vendorMetadata.providerProductNumber = "999-SYN-CAP-0001";
-  capacitor.vendorMetadata.manufacturerPartNumber = "SYN-CAP-0001";
-  capacitor.productDescription = "Synthetic capacitor 100nF 0402";
-  capacitor.parameters = {{"Capacitance", "100 nF"}, {"Package / Case", "0402 (1005 Metric)"}};
-  capacitor.packageName = "0402 (1005 Metric)";
-  chosen = bomMouserSuggestion(bomTestLine("100nF", "C0402", 4), capacitor);
-  assert(chosen.outcome == BomLookupOutcome::Found && chosen.suggestion == "999-SYN-CAP-0001" && chosen.verified);
-  chosen = bomMouserSuggestion(bomTestLine("100nF", "C0603", 4), capacitor);
-  assert(chosen.outcome == BomLookupOutcome::Found && !chosen.verified);
-
-  // A part that does not fit the line is offered only to be checked before ordering.
-  chosen = bomMouserSuggestion(bomTestLine("Dual amplifier", "SOIC-8_3.9x4.9mm_P1.27mm", 1, "", "", "SYN-OPA-0002"),
-                               product);
-  assert(chosen.outcome == BomLookupOutcome::Found && chosen.suggestion == "999-SYN-OPA-0001" && !chosen.verified);
-
-  // A discontinued part is never chosen, however well it fits.
-  auto discontinued = product;
-  discontinued.orderable = false;
-  discontinued.productStatus = "Obsolete";
-  chosen = bomMouserSuggestion(mpnLine, discontinued);
-  assert(chosen.outcome == BomLookupOutcome::NoMatch && chosen.suggestion.empty() && !chosen.verified);
-  assert(bomEnrichmentEntry(chosen.outcome, chosen.suggestion, chosen.verified, false, true) ==
-         string(kBomEnrichmentNoMatch));
-  vector<MouserProductDetails> parsed;
-  string error;
-  assert(parseMouserSearchResponse(
-      R"({"Errors":[],"SearchResults":{"Parts":[{"MouserPartNumber":"999-SYN-OPA-0002",)"
-      R"("ManufacturerPartNumber":"SYN-OPA-0002","IsDiscontinued":"true"}]}})",
-      parsed, &error));
-  assert(parsed.size() == 1 && !parsed.front().orderable);
-  assert(bomMouserSuggestion(bomTestLine("SYN-OPA-0002", "SOIC-8", 1), parsed.front()).outcome ==
-         BomLookupOutcome::NoMatch);
-
-  // A record without a Mouser part number has nothing to order.
-  auto unnamed = product;
-  unnamed.vendorMetadata.providerProductNumber.clear();
-  chosen = bomMouserSuggestion(mpnLine, unnamed);
-  assert(chosen.outcome == BomLookupOutcome::NoMatch && chosen.suggestion.empty());
 }
 
 void testSupplierRefreshRun() {
@@ -16852,7 +16617,7 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
 #ifndef _WIN32
   tests.add("platform", "BackgroundRuntimeDirectory", testBackgroundRuntimeDirectory);
 #endif
-  tests.add("ui", "RackPageSlotGeometry", testRackPageSlotGeometry);
+  tests.add("ui", "RackShortComponentType", testRackShortComponentType);
   tests.add("ui", "SettingsCategoryEntries", testSettingsCategoryEntries);
 #ifndef _WIN32
   tests.add("platform", "LinuxControllerLockProbesNeverBlockAcquisition", testLinuxControllerLockProbesNeverBlockAcquisition);
@@ -17116,18 +16881,18 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("bom", "AltiumBackslashQuotes", testAltiumBackslashQuotes);
   tests.add("bom", "BomPickCommitsAndProblems", testBomPickCommitsAndProblems);
   tests.add("bom", "BomUnconfirmedLinesAreNeverPicked", testBomUnconfirmedLinesAreNeverPicked);
-  tests.add("bom", "BomSuggestionVerification", testBomSuggestionVerification);
   tests.add("bom", "PickPlanRoute", testBomPickPlanRoute);
   tests.add("bom", "ProjectStorePersistence", testProjectStorePersistence);
-  tests.add("bom", "EnrichmentCacheRules", testEnrichmentCacheRules);
-  tests.add("bom", "BomMouserSuggestionStorage", testBomMouserSuggestionStorage);
+  tests.add("bom", "ProjectSaveKeepsOtherRows", testProjectSaveKeepsOtherRows);
+  tests.add("inventory", "TextKeysAndHex", testTextKeysAndHex);
+  tests.add("bom", "ShortageExport", testShortageExport);
+  tests.add("bom", "StoredPartFormats", testStoredPartFormats);
   tests.add("bom", "BomMouserLineMatching", testBomMouserLineMatching);
-  tests.add("bom", "BomMouserSuggestionChoice", testBomMouserSuggestionChoice);
   tests.add("bom", "BomPartSpecReading", testBomPartSpecReading);
   tests.add("bom", "BomFootprintHugeCountsDoNotThrow", testBomFootprintHugeCountsDoNotThrow);
-  tests.add("bom", "VendorQuantityAndStandardValues", testVendorQuantityAndStandardValues);
-  tests.add("bom", "BomVendorMatchByValue", testBomVendorMatchByValue);
-  tests.add("bom", "BomVendorMatchByPartNumber", testBomVendorMatchByPartNumber);
+  tests.add("bom", "VendorQuantity", testVendorQuantity);
+  tests.add("bom", "BomPickerFitsByValue", testBomPickerFitsByValue);
+  tests.add("bom", "BomPickerFitsByPartNumber", testBomPickerFitsByPartNumber);
   tests.add("bom", "BomPickerSearchWords", testBomPickerSearchWords);
   tests.add("bom", "DecimalCommaValues", testDecimalCommaValues);
   tests.add("bom", "BomPickerTypedWords", testBomPickerTypedWords);
@@ -17137,7 +16902,6 @@ void inventatory_test::registerRemainingTests(TestList& tests) {
   tests.add("bom", "OrderableOffer", testOrderableOffer);
   tests.add("bom", "BomPickerObsoleteInStock", testBomPickerObsoleteInStock);
   tests.add("bom", "BomPickerSummaryWords", testBomPickerSummaryWords);
-  tests.add("bom", "BomMatchSkipsUnavailableParts", testBomMatchSkipsUnavailableParts);
   tests.add("bom", "TmeCandidateNotSold", testTmeCandidateNotSold);
   tests.add("bom", "BomProjectProgress", testBomProjectProgress);
   tests.add("bom", "BomEnrichmentFlags", testBomEnrichmentFlags);

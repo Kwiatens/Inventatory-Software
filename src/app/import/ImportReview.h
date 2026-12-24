@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Inventatory - one CSV import, from the opened file to the closing DigiKey sync question.
+// One CSV import, from the opened file to the closing DigiKey sync question.
 //
 // Only the main loop reads or writes it. The next file and a cancelled or finished import reset it in
 // AppImportActions.cpp. It names items of the open inventory and holds copies of it, so it also starts

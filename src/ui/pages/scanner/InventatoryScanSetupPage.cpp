@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Simple pairing and status page for one Inventatory Scanner R1 device.
-
 #include "App.h"
 #include "core/text/AsciiText.h"
 
+#include "core/text/SecretText.h"
 #include "platform/security/CredentialStore.h"
 #include "platform/system/UpdateService.h"
 #include "ui/shared/AppUiShared.h"
@@ -271,8 +270,7 @@ void App::loadScanFirmwareFrom(const filesystem::path& selectedPath) {
 void App::openInventatoryScanSetup() {
   bleProvisioning_.stopDiscovery();
   bleWifiSsid_.clear();
-  bleWifiPassword_.assign(bleWifiPassword_.size(), '\0');
-  bleWifiPassword_.clear();
+  wipeSecret(bleWifiPassword_);
   blePairingCode_.clear();
   bleSetupSelection_ = 0;
   bleSetupMessage_.clear();
@@ -338,7 +336,7 @@ bool App::provisionSelectedBleSetupDevice() {
     r.workspaceGeneration = generation;
     r.candidateToken = request.deviceToken;
     r.outcome = ble->provision(request, r.error);
-    request.wifiPassword.assign(request.wifiPassword.size(), '\0');
+    wipeSecret(request.wifiPassword);
     request.pairingCode.clear();
     return r;
   });
@@ -352,8 +350,7 @@ void App::finishBleProvisioning(BleProvisionResult result) {
   if (result.outcome == BleProvisioningOutcome::Failed) {
     setMessage(result.error.empty() ? "Bluetooth setup failed" : result.error, 5);
     dirty_ = true;
-    result.candidateToken.assign(result.candidateToken.size(), '\0');
-    result.candidateToken.clear();
+    wipeSecret(result.candidateToken);
     return;
   }
   inventatoryScanConfig_.token = result.candidateToken;
@@ -388,8 +385,7 @@ void App::finishBleProvisioning(BleProvisionResult result) {
     mdnsService_.stop();
     server_.stop();
   }
-  bleWifiPassword_.assign(bleWifiPassword_.size(), '\0');
-  bleWifiPassword_.clear();
+  wipeSecret(bleWifiPassword_);
   blePairingCode_.clear();
   bleSetupOutcomeUncertain_ = result.outcome == BleProvisioningOutcome::Indeterminate;
   bleSetupMessage_ = bleSetupOutcomeUncertain_
@@ -399,14 +395,12 @@ void App::finishBleProvisioning(BleProvisionResult result) {
     bleSetupMessage_ = "Scanner setup was sent, but pairing data is not fully saved; press R to retry saving";
     setMessage(bleSetupMessage_, 7);
     dirty_ = true;
-    result.candidateToken.assign(result.candidateToken.size(), '\0');
-    result.candidateToken.clear();
+    wipeSecret(result.candidateToken);
     return;
   }
   setMessage(bleSetupMessage_, 6);
   if (page_ == Page::ScanSetup && scanSetupStep_ == ScanSetupStep::Confirm) {
-    inputBuffer_.assign(inputBuffer_.size(), '\0');
-    inputBuffer_.clear();
+    wipeSecret(inputBuffer_);
     if (returnToOnboardingAfterScan_) {
       beginWizardTransition(Page::ScanSetup, onboardingStep_, ScanSetupStep::Complete, true);
     } else {
@@ -414,16 +408,14 @@ void App::finishBleProvisioning(BleProvisionResult result) {
     }
   }
   dirty_ = true;
-  result.candidateToken.assign(result.candidateToken.size(), '\0');
-  result.candidateToken.clear();
+  wipeSecret(result.candidateToken);
 }
 
 void App::processBleProvisioning() {
   if (!bleProvisionFuture_.valid() || bleProvisionFuture_.wait_for(chrono::seconds(0)) != future_status::ready) return;
   auto result = bleProvisionFuture_.get();
   if (!workspaceIsCurrent(result.workspaceGeneration)) {
-    result.candidateToken.assign(result.candidateToken.size(), '\0');
-    result.candidateToken.clear();
+    wipeSecret(result.candidateToken);
     setMessage("Scanner setup finished for a different workspace; run the setup again", 7, UiMessageSeverity::Warning);
     dirty_ = true;
     return;
@@ -438,8 +430,7 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
       beginWizardTransition(Page::Onboarding, OnboardingStep::Complete, scanSetupStep_, false);
     } else {
       bleWifiSsid_.clear();
-      bleWifiPassword_.assign(bleWifiPassword_.size(), '\0');
-      bleWifiPassword_.clear();
+      wipeSecret(bleWifiPassword_);
       blePairingCode_.clear();
       inputBuffer_.clear();
       changePage(Page::Stock);
@@ -504,8 +495,7 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
   if (key.type != KeyType::Enter) return;
   const auto advanceScanStep = [this](ScanSetupStep next) {
     // Clear the field so the previous step's text (maybe the Wi-Fi password) is not kept.
-    inputBuffer_.assign(inputBuffer_.size(), '\0');
-    inputBuffer_.clear();
+    wipeSecret(inputBuffer_);
     if (returnToOnboardingAfterScan_) {
       beginWizardTransition(Page::ScanSetup, onboardingStep_, next, true);
     } else {

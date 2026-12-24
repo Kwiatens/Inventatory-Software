@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// DigiKey order CSV parsing and import candidate preparation.
-
 #include "import/digikey/DigiKeyCsvImport.h"
+#include "core/inventory/InventoryInternals.h"
 #include "core/text/AsciiText.h"
 
 #include "core/vendor/VendorPurchase.h"
@@ -89,22 +88,6 @@ ColumnMap mapColumns(const vector<string>& headers) {
   return columns;
 }
 
-// Lowercase alphanumeric words of a description: "IC BUF 5.5V SC70-5" -> ic, buf, 5, 5v, sc70, 5.
-vector<string> descriptionWords(const string& description) {
-  vector<string> words;
-  string current;
-  for (const unsigned char ch : description) {
-    if (isalnum(ch) != 0) {
-      current.push_back(static_cast<char>(asciiToLower(ch)));
-    } else if (!current.empty()) {
-      words.push_back(move(current));
-      current.clear();
-    }
-  }
-  if (!current.empty()) words.push_back(move(current));
-  return words;
-}
-
 // "100nf" and "22pf" are capacitor values; "BUF" and "UFBGA" are not.
 bool isCapacitanceWord(const string& word) {
   if (word.size() < 3) return false;
@@ -115,7 +98,7 @@ bool isCapacitanceWord(const string& word) {
 
 // Whole words only, so SHIELDED is not an LED and BUF is not a capacitor.
 string inferCategory(const string& description) {
-  const auto words = descriptionWords(description);
+  const auto words = normalizedWords(description);
   const auto hasWord = [&](initializer_list<const char*> candidates) {
     return any_of(words.begin(), words.end(), [&](const string& word) {
       return any_of(candidates.begin(), candidates.end(), [&](const char* candidate) { return word == candidate; });
@@ -195,21 +178,7 @@ bool rowLooksLikeDigiKeyOrderLine(const vector<string>& row, const ColumnMap& co
 
 string makeImportedId(const string& digikeyPart, const string& manufacturerPart) {
   const auto source = !trim(digikeyPart).empty() ? digikeyPart : manufacturerPart;
-  string cleaned;
-  cleaned.reserve(source.size());
-  for (unsigned char ch : source) {
-    if (isalnum(ch)) {
-      cleaned.push_back(static_cast<char>(asciiToLower(ch)));
-    } else if (!cleaned.empty() && cleaned.back() != '-') {
-      cleaned.push_back('-');
-    }
-  }
-  while (!cleaned.empty() && cleaned.back() == '-') {
-    cleaned.pop_back();
-  }
-  if (cleaned.empty()) {
-    cleaned = "digikey-import";
-  }
+  const auto cleaned = normalizeKey(source).empty() ? string("digikey-import") : sanitizeIdPart(source);
   return cleaned + "-" + makeId().substr(0, 8);
 }
 
@@ -382,13 +351,6 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
 
   result.ok = true;
   return result;
-}
-
-CsvImportResult loadDigiKeyCsvFile(const filesystem::path& path, const vector<InventoryItem>& existingItems) {
-  string decoded;
-  CsvImportResult result;
-  if (!readCsvFile(path, "CSV", decoded, result.error)) return result;
-  return parseDigiKeyCsvText(decoded, existingItems);
 }
 
 void mergeImportedMetadata(InventoryItem& target, const InventoryItem& source) {

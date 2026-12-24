@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Stock browser page rendering and keyboard handling.
-
 #include "App.h"
 
 #include "core/inventory/SameNameParts.h"
@@ -218,7 +216,7 @@ ftxui::Element App::renderStockUi() const {
 
   const auto* item = store_.findById(deleteConfirmationItemId_);
   return uiDeleteConfirmation(move(page), screenWidth, "Delete item", "part",
-                              item == nullptr ? string("this part") : item->partName, deleteConfirmationSecondsLeft());
+                              item == nullptr ? string("this part") : item->partName, 0);
 }
 
 // Borderless panel on the raised surface. Each row is a segmented control; every choice applies at once.

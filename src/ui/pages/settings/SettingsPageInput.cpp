@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - Settings page-local input routing.
-
 #include "App.h"
 #include "ui/pages/settings/SettingsPagePrivate.h"
 
@@ -40,10 +38,6 @@ void App::toggleSymbolStandard() {
 
 void App::selectSettingsCategory(SettingsCategory category) {
   if (settingsEditingField_) {
-    if (settingsFieldIsSecret()) {
-      inputBuffer_.assign(inputBuffer_.size(), '\0');
-      inputBuffer_.clear();
-    }
     settingsEditingField_ = false;
     inputBuffer_.clear();
   }
@@ -180,10 +174,6 @@ void App::handleSettingsKey(const KeyEvent& key) {
     } else if (key.type == KeyType::Enter) {
       commitSettingsFieldEdit();
     } else if (key.type == KeyType::Escape) {
-      if (settingsFieldIsSecret()) {
-        inputBuffer_.assign(inputBuffer_.size(), '\0');
-        inputBuffer_.clear();
-      }
       settingsEditingField_ = false;
       inputBuffer_.clear();
       dirty_ = true;

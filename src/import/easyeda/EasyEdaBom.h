@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// EasyEDA BOM export parsing (Standard and Pro CSV exports).
-
 #pragma once
 
 #include "import/kicad/KicadBom.h"

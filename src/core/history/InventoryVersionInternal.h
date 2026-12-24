@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Internal SQLite helpers for persistent inventory commits.
-
 #pragma once
 
 #include "core/inventory/Inventory.h"

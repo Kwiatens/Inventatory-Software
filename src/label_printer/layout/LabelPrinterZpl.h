@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - ZPL drawing helpers shared by the part and rack labels.
+// ZPL drawing helpers shared by the part and rack labels.
 //
 // Labels are 256 x 200 dots (203 dpi). Test prints land about 3 dots right and 10 below the ^FO
 // origin, so layouts start at x 7 / y 0 and end at x 243 / y 179 for an even margin.
@@ -29,6 +29,11 @@ inline constexpr const char* kLogoRows[] = {"X...X", ".X..X", "..X.X", ".X..X", 
 inline constexpr int kLogoInset = 4;
 inline constexpr int kTitleInset = 6;
 inline constexpr int kLogoSize = 15;
+
+// Opens a label: UTF-8 text, 256 x 200 dots, origin at the corner, speed 3, darkness 12.
+inline void writeLabelStart(std::ostringstream& out) {
+  out << "^XA\r\n^CI28\r\n^PW256\r\n^LL200\r\n^LH0,0\r\n^PR3\r\n^MD12\r\n";
+}
 
 inline int scaledDots(int value, double factor) {
   return static_cast<int>(value * factor + 0.5);
@@ -67,7 +72,7 @@ inline void writeGraphic(std::ostringstream& out, int x, int y, const RackSymbol
 }
 
 // Space kept between the header title and the brand mark: one character of the title's size.
-inline int headerLogoGap(int size) { return estimateFont0Width("0", size, size); }
+inline int headerLogoGap(int size) { return estimateFont0Width("0", size); }
 
 // Header bar: title at the left, brand mark at the right. Titles are tried in order, each at
 // every size, and the first that fits whole prints: the full part name before its short form.
@@ -85,7 +90,7 @@ inline int writeBrandHeader(std::ostringstream& out, std::initializer_list<strin
   for (const auto& title : titles) {
     for (const int size : {16, 15, 14, 13, 12}) {
       const auto fitted = fitFont0Text(title, budgetAt(size), {size});
-      if (fitted.text.empty() || fitted.text != sanitiseZplFragment(title)) continue;
+      if (fitted.text.empty() || fitted.text != sanitizeLabelText(title)) continue;
       writeText(out, titleX, centeredTop(kHeaderHeight / 2.0, size), size, size, fitted.text, "^FR");
       return budgetAt(size);
     }

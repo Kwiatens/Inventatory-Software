@@ -25,8 +25,10 @@ using namespace http_server_detail;
 
 namespace {
 
+// How long a client may take to send its whole request, and how long one send to it may block.
 constexpr uint32_t kClientIoTimeoutMs = 2000U;
 constexpr size_t kMaxQueuedClients = 16;
+// Half of the queue, so one address can never fill it alone.
 constexpr size_t kMaxPendingPerAddress = 8;
 constexpr uint32_t kReaderSelectIntervalMs = 100U;
 // Back off after accept() errors not tied to one connection (descriptor or memory exhaustion).

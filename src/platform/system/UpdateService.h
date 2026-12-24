@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Inventatory - GitHub release update discovery for public releases.
-
 #pragma once
 
 #include <chrono>
@@ -13,6 +11,18 @@
 #include <string>
 
 namespace inventatory {
+
+// The files the app downloads from a release. Nothing else can be downloaded.
+#ifdef _WIN32
+inline constexpr const char* kUpdateArchiveAsset = "Inventatory-win-x64.zip";
+inline constexpr const char* kUpdateChecksumsAsset = "SHA256SUMS.txt";
+inline constexpr const char* kUpdateInstallerAsset = "Install-Inventatory.ps1";
+#else
+inline constexpr const char* kUpdateArchiveAsset = "Inventatory-linux-x64.tar.gz";
+inline constexpr const char* kUpdateChecksumsAsset = "SHA256SUMS-linux.txt";
+inline constexpr const char* kUpdateInstallerAsset = "Install-Inventatory.sh";
+#endif
+inline constexpr const char* kScanFirmwareAsset = "firmware.ota";
 
 struct UpdateCheckResult {
   bool completed = false;

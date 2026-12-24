@@ -6,6 +6,7 @@
 
 // TestSupport.h comes first: it keeps assert() active in Release builds.
 #include "support/TestSupport.h"
+#include "core/text/HexText.h"
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
@@ -1047,7 +1048,7 @@ void testBuildSavesStockAndProjectTogether() {
   BomProject project;
   project.id = "board";
   project.name = "Board";
-  assert(saveBomProjects(fixture.path, {project}));
+  assert(saveBomProjects(fixture.path, {project}, {project.id}));
   const auto lastBuilt = [&] {
     vector<BomProject> projects;
     assert(loadBomProjects(fixture.path, projects) && projects.size() == 1U);
@@ -1303,7 +1304,7 @@ void testInventorySaverKeepsTheBuildMark() {
   const auto now = chrono::steady_clock::now();
   BomProject project;
   project.id = project.name = "board";
-  assert(saveBomProjects(path, {project}));
+  assert(saveBomProjects(path, {project}, {project.id}));
   auto build = draftFrom("bom_build");
   build.reference = build.builtProjectId = project.id;
   build.builtAt = 1710000200;
@@ -2348,59 +2349,30 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   filesystem::remove_all(stateDirectory, cleanupError);
 }
 
-void testDeviceQuantityAdjustmentsApplyOnce() {
+void testDeviceQuantityAdjustments() {
   InventoryStore store;
   InventoryItem item;
   item.id = "scan-r1-item";
-  item.inventatoryId = "Inventatory:R-00123";
   item.machineCode = "0002";
   item.partName = "10k resistor";
   item.quantity = 5;
-  store.items().push_back(item);
   InventoryItem secondItem = item;
   secondItem.id = "scan-r1-second-item";
   secondItem.machineCode = "0003";
   secondItem.partName = "1k resistor";
   secondItem.quantity = 7;
-  store.items().push_back(secondItem);
+  store.items() = {item, secondItem};
 
-  DeviceQuantityRequest request{"r1-a", "req-9", "0002", -2};
-  unordered_map<string, DeviceQuantityCacheEntry> cache;
-  deque<string> order;
-  const auto first = applyDeviceQuantityCached(store, request, 1, cache, order);
-  const auto second = applyDeviceQuantityCached(store, request, 1, cache, order);
-  assert(first.ok);
-  assert(second.ok);
-  assert(first.appliedDelta == -2);
-  assert(second.appliedDelta == -2);
-  assert(store.items().front().quantity == 3);
+  // Only the part with the scanned code changes.
+  const auto taken = applyDeviceQuantity(store, {"r1-a", "req-9", "0002", -2});
+  assert(taken.ok && taken.appliedDelta == -2 && taken.quantity == 3 && taken.item == "10k resistor");
+  const auto other = applyDeviceQuantity(store, {"r1-a", "req-10", "0003", 1});
+  assert(other.ok && other.item == "1k resistor" && other.appliedDelta == 1);
+  assert(store.items().front().quantity == 3 && store.items().back().quantity == 8);
 
-  auto changedDelta = request;
-  changedDelta.delta = -1;
-  const auto deltaResult = applyDeviceQuantityCached(store, changedDelta, 1, cache, order);
-  assert(deltaResult.ok);
-  assert(deltaResult.appliedDelta == -1);
-  assert(store.items().front().quantity == 2);
-
-  auto changedDevice = changedDelta;
-  changedDevice.deviceId = "r1-b";
-  const auto deviceResult = applyDeviceQuantityCached(store, changedDevice, 1, cache, order);
-  assert(deviceResult.ok);
-  assert(deviceResult.appliedDelta == -1);
-  assert(store.items().front().quantity == 1);
-
-  auto changedCode = changedDevice;
-  changedCode.code = "0003";
-  const auto codeResult = applyDeviceQuantityCached(store, changedCode, 1, cache, order);
-  assert(codeResult.ok);
-  assert(codeResult.item == "1k resistor");
-  assert(codeResult.appliedDelta == -1);
-  assert(store.items().back().quantity == 6);
-
-  auto changedWorkspace = request;
-  const auto workspaceResult = applyDeviceQuantityCached(store, changedWorkspace, 2, cache, order);
-  assert(workspaceResult.ok);
-  assert(workspaceResult.appliedDelta == -1);
+  // Taking more than there is stops at zero and says how many pieces were really taken.
+  const auto rest = applyDeviceQuantity(store, {"r1-a", "req-11", "0002", -5});
+  assert(rest.ok && rest.appliedDelta == -3 && rest.quantity == 0);
   assert(store.items().front().quantity == 0);
   assert(statusResultJson(false, "Unauthorized device").find("Unauthorized device") != string::npos);
 }
@@ -2796,7 +2768,7 @@ void testScanFirmwarePackageChecks() {
   assert(parsed.keyId == trusted[0].id);
   assert(parsed.header.size() == kScanFirmwarePackageHeaderSize);
   assert(parsed.image.size() == 120U);
-  assert(parsed.imageSha256 == scanFirmwareHex(scanFirmwareSha256(parsed.image)));
+  assert(parsed.imageSha256 == hexText(scanFirmwareSha256(parsed.image)));
 
   // Each altered copy must be refused with a reason. Header and image bytes are covered by the
   // signature or the signed image hash; the reserved byte and magic are checked before the signature.
@@ -2878,8 +2850,7 @@ void testScanFirmwareTransferProgress() {
   transfer = courier.transfer();
   assert(transfer.sentBytes == 0 && !transfer.lastChunkAt && transfer.status.state.empty());
 
-  courier.clear();
-  assert(courier.transfer().version.empty());
+  assert(ScanFirmwareCourier().transfer().version.empty());
 }
 
 void testScanFirmwareOutcomeText() {
@@ -2910,7 +2881,7 @@ void testScanFirmwareCourierAnswers() {
   assert(!courier.offersTo("0.3.0"));  // Newer scanner: nothing waits.
 
   assert(courier.offer(request, body) == 200);
-  assert(body == scanFirmwareOfferJson(scanFirmwareHex(parsed.header)));
+  assert(body == scanFirmwareOfferJson(hexText(parsed.header)));
   assert(body.rfind(R"({"available":true,"package":")", 0) == 0);
   request.version = "0.2.0";
   assert(courier.offer(request, body) == 200 && body == R"({"available":false})");
@@ -2940,11 +2911,12 @@ void testScanFirmwareCourierAnswers() {
   courier.recordStatus(report);
   assert(courier.lastStatus().state == "installed");
 
-  courier.clear();
-  assert(courier.packageVersion().empty());
-  assert(!courier.offersTo("0.1.0"));
+  // Without a package there is nothing to offer or send.
+  ScanFirmwareCourier empty;
+  assert(empty.packageVersion().empty());
+  assert(!empty.offersTo("0.1.0"));
   chunk = {parsed.imageSha256, 0, 16};
-  assert(courier.chunk(chunk, body) == 404);
+  assert(empty.chunk(chunk, body) == 404);
 }
 
 void testScanFirmwareRequestJson() {
@@ -3019,7 +2991,7 @@ void testScanFirmwareRoutesAuthenticated() {
   const auto offer = sendLocalHttpRequest(port, signedRequest(1, "offer", offerBody));
   assert(offer.rfind("HTTP/1.1 200 OK", 0) == 0);
   const auto offerAnswer = bodyOf(offer);
-  assert(offerAnswer == scanFirmwareOfferJson(scanFirmwareHex(parsed.header)));
+  assert(offerAnswer == scanFirmwareOfferJson(hexText(parsed.header)));
   assert(offer.find("X-Inventatory-Mac: " + deviceResponseMac(token, 1, 200, offerAnswer)) != string::npos);
 
   // Signed chunk: raw image bytes, octet-stream, MAC over the raw bytes.
@@ -3093,7 +3065,7 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "DeviceQuantityDeltaClamping", testDeviceQuantityDeltaClamping);
   tests.add("scanner", "ScanConfigSaveAndLoad", testScanConfigSaveAndLoad);
   tests.add("scanner", "HttpWorkspaceIsolationAndPortSelection", testHttpWorkspaceIsolationAndPortSelection);
-  tests.add("scanner", "DeviceQuantityAdjustmentsApplyOnce", testDeviceQuantityAdjustmentsApplyOnce);
+  tests.add("scanner", "DeviceQuantityAdjustments", testDeviceQuantityAdjustments);
   tests.add("scanner", "DeviceSyncRequestParsing", testDeviceSyncRequestParsing);
   tests.add("scanner", "ScannerHttpNegativeCases", testScannerHttpNegativeCases);
   tests.add("scanner", "FirmwarePackageChecks", testScanFirmwarePackageChecks);

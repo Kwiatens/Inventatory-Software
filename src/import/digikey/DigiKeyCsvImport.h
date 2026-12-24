@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// DigiKey order CSV parsing and import candidate preparation.
-
 #pragma once
 
 #include "core/inventory/Inventory.h"
@@ -37,7 +35,6 @@ struct CsvImportResult {
 };
 
 CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryItem>& existingItems);
-CsvImportResult loadDigiKeyCsvFile(const filesystem::path& path, const vector<InventoryItem>& existingItems);
 
 void mergeImportedMetadata(InventoryItem& target, const InventoryItem& source);
 

@@ -4,6 +4,7 @@
 // Linux Secret Service credential storage.
 
 #include "platform/security/CredentialStore.h"
+#include "core/text/HexText.h"
 
 #include <array>
 #include <filesystem>
@@ -38,14 +39,7 @@ std::optional<std::string> workspaceDigest(const filesystem::path& workspaceDire
   unsigned int digestSize = 0;
   if (EVP_Digest(encoded.data(), encoded.size(), digest.data(), &digestSize, EVP_sha256(), nullptr) != 1 ||
       digestSize != 32U) return std::nullopt;
-  static constexpr char kHex[] = "0123456789abcdef";
-  std::string result;
-  result.reserve(digestSize * 2U);
-  for (unsigned int index = 0; index < digestSize; ++index) {
-    result.push_back(kHex[(digest[index] >> 4U) & 0x0fU]);
-    result.push_back(kHex[digest[index] & 0x0fU]);
-  }
-  return result;
+  return hexText(digest.data(), digestSize);
 }
 
 }  // namespace
