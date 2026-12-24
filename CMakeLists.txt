@@ -399,6 +399,8 @@ endif()
 if(NOT MSVC)
   # A test function that is not registered is an unused function. It would never run.
   target_compile_options(inventatory_tests PRIVATE -Werror=unused-function)
+  # GCC takes the `<=` at the start of every assert (tests/support/TestAssert.h) for a mistake.
+  target_compile_options(inventatory_tests PRIVATE -Wno-parentheses)
 endif()
 
 target_compile_definitions(inventatory_tests PRIVATE

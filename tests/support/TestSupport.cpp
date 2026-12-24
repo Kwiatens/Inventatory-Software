@@ -7,6 +7,13 @@
 
 namespace inventatory_test {
 
+void testAssertionFailed(const char* expression, const std::string& values, const char* file, int line) {
+  std::cerr << "Assertion failed: " << expression << " at " << file << ":" << line << " (in test "
+            << currentTestLabel().load() << ")" << values << '\n';
+  TestCleanup::runAllPending();
+  std::exit(1);
+}
+
 bool credentialStoreAvailable() {
   static const bool available = [] {
     const std::string key =

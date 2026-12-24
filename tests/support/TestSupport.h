@@ -4,20 +4,14 @@
 // Shared pieces of the core test program: the always-on assert, cleanup on failure, the private
 // temporary directory, the running test's name and the skip counters.
 //
-// Include this header FIRST in every test file. It undefines NDEBUG before any standard header,
-// so assert() stays active in Release builds, and it replaces assert() with a version that runs
-// the registered cleanups before exiting.
+// Include this header FIRST in every test file: assert() below replaces the standard one, which
+// does nothing in a Release build.
 #pragma once
-
-// CMake's Release config defines NDEBUG, which would compile every assert() out.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cassert>
+#include <cassert>  // Before TestAssert.h: including it later would bring the standard assert back.
 #include <cctype>
 #include <chrono>
 #include <clocale>
@@ -62,6 +56,8 @@
 #endif
 // Windows: each test file includes <ws2tcpip.h> after its project headers, which set up
 // windows.h themselves.
+
+#include "support/TestAssert.h"
 
 namespace inventatory_test {
 
@@ -114,13 +110,6 @@ class TestCleanup final {
 
   std::function<void()> action_;
 };
-
-[[noreturn]] inline void testAssertionFailed(const char* expression, const char* file, int line) {
-  std::cerr << "Assertion failed: " << expression << " at " << file << ":" << line << " (in test "
-            << currentTestLabel().load() << ")\n";
-  TestCleanup::runAllPending();
-  std::exit(1);
-}
 
 // Fixtures live in a fresh random directory removed at exit, even after a failed assert.
 // Concurrent runs cannot clobber each other, and a predictable name cannot be pre-created.
@@ -208,11 +197,3 @@ inline void skipMissingCredentialStore(const char* testName) {
 }
 
 }  // namespace inventatory_test
-
-// Always-on assert. It exits rather than throws: code under test catches exceptions from hooks
-// and callbacks and would swallow the failure. Registered cleanups run first.
-#undef assert
-#define assert(expr)                                                                                                 \
-  do {                                                                                                                \
-    if (!(expr)) ::inventatory_test::testAssertionFailed(#expr, __FILE__, __LINE__);                                 \
-  } while (false)
