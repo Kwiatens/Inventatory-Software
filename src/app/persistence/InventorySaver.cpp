@@ -51,6 +51,19 @@ bool InventorySaver::hasUnsavedEdits(const InventoryStore& live) const {
   return saved_ && inventoryHasChanges(*saved_, live);
 }
 
+// An inventory from an older version is repaired when it opens. If the repair could not be saved, nothing
+// says yet what the file holds, and the next change would be saved without its movement and its place in
+// the history. So the repair goes into the file first.
+bool InventorySaver::learnWhatIsSaved(const filesystem::path& inventoryPath) {
+  error_code error;
+  if (saved_ || !filesystem::exists(inventoryPath, error)) return !error;
+  InventoryStore stored;
+  bool repaired = false;
+  if (!stored.load(inventoryPath, &repaired) || (repaired && !stored.save(inventoryPath))) return false;
+  saved_ = move(stored);
+  return true;
+}
+
 InventorySaveStep InventorySaver::save(const filesystem::path& inventoryPath, InventoryStore& live,
                                        InventoryCommitDraft draft, InventoryRetry::Time now) {
   // An undo takes the build back, so it does not keep the mark.
@@ -59,7 +72,13 @@ InventorySaveStep InventorySaver::save(const filesystem::path& inventoryPath, In
     draft.builtAt = waiting_->builtAt;
   }
   static const InventoryStore unknown;
-  auto step = saveInventoryChanges(inventoryPath, live, saved_ ? *saved_ : unknown, saved_.has_value(), draft);
+  InventorySaveStep step;
+  if (learnWhatIsSaved(inventoryPath)) {
+    step = saveInventoryChanges(inventoryPath, live, saved_ ? *saved_ : unknown, saved_.has_value(), draft);
+  } else {
+    step.failure = InventoryWriteFailure::Storage;
+    step.draft = draft;
+  }
   if (step.inventorySaved) {
     waiting_.reset();
     retry_ = {};

@@ -394,6 +394,27 @@ void testARestoreThatCannotBeTakenBackLocksTheApp() {
   }
 }
 
+// A part from an older version has no code yet, so the app gives it one when it opens the inventory. The
+// code cannot be saved. The next change is still written into the history.
+void testAChangeAfterAFailedRepairIsInTheHistory() {
+  AppFolder folder("repair-failed");
+  folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 7)});
+  {
+    SqliteConnection connection;
+    assert(openDatabase(folder.database(), connection));
+    assert(execSql(connection, "UPDATE inventatory_items SET machine_code='' WHERE id='fuse'"));
+  }
+  optional<FailingStatement> refused(in_place, "INTO inventatory_items");
+  AppDriver app(folder);
+  assert(refused->happened());
+  refused.reset();
+  app.press("+");
+  assert(folder.count("led") == 6);
+  databaseSummary(folder.database());
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("led") == 5);
+}
+
 // In the next three tests something in the inventory keeps refusing every change, while the disk is fine.
 constexpr const char* kEveryChange = "INTO inventatory_inventory_commits";
 
@@ -493,6 +514,7 @@ void inventatory_test::registerAppFolderTests(TestList& tests) {
   tests.add("app", "ClosingTheAppSavesWhatIsLeft", testClosingTheAppSavesWhatIsLeft);
   tests.add("app", "QuittingAsksAboutAnUnsavedProject", testQuittingAsksAboutAnUnsavedProject);
   tests.add("app", "ARestoreThatCannotBeTakenBackLocksTheApp", testARestoreThatCannotBeTakenBackLocksTheApp);
+  tests.add("app", "AChangeAfterAFailedRepairIsInTheHistory", testAChangeAfterAFailedRepairIsInTheHistory);
   tests.add("app", "AChangeThatCannotBeSavedKeepsTheFolder", testAChangeThatCannotBeSavedKeepsTheFolder);
   tests.add("app", "ADamagedActivityListIsLeftAlone", testADamagedActivityListIsLeftAlone);
   tests.add("app", "DamagedProjectsAreLeftAlone", testDamagedProjectsAreLeftAlone);

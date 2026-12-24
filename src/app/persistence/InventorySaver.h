@@ -135,6 +135,9 @@ class InventorySaver {
   InventorySaveStatus status() const;
 
  private:
+  // False if the file cannot be read, or not repaired.
+  bool learnWhatIsSaved(const std::filesystem::path& inventoryPath);
+
   std::optional<InventoryStore> saved_;
   std::optional<InventoryCommitDraft> waiting_;
   InventoryRetry retry_;
