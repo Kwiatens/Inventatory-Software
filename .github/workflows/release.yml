@@ -74,7 +74,8 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.sha }}
           persist-credentials: false
-      - name: Build and test x64 release
+      # A pwsh step reports only its last command, so the build and the tests are steps of their own.
+      - name: Build x64 release
         shell: pwsh
         env:
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
@@ -87,7 +88,12 @@ jobs:
             "-DINVENTATORY_RELEASE_REPOSITORY=$env:GITHUB_REPOSITORY" `
             "-DINVENTATORY_SCAN_FIRMWARE_REPOSITORY=$env:SCAN_FIRMWARE_REPOSITORY"
           cmake --build build --config Release --target inventatory inventatory_background inventatory_tests inventatory_input_tests -- /m:1
-          ctest --test-dir build -C Release --output-on-failure
+      - name: Test x64 release
+        shell: pwsh
+        env:
+          INVENTATORY_REQUIRE_LOCALE_TESTS: "1"
+          INVENTATORY_REQUIRE_KEYRING_TESTS: "1"
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
       - name: Package release assets
         shell: pwsh
         env:
@@ -190,7 +196,10 @@ jobs:
           dnf install -y --setopt=install_weak_deps=False \
             gcc-c++ make cmake pkgconf-pkg-config binutils git tar \
             libsecret-devel libcurl-devel openssl-devel glib2-devel \
-            dbus-daemon gnome-keyring glibc-langpack-pl glibc-langpack-de
+            dbus-daemon gnome-keyring python3 \
+            glibc-langpack-pl glibc-langpack-de glibc-langpack-fr glibc-langpack-ru glibc-langpack-fa \
+            glibc-langpack-ps glibc-langpack-tr glibc-langpack-az glibc-langpack-ar glibc-langpack-hi \
+            glibc-langpack-ja glibc-langpack-zh
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.sha }}
@@ -217,8 +226,10 @@ jobs:
           export INVENTATORY_REQUIRE_KEYRING_TESTS=1
           printf '%s' 'ci-keyring-password' | dbus-run-session -- bash -c '
             eval "$(gnome-keyring-daemon --unlock --components=secrets)"
-            ctest --test-dir build-linux-debug --output-on-failure
-            ctest --test-dir build-linux-release --output-on-failure
+            failed=0
+            ctest --test-dir build-linux-debug --output-on-failure --no-tests=error || failed=1
+            ctest --test-dir build-linux-release --output-on-failure --no-tests=error || failed=1
+            exit "$failed"
           '
       - name: Check the release binary's Linux compatibility floor
         run: bash tools/check-linux-abi.sh build-linux-release/inventatory
