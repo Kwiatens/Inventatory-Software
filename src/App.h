@@ -493,6 +493,9 @@ class App {
                  const std::string& movementReference = {}, const std::string& commitMessage = {});
   bool reloadInventoryState();
   bool saveInventoryState(const InventoryCommitDraft& draft);
+  // Saves what is not on disk yet, before the app quits, updates, or opens or restores an inventory. A change
+  // that waits keeps its kind: an undo saved as an ordinary edit would be undone by the next Ctrl+Z.
+  bool saveWhatWaits() { return saveInventoryState(inventorySaver_.retryDraft()); }
   void refreshHistoryDetail();
   void moveHistorySelection(int delta);
   void moveHistoryRecordSelection(int delta);

@@ -89,7 +89,7 @@ bool App::backupDataTo(const filesystem::path& parent, bool confirmed) {
     destination = parent / ("Inventatory Backup " + stamp + "-" + to_string(suffix));
   }
 
-  if (!saveState() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
+  if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
     setMessage("Unable to save current data before backup", 5);
     return false;
   }
@@ -158,7 +158,7 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   mdnsService_.stop();
   server_.stop();
   stopWorkspaceBoundWork();
-  if (!saveState() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
+  if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
     if (serviceWasRunning) restartDeviceService();
     setMessage("Unable to save current data before restore", 5);
     return false;

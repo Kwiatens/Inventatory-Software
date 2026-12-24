@@ -407,7 +407,7 @@ bool App::prepareUpdateHandoff() {
   mdnsService_.stop();
   server_.stop();
   stopWorkspaceBoundWork();
-  if (!saveState()) {
+  if (!saveWhatWaits()) {
     if (serviceWasRunning) restartDeviceService();
     updateStep_ = UpdateWizardStep::Failed;
     updateError_ = persistenceError_.empty() ? "Inventatory could not save before updating." : persistenceError_;

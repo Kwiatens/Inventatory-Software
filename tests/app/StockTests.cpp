@@ -318,6 +318,29 @@ void testARackThatHoldsAPartIsNotDeleted() {
   assert(!folder.load().findById("fuse")->rackSlot.empty());
 }
 
+// An undo could not be saved, and the user quits. What is saved at the end is still that undo,
+// so the next Ctrl+Z does not put the change back in.
+void testAnUndoSavedWhileQuittingIsStillAnUndo() {
+  AppFolder folder("quit-undo");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  {
+    AppDriver app(folder);
+    app.press("+");
+    {
+      const FailingStatement refused("INTO inventatory_items");
+      app.press(KeyType::CtrlZ);
+      assert(refused.happened());
+    }
+    assert(folder.count("led") == 6);
+    assert(app.quit());
+  }
+  assert(folder.count("led") == 5);
+  assert(newestCommit(folder).corrective);
+  AppDriver app(folder);
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("led") == 5);
+}
+
 void testNothingIsCalledSavedWhenItIsNot() {
   for (const auto kind : {DiskFaults::Kind::DiskFull, DiskFaults::Kind::Broken}) {
     AppFolder folder(kind == DiskFaults::Kind::Broken ? "not-saved-broken" : "not-saved-full");
@@ -375,6 +398,7 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "AScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted", testAScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted);
   tests.add("app", "AStocktakeThatCannotBeSavedCanBeDiscarded", testAStocktakeThatCannotBeSavedCanBeDiscarded);
   tests.add("app", "ARackThatHoldsAPartIsNotDeleted", testARackThatHoldsAPartIsNotDeleted);
+  tests.add("app", "AnUndoSavedWhileQuittingIsStillAnUndo", testAnUndoSavedWhileQuittingIsStillAnUndo);
   tests.add("app", "NothingIsCalledSavedWhenItIsNot", testNothingIsCalledSavedWhenItIsNot);
   tests.add("app", "AScanEndsTheQuestionAboutARestore", testAScanEndsTheQuestionAboutARestore);
 }

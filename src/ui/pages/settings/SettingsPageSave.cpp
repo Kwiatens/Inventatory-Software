@@ -169,7 +169,7 @@ bool App::saveSettingsDraft() {
     mdnsService_.stop();
     server_.stop();
     stopWorkspaceBoundWork();
-    if (!saveState()) {
+    if (!saveWhatWaits()) {
       return fail(persistenceError_.empty() ? "Unable to save the current Inventatory data" : persistenceError_, 5);
     }
   }
