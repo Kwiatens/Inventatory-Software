@@ -9,6 +9,7 @@
 #include "support/TestRegistry.h"
 
 #include "core/bom/BomMatch.h"
+#include "core/bom/BomProjectProgress.h"
 #include "core/bom/BomPickPlan.h"
 #include "core/inventory/Inventory.h"
 #include "core/inventory/VendorProvider.h"
@@ -675,6 +676,29 @@ void testBomMouserLineMatching() {
   assert(besideMatch.chosenItemId() == "opa-beside");
 }
 
+// A 10k resistor in 0402 that a "10k R0402" line accepts without asking.
+InventoryItem plainResistor(const string& id, int quantity) {
+  InventoryItem item;
+  item.id = id;
+  item.partName = "RES 10K 0402";
+  item.quantity = quantity;
+  item.parameters = {{"Resistance", "10 kOhms"}, {"Package / Case", "0402 (1005 Metric)"}};
+  return item;
+}
+
+// Ten in stock, twelve needed: two are missing, and only two.
+void testLinesThatShareAPartNeedStockForBoth() {
+  const auto bom = bomTestFile({bomTestLine("10k", "R0402", 6), bomTestLine("10k", "R0402", 6)});
+  const auto short2 = analyzeBom(bom, {plainResistor("res", 10)}, 1, {});
+  assert(short2.matches[0].confirmed);
+  assert(short2.matches[1].confirmed);
+  assert(short2.readyCount == 1);
+  assert(bomQuantityToBuy(short2.matches[0]) + bomQuantityToBuy(short2.matches[1]) == 2U);
+
+  const auto enoughForBoth = analyzeBom(bom, {plainResistor("res", 12)}, 1, {});
+  assert(enoughForBoth.readyCount == 2);
+}
+
 }  // namespace
 
 void inventatory_test::registerBomMatchingTests(TestList& tests) {
@@ -687,4 +711,5 @@ void inventatory_test::registerBomMatchingTests(TestList& tests) {
   tests.add("bom", "BomConfirmationLifecycle", testBomConfirmationLifecycle);
   tests.add("bom", "PickPlanRoute", testBomPickPlanRoute);
   tests.add("bom", "BomMouserLineMatching", testBomMouserLineMatching);
+  tests.add("bom", "LinesThatShareAPartNeedStockForBoth", testLinesThatShareAPartNeedStockForBoth);
 }

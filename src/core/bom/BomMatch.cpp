@@ -279,35 +279,26 @@ void recomputeBomTotals(BomAnalysis& analysis, const vector<InventoryItem>& item
     byId.emplace(item.id, &item);
   }
 
-  // One part can serve several lines, so judge sufficiency on the total draw of confirmed lines.
-  // Sum in 64 bits: a saturating int sum would let two INT_MAX lines pass on INT_MAX stock.
-  unordered_map<string, uint64_t> demand;
-  for (size_t index = 0; index < analysis.matches.size(); ++index) {
-    auto& match = analysis.matches[index];
-    match.needed = saturatingMultiplyNonNegative(analysis.lines[index].quantityPerBoard, max(1, analysis.boards));
-    const auto itemId = match.chosenItemId();
-    if (!itemId.empty() && match.confirmed) {
-      auto& total = demand[itemId];
-      const auto needed = static_cast<uint64_t>(match.needed);
-      if (total > numeric_limits<uint64_t>::max() - needed) {
-        total = numeric_limits<uint64_t>::max();
-      } else {
-        total += needed;
-      }
-    }
-  }
-
   analysis.readyCount = 0;
   analysis.shortCount = 0;
   analysis.confirmCount = 0;
   analysis.totalPieces = 0;
-  for (auto& match : analysis.matches) {
+  // One part can serve several lines. Each confirmed line takes its share, and the next one gets what is left,
+  // as in planBomPicks(). Otherwise two lines would count the same pieces, and too few are bought.
+  unordered_map<string, int> left;
+  for (size_t index = 0; index < analysis.matches.size(); ++index) {
+    auto& match = analysis.matches[index];
+    match.needed = saturatingMultiplyNonNegative(analysis.lines[index].quantityPerBoard, max(1, analysis.boards));
     analysis.totalPieces = saturatingAdd(analysis.totalPieces, match.needed);
     const auto itemId = match.chosenItemId();
     const auto found = itemId.empty() ? byId.end() : byId.find(itemId);
     match.available = found == byId.end() ? 0 : found->second->quantity;
-    match.sufficient = match.confirmed && found != byId.end() && found->second->quantity >= 0 &&
-                       static_cast<uint64_t>(found->second->quantity) >= demand[itemId];
+    if (match.confirmed && found != byId.end()) {
+      const auto stock = left.emplace(itemId, match.available).first;
+      match.available = stock->second;
+      stock->second -= min(max(0, stock->second), match.needed);
+    }
+    match.sufficient = match.confirmed && found != byId.end() && match.available >= 0 && match.available >= match.needed;
     if (match.sufficient) {
       ++analysis.readyCount;
     } else if (match.needsConfirmation()) {
