@@ -11,6 +11,7 @@ std::vector<inventatory_test::RegisterTests> inventatory_test::testFiles() {
       registerAppFolderTests,
       registerAppImportTests,
       registerAppOrderTests,
+      registerAppRandomWorkTests,
       registerAppScanTests,
       registerAppStockTests,
       registerStartTests,

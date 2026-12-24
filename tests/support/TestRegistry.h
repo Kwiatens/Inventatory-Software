@@ -42,6 +42,7 @@ void registerAppDiskFaultTests(TestList& tests);    // app/DiskFaultTests.cpp
 void registerAppFolderTests(TestList& tests);       // app/FolderTests.cpp
 void registerAppImportTests(TestList& tests);       // app/ImportTests.cpp
 void registerAppOrderTests(TestList& tests);        // app/OrderTests.cpp
+void registerAppRandomWorkTests(TestList& tests);   // app/RandomWorkTests.cpp
 void registerAppScanTests(TestList& tests);         // app/ScanTests.cpp
 void registerAppStockTests(TestList& tests);        // app/StockTests.cpp
 void registerStartTests(TestList& tests);           // app/StartTests.cpp
@@ -70,6 +71,7 @@ void registerScannerLinkTests(TestList& tests);     // scanner/ScannerLinkTests.
 void registerScannerTests(TestList& tests);         // scanner/ScannerTests.cpp
 void registerSettingsTests(TestList& tests);        // settings/SettingsTests.cpp
 void registerDiskFaultTests(TestList& tests);       // storage/DiskFaultTests.cpp
+void registerKillTests(TestList& tests);            // storage/KillTests.cpp
 void registerStorageTests(TestList& tests);         // storage/StorageTests.cpp
 void registerTmeTests(TestList& tests);             // tme/TmeTests.cpp
 void registerTransferTests(TestList& tests);        // transfer/TransferTests.cpp

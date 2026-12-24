@@ -396,6 +396,7 @@ add_executable(inventatory_tests
   tests/scanner/ScannerTests.cpp
   tests/settings/SettingsTests.cpp
   tests/storage/DiskFaultTests.cpp
+  tests/storage/KillTests.cpp
   tests/storage/StorageTests.cpp
   tests/tme/TmeTests.cpp
   tests/transfer/TransferTests.cpp
@@ -428,6 +429,7 @@ add_executable(inventatory_app_tests
   tests/app/ImportTests.cpp
   tests/app/OrderTests.cpp
   tests/app/ProjectFixtures.cpp
+  tests/app/RandomWorkTests.cpp
   tests/app/ScanTests.cpp
   tests/app/StandIns.cpp
   tests/app/StockTests.cpp
