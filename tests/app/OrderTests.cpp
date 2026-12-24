@@ -67,6 +67,21 @@ void testMarkingAnOrderKeepsTheOrderedQuantity() {
   assert(orderOnDisk(folder, "100nF") == 2);
 }
 
+// The store has sold out of the capacitor, so the cart file leaves it out. It was not ordered.
+void testAPartThatCannotBeBoughtIsNotMarkedAsOrdered() {
+  AppFolder folder("mark-sold-out");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.choose(folder, "10K", "RES-10K");
+  project.choose(folder, "100nF", "CAP-100N", 1, 0);
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Order);
+  app.press("my");
+  assert(orderOnDisk(folder, "10K") == 3);
+  assert(!orderOnDisk(folder, "100nF").has_value());
+}
+
 // Receiving
 
 void testReceivingAnOrderAddsThePiecesAndClosesIt() {
@@ -500,6 +515,7 @@ void testRetryDoesNotSaySavedWhileTheDiskIsFull() {
 void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "CartFileHoldsWhatTheStoreWillSell", testCartFileHoldsWhatTheStoreWillSell);
   tests.add("app", "MarkingAnOrderKeepsTheOrderedQuantity", testMarkingAnOrderKeepsTheOrderedQuantity);
+  tests.add("app", "APartThatCannotBeBoughtIsNotMarkedAsOrdered", testAPartThatCannotBeBoughtIsNotMarkedAsOrdered);
   tests.add("app", "ReceivingAnOrderAddsThePiecesAndClosesIt", testReceivingAnOrderAddsThePiecesAndClosesIt);
   tests.add("app", "ReceivingFindsThePartByItsNumber", testReceivingFindsThePartByItsNumber);
   tests.add("app", "ADeliveryWithoutAStoreNumberIsANewPart", testADeliveryWithoutAStoreNumberIsANewPart);

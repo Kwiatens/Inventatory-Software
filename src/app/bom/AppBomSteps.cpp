@@ -509,7 +509,7 @@ void App::saveBomCartFiles() {
                                                       : string();
     int written = 0;
     for (const auto* row : rows) {
-      if (!row->cost.has_value() || !row->offer.has_value()) {
+      if (!row->buyable()) {
         ++leftOut;
         continue;
       }
@@ -594,6 +594,13 @@ void App::markBomOrdered(bool confirmed) {
   auto* project = activeBomProject();
   const auto rows = bomPurchasesIn(BomLineState::Chosen);
   if (project == nullptr || rows.empty()) return;
+  // The cart file leaves out what the store cannot sell now, so that was not ordered either.
+  const auto count = static_cast<int>(count_if(rows.begin(), rows.end(), [](const BomPurchase* row) { return row->buyable(); }));
+  if (count == 0) {
+    projects_.orderConfirm = false;
+    setMessage("No chosen part can be bought now. Choose them again.", 4, UiMessageSeverity::Warning);
+    return;
+  }
   if (!confirmed) {
     projects_.orderConfirm = true;
     dirty_ = true;
@@ -601,16 +608,18 @@ void App::markBomOrdered(bool confirmed) {
   }
   const auto now = time(nullptr);
   for (const auto* row : rows) {
-    const auto quantity = row->cost.has_value() ? row->cost->orderQuantity : row->toBuy;
-    project->enrichment[bomOrderKey(row->lineKey)] = encodeBomOrder({row->provider, row->part, quantity, now});
+    if (!row->buyable()) continue;
+    project->enrichment[bomOrderKey(row->lineKey)] =
+        encodeBomOrder({row->provider, row->part, row->cost->orderQuantity, now});
   }
-  const auto count = static_cast<int>(rows.size());
+  const auto leftOut = static_cast<int>(rows.size()) - count;
   projects_.orderConfirm = false;
   saveBomProject(project->id);
   openBomOverview();
   projects_.overviewSelection = kLastStep;
-  setMessage(voiceCount(count, "part is", "parts are") + " marked as ordered. Receive " + string(count == 1 ? "it" : "them") + " when " + string(count == 1 ? "it arrives." : "they arrive."), 4,
-             UiMessageSeverity::Success);
+  string message = voiceCount(count, "part is", "parts are") + " marked as ordered. Receive " + string(count == 1 ? "it" : "them") + " when " + string(count == 1 ? "it arrives." : "they arrive.");
+  if (leftOut > 0) message += " " + voiceCount(leftOut, "part", "parts") + " cannot be bought now and were left out.";
+  setMessage(message, leftOut > 0 ? 6 : 4, leftOut > 0 ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
 }
 
 string App::applyBomReceipt(InventoryStore& store, map<string, string>& overrides, const BomPurchase& purchase,

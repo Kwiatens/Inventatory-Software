@@ -573,10 +573,11 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
       target(uiButton("Mark ordered", "m"), "bom.order.mark", UiTargetKind::Button, [self] { self->markBomOrdered(false); }),
   });
   const auto count = static_cast<int>(rows.size());
+  const auto buyableCount = static_cast<int>(count_if(rows.begin(), rows.end(), [](const BomPurchase* row) { return row->buyable(); }));
   string line2 = partCount(count) + " to order" +
                  (projects_.orderStores.empty() ? string() : " at " + projects_.orderStores) +
                  (projects_.orderCost.empty() ? string() : ", about " + projects_.orderCost) + ".";
-  auto sub = projects_.orderConfirm ? styledText("Mark " + partCount(count) + " as ordered? Press y to confirm or n to cancel.", uiWarnColor())
+  auto sub = projects_.orderConfirm ? styledText("Mark " + partCount(buyableCount) + " as ordered? Press y to confirm or n to cancel.", uiWarnColor())
                                     : styledText(line2, uiMutedText());
   auto header = uiPageHeader(uiHeaderText("Order", uiPrimaryText()), move(sub), move(buttons));
 
@@ -592,7 +593,7 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
     partColumn.fit(lineName(projects_.analysis.lines[projects_.analysis.matches[row->matchIndex].lineIndex]));
     numberColumn.fit(row->part);
     storeColumn.fit(vendorDisplayName(row->provider));
-    if (row->cost.has_value() && row->offer.has_value()) {
+    if (row->buyable()) {
       orderColumn.fit(to_string(row->cost->orderQuantity) + " pcs");
       costColumn.fit(formatMicros(row->cost->totalMicros) + " " + row->offer->currency);
     }
@@ -615,7 +616,7 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
     const auto& row = *rows[index];
     const auto& line = projects_.analysis.lines[projects_.analysis.matches[row.matchIndex].lineIndex];
     const bool selected = index == min(projects_.orderSelection, rows.size() - 1);
-    const bool buyable = row.cost.has_value() && row.offer.has_value();
+    const bool buyable = row.buyable();
     auto tableRow = selectableRow(
         {tableCell(lineName(line), partWidth, selected ? uiFocusColor() : uiPrimaryText(), true),
          tableCell(row.part, numberWidth, uiSecondaryText()), tableCell(vendorDisplayName(row.provider), storeWidth, uiSecondaryText()),
