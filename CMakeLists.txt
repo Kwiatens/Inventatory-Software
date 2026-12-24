@@ -396,6 +396,11 @@ if(NOT WIN32)
   target_sources(inventatory_tests PRIVATE src/platform/scanner/MdnsService.cpp)
 endif()
 
+if(NOT MSVC)
+  # A test function that is not registered is an unused function. It would never run.
+  target_compile_options(inventatory_tests PRIVATE -Werror=unused-function)
+endif()
+
 target_compile_definitions(inventatory_tests PRIVATE
   Inventatory_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
 )
@@ -424,6 +429,24 @@ if(BUILD_TESTING)
   # read from the tests.add("area", ...) lines of the test files; inventatory_core.areas fails if
   # the runner knows an area this scan missed.
   file(GLOB_RECURSE INVENTATORY_TEST_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
+  # A test file that belongs to no program, or that the runner does not ask, would never run, and
+  # nobody would notice.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/TestMain.cpp)
+  file(READ tests/TestMain.cpp INVENTATORY_TEST_MAIN)
+  get_target_property(INVENTATORY_LISTED_TEST_FILES inventatory_tests SOURCES)
+  get_target_property(INVENTATORY_INPUT_TEST_FILES inventatory_input_tests SOURCES)
+  list(APPEND INVENTATORY_LISTED_TEST_FILES ${INVENTATORY_INPUT_TEST_FILES})
+  foreach(test_file IN LISTS INVENTATORY_TEST_FILES)
+    file(RELATIVE_PATH test_file "${CMAKE_CURRENT_SOURCE_DIR}" "${test_file}")
+    if(NOT test_file IN_LIST INVENTATORY_LISTED_TEST_FILES)
+      message(FATAL_ERROR "${test_file} is in no test program. Add it to CMakeLists.txt.")
+    endif()
+    file(STRINGS "${test_file}" register_function REGEX "^void inventatory_test::register[A-Za-z]+\\(")
+    string(REGEX REPLACE "^void inventatory_test::([A-Za-z]+).*" "\\1" register_function "${register_function}")
+    if(register_function AND NOT INVENTATORY_TEST_MAIN MATCHES "[ ]${register_function},")
+      message(FATAL_ERROR "${test_file} is never asked for its tests. Add ${register_function} to tests/TestMain.cpp.")
+    endif()
+  endforeach()
   set(INVENTATORY_TEST_AREAS "")
   foreach(test_file IN LISTS INVENTATORY_TEST_FILES)
     file(STRINGS "${test_file}" registrations REGEX "tests\\.add\\(\"[a-z]+\"")
