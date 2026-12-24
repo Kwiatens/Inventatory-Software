@@ -64,6 +64,21 @@ void failEveryStepOf(AppFolder& folder, const function<void(AppDriver&)>& open, 
                     });
 }
 
+void testDiskFaultWhileReceivingAnOrder() {
+  AppFolder folder("disk-fault-receive");
+  folder.save({stockPart("res", "Resistor 10k", 2, "RES-10K")});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.confirm(folder, "10K", "res");
+  project.save(folder);
+  // The stock and the project are saved one after the other. In between, the parts are in stock and
+  // the order is still open. The app knows that and says so, but it is lost if the app dies there.
+  const string stockOnly = "res=102 (Resistor 10k) | 2 commits | 1 movements +100 | scans: | projects: "
+                           "psu (1 boards, 1 confirmed, not built, 100 ordered)";
+  failEveryStepOf(folder, [](AppDriver& app) { openStep(app, Step::Receive); }, [](AppDriver& app) { app.press("a"); },
+                  [](const AppDriver& app) { return app.shows("Received 1 part"); }, stockOnly);
+}
+
 void testDiskFaultWhileImporting() {
   AppFolder folder("disk-fault-import");
   auto capacitor = mergeTestItem("cap", "Capacitor 1uF", 7);
@@ -121,6 +136,7 @@ void testDiskFaultWhileChangingTheFolder() {
 }  // namespace
 
 void inventatory_test::registerAppDiskFaultTests(TestList& tests) {
+  tests.add("app", "DiskFaultWhileReceivingAnOrder", testDiskFaultWhileReceivingAnOrder);
   tests.add("app", "DiskFaultWhileImporting", testDiskFaultWhileImporting);
   tests.add("app", "DiskFaultWhileChangingTheFolder", testDiskFaultWhileChangingTheFolder);
 }

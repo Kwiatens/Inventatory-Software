@@ -287,6 +287,9 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
           if (project.id == step.draft.builtProjectId) project.lastBuilt = step.draft.builtAt;
         }
       }
+      // Before the history is read back: if that fails the app locks itself, and an order that has just
+      // been received would still be open the next time, to be received again.
+      saveUnsavedBomProjects();
       refreshInventoryMovements();
       refreshInventoryCommits(true);
     }
