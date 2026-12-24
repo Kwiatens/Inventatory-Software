@@ -6,6 +6,7 @@
 // TestSupport.h comes first: it keeps assert() active in Release builds.
 #include "support/TestSupport.h"
 #include "support/BomFixtures.h"
+#include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
 #include "core/bom/BomMatch.h"
@@ -481,6 +482,70 @@ void testStoredPartFormats() {
              "\"999-SYN-OPA-0001\",\"Mouser\",\"check before ordering\"\r\n") != string::npos);
 }
 
+// The walkthrough took one part, and by the time it ends the line points at another one, or the part
+// was edited. Deducting then would take pieces of the wrong part.
+void testAPlanForAnotherPartIsNotTheSamePlan() {
+  const vector<BomPickCommit> plan = {{"10k|0402", "10k", "reel-a", 5, "0123456789abcdef"}};
+  auto anotherPart = plan;
+  anotherPart.front().itemId = "reel-b";
+  assert(!sameBomPickCommits(plan, anotherPart));
+  auto editedPart = plan;
+  editedPart.front().fingerprint = "fedcba9876543210";
+  assert(!sameBomPickCommits(plan, editedPart));
+}
+
+// Two reels fit a line and the user has not chosen. Neither counts as there, so all five are bought.
+void testTheAmountToBuyIgnoresStockThatIsNotConfirmed() {
+  BomMatch match;
+  match.needed = 5;
+  match.available = 40;
+  match.confirmed = false;
+  assert(bomQuantityToBuy(match) == 5U);
+  match.confirmed = true;
+  assert(bomQuantityToBuy(match) == 0U);
+  match.available = 2;
+  assert(bomQuantityToBuy(match) == 3U);
+}
+
+BomProject namedProject(const string& id, int boards) {
+  BomProject project;
+  project.id = project.name = id;
+  project.boards = boards;
+  project.bomText = kicadBom;
+  return project;
+}
+
+void testProjectChangesAreSavedTogetherOrNotAtAll() {
+  const auto path = testTempRoot() / "projects-together.db";
+  assert(InventoryStore().save(path));
+  assert(saveBomProjects(path, {namedProject("first", 1), namedProject("second", 1)}, {"first", "second"}));
+  {
+    const FailingStatement secondRefused("INTO inventatory_bom_projects", 2);
+    assert(!saveBomProjects(path, {namedProject("first", 7), namedProject("second", 7)}, {"first", "second"}));
+    assert(secondRefused.happened());
+  }
+  vector<BomProject> projects;
+  assert(loadBomProjects(path, projects));
+  assert(projects.size() == 2U);
+  for (const auto& project : projects) assert(project.boards == 1);
+}
+
+// A restore and a change of the data folder ask this before they take a database into use.
+void testADatabaseWithDamagedProjectDataIsNotAccepted() {
+  for (const string column : {"overrides", "enrichment"}) {
+    setTestNote(column);
+    const auto path = testTempRoot() / ("projects-damaged-" + column + ".db");
+    assert(InventoryStore().save(path));
+    assert(saveBomProjects(path, {namedProject("board", 1)}, {"board"}));
+    SqliteConnection connection;
+    assert(openDatabase(path, connection));
+    string error;
+    assert(validateBomProjects(connection, &error));
+    assert(execSql(connection, "UPDATE inventatory_bom_projects SET " + column + "='v1:malformed'"));
+    assert(!validateBomProjects(connection, &error));
+  }
+}
+
 }  // namespace
 
 void inventatory_test::registerBomProjectTests(TestList& tests) {
@@ -492,4 +557,8 @@ void inventatory_test::registerBomProjectTests(TestList& tests) {
   tests.add("bom", "StoredPartFormats", testStoredPartFormats);
   tests.add("bom", "BomProjectProgress", testBomProjectProgress);
   tests.add("bom", "BomEnrichmentFlags", testBomEnrichmentFlags);
+  tests.add("bom", "APlanForAnotherPartIsNotTheSamePlan", testAPlanForAnotherPartIsNotTheSamePlan);
+  tests.add("bom", "TheAmountToBuyIgnoresStockThatIsNotConfirmed", testTheAmountToBuyIgnoresStockThatIsNotConfirmed);
+  tests.add("bom", "ProjectChangesAreSavedTogetherOrNotAtAll", testProjectChangesAreSavedTogetherOrNotAtAll);
+  tests.add("bom", "ADatabaseWithDamagedProjectDataIsNotAccepted", testADatabaseWithDamagedProjectDataIsNotAccepted);
 }

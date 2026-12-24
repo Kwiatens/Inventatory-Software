@@ -9,6 +9,7 @@
 #include "support/TestRegistry.h"
 
 #include "app/UpdateWizardPresentation.h"
+#include "core/transfer/InventoryTransferPrivate.h"
 #include "platform/system/Console.h"
 #include "platform/system/UpdateService.h"
 #include "ui/shared/AppUiShared.h"
@@ -332,6 +333,53 @@ void testReleaseMetadataParsing() {
   assert(!removeError);
 }
 
+#ifndef _WIN32
+// The installer runs with the rights of the user, so nothing but the files of a release is fetched.
+void testOnlyTheFilesOfAReleaseAreDownloaded() {
+  // If one of these is not refused, the download stops here and never reaches the network.
+  const ScopedEnvironment proxy("https_proxy", "http://127.0.0.1:1");
+  const string release = "https://github.com/Kwiatens/Inventatory-Software/releases/download/v1.2.3/";
+  const auto errorFor = [](const string& url) {
+    string error;
+    assert(!downloadReleaseAsset(url, testTempRoot() / "never-downloaded", {}, error));
+    return error;
+  };
+  const string refused = "The update asset URL is not an approved GitHub download";
+  assert(errorFor(release + "another-file.sh") == refused);
+  assert(errorFor(release + "folder/Install-Inventatory.sh") == refused);
+  assert(errorFor("http://github.com/Kwiatens/Inventatory-Software/releases/download/v1.2.3/Install-Inventatory.sh") == refused);
+  assert(errorFor("https://github.example/x/y/releases/download/v1.2.3/Install-Inventatory.sh") == refused);
+  assert(errorFor(release + "Install-Inventatory.sh") != refused);
+}
+#endif
+
+void testAnUpdateWithAChangedFileIsRefused() {
+  const auto folder = testTempRoot() / "changed-update";
+  filesystem::create_directories(folder);
+  const auto archive = folder / kUpdateArchiveAsset;
+  const auto installer = folder / kUpdateInstallerAsset;
+  const auto checksums = folder / kUpdateChecksumsAsset;
+  const auto write = [](const filesystem::path& path, const string& text) { ofstream(path, ios::binary) << text; };
+  write(archive, "archive");
+  write(installer, "installer");
+  string archiveHash, installerHash, error;
+  assert(inventory_transfer_detail::sha256File(archive, archiveHash, error));
+  assert(inventory_transfer_detail::sha256File(installer, installerHash, error));
+  write(checksums, archiveHash + "  " + kUpdateArchiveAsset + "\n" + installerHash + "  " + kUpdateInstallerAsset + "\n");
+  assert(verifyReleaseFiles(checksums, archive, installer, error));
+
+  write(archive, "Archive");
+  assert(!verifyReleaseFiles(checksums, archive, installer, error));
+  write(archive, "archive");
+  write(installer, "Installer");
+  assert(!verifyReleaseFiles(checksums, archive, installer, error));
+  write(installer, "installer");
+  write(checksums, archiveHash + "  " + kUpdateArchiveAsset + "\n");  // the installer is not listed
+  assert(!verifyReleaseFiles(checksums, archive, installer, error));
+  filesystem::remove(checksums);
+  assert(!verifyReleaseFiles(checksums, archive, installer, error));
+}
+
 }  // namespace
 
 void inventatory_test::registerUpdateTests(TestList& tests) {
@@ -341,4 +389,8 @@ void inventatory_test::registerUpdateTests(TestList& tests) {
   tests.add("update", "UpdatePreviewPresentation", testUpdatePreviewPresentation);
   tests.add("update", "VersionComparison", testVersionComparison);
   tests.add("update", "ReleaseMetadataParsing", testReleaseMetadataParsing);
+#ifndef _WIN32
+  tests.add("update", "OnlyTheFilesOfAReleaseAreDownloaded", testOnlyTheFilesOfAReleaseAreDownloaded);
+#endif
+  tests.add("update", "AnUpdateWithAChangedFileIsRefused", testAnUpdateWithAChangedFileIsRefused);
 }

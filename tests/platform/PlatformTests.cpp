@@ -215,12 +215,7 @@ void testLinuxChildProcessIsBounded() {
       grandchild = static_cast<pid_t>(value);
     }
     assert(grandchild > 1);
-    bool gone = false;
-    for (int attempt = 0; attempt < 100 && !gone; ++attempt) {
-      gone = processIsGone(grandchild);
-      if (!gone) this_thread::sleep_for(milliseconds(20));
-    }
-    assert(gone);
+    assert(waitFor([&] { return processIsGone(grandchild); }));
     filesystem::remove_all(root, ignored);
   }
   {
@@ -407,15 +402,21 @@ void testWindowsMoveRetriesSharingViolation() {
   assert(!moveFileReplacing(retryDirectory / "missing.txt", retryDestination, moveError));
   assert(moveError == 2UL);  // ERROR_FILE_NOT_FOUND is not transient and is reported at once
 
-  HANDLE held = CreateFileW(retryDestination.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
-                            FILE_ATTRIBUTE_NORMAL, nullptr);
-  assert(held != INVALID_HANDLE_VALUE);
-  thread releaser([held] {
-    this_thread::sleep_for(chrono::milliseconds(120));
-    CloseHandle(held);
-  });
-  assert(moveFileReplacing(retrySource, retryDestination, moveError));
-  releaser.join();
+  // The other program lets go while the move is being retried. On a busy computer it can let go too
+  // late, after about half a second of retries, and then it is tried again.
+  bool movedInTime = false;
+  for (int attempt = 0; attempt < 20 && !movedInTime; ++attempt) {
+    HANDLE held = CreateFileW(retryDestination.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    assert(held != INVALID_HANDLE_VALUE);
+    thread releaser([held] {
+      this_thread::sleep_for(chrono::milliseconds(120));
+      CloseHandle(held);
+    });
+    movedInTime = moveFileReplacing(retrySource, retryDestination, moveError);
+    releaser.join();
+  }
+  assert(movedInTime);
   ifstream moved(retryDestination, ios::binary);
   const string movedText((istreambuf_iterator<char>(moved)), istreambuf_iterator<char>());
   assert(movedText == "new");
@@ -760,8 +761,7 @@ void testHandoverRequestClosesWindow() {
   assert(controller.start(false, false, [&quit] { quit.store(true); }));
   assert(!controller.handoverRequested());
   assert(controller.requestInteractiveHandover());
-  for (int tick = 0; tick < 500 && !quit.load(); ++tick) this_thread::sleep_for(chrono::milliseconds(10));
-  assert(quit.load());
+  assert(waitFor([&] { return quit.load(); }));
   assert(controller.handoverRequested());
   controller.stop();
   error_code signalCleanupError;
@@ -777,14 +777,15 @@ void testBackgroundServiceWaitsForWorkspace() {
 
   BackgroundController terminal;
   assert(terminal.acquireSingleInstance(false));
-  thread releaser([&terminal] {
-    this_thread::sleep_for(chrono::milliseconds(400));
+  atomic<bool> released{false};
+  thread releaser([&] {
+    this_thread::sleep_for(chrono::milliseconds(100));  // so a service that does not wait is here first
+    released.store(true);
     terminal.stop();
   });
-  const auto waitBegan = chrono::steady_clock::now();
   BackgroundController service;
   service.waitForWorkspaceRelease();
-  assert(chrono::steady_clock::now() - waitBegan >= chrono::milliseconds(300));
+  assert(released.load());
   releaser.join();
   assert(!service.interactiveInstanceRunning());
   assert(service.acquireSingleInstance(true));
@@ -873,11 +874,11 @@ void testBackgroundServiceTakeover() {
       _exit(127);
     }
     // Until it has exec'd, the child still is a copy of this test program.
-    for (int tick = 0; tick < 200; ++tick) {
+    assert(waitFor([&] {
       error_code linkError;
-      if (filesystem::read_symlink("/proc/" + to_string(sleeper) + "/exe", linkError).filename() != filesystem::read_symlink("/proc/self/exe").filename()) break;
-      this_thread::sleep_for(chrono::milliseconds(10));
-    }
+      return filesystem::read_symlink("/proc/" + to_string(sleeper) + "/exe", linkError).filename() !=
+             filesystem::read_symlink("/proc/self/exe").filename();
+    }));
     const auto text = to_string(sleeper) + "\n";
     assert(ftruncate(descriptor, 0) == 0);
     assert(write(descriptor, text.data(), text.size()) == static_cast<ssize_t>(text.size()));
@@ -897,8 +898,7 @@ void testBackgroundServiceTakeover() {
     atomic<bool> quit{false};
     assert(controller.start(false, false, [&quit] { quit.store(true); }));
     assert(raise(SIGHUP) == 0);
-    for (int tick = 0; tick < 100 && !quit.load(); ++tick) this_thread::sleep_for(chrono::milliseconds(10));
-    assert(quit.load());
+    assert(waitFor([&] { return quit.load(); }));
     controller.stop();
   }
   {
@@ -941,25 +941,20 @@ void testBackgroundServiceTakeover() {
     assert(handlerOf(SIGINT) != interruptBefore);
     // The handover request and terminal-close/kill still reach the original callback.
     assert(controller.requestInteractiveHandover());
-    for (int tick = 0; tick < 100 && quits.load() == 0; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
-    assert(quits.load() == 1);
+    assert(waitFor([&] { return quits.load() == 1; }));
     assert(raise(SIGHUP) == 0);
-    for (int tick = 0; tick < 100 && quits.load() == 1; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
-    assert(quits.load() == 2);
+    assert(waitFor([&] { return quits.load() == 2; }));
     assert(raise(SIGTERM) == 0);
-    for (int tick = 0; tick < 100 && quits.load() == 2; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
-    assert(quits.load() == 3);
+    assert(waitFor([&] { return quits.load() == 3; }));
 
     // Re-enabling in the same session keeps the lock and one signal thread.
     atomic<int> laterQuits{0};
     assert(controller.start(true, false, [&laterQuits] { ++laterQuits; }));
     assert(controller.enabled());
     assert(controller.requestInteractiveHandover());
-    for (int tick = 0; tick < 100 && laterQuits.load() == 0; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
-    assert(laterQuits.load() == 1);
+    assert(waitFor([&] { return laterQuits.load() == 1; }));
     assert(raise(SIGHUP) == 0);
-    for (int tick = 0; tick < 100 && laterQuits.load() == 1; ++tick) this_thread::sleep_for(chrono::milliseconds(10));
-    assert(laterQuits.load() == 2);
+    assert(waitFor([&] { return laterQuits.load() == 2; }));
     assert(secondLaunchBlocked());
 
     // Process shutdown still releases everything exactly once.

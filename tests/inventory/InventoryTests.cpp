@@ -780,6 +780,44 @@ void testSupplierRefreshRun() {
   assert(run.lastError.empty());
 }
 
+// Two parts of one shop differ only at the end of their links.
+void testAScannedLinkMatchesOnlyThePartWithExactlyThatLink() {
+  InventoryStore store;
+  store.items() = {mergeTestItem("longer", "Longer", 1), mergeTestItem("exact", "Exact", 1)};
+  store.items()[0].productUrl = "https://shop.example/part/12345";
+  store.items()[1].productUrl = "https://shop.example/part/123";
+  const auto* found = store.findByCode("https://shop.example/part/123/");
+  assert(found != nullptr);
+  assert(found->id == "exact");
+  assert(store.findByCode("https://shop.example/part/") == nullptr);
+}
+
+// The label 0001 is on a drawer. A part that comes before it in the list gets another code.
+void testANewCodeIsNeverOneThatIsOnALabel() {
+  vector<InventoryItem> items = {mergeTestItem("new", "New", 1), mergeTestItem("labelled", "Labelled", 1)};
+  items[1].machineCode = "0001";
+  ensureInventoryIdentifiers(items);
+  assert(items[1].machineCode == "0001");
+  assert(items[0].machineCode == "0002");
+}
+
+// The same resistor was bought at DigiKey before. The bag from Mouser is a part of its own: price, link
+// and order number are different.
+void testAMouserBagIsNotAddedToAPartFromAnotherStore() {
+  InventoryStore store;
+  auto fromDigiKey = mergeTestItem("digikey", "Resistor", 5);
+  fromDigiKey.sku = "RC0603FR-0710KL";
+  fromDigiKey.vendorMetadata.provider = "digikey";
+  fromDigiKey.vendorMetadata.manufacturerPartNumber = "RC0603FR-0710KL";
+  store.items() = {fromDigiKey};
+  const string rs(1, '\x1e'), gs(1, '\x1d'), eot(1, '\x04');
+  const auto bag = "[)>" + rs + "06" + gs + "K1" + gs + "14K1" + gs + "PRC0603FR-0710KL" + gs + "Q3" + gs + "11K1" + gs +
+                   "4LTW" + gs + "1VYageo" + rs + eot;
+  const auto found = resolveScanCode(store, bag);
+  assert(found.created);
+  assert(found.itemId != "digikey");
+}
+
 }  // namespace
 
 void inventatory_test::registerInventoryTests(TestList& tests) {
@@ -791,4 +829,7 @@ void inventatory_test::registerInventoryTests(TestList& tests) {
   tests.add("inventory", "VendorDisplayNames", testVendorDisplayNames);
   tests.add("inventory", "SupplierRefreshRun", testSupplierRefreshRun);
   tests.add("inventory", "TextKeysAndHex", testTextKeysAndHex);
+  tests.add("inventory", "AScannedLinkMatchesOnlyThePartWithExactlyThatLink", testAScannedLinkMatchesOnlyThePartWithExactlyThatLink);
+  tests.add("inventory", "ANewCodeIsNeverOneThatIsOnALabel", testANewCodeIsNeverOneThatIsOnALabel);
+  tests.add("inventory", "AMouserBagIsNotAddedToAPartFromAnotherStore", testAMouserBagIsNotAddedToAPartFromAnotherStore);
 }

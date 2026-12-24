@@ -10,6 +10,11 @@
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "platform/security/CredentialStore.h"
 
+#ifndef _WIN32
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 using namespace inventatory;
 using namespace inventatory_test;
 using namespace std;
@@ -113,10 +118,39 @@ if (!credentialStoreAvailable()) {
 }
 }
 
+// A locked or missing keyring must not look like "no code stored": the app would then ask for all of
+// them again, and a scanner would lose its pairing.
+void testAKeyringThatCannotAnswerIsNotAnEmptyOne() {
+#ifndef _WIN32
+  // libsecret keeps its first connection, so this runs in a process of its own, with no keyring to reach.
+  if (getenv("INVENTATORY_TEST_NO_KEYRING") == nullptr) {
+    const auto program = filesystem::read_symlink("/proc/self/exe").string();
+    const pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+      setenv("INVENTATORY_TEST_NO_KEYRING", "1", 1);
+      setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bus", 1);
+      execl(program.c_str(), program.c_str(), "--filter", "AKeyringThatCannotAnswerIsNotAnEmptyOne",
+            static_cast<char*>(nullptr));
+      _exit(127);
+    }
+    int status = 0;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status));
+    assert(WEXITSTATUS(status) == 0);
+    return;
+  }
+  assert(CredentialStore::lookup("no-keyring-test").status == CredentialReadStatus::Unavailable);
+  assert(!CredentialStore::write("no-keyring-test", "value"));
+  assert(!CredentialStore::erase("no-keyring-test"));
+#endif
+}
+
 }  // namespace
 
 void inventatory_test::registerCredentialTests(TestList& tests) {
   tests.add("credentials", "CredentialPresenceWhenStoreUnavailable", testCredentialPresenceWhenStoreUnavailable);
   tests.add("credentials", "CredentialStoreRoundTrip", testCredentialStoreRoundTrip);
   tests.add("credentials", "WorkspaceScopedScannerCredentials", testWorkspaceScopedScannerCredentials);
+  tests.add("credentials", "AKeyringThatCannotAnswerIsNotAnEmptyOne", testAKeyringThatCannotAnswerIsNotAnEmptyOne);
 }

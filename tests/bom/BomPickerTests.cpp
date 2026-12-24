@@ -180,6 +180,9 @@ void testBomPickerFitsByPartNumber() {
   // Microchip's tape code inside the number still reads as the same part.
   assert(bomPickerFits(syntheticBomLine("MCP1700-3302E", "SOT-23"),
                        part("MCP1700T-3302E/TT", "Microchip", "TO-236-3, SC-59, SOT-23-3", 3000, 0.30)));
+  // Five pins do not fit the three pads, although the names start the same.
+  assert(!bomPickerFits(syntheticBomLine("MCP1700-3302E", "SOT-23"),
+                        part("MCP1700T-3302E/OT", "Microchip", "SOT-23-5, SOT-23", 3000, 0.30)));
   // The right number in another package does not fit the board.
   assert(!bomPickerFits(syntheticBomLine("TPS26601PWP", "HTSSOP-16-1EP_4.4x5mm_P0.65mm"),
                         part("TPS26601RHFT", "TI", "24-VFQFN Exposed Pad", 2000, 3.00)));
@@ -457,6 +460,19 @@ void testTmeCandidateNotSold() {
   assert(!vendorCandidateCost(candidate, 11).has_value());
 }
 
+// "100uF 16V" on the board: a 10 V part of the right size and value still does not fit.
+void testACapacitorForALowerVoltageDoesNotFit() {
+  const auto rated = [](const string& voltage) {
+    return syntheticCandidate("CAP", "Synthetic", {{"Capacitance", "10 \xC2\xB5" "F"}, {"Package / Case", "0805 (2012 Metric)"},
+                                                   {"Voltage - Rated", voltage}}, 900, 0.10);
+  };
+  const auto line = syntheticBomLine("10uF 16V", "C_0805_2012Metric");
+  assert(bomPickerFits(line, rated("16 V")));
+  assert(bomPickerFits(line, rated("25 V")));
+  assert(!bomPickerFits(line, rated("10 V")));
+  assert(!bomPickerFits(line, rated("")));  // The store does not say, so nobody knows.
+}
+
 }  // namespace
 
 void inventatory_test::registerBomPickerTests(TestList& tests) {
@@ -472,4 +488,5 @@ void inventatory_test::registerBomPickerTests(TestList& tests) {
   tests.add("bom", "BomPickerObsoleteInStock", testBomPickerObsoleteInStock);
   tests.add("bom", "BomPickerSummaryWords", testBomPickerSummaryWords);
   tests.add("bom", "TmeCandidateNotSold", testTmeCandidateNotSold);
+  tests.add("bom", "ACapacitorForALowerVoltageDoesNotFit", testACapacitorForALowerVoltageDoesNotFit);
 }

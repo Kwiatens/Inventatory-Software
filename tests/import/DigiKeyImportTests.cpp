@@ -925,6 +925,43 @@ void testDigiKeyCsvOverflowingQuantity() {
   assert(!result.ok);
 }
 
+// The user moved the part to a drawer and named its maker their own way. An order of the same part does
+// not put it back into the import inbox.
+void testAnOrderOfAKnownPartOnlyFillsItsEmptyFields() {
+  InventoryItem known;
+  known.manufacturer = "Kemet (old stock)";
+  known.location = "Drawer 4";
+  known.sku = "C0603C105K4RACTU";
+  InventoryItem ordered;
+  ordered.manufacturer = "KEMET";
+  ordered.location = "Import Inbox";
+  ordered.sku = "OTHER";
+  ordered.category = "Capacitors";
+  ordered.digikeyPartNumber = "399-1-ND";
+  mergeImportedMetadata(known, ordered);
+  assert(known.manufacturer == "Kemet (old stock)");
+  assert(known.location == "Drawer 4");
+  assert(known.sku == "C0603C105K4RACTU");
+  assert(known.category == "Capacitors");
+  assert(known.digikeyPartNumber == "399-1-ND");
+}
+
+// "1,000" read as 1 would be a wrong count that nobody notices. The row is left out, and the user is told.
+void testAQuantityThatIsNotAPlainNumberIsNotGuessed() {
+  for (const string quantity : {"1,000", "1.000", "12 pcs", "5.5", "-3", "1e3"}) {
+    setTestNote(quantity);
+    const auto result = parseDigiKeyCsvText(
+        "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
+        "1,GOOD-ND,GOOD-1,Acme,Good part,3\n"
+        "2,ODD-ND,ODD-1,Acme,Odd part,\"" + quantity + "\"\n", {});
+    assert(result.ok);
+    assert(result.candidates.size() == 1);
+    assert(result.candidates.front().item.quantity == 3);
+    assert(result.warnings.size() == 1);
+    assert(result.warnings.front().find("row 3") != string::npos);
+  }
+}
+
 }  // namespace
 
 void inventatory_test::registerDigiKeyImportTests(TestList& tests) {
@@ -944,4 +981,6 @@ void inventatory_test::registerDigiKeyImportTests(TestList& tests) {
   tests.add("import", "DigiKeyCsvConflictLookup", testDigiKeyCsvConflictLookup);
   tests.add("import", "DigiKeyMetadataMergeKeepsKnownFields", testDigiKeyMetadataMergeKeepsKnownFields);
   tests.add("import", "DigiKeyMergeKeepsAnotherProviderIdentity", testDigiKeyMergeKeepsAnotherProviderIdentity);
+  tests.add("import", "AnOrderOfAKnownPartOnlyFillsItsEmptyFields", testAnOrderOfAKnownPartOnlyFillsItsEmptyFields);
+  tests.add("import", "AQuantityThatIsNotAPlainNumberIsNotGuessed", testAQuantityThatIsNotAPlainNumberIsNotGuessed);
 }

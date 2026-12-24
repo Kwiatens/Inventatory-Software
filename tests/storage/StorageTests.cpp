@@ -9,11 +9,32 @@
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
+#include "app/persistence/InventorySaver.h"
 #include "core/bom/BomProjectStore.h"
 #include "core/inventory/Inventory.h"
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "core/storage/AtomicFile.h"
 #include "core/storage/InventorySqlite.h"
+
+#ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
+#endif
+#ifdef __linux__
+#include <cerrno>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+namespace {
+bool flushFails = false;
+}
+// Takes the place of the function of the C library in this program, so that a flush can fail.
+extern "C" int fsync(int file) {
+  if (!flushFails) return static_cast<int>(syscall(SYS_fsync, file));
+  errno = EIO;
+  return -1;
+}
+#endif
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -859,6 +880,103 @@ void testWriteFileAtomicallySkipsUnchangedFile() {
   filesystem::remove_all(root, cleanupError);
 }
 
+// A tool wrote a count into the database without adding to the history. The app still holds the count
+// from before, and must not put it back.
+void testASaveDoesNotReplaceWhatAnotherProgramWrote() {
+  const auto path = testTempRoot() / "another-program.db";
+  InventoryStore live;
+  live.items() = {mergeTestItem("led", "Red LED", 5), mergeTestItem("fuse", "Fuse", 7)};
+  ensureInventoryIdentifiers(live.items());
+  reconcileRackAssignments(live);
+  assert(live.save(path));
+  assert(ensureInventoryCommitHistory(path, live));
+  assert(live.load(path));
+  InventorySaver saver;
+  saver.markSaved(live);
+  {
+    SqliteConnection connection;
+    assert(openDatabase(path, connection));
+    assert(execSql(connection, "UPDATE inventatory_items SET quantity=99 WHERE id='led'"));
+  }
+  live.findById("fuse")->quantity = 8;
+  assert(!saver.save(path, live, {}, chrono::steady_clock::now()).inventorySaved);
+  assert(saver.status() == InventorySaveStatus::Conflict);
+  InventoryStore onDisk;
+  assert(onDisk.load(path));
+  assert(onDisk.findById("led")->quantity == 99);
+  assert(onDisk.findById("fuse")->quantity == 7);
+}
+
+// The history says how many pieces came and went. A count that changes without its line there can never
+// be explained later.
+void testACountIsNotSavedWithoutItsMovement() {
+  const auto path = testTempRoot() / "movement-refused.db";
+  InventoryStore live;
+  live.items() = {mergeTestItem("led", "Red LED", 5)};
+  ensureInventoryIdentifiers(live.items());
+  reconcileRackAssignments(live);
+  assert(live.save(path));
+  assert(ensureInventoryCommitHistory(path, live));
+  assert(live.load(path));
+  InventorySaver saver;
+  saver.markSaved(live);
+  live.findById("led")->quantity = 6;
+  {
+    const FailingStatement refused("INTO inventatory_stock_movements");
+    assert(!saver.save(path, live, {}, chrono::steady_clock::now()).inventorySaved);
+    assert(refused.happened());
+  }
+  InventoryStore onDisk;
+  assert(onDisk.load(path));
+  assert(onDisk.findById("led")->quantity == 5);
+}
+
+#ifndef _WIN32
+// No file may grow beyond this many bytes while it exists, as on a disk that is nearly full.
+class SmallDisk final {
+ public:
+  explicit SmallDisk(rlim_t bytes) {
+    signal(SIGXFSZ, SIG_IGN);
+    assert(getrlimit(RLIMIT_FSIZE, &before_) == 0);
+    const rlimit small = {bytes, before_.rlim_max};
+    assert(setrlimit(RLIMIT_FSIZE, &small) == 0);
+  }
+  ~SmallDisk() { setrlimit(RLIMIT_FSIZE, &before_); }
+  SmallDisk(const SmallDisk&) = delete;
+  SmallDisk& operator=(const SmallDisk&) = delete;
+
+ private:
+  rlimit before_{};
+};
+
+void testAFileThatIsCutShortDoesNotReplaceTheGoodOne() {
+  const auto path = testTempRoot() / "cut-short.conf";
+  string error;
+  assert(writeFileAtomically(path, "the good one", &error));
+  bool written = true;
+  {
+    const SmallDisk disk(1000);
+    written = writeFileAtomically(path, string(5000, 'x'), &error);
+  }
+  assert(!written);
+  assert(readTextFile(path) == "the good one");
+}
+#endif
+
+#ifdef __linux__
+// The disk took the bytes but could not write them down. After a power cut the file would be empty.
+void testAFileThatIsNotFlushedDoesNotReplaceTheGoodOne() {
+  const auto path = testTempRoot() / "not-flushed.conf";
+  string error;
+  assert(writeFileAtomically(path, "the good one", &error));
+  flushFails = true;
+  const bool written = writeFileAtomically(path, "the new one", &error);
+  flushFails = false;
+  assert(!written);
+  assert(readTextFile(path) == "the good one");
+}
+#endif
+
 }  // namespace
 
 void inventatory_test::registerStorageTests(TestList& tests) {
@@ -878,4 +996,12 @@ void inventatory_test::registerStorageTests(TestList& tests) {
   tests.add("storage", "WriteFileAtomicallySkipsUnchangedFile", testWriteFileAtomicallySkipsUnchangedFile);
   tests.add("storage", "DeviceEventInboxRecovery", testDeviceEventInboxRecovery);
   tests.add("storage", "OpenDatabaseCreatesParentDirectories", testOpenDatabaseCreatesParentDirectories);
+  tests.add("storage", "ASaveDoesNotReplaceWhatAnotherProgramWrote", testASaveDoesNotReplaceWhatAnotherProgramWrote);
+  tests.add("storage", "ACountIsNotSavedWithoutItsMovement", testACountIsNotSavedWithoutItsMovement);
+#ifndef _WIN32
+  tests.add("storage", "AFileThatIsCutShortDoesNotReplaceTheGoodOne", testAFileThatIsCutShortDoesNotReplaceTheGoodOne);
+#endif
+#ifdef __linux__
+  tests.add("storage", "AFileThatIsNotFlushedDoesNotReplaceTheGoodOne", testAFileThatIsNotFlushedDoesNotReplaceTheGoodOne);
+#endif
 }

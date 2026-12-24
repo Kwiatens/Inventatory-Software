@@ -1,0 +1,681 @@
+[[break]]
+id = "scan-marked-done-with-counts"
+decision = "The scan is marked done in the same save that changes the counts"
+loss = "The same scan is applied again and again, so stock grows or shrinks by itself"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+if (!finalized.saveWithCommit(databasePath, movementBaseline, draft, movements, &commit, &created, &failure))'''
+new = '''
+if (!finalized.saveWithCommit(databasePath, movementBaseline, draft, movements, nullptr, &created, &failure))'''
+run = "scanner,scan"
+
+[[break]]
+id = "scan-unsaved-edit-waits"
+decision = "A scan waits while an edit is not saved yet"
+loss = "The unsaved edit is lost or the scan is counted on top of it"
+file = "src/app/scanner/ScannerEventStep.cpp"
+old = '''
+  if (saved == nullptr || inventoryHasChanges(*saved, live)) {
+'''
+new = '''
+  if (saved == nullptr) {
+'''
+run = "scanner"
+
+[[break]]
+id = "scan-failed-commit-not-published"
+decision = "A scan whose save failed is not shown as applied"
+loss = "The screen shows stock that is not on disk and the program thinks it is saved"
+file = "src/app/scanner/ScannerEventStep.cpp"
+old = '''
+  if (!completeDeviceSyncEvent(plan.candidate, inventoryPath, step.result, saved)) {
+'''
+new = '''
+  if (!completeDeviceSyncEvent(plan.candidate, inventoryPath, step.result, saved) && step.result.eventId.empty()) {
+'''
+run = "scanner"
+
+[[break]]
+id = "scan-committed-inventory-taken-over"
+decision = "The program takes over the inventory that the scan saved"
+loss = "The next save writes the old counts and the scan is gone"
+file = "src/app/scanner/AppDeviceActions.cpp"
+old = '''
+  keepStockSelection([&] { store_ = move(step.committed); });
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "scan-failed-store-not-answered-ok"
+decision = "The server answers with success only when the scan was stored"
+loss = "The scanner forgets a scan that was never written"
+file = "src/platform/scanner/HttpServerConnection.cpp"
+old = '''
+    if (!syncSucceeded) {
+'''
+new = '''
+    if (!syncSucceeded && !callback) {
+'''
+run = "scanner"
+
+[[break]]
+id = "scan-commit-result-checked"
+decision = "A scan is accepted only after the inbox write is committed"
+loss = "The scanner forgets a scan that is not on disk"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+  if (headConflict || !ok || !execSql(connection, "COMMIT")) {
+'''
+new = '''
+  if (headConflict || !ok || (execSql(connection, "COMMIT"), false)) {
+'''
+run = "scanner"
+
+[[break]]
+id = "scan-failed-insert-refused"
+decision = "A scan that cannot be written to the inbox is not accepted"
+loss = "The scanner forgets a scan that was never stored"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+ok = insertEvent(connection, request.deviceId, event, held) && ok;'''
+new = '''
+insertEvent(connection, request.deviceId, event, held);'''
+run = "scanner"
+
+[[break]]
+id = "scan-hint-after-store"
+decision = "The main loop is told about a scan only after it is stored"
+loss = "A scan waits unnoticed although the main loop was already told to look"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+  const bool accepted = acceptDeviceSyncEvents(workspace->paths.inventory, request, response, error);
+'''
+new = '''
+  inboxHint_.store(true);
+  const bool accepted = acceptDeviceSyncEvents(workspace->paths.inventory, request, response, error);
+'''
+run = "scanner"
+
+[[break]]
+id = "scan-ack-keeps-row"
+decision = "A finished scan is remembered after the scanner confirms it"
+loss = "A late repeat of the scan is counted a second time"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+"UPDATE inventatory_device_events SET result_acknowledged=1 WHERE device_id=? AND result_id=?",'''
+new = '''
+"DELETE FROM inventatory_device_events WHERE device_id=? AND result_id=?",'''
+run = "scanner"
+
+[[break]]
+id = "scan-discard-keeps-row"
+decision = "A discarded scan is remembered"
+loss = "The scanner sends it again and it goes into stock after the user threw it away"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+    "UPDATE inventatory_device_events SET result_status='discarded', result_acknowledged=1";'''
+new = '''
+    "DELETE FROM inventatory_device_events";'''
+run = "scanner"
+
+[[break]]
+id = "scan-retry-only-failed"
+decision = "Retry reopens failed scans only, never applied ones"
+loss = "Every applied scan is counted a second time"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+WHERE state='completed' AND result_status='failed' AND (result_code=?1)=?2 "'''
+new = '''
+WHERE state='completed' AND (result_code=?1)=?2 "'''
+run = "scanner"
+
+[[break]]
+id = "scan-retry-skips-held"
+decision = "Retrying failed scans does not apply scans held for review"
+loss = "Old scans from another pairing or before a restore change stock without being checked"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+AND (result_code=?1)=?2 "'''
+new = '''
+AND ?1<>'' AND ?2>=0 "'''
+run = "scanner"
+
+[[break]]
+id = "scan-held-one-only"
+decision = "Deciding one held scan changes only that scan"
+loss = "All held scans are applied or thrown away at once"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+"AND (?3='' OR event_id=?3)";'''
+new = '''
+"AND (?3='' OR ?3<>'')";'''
+run = "scanner"
+
+[[break]]
+id = "scan-held-workspace-stores-held"
+decision = "A scan that arrives while the workspace holds scans waits for review"
+loss = "Scans from before a restore or a new pairing go straight into stock"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+sqliteApi().bind_text(statement.stmt, 7, held ? "completed" : "received", -1, SQLITE_TRANSIENT);'''
+new = '''
+sqliteApi().bind_text(statement.stmt, 7, "received", -1, SQLITE_TRANSIENT);'''
+run = "scanner"
+
+[[break]]
+id = "scan-hold-ends-only-when-empty"
+decision = "The hold ends only when the scanner has no scans left"
+loss = "Older scans still on the scanner go into stock unchecked"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+if (held && request.queueDepth == 0 && request.events.empty()) {'''
+new = '''
+if (held && request.events.empty()) {'''
+run = "scanner"
+
+[[break]]
+id = "scan-restore-holds-waiting"
+decision = "A restore holds the scans that wait in the restored copy"
+loss = "Scans already counted before are counted again"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+if (ok && hold == DeviceScanHold::NewAndWaitingScans) {'''
+new = '''
+if (ok && hold == DeviceScanHold::NewAndWaitingScans && databasePath.empty()) {'''
+run = "scanner,transfer"
+
+[[break]]
+id = "scan-arrival-order"
+decision = "Waiting scans are applied in the order they arrived"
+loss = "Taking and adding in the wrong order gives a wrong count"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+FROM inventatory_device_events WHERE state='received' ORDER BY received_at, rowid LIMIT ?'''
+new = '''
+FROM inventatory_device_events WHERE state='received' ORDER BY received_at, event_id LIMIT ?'''
+run = "scanner"
+
+[[break]]
+id = "scan-reused-id-refused"
+decision = "A different scan under an already used id is not accepted"
+loss = "The new scan is confirmed to the scanner and lost"
+file = "src/core/scanner/DeviceSyncStore.cpp"
+old = '''
+return same ? StoredEventIdentity::Same : StoredEventIdentity::Different;'''
+new = '''
+return same || !deviceId.empty() ? StoredEventIdentity::Same : StoredEventIdentity::Different;'''
+run = "scan,scanner"
+
+[[break]]
+id = "scan-full-queue-accepted"
+decision = "A scanner with a full queue of waiting scans can still send them"
+loss = "All 128 scans stay stuck on the scanner"
+file = "src/core/scanner/InventatoryScanProtocol.cpp"
+old = '''
+*queueDepth < 0 || *queueDepth > kInventatoryScanQueueLimit) {'''
+new = '''
+*queueDepth < 0 || *queueDepth >= kInventatoryScanQueueLimit) {'''
+run = "scanner"
+
+[[break]]
+id = "scan-take-never-below-zero"
+decision = "Taking more than there is leaves zero"
+loss = "The stock becomes negative"
+file = "src/core/scanner/InventatoryScanProtocol.cpp"
+old = '''
+clamp<long long>(candidate, 0, numeric_limits<int>::max())'''
+new = '''
+clamp<long long>(candidate, numeric_limits<int>::min(), numeric_limits<int>::max())'''
+run = "scanner"
+
+[[break]]
+id = "scan-receive-no-overflow"
+decision = "A huge received amount stops at the largest number"
+loss = "The count wraps to a negative number"
+file = "src/app/scanner/ScannerEventStep.cpp"
+old = '''
+item->quantity = static_cast<int>(min<long long>(requested, numeric_limits<int>::max()));'''
+new = '''
+item->quantity = static_cast<int>(requested);'''
+run = "scanner,scan"
+
+[[break]]
+id = "scan-same-bag-same-part"
+decision = "A bag scanned again adds to the part it made before"
+loss = "The stock of one part is split over duplicate parts"
+file = "src/core/inventory/InventoryScan.cpp"
+old = '''
+ScanResolution resolveDigiKeyBag(InventoryStore& store, const VendorBagIdentity& identity) {
+  if (auto* existing = findVendorPart(store, identity)) {
+'''
+new = '''
+ScanResolution resolveDigiKeyBag(InventoryStore& store, const VendorBagIdentity& identity) {
+  if (auto* existing = findVendorPart(store, identity); existing != nullptr && store.items().empty()) {
+'''
+run = "scan,scanner"
+
+[[break]]
+id = "scan-mouser-only-mouser-part"
+decision = "A Mouser bag adds only to a part that came from Mouser"
+loss = "The amount is added to another supplier's part with the same number"
+file = "src/core/inventory/InventoryScan.cpp"
+old = '''
+    if (originProvider(item) != "mouser") continue;
+'''
+new = '''
+'''
+run = "scan,scanner"
+
+[[break]]
+id = "scan-digikey-whole-field"
+decision = "Only the DigiKey part number field names the part"
+loss = "Another field is read as the part number and stock goes to a wrong part"
+file = "src/core/inventory/VendorBagCode.cpp"
+old = '''
+    } else if (field.rfind("P", 0) == 0) {
+      if (partNumber.empty())'''
+new = '''
+    } else if (field.rfind("P", 0) == 0 || field.rfind("30P", 0) == 0) {
+      if (partNumber.empty())'''
+run = "scan"
+
+[[break]]
+id = "scan-lookup-at-own-vendor"
+decision = "Part details are looked up only at the vendor the part came from"
+loss = "Another vendor's data overwrites the part"
+file = "src/app/scanner/ScannerEventStep.cpp"
+old = '''
+identity.has_value() && shouldEnrich && originProvider(*item) == identity->provider) {'''
+new = '''
+identity.has_value() && shouldEnrich) {'''
+run = "scan,scanner"
+
+[[break]]
+id = "http-signature-checked"
+decision = "A request is accepted only with the right signature"
+loss = "Anyone on the network can change the stock"
+file = "src/platform/scanner/HttpServerConnection.cpp"
+old = '''
+        !tokensMatch(deviceRequestMac(expectedToken, method, target, deviceId, *counter, body), suppliedMac)) {
+'''
+new = '''
+        suppliedMac.empty()) {
+'''
+run = "scanner"
+
+[[break]]
+id = "http-old-counter-refused"
+decision = "A request that was already accepted is refused"
+loss = "A recorded request is run again and stock is counted twice"
+file = "src/platform/scanner/HttpServer.cpp"
+old = '''
+replayCounterInFlight_.has_value() || counter <= lastAcceptedCounter_) {'''
+new = '''
+replayCounterInFlight_.has_value() || counter < lastAcceptedCounter_) {'''
+run = "scanner"
+
+[[break]]
+id = "http-counter-saved"
+decision = "The accepted counter is written to disk"
+loss = "After a restart old requests are accepted again"
+file = "src/platform/scanner/HttpServer.cpp"
+old = '''
+  if (!saveReplayState(replayStatePath_, replayStateFingerprint_, counter)) {
+'''
+new = '''
+  if (replayStatePath_.empty()) {
+'''
+run = "scanner"
+
+[[break]]
+id = "http-damaged-replay-state-locks"
+decision = "A damaged replay file stops scanner requests"
+loss = "Old requests are accepted again and change stock"
+file = "src/platform/scanner/HttpServer.cpp"
+old = '''
+replayStateValid_ = loaded != ReplayStateLoad::Invalid;'''
+new = '''
+replayStateValid_ = true;'''
+run = "scanner"
+
+[[break]]
+id = "http-only-paired-device"
+decision = "Only the paired scanner is served"
+loss = "A second scanner with the token changes stock"
+file = "src/platform/scanner/HttpServerConnection.cpp"
+old = '''
+    if (!expectedDevice.empty() && deviceId != expectedDevice) {
+      return reject(400'''
+new = '''
+    if (expectedDevice.empty() && deviceId != expectedDevice) {
+      return reject(400'''
+run = "scanner"
+
+[[break]]
+id = "cred-locked-is-not-missing"
+decision = "A locked keyring is not treated as an empty one"
+loss = "A new token replaces the real pairing token"
+file = "src/platform/security/CredentialStoreLinux.cpp"
+old = '''
+return {failed ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound, std::nullopt};'''
+new = '''
+return {failed && key.empty() ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound, std::nullopt};'''
+run = "credentials"
+
+[[break]]
+id = "cred-unavailable-no-new-token"
+decision = "No new scanner token is made while the keyring cannot be read"
+loss = "The stored pairing token is replaced and the scanner stops working"
+file = "src/app/common/AppActionSupport.h"
+old = '''
+  if (lookup.status == CredentialReadStatus::Unavailable) {
+'''
+new = '''
+  if (lookup.status == CredentialReadStatus::Unavailable && config.setupComplete) {
+'''
+run = "scanner"
+
+[[break]]
+id = "cred-paired-missing-token-repairs"
+decision = "A paired workspace without its token asks for pairing"
+loss = "A new token is silently made and the scanner stops working without a word"
+file = "src/app/common/AppActionSupport.h"
+old = '''
+if (lookup.status == CredentialReadStatus::Found || config.setupComplete || !trim(config.deviceId).empty()) {'''
+new = '''
+if (lookup.status == CredentialReadStatus::Found || !trim(config.deviceId).empty()) {'''
+run = "scanner"
+
+[[break]]
+id = "cred-per-workspace"
+decision = "Each workspace has its own secrets"
+loss = "One workspace uses or overwrites the token of another"
+file = "src/platform/security/CredentialStoreLinux.cpp"
+old = '''
+return digest.has_value() ? key + "@" + *digest : std::string();'''
+new = '''
+return digest.has_value() ? key : std::string();'''
+run = "credentials"
+
+[[break]]
+id = "cred-failed-write-reported"
+decision = "A secret that could not be stored is reported as not stored"
+loss = "The user believes it is saved and it is gone after a restart"
+file = "src/platform/security/CredentialStoreLinux.cpp"
+old = '''
+  return stored != FALSE;
+'''
+new = '''
+  return stored != FALSE || !attribute.empty();
+'''
+run = "credentials"
+
+[[break]]
+id = "cred-service-off-until-stored"
+decision = "The scanner service stays off until its token is stored"
+loss = "A scanner is paired with a token that a restart forgets"
+file = "src/app/shell/AppRuntime.cpp"
+old = '''
+if (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty() || scannerCredentialSavePending_) {'''
+new = '''
+if (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty()) {'''
+run = "app"
+accepted = "Only a real scanner gets the app here: it has to be paired over Bluetooth while the keyring refuses its token. Making a new token turns the pairing off as well, which TheScannerServiceNeedsAStoredToken checks."
+
+[[break]]
+id = "cred-new-token-holds-scans"
+decision = "A new token on an existing inventory holds incoming scans for review"
+loss = "Old scans waiting on the scanner go into stock unchecked"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+if (inventoryFileExists && !holdDeviceScansForReview(inventoryPath_)) inventatoryScanConfig_.token.clear();'''
+new = '''
+if (!inventoryFileExists && !holdDeviceScansForReview(inventoryPath_)) inventatoryScanConfig_.token.clear();'''
+run = "app"
+
+[[break]]
+id = "scan-folder-switch-warns"
+decision = "Changing the data folder warns about scans not in stock yet"
+loss = "Waiting scans are left behind without a word"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+if (const auto scans = outstandingScansText(); !scans.empty()) {'''
+new = '''
+if (const auto scans = outstandingScansText(); scans.empty()) {'''
+run = "app"
+
+[[break]]
+id = "label-repeat-prints-once"
+decision = "A repeated quick-label request prints one label"
+loss = "Extra labels are printed every time the scanner asks"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+if (quickLabelPrintCacheIdentityMatches(previous->second.identity, identity)) return previous->second.result;'''
+new = '''
+if (quickLabelPrintCacheIdentityMatches(previous->second.identity, identity) && previous->second.result.status != "pending") return previous->second.result;'''
+run = "scanner"
+
+[[break]]
+id = "label-failed-not-resent"
+decision = "A failed label is not printed again by itself"
+loss = "A label prints again without the user asking"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+if (quickLabelPrintCacheIdentityMatches(previous->second.identity, identity)) return previous->second.result;'''
+new = '''
+if (quickLabelPrintCacheIdentityMatches(previous->second.identity, identity) && previous->second.result.status != "failed") return previous->second.result;'''
+run = "scanner"
+
+[[break]]
+id = "label-stale-presets-refused"
+decision = "A request made with an old list of labels is refused"
+loss = "A label with other text is printed"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+    if (request.revision != quickLabelRevision_) {
+'''
+new = '''
+    if (request.revision > quickLabelRevision_) {
+'''
+run = "scanner"
+
+[[break]]
+id = "label-late-result-ignored"
+decision = "The late result of an older request does not answer a newer one"
+loss = "The scanner says a label was printed although it was not"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+if (known != quickLabelResults_.end() && !quickLabelPrintCacheIdentityMatches(known->second.identity, identity)) {
+    return;'''
+new = '''
+if (known != quickLabelResults_.end() && known->second.identity.workspaceGeneration != identity.workspaceGeneration) {
+    return;'''
+run = "scanner"
+
+[[break]]
+id = "label-other-scanner-own-request"
+decision = "The same request id from another scanner is a new request"
+loss = "The second scanner gets no label"
+file = "src/app/labels/QuickLabelPrint.h"
+old = '''
+         cached.deviceId == requested.deviceId &&
+'''
+new = '''
+'''
+run = "scanner"
+
+[[break]]
+id = "label-pending-never-forgotten"
+decision = "A label still waiting is never dropped from the remembered list"
+loss = "A repeated request prints it a second time"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+return entry == quickLabelResults_.end() || entry->second.result.status != "pending";'''
+new = '''
+return true;'''
+run = "scanner"
+
+[[break]]
+id = "label-stop-keeps-printed"
+decision = "Stopping the printer leaves printed labels marked as printed"
+loss = "A printed label is reported failed and the user prints it again"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+    if (entry.result.status != "pending") continue;
+'''
+new = '''
+'''
+run = "scanner"
+
+[[break]]
+id = "label-failure-reported"
+decision = "A failed quick label is reported as failed"
+loss = "The user believes a label came out when it did not"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+storeQuickLabelResult(printed ? DeviceQuickLabelPrintResult'''
+new = '''
+storeQuickLabelResult(printed || !error.empty() ? DeviceQuickLabelPrintResult'''
+run = "scanner"
+
+[[break]]
+id = "label-job-tied-to-workspace"
+decision = "A quick label belongs to the workspace that asked for it"
+loss = "A label from the old folder is printed or dropped in the new one"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+  job.workspaceGeneration = workspace.generation;
+'''
+new = '''
+  job.workspaceGeneration = 1;
+'''
+run = "scanner"
+
+[[break]]
+id = "print-old-workspace-jobs-dropped"
+decision = "All waiting jobs from another workspace are dropped"
+loss = "Labels with another inventory's parts are printed"
+file = "src/app/labels/PrinterJobs.cpp"
+old = '''
+while (!queue_.empty() && !workspaceGenerationMatches'''
+new = '''
+if (!queue_.empty() && !workspaceGenerationMatches'''
+run = "printer"
+
+[[break]]
+id = "print-job-runs-once"
+decision = "A job leaves the queue when it starts, also if it fails"
+loss = "A failed label is sent to the printer again by itself"
+file = "src/app/labels/PrinterJobs.cpp"
+old = '''
+    active_ = move(queue_.front());
+    queue_.pop_front();
+'''
+new = '''
+    active_ = queue_.front();
+'''
+run = "printer"
+
+[[break]]
+id = "print-rack-slot-label-own-part"
+decision = "The label of a rack slot shows the part in that slot"
+loss = "A label with another part's data is stuck on the drawer"
+file = "src/app/labels/AppPrinting.cpp"
+old = '''
+const auto* printable = store_.findById(itemId);'''
+new = '''
+const auto* printable = selectedItem();'''
+run = "app"
+
+[[break]]
+id = "print-auto-label-own-part"
+decision = "The automatic label shows the part that was just scanned"
+loss = "The new bag gets another part's label"
+file = "src/app/scanner/AppScanEnrichment.cpp"
+old = '''
+const auto* item = store_.findById(itemId);'''
+new = '''
+const auto* item = selectedItem();'''
+run = "app"
+
+[[break]]
+id = "drop-held-same-scans"
+decision = "Dropping all held scans asks again when another one has arrived"
+loss = "A scan the user has not seen is dropped"
+file = "src/app/scanner/AppDeviceActions.cpp"
+old = '''
+      if (deviceSyncEventHeld(record)) action += record.event.eventId + ",";
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "drop-held-asks"
+decision = "Dropping held scans needs a second press"
+loss = "One stray key drops the scans for good"
+file = "src/app/scanner/AppDeviceActions.cpp"
+old = '''
+  if (settingsConfirmAction_ != action || now > settingsConfirmUntil_) {'''
+new = '''
+  if (false) {'''
+run = "app"
+
+[[break]]
+id = "discard-failed-asks"
+decision = "Discarding failed scans needs a second press"
+loss = "One stray key drops the scans for good"
+file = "src/app/scanner/AppDeviceActions.cpp"
+old = '''
+  if (settingsConfirmAction_ != "discard-device-events" || now > settingsConfirmUntil_) {'''
+new = '''
+  if (false) {'''
+run = "app"
+
+[[break]]
+id = "scans-still-on-scanner-count"
+decision = "Scans that are still on the scanner count for the warning"
+loss = "A folder change or restore cuts off scans without a warning"
+file = "src/app/scanner/AppDeviceActions.cpp"
+old = '''
+.size()) + deviceQueueDepth_;'''
+new = '''
+.size());'''
+run = "app"
+
+[[break]]
+id = "held-apply-one"
+decision = "Applying one held scan applies only that scan"
+loss = "Every held scan changes stock, also the ones the restored data already has"
+file = "src/app/scanner/AppDeviceActions.cpp"
+old = '''
+HeldScanDecision::Apply, eventId, changed'''
+new = '''
+HeldScanDecision::Apply, {}, changed'''
+run = "app"
+
+[[break]]
+id = "held-drop-one"
+decision = "Dropping one held scan drops only that scan"
+loss = "Every held scan is gone"
+file = "src/app/scanner/AppDeviceActions.cpp"
+old = '''
+HeldScanDecision::Drop, eventId, changed'''
+new = '''
+HeldScanDecision::Drop, {}, changed'''
+run = "app"
+
+[[break]]
+id = "held-cursor-follows"
+decision = "The cursor stays on its held scan when the list changes"
+loss = "Enter applies another scan"
+file = "src/ui/pages/settings/SettingsPageInput.cpp"
+old = '''
+  if (settingsCategory_ != SettingsCategory::InventatoryScan) {
+    change();'''
+new = '''
+  if (settingsCategory_ == SettingsCategory::InventatoryScan) {
+    change();'''
+run = "app,ui"

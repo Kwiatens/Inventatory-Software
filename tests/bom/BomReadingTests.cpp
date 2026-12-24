@@ -994,6 +994,15 @@ void testBomFootprintLibraryPrefix() {
   assert(bomPartSpec(ic).icPins == 8);
 }
 
+// R1 can be bought, the test point next to it cannot.
+void testARowWithATestPointKeepsItsResistor() {
+  const auto bom = parseBomText("\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";\n"
+                                "1;\"R1, TP1\";\"R_0603_1608Metric\";2;\"10K\";;;\n",
+                                "mixed");
+  assert(bom.lines.size() == 1);
+  assert(bom.lines.front().quantityPerBoard >= 1);
+}
+
 }  // namespace
 
 void inventatory_test::registerBomReadingTests(TestList& tests) {
@@ -1029,4 +1038,5 @@ void inventatory_test::registerBomReadingTests(TestList& tests) {
   tests.add("bom", "BomFootprintHugeCountsDoNotThrow", testBomFootprintHugeCountsDoNotThrow);
   tests.add("bom", "DecimalCommaValues", testDecimalCommaValues);
   tests.add("bom", "BomFootprintLibraryPrefix", testBomFootprintLibraryPrefix);
+  tests.add("bom", "ARowWithATestPointKeepsItsResistor", testARowWithATestPointKeepsItsResistor);
 }

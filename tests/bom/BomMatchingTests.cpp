@@ -699,6 +699,34 @@ void testLinesThatShareAPartNeedStockForBoth() {
   assert(enoughForBoth.readyCount == 2);
 }
 
+void testTwoPartsWithThePartNumberOfTheLineAreAskedAbout() {
+  auto first = plainResistor("reel-a", 10);
+  auto second = plainResistor("reel-b", 10);
+  first.vendorMetadata.manufacturerPartNumber = second.vendorMetadata.manufacturerPartNumber = "RC0402FR-0710KL";
+  const auto bom = bomTestFile({bomTestLine("10k", "R0402", 1, "", "", "RC0402FR-0710KL")});
+  const auto match = analyzeBom(bom, {first, second}, 1, {}).matches.front();
+  assert(!match.confirmed);
+  assert(match.check == BomCheckReason::Ambiguous);
+  assert(analyzeBom(bom, {first}, 1, {}).matches.front().confirmed);
+}
+
+// The user chose a 50 V part. It is edited to 6 V, so the choice was made for another part.
+void testAConfirmationEndsWhenAParameterChanges() {
+  auto chosen = plainResistor("chosen", 10);
+  chosen.parameters.push_back({"Voltage", "50 V"});
+  const auto bom = bomTestFile({bomTestLine("10k", "R0402", 1)});
+  const map<string, string> confirmations = {
+      {bomLineKey(bom.lines.front()), encodeBomConfirmation({chosen.id, bomItemFingerprint(chosen)})}};
+  const vector<InventoryItem> before = {chosen, plainResistor("other", 10)};
+  assert(analyzeBom(bom, before, 1, confirmations).matches.front().confirmed);
+
+  auto after = before;
+  after.front().parameters.back().value = "6 V";
+  const auto match = analyzeBom(bom, after, 1, confirmations).matches.front();
+  assert(!match.confirmed);
+  assert(match.check == BomCheckReason::OverrideLost);
+}
+
 }  // namespace
 
 void inventatory_test::registerBomMatchingTests(TestList& tests) {
@@ -712,4 +740,6 @@ void inventatory_test::registerBomMatchingTests(TestList& tests) {
   tests.add("bom", "PickPlanRoute", testBomPickPlanRoute);
   tests.add("bom", "BomMouserLineMatching", testBomMouserLineMatching);
   tests.add("bom", "LinesThatShareAPartNeedStockForBoth", testLinesThatShareAPartNeedStockForBoth);
+  tests.add("bom", "TwoPartsWithThePartNumberOfTheLineAreAskedAbout", testTwoPartsWithThePartNumberOfTheLineAreAskedAbout);
+  tests.add("bom", "AConfirmationEndsWhenAParameterChanges", testAConfirmationEndsWhenAParameterChanges);
 }

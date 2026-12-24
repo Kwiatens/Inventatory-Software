@@ -787,6 +787,35 @@ void testInventoryHistoryPersistenceRoundTrip() {
   filesystem::remove(database, cleanupError);
 }
 
+// A part was added, then ten more pieces arrived. Taking back the adding would take the ten away too.
+void testAnAddedPartThatWasUsedSinceIsNotTakenBack() {
+  const auto path = testTempRoot() / "reverse-added.db";
+  InventoryStore first;
+  first.items() = {mergeTestItem("led", "Red LED", 5)};
+  ensureInventoryIdentifiers(first.items());
+  reconcileRackAssignments(first);
+  assert(first.save(path));
+  assert(ensureInventoryCommitHistory(path, first));
+  assert(first.load(path));
+  auto added = first;
+  added.items().push_back(mergeTestItem("fuse", "Fuse", 7));
+  ensureInventoryIdentifiers(added.items());
+  reconcileRackAssignments(added);
+  InventoryCommit commit;
+  assert(added.saveWithCommit(path, first, {}, {}, nullptr, &commit));
+  InventoryCommitDetail detail;
+  assert(loadInventoryCommit(path, commit.id, detail));
+
+  InventoryStore reversed;
+  string conflict;
+  assert(prepareInventoryCommitReverse(detail, added, reversed, conflict));
+  assert(reversed.items().size() == 1);
+  auto used = added;
+  used.findById("fuse")->quantity = 17;
+  assert(!prepareInventoryCommitReverse(detail, used, reversed, conflict));
+  assert(conflict.find("Fuse") != string::npos);
+}
+
 }  // namespace
 
 void inventatory_test::registerCommitTests(TestList& tests) {
@@ -799,4 +828,5 @@ void inventatory_test::registerCommitTests(TestList& tests) {
   tests.add("history", "DefaultInventoryCommitMessage", testDefaultInventoryCommitMessage);
   tests.add("history", "MovementDiffBetweenStores", testMovementDiffBetweenStores);
   tests.add("history", "InventoryHistoryPersistenceRoundTrip", testInventoryHistoryPersistenceRoundTrip);
+  tests.add("history", "AnAddedPartThatWasUsedSinceIsNotTakenBack", testAnAddedPartThatWasUsedSinceIsNotTakenBack);
 }

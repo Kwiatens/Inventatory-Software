@@ -525,6 +525,25 @@ void testScanPlaceholderStaysPendingForRacking() {
   assert(optedOut->rackId.empty());
 }
 
+// Another program, or a restore of an older state, put two automatic parts into one slot.
+void testTwoAutomaticPartsInOneSlotAreSeparated() {
+  InventoryStore store;
+  for (const char* id : {"first", "second"}) {
+    InventoryItem item;
+    item.id = item.partName = id;
+    item.category = "Resistors";
+    item.parameters = {{"Package", "0603"}};
+    store.items().push_back(item);
+  }
+  reconcileRackAssignments(store);
+  store.items()[1].rackId = store.items()[0].rackId;
+  store.items()[1].rackSlot = store.items()[0].rackSlot;
+  store.items()[1].rackAssignment = RackAssignmentMode::Automatic;
+  reconcileRackAssignment(store, store.items()[1]);
+  assert(!store.items()[1].rackSlot.empty());
+  assert(store.items()[1].rackSlot != store.items()[0].rackSlot);
+}
+
 }  // namespace
 
 void inventatory_test::registerStorageLocationTests(TestList& tests) {
@@ -533,4 +552,5 @@ void inventatory_test::registerStorageLocationTests(TestList& tests) {
   tests.add("inventory", "StorageGridFillsThenScrolls", testStorageGridFillsThenScrolls);
   tests.add("inventory", "BulkRackAllocationStaysFast", testBulkRackAllocationStaysFast);
   tests.add("inventory", "ScanPlaceholderStaysPendingForRacking", testScanPlaceholderStaysPendingForRacking);
+  tests.add("inventory", "TwoAutomaticPartsInOneSlotAreSeparated", testTwoAutomaticPartsInOneSlotAreSeparated);
 }

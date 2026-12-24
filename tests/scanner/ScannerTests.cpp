@@ -342,9 +342,11 @@ void testScannerServerSurvivesSignals() {
   assert(!serverTasks.empty());
 
   atomic<bool> signalling{true};
+  atomic<int> signalRounds{0};
   thread signaller([&] {
     while (signalling.load()) {
       for (const long id : serverTasks) syscall(SYS_tgkill, getpid(), id, SIGUSR1);
+      ++signalRounds;
       this_thread::sleep_for(chrono::milliseconds(2));
     }
   });
@@ -359,7 +361,8 @@ void testScannerServerSurvivesSignals() {
   assert(connect(client, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0);
   const size_t half = request.size() / 2;
   assert(send(client, request.data(), half, 0) == static_cast<ssize_t>(half));
-  this_thread::sleep_for(chrono::milliseconds(300));  // many signals hit the reader meanwhile
+  const int roundsBefore = signalRounds.load();
+  assert(waitFor([&] { return signalRounds.load() > roundsBefore + 100; }));  // They hit the reader meanwhile.
   assert(send(client, request.data() + half, request.size() - half, 0) ==
          static_cast<ssize_t>(request.size() - half));
   timeval timeout{};
@@ -2240,8 +2243,8 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   assert(syncCalls == 1);
 
   vector<NativeSocket> slowClients;
+  // The server takes connections in order, so these four are there before the next request.
   for (int index = 0; index < 4; ++index) slowClients.push_back(connectSlowLocalClient(server.port()));
-  this_thread::sleep_for(chrono::milliseconds(100));
   const auto before = chrono::steady_clock::now();
   const auto nextResponse = sendLocalHttpRequest(server.port(), signedSyncRequest(token, deviceId, 43, body));
   const auto elapsed = chrono::steady_clock::now() - before;
@@ -2250,17 +2253,22 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   assert(elapsed < chrono::seconds(1));
   assert(syncCalls == 2);
 
-  // Past the per-address cap a new connection is refused, and served again once idle ones close.
+  // Eight waiting connections are the limit for one address, and 16 for all. The four from above may still
+  // count for a moment, so it can take a few more than eight until the server refuses one.
   vector<NativeSocket> floodClients;
   for (int index = 0; index < 8; ++index) floodClients.push_back(connectSlowLocalClient(server.port()));
-  this_thread::sleep_for(chrono::milliseconds(100));
-  const auto refusedResponse = sendLocalHttpRequest(server.port(), signedSyncRequest(token, deviceId, 44, body));
-  assert(refusedResponse.rfind("HTTP/1.1 200 OK", 0) != 0);
+  assert(waitFor([&] {
+    if (sendLocalHttpRequest(server.port(), "GET / HTTP/1.1\r\n\r\n").empty()) return true;
+    floodClients.push_back(connectSlowLocalClient(server.port()));
+    return false;
+  }));
+  assert(floodClients.size() < 16);
   assert(syncCalls == 2);
   for (const auto client : floodClients) closeSocket(client);
-  this_thread::sleep_for(chrono::milliseconds(300));
-  const auto recoveredResponse = sendLocalHttpRequest(server.port(), signedSyncRequest(token, deviceId, 44, body));
-  assert(recoveredResponse.rfind("HTTP/1.1 200 OK", 0) == 0);
+  assert(waitFor([&] {
+    const auto response = sendLocalHttpRequest(server.port(), signedSyncRequest(token, deviceId, 44, body));
+    return response.rfind("HTTP/1.1 200 OK", 0) == 0;
+  }));
   assert(syncCalls == 3);
 
   const string rotatedToken = "111102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
@@ -2311,10 +2319,10 @@ void testHttpWorkspaceIsolationAndPortSelection() {
     // Wait for the accepted connection; the listener and that socket must both be close-on-exec.
     size_t socketsOnPort = 0;
     bool allCloexec = false;
-    for (int tick = 0; tick < 500 && socketsOnPort < 2; ++tick) {
+    assert(waitFor([&] {
       allCloexec = cloexecSocketsOnPort(inheritPort, socketsOnPort);
-      if (socketsOnPort < 2) this_thread::sleep_for(chrono::milliseconds(10));
-    }
+      return socketsOnPort >= 2;
+    }));
     assert(socketsOnPort == 2);
     assert(allCloexec);
 
@@ -2411,19 +2419,13 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   assert(rotationServer.start(freeScannerTestPort(), rotationOnSync));
   const auto rotationRequest = signedSyncRequest(token, deviceId, 200, body);
   thread rotationRequestThread([&] { rotationResponse = sendLocalHttpRequest(rotationServer.port(), rotationRequest); });
-  for (int attempt = 0; attempt < 100 && !rotationCallbackEntered.load(); ++attempt) {
-    this_thread::sleep_for(chrono::milliseconds(5));
-  }
-  assert(rotationCallbackEntered.load());
+  assert(waitFor([&] { return rotationCallbackEntered.load(); }));
   thread credentialRotationThread([&] {
     rotationServer.setDeviceCredentials(deviceId, rotatedToken, rotationReplayState);
     rotationFinished.store(true);
   });
-  for (int attempt = 0; attempt < 100 && !rotationFinished.load(); ++attempt) {
-    this_thread::sleep_for(chrono::milliseconds(5));
-  }
   // Rotation must not wait for a callback; the epoch invalidates the in-flight request.
-  assert(rotationFinished.load());
+  assert(waitFor([&] { return rotationFinished.load(); }));
   releaseRotationCallback.store(true);
   rotationRequestThread.join();
   credentialRotationThread.join();
@@ -2563,7 +2565,7 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   assert(queuedStopServer.start(freeScannerTestPort(), onSync));
   vector<NativeSocket> queuedSlowClients;
   for (int index = 0; index < 20; ++index) queuedSlowClients.push_back(connectSlowLocalClient(queuedStopServer.port()));
-  this_thread::sleep_for(chrono::milliseconds(100));
+  sendLocalHttpRequest(queuedStopServer.port(), "GET / HTTP/1.1\r\n\r\n");  // Answered after the twenty are taken.
   const auto stopStarted = chrono::steady_clock::now();
   queuedStopServer.stop();
   const auto stopElapsed = chrono::steady_clock::now() - stopStarted;
@@ -3271,6 +3273,103 @@ void testScanFirmwareRoutesAuthenticated() {
   filesystem::remove_all(stateDirectory, cleanupError);
 }
 
+// The scanner deletes a scan when the app says that it has it.
+void testAScanThatCannotBeWrittenIsNotAccepted() {
+  const auto database = testTempRoot() / "scan-refused.db";
+  InventoryStore store;
+  store.items() = {mergeTestItem("part", "Part", 5)};
+  ensureInventoryIdentifiers(store.items());
+  assert(store.save(database));
+  DeviceSyncRequest request;
+  request.protocolVersion = 1;
+  request.requestId = "sync";
+  request.deviceId = "device-a";
+  request.events = {{"scan-1", "inventory.adjust", "0001", 1, ""}, {"scan-2", "inventory.adjust", "0001", 1, ""}};
+  DeviceSyncResponse response;
+  string error;
+  {
+    const FailingStatement secondRefused("INTO inventatory_device_events", 2);
+    assert(!acceptDeviceSyncEvents(database, request, response, error));
+    assert(secondRefused.happened());
+  }
+  assert(loadPendingDeviceSyncEvents(database).empty());
+}
+
+// A second scanner that knows the code of the paired one still is not the paired one.
+void testAnotherScannerWithTheSameCodeIsRefused() {
+  const string token = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+  const auto body = [](const string& device) {
+    return R"({"protocolVersion":1,"requestId":"sync","deviceId":")" + device +
+           R"(","firmwareVersion":"0.1.0","mode":"ready","rssi":-40,"queueDepth":0,"events":[],"resultAcks":[]})";
+  };
+  atomic<int> calls{0};
+  LocalHttpServer server;
+  server.setDeviceCredentials("r1-paired", token, testTempRoot() / "another-scanner.state");
+  assert(server.start(freeScannerTestPort(), [&](const DeviceSyncRequest& request, DeviceSyncResponse& response, string&) {
+    ++calls;
+    response.requestId = request.requestId;
+    return true;
+  }));
+  const auto refused = sendLocalHttpRequest(server.port(), signedSyncRequest(token, "r1-other", 1, body("r1-other")));
+  assert(refused.rfind("HTTP/1.1 400 Bad Request", 0) == 0);
+  assert(calls == 0);
+  const auto served = sendLocalHttpRequest(server.port(), signedSyncRequest(token, "r1-paired", 2, body("r1-paired")));
+  assert(served.rfind("HTTP/1.1 200 OK", 0) == 0);
+  assert(calls == 1);
+  server.stop();
+}
+
+// After a restore the scanner still has two scans that nobody has checked. It says so, and has nothing to
+// send right now. The hold stays until they are gone.
+void testTheHoldStaysWhileTheScannerHasScansLeft() {
+  ScanInboxFixture fixture("hold-stays");
+  assert(holdDeviceScansForReview(fixture.path));
+  fixture.request.queueDepth = 2;
+  fixture.sync({});
+  fixture.sync({{"scan-1", "inventory.adjust", "0001", 3, ""}});
+  assert(loadPendingDeviceSyncEvents(fixture.path).empty());
+}
+
+void testAReceiptStopsAtTheLargestCount() {
+  ScanInboxFixture fixture("receive-largest");
+  fixture.sync({{"scan-1", "inventory.receive", "0001", numeric_limits<int>::max(), ""}});
+  fixture.applyNext();
+  assert(diskQuantity(fixture.path, "part") == numeric_limits<int>::max());
+}
+
+// The part came from TME. A bag from DigiKey with the same number adds pieces, but the details of the part
+// stay those of TME.
+void testABagOfAnotherStoreDoesNotReplaceTheDetails() {
+  const auto path = testTempRoot() / "bag-other-store.db";
+  InventoryStore saved;
+  auto part = mergeTestItem("part", "Part", 5);
+  part.digikeyPartNumber = "445-15749-1-ND";
+  part.syncStatus = "needs_metadata";
+  part.vendorMetadata.provider = "tme";
+  part.vendorMetadata.providerProductNumber = "MLZ2012";
+  saved.items() = {part};
+  ensureInventoryIdentifiers(saved.items());
+  reconcileRackAssignments(saved);
+  assert(saved.save(path));
+  assert(ensureInventoryCommitHistory(path, saved));
+  assert(saved.load(path));
+  auto live = saved;
+  DeviceSyncRequest request;
+  request.protocolVersion = 1;
+  request.requestId = "sync";
+  request.deviceId = "device-a";
+  request.events = {{"scan-1", "inventory.receive", digiKeyBagCode("445-15749-1-ND", "MLZ2012M3R3HT000"), 2, ""}};
+  DeviceSyncResponse response;
+  string error;
+  assert(acceptDeviceSyncEvents(path, request, response, error));
+  ScannerRetryState retry;
+  const auto step = runScannerEventStep(path, live, &saved, retry, chrono::steady_clock::now(), 1);
+  assert(step.outcome == ScannerEventOutcome::Committed);
+  assert(step.committed.items().size() == 1);
+  assert(step.committed.items().front().quantity == 7);
+  assert(step.followUp.digiKeyProductNumber.empty());
+}
+
 }  // namespace
 
 // The scanner tests, in run order. See support/TestRegistry.h.
@@ -3327,4 +3426,9 @@ void inventatory_test::registerScannerTests(TestList& tests) {
   tests.add("scanner", "PendingDeviceEventsKeepArrivalOrder", testPendingDeviceEventsKeepArrivalOrder);
   tests.add("scanner", "ScannerCredentialResolution", testScannerCredentialResolution);
   tests.add("scanner", "ScannerCredentialStorage", testScannerCredentialStorage);
+  tests.add("scanner", "AScanThatCannotBeWrittenIsNotAccepted", testAScanThatCannotBeWrittenIsNotAccepted);
+  tests.add("scanner", "AnotherScannerWithTheSameCodeIsRefused", testAnotherScannerWithTheSameCodeIsRefused);
+  tests.add("scanner", "TheHoldStaysWhileTheScannerHasScansLeft", testTheHoldStaysWhileTheScannerHasScansLeft);
+  tests.add("scanner", "AReceiptStopsAtTheLargestCount", testAReceiptStopsAtTheLargestCount);
+  tests.add("scanner", "ABagOfAnotherStoreDoesNotReplaceTheDetails", testABagOfAnotherStoreDoesNotReplaceTheDetails);
 }

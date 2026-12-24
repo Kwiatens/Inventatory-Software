@@ -5,6 +5,7 @@
 
 // TestSupport.h comes first: it keeps assert() active in Release builds.
 #include "support/TestSupport.h"
+#include "support/FileFixtures.h"
 #include "support/TestRegistry.h"
 
 #include "App.h"
@@ -589,6 +590,32 @@ void testSymbolStandardPersistence() {
   assert(!removeError);
 }
 
+// A file that is written in place is empty for a moment, and a power cut then loses every setting. A
+// second name for the old file shows how it was done: only a new file leaves the old one as it was.
+void testSettingsAreReplacedNotWrittenInPlace() {
+  const auto root = testTempRoot() / "settings-replaced";
+  filesystem::create_directories(root);
+  AppSettings settings;
+  settings.printerQueue = "Old";
+  assert(saveAppSettings(root / "settings.conf", settings));
+  const auto before = readTextFile(root / "settings.conf");
+  filesystem::create_hard_link(root / "settings.conf", root / "old-file");
+  settings.printerQueue = "New";
+  assert(saveAppSettings(root / "settings.conf", settings));
+  assert(readTextFile(root / "settings.conf") != before);
+  assert(readTextFile(root / "old-file") == before);
+}
+
+// Half of the file is gone after a crash of the disk. Using the rest would save the loss for good.
+void testSettingsWithAGarbledLineAreNotUsed() {
+  const auto path = testTempRoot() / "settings-garbled.conf";
+  assert(saveAppSettings(path, AppSettings()));
+  AppSettings settings;
+  assert(loadAppSettings(path, settings));
+  ofstream(path, ios::binary | ios::app) << "\x01\x02 half a li\n";
+  assert(!loadAppSettings(path, settings));
+}
+
 }  // namespace
 
 void inventatory_test::registerSettingsTests(TestList& tests) {
@@ -606,4 +633,6 @@ void inventatory_test::registerSettingsTests(TestList& tests) {
   tests.add("settings", "SharedVendorCurrencyPersists", testSharedVendorCurrencyPersists);
   tests.add("settings", "SharedVendorRegionAndEnabledPersist", testSharedVendorRegionAndEnabledPersist);
   tests.add("settings", "SettingsBridgeNotice", testSettingsBridgeNotice);
+  tests.add("settings", "SettingsAreReplacedNotWrittenInPlace", testSettingsAreReplacedNotWrittenInPlace);
+  tests.add("settings", "SettingsWithAGarbledLineAreNotUsed", testSettingsWithAGarbledLineAreNotUsed);
 }

@@ -1420,6 +1420,144 @@ struct RestoreCase {
   filesystem::path settings = root / "home" / "settings.conf";
 };
 
+// The note of the interrupted restore says where the old data is. A second restore would replace it.
+void testARestoreDoesNotStartWhileAnotherOneIsUnfinished() {
+  RestoreCase restore("restore-pending");
+  const auto journal = inventory_transfer_detail::restoreJournalPath(restore.settings);
+  ofstream(journal, ios::binary) << "the note of the first restore";
+  string error;
+  assert(!restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
+  assert(restore.pieces() == 7);
+  assert(readTextFile(journal) == "the note of the first restore");
+}
+
+// The settings that were written name another folder: the app would open that one at the next start.
+void testARestoreThatEndsWithWrongSettingsIsTakenBack() {
+  RestoreCase restore("restore-wrong-settings");
+  InventoryTransferTestHooks hooks;
+  hooks.saveSettings = [&](const filesystem::path& path, const AppSettings&, string&) {
+    RestoreCase::saveSettings(path, restore.root / "elsewhere");
+    return true;
+  };
+  string error;
+  assert(!restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error, &hooks));
+  assert(restore.pieces() == 7);
+  AppSettings after;
+  assert(loadAppSettings(restore.settings, after));
+  assert(after.dataDirectory == restore.workspace);
+}
+
+// The computer stops before the old data is deleted, and the restored database is damaged when it
+// starts again. The old data is the only good copy left.
+void testRecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged() {
+  RestoreCase restore("restore-damaged");
+  InventoryTransferTestHooks hooks;
+  hooks.removeAll = [](const filesystem::path& path, string& error) {
+    if (path.filename().string().find(".restore-old-data") != string::npos) {
+      error = "stopped here";
+      return false;
+    }
+    error_code ignored;
+    filesystem::remove_all(path, ignored);
+    return true;
+  };
+  string error;
+  assert(!restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error, &hooks));
+  assert(restore.pieces() == 3);
+  ofstream(restore.workspace / "inventory.db", ios::binary | ios::trunc) << "damaged";
+
+  assert(!recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  assert(!error.empty());
+  assert(restore.pieces() == 7);
+}
+
+void testABackupHoldsEveryFileOfTheWorkspace() {
+  RestoreCase workspace("backup-every-file");
+  const vector<string> files = {"activity.tsv", "printer.conf", "quick_labels.conf"};
+  assert(saveQuickLabels(quickLabelsPath(workspace.workspace), {"5V", "GND"}, 1));
+  LabelPrinterService printer;
+  printer.setConfiguredPrinter("Label printer");
+  assert(printer.saveConfig(workspace.workspace / "printer.conf"));
+  assert(saveActivities(workspace.workspace / "activity.tsv", {makeActivity("stock", "Counted")}));
+  string error;
+  assert(createInventatoryBackup(workspace.workspace, workspace.settings, workspace.root / "all", "1.0.0", error));
+  for (const auto& file : files) {
+    setTestNote(file);
+    assert(readTextFile(workspace.root / "all" / file) == readTextFile(workspace.workspace / file));
+  }
+}
+
+// The user finds out now, not on the day the backup is needed.
+void testABackupThatCannotBeRestoredIsNotReportedAsSaved() {
+  RestoreCase workspace("backup-damaged");
+  ofstream(workspace.workspace / "quick_labels.conf", ios::binary) << "quick_label=\"unterminated\n";
+  string error;
+  assert(!createInventatoryBackup(workspace.workspace, workspace.settings, workspace.root / "bad", "1.0.0", error));
+  assert(!filesystem::exists(workspace.root / "bad"));
+}
+
+void testABackupWithoutTheInventoryIsRefused() {
+  RestoreCase restore("backup-no-inventory");
+  string error;
+  assert(validateInventatoryBackup(restore.bundle, error));
+  filesystem::remove(restore.bundle / "inventory.db");
+  istringstream manifest(readTextFile(restore.bundle / "manifest.tsv"));
+  ofstream shorter(restore.bundle / "manifest.tsv", ios::binary | ios::trunc);
+  int left = 0;
+  for (string line; getline(manifest, line);) {
+    if (line.find("inventory.db") != string::npos) continue;
+    shorter << line << '\n';
+    ++left;
+  }
+  shorter.close();
+  assert(left > 1);
+  assert(!validateInventatoryBackup(restore.bundle, error));
+  assert(!restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
+  assert(restore.pieces() == 7);
+}
+
+// Another program has the database open in write-ahead mode: the newest count is in a file next to it.
+void testABackupHoldsTheNewestCount() {
+  RestoreCase workspace("backup-newest");
+  SqliteConnection other;
+  assert(openDatabase(workspace.workspace / "inventory.db", other));
+  assert(execSql(other, "PRAGMA journal_mode=WAL"));
+  assert(execSql(other, "UPDATE inventatory_items SET quantity=70"));
+  const auto backup = workspace.root / "newest";
+  string error;
+  assert(createInventatoryBackup(workspace.workspace, workspace.settings, backup, "1.0.0", error));
+  InventoryStore copy;
+  assert(copy.load(backup / "inventory.db"));
+  assert(copy.items().front().quantity == 70);
+}
+
+// SQLite would play the journal of the old database into the restored one.
+void testTheJournalOfTheOldDatabaseIsNotKept() {
+  RestoreCase restore("restore-journal");
+  const vector<string> journals = {"inventory.db-wal", "inventory.db-shm", "inventory.db-journal"};
+  for (const auto& name : journals) ofstream(restore.workspace / name, ios::binary) << "of the old database";
+  ofstream(restore.workspace / "my notes.txt", ios::binary) << "keep me";
+  string error;
+  assert(restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
+  for (const auto& name : journals) {
+    setTestNote(name);
+    assert(!filesystem::exists(restore.workspace / name));
+  }
+  assert(readTextFile(restore.workspace / "my notes.txt") == "keep me");
+  assert(restore.pieces() == 3);
+}
+
+// The old data is backed up first and the restored copy is made next to it, so both need room.
+void testARestoreNeedsRoomForBothCopies() {
+  RestoreCase restore("restore-room");
+  TransferSpace old, bundle, both;
+  string error;
+  assert(inventatoryBackupSpace(restore.workspace, restore.root, old, error));
+  assert(inventatoryBackupSpace(restore.bundle, restore.root, bundle, error));
+  assert(inventatoryRestoreSpace(restore.bundle, restore.workspace, both, error));
+  assert(both.required == old.required + bundle.required);
+}
+
 #ifndef _WIN32
 // The data folder is a link to another disk. The app stopped just after it had moved the old data aside, so
 // the link leads to nothing. The next start finds the old data and puts it back.
@@ -1466,6 +1604,15 @@ void inventatory_test::registerTransferTests(TestList& tests) {
   tests.add("transfer", "BackupBundleDetectsSameSizeCorruption", testBackupBundleDetectsSameSizeCorruption);
   tests.add("transfer", "BackupBundleHoldsOnlyDocumentedFiles", testBackupBundleHoldsOnlyDocumentedFiles);
   tests.add("transfer", "CorruptRestoreJournalLeavesWorkspaceAlone", testCorruptRestoreJournalLeavesWorkspaceAlone);
+  tests.add("transfer", "ARestoreDoesNotStartWhileAnotherOneIsUnfinished", testARestoreDoesNotStartWhileAnotherOneIsUnfinished);
+  tests.add("transfer", "ARestoreThatEndsWithWrongSettingsIsTakenBack", testARestoreThatEndsWithWrongSettingsIsTakenBack);
+  tests.add("transfer", "RecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged", testRecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged);
+  tests.add("transfer", "ABackupHoldsEveryFileOfTheWorkspace", testABackupHoldsEveryFileOfTheWorkspace);
+  tests.add("transfer", "ABackupThatCannotBeRestoredIsNotReportedAsSaved", testABackupThatCannotBeRestoredIsNotReportedAsSaved);
+  tests.add("transfer", "ABackupWithoutTheInventoryIsRefused", testABackupWithoutTheInventoryIsRefused);
+  tests.add("transfer", "ABackupHoldsTheNewestCount", testABackupHoldsTheNewestCount);
+  tests.add("transfer", "TheJournalOfTheOldDatabaseIsNotKept", testTheJournalOfTheOldDatabaseIsNotKept);
+  tests.add("transfer", "ARestoreNeedsRoomForBothCopies", testARestoreNeedsRoomForBothCopies);
 #ifndef _WIN32
   tests.add("transfer", "RecoveryFindsTheOldDataBehindALink", testRecoveryFindsTheOldDataBehindALink);
 #endif

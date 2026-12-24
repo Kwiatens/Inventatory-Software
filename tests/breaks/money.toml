@@ -1,0 +1,707 @@
+[[break]]
+id = "parts-list-not-an-order"
+decision = "A parts list with a designator column is never read as a supplier order"
+loss = "Stock appears for parts that were never bought"
+file = "src/import/csv/CsvFormat.cpp"
+old = '''
+  return !designator && (manufacturer || backorder);
+'''
+new = '''
+  return manufacturer || backorder;
+'''
+run = "import,bom"
+
+[[break]]
+id = "import-merge-adds-quantity"
+decision = "An accepted order row for a known part adds its count to the stock"
+loss = "The pieces already in the drawer vanish from the count"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+                              : max(0, existing->quantity + candidate->item.quantity);
+'''
+new = '''
+                              : max(0, candidate->item.quantity);
+'''
+run = "app"
+
+[[break]]
+id = "import-row-accepted-once"
+decision = "An accepted row leaves the review list so it cannot be accepted again"
+loss = "The same delivery is counted twice"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+  import_.acceptedItemIds.push_back(acceptedId);
+  import_.candidates.erase(import_.candidates.begin() + static_cast<ptrdiff_t>(import_.selection));
+'''
+new = '''
+  import_.acceptedItemIds.push_back(acceptedId);
+'''
+run = "app"
+
+[[break]]
+id = "import-retry-no-replay"
+decision = "Retrying a failed import save does not apply the import a second time"
+loss = "Every imported part is counted twice after a retry"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+  if (!import_.commitPending) {
+    // The scanner'''
+new = '''
+  if (true) {
+    // The scanner'''
+run = "app"
+
+[[break]]
+id = "import-keeps-scans-during-review"
+decision = "Stock changes made while the import is reviewed survive the import"
+loss = "Scans made during the review are lost"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+    store_ = move(merged);
+'''
+new = '''
+    store_ = import_.stagedStore;
+'''
+run = "app"
+
+[[break]]
+id = "import-cancel-takes-back"
+decision = "Cancelling an import whose save failed removes it from the inventory"
+loss = "A cancelled order is still added and saved later"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+    cancelled = inventorySaver_.takeBack(move(*import_.before), store_, chrono::steady_clock::now());
+'''
+new = '''
+    cancelled = true;
+'''
+run = "app"
+
+[[break]]
+id = "csv-split-shipment-summed"
+decision = "Two order lines for the same part add their counts"
+loss = "Part of the delivery is missing from the stock"
+file = "src/import/digikey/DigiKeyCsvImport.cpp"
+old = '''
+    merged.item.quantity = addQuantities(merged.item.quantity, candidate.item.quantity);
+'''
+new = '''
+    merged.item.quantity = candidate.item.quantity;
+'''
+run = "import"
+
+[[break]]
+id = "csv-quantity-digits-only"
+decision = "A quantity that is not a plain whole number is refused and not cut short"
+loss = "A quantity such as 1,000 is booked as 1"
+file = "src/import/digikey/DigiKeyCsvImport.cpp"
+old = '''
+    if (!isdigit(ch)) {
+      return nullopt;
+    }
+'''
+new = '''
+    if (!isdigit(ch)) {
+      break;
+    }
+'''
+run = "import"
+
+[[break]]
+id = "csv-known-part-is-a-conflict"
+decision = "An order row for a part already in stock is matched to it"
+loss = "The same part gets a second entry and the counts are split"
+file = "src/import/digikey/DigiKeyCsvImport.cpp"
+old = '''
+  const auto skuKey = toLower(trim(candidate.item.sku));
+  if (!skuKey.empty()) {
+'''
+new = '''
+  const auto skuKey = toLower(trim(candidate.item.sku));
+  if (false) {
+'''
+run = "import"
+
+[[break]]
+id = "import-merge-keeps-user-fields"
+decision = "Importing an order only fills the empty fields of a known part"
+loss = "The location the user set is replaced by Import Inbox"
+file = "src/import/digikey/DigiKeyCsvImport.cpp"
+old = '''
+    if (trim(targetValue).empty() && !trim(sourceValue).empty()) {
+'''
+new = '''
+    if (!trim(sourceValue).empty()) {
+'''
+run = "import"
+
+[[break]]
+id = "csv-wrong-encoding-refused"
+decision = "A file that is not UTF-8 is refused"
+loss = "Parts are stored with broken names that never match again"
+file = "src/import/csv/CsvReader.cpp"
+old = '''
+  if (!isValidUtf8(text)) {
+'''
+new = '''
+  if (false) {
+'''
+run = "import"
+
+[[break]]
+id = "csv-cut-off-quote-refused"
+decision = "A file that ends inside a quoted cell is refused"
+loss = "A cut off file is imported as if it were whole"
+file = "src/import/csv/CsvReader.cpp"
+old = '''
+  if (inQuotes) {
+    error = "CSV has an unterminated quoted field";
+'''
+new = '''
+  if (false) {
+    error = "CSV has an unterminated quoted field";
+'''
+run = "import"
+
+[[break]]
+id = "bom-designator-once"
+decision = "A designator that appears on two rows refuses the file"
+loss = "Parts are counted and ordered twice"
+file = "src/import/bom/BomRows.cpp"
+old = '''
+    if (!inserted) {
+'''
+new = '''
+    if (false) {
+'''
+run = "bom"
+
+[[break]]
+id = "bom-quantity-not-below-designators"
+decision = "A row needs at least as many pieces as it has designators"
+loss = "Too few parts are ordered"
+file = "src/import/bom/BomRows.cpp"
+old = '''
+  line.quantityPerBoard = max(requested, designatorCount);
+'''
+new = '''
+  line.quantityPerBoard = requested > 0 ? requested : designatorCount;
+'''
+run = "bom"
+
+[[break]]
+id = "to-buy-ignores-unconfirmed-stock"
+decision = "Only confirmed stock lowers the number of pieces to buy"
+loss = "Too few parts are ordered because a guessed match was counted"
+file = "src/core/bom/BomProjectProgress.cpp"
+old = '''
+  const int covered = match.confirmed ? match.available : 0;
+'''
+new = '''
+  const int covered = match.available;
+'''
+run = "bom"
+
+[[break]]
+id = "order-covers-needed-pieces"
+decision = "The order is priced and sized for all the pieces still to buy"
+loss = "Only one piece or one minimum order is ordered"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+        const auto cost = orderableOffer(offer, max<uint64_t>(1, purchase.toBuy));
+'''
+new = '''
+        const auto cost = orderableOffer(offer, 1);
+'''
+run = "app"
+
+[[break]]
+id = "cart-has-order-quantity"
+decision = "The cart file holds the quantity that can really be ordered"
+loss = "The store rejects the order or sends fewer parts than priced"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+      const auto quantity = to_string(row->cost->orderQuantity);
+'''
+new = '''
+      const auto quantity = to_string(row->toBuy);
+'''
+run = "app"
+
+[[break]]
+id = "cart-has-store-part-number"
+decision = "The cart file holds the store order number of the chosen offer"
+loss = "The wrong part or packaging is bought"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+      const auto number = trim(row->offer->sku).empty() ? row->part : trim(row->offer->sku);
+'''
+new = '''
+      const auto number = row->part;
+'''
+run = "app"
+
+[[break]]
+id = "ordered-quantity-recorded"
+decision = "The order is recorded with the quantity that was ordered"
+loss = "Fewer pieces are offered at receipt than were delivered"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+        encodeBomOrder({row->provider, row->part, row->cost->orderQuantity, now});
+'''
+new = '''
+        encodeBomOrder({row->provider, row->part, row->toBuy, now});
+'''
+run = "app"
+
+[[break]]
+id = "receive-adds-to-stock"
+decision = "Received pieces are added to the count of the part"
+loss = "The old stock of the part is lost"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+numeric_limits<int>::max() : item->quantity + quantity;
+'''
+new = '''
+numeric_limits<int>::max() : quantity;
+'''
+run = "app"
+
+[[break]]
+id = "receive-empty-number-matches-nothing"
+decision = "An empty part number never matches a stock part"
+loss = "A delivery is added to an unrelated part"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+return !rhs.empty() && toLower(trim(lhs)) == toLower(rhs); };
+'''
+new = '''
+return toLower(trim(lhs)) == toLower(rhs); };
+'''
+run = "app"
+
+[[break]]
+id = "receive-closes-order"
+decision = "A received order is no longer waiting"
+loss = "The same delivery can be received a second time"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+  project->enrichment.erase(bomOrderKey(purchase.lineKey));
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "receive-saves-project"
+decision = "Receiving one order saves the project together with the stock"
+loss = "After a restart the order waits again and is counted twice"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
+  refreshBomAnalysis();
+'''
+new = '''
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
+  refreshBomAnalysis();
+'''
+run = "app"
+
+[[break]]
+id = "receive-zero-refused"
+decision = "Zero received pieces do not close the order"
+loss = "The order disappears and nothing is added"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+    if (parsed != text.size() || received <= 0) throw'''
+new = '''
+    if (parsed != text.size() || received < 0) throw'''
+run = "app"
+
+[[break]]
+id = "order-multiple-rounded-up"
+decision = "An order is rounded up to the pack size"
+loss = "The order is refused or the total is too low"
+file = "src/core/vendor/VendorOffer.cpp"
+old = '''
+  if (order % multiple != 0) order += multiple - order % multiple;
+'''
+new = '''
+'''
+run = "vendor"
+
+[[break]]
+id = "price-break-at-its-quantity"
+decision = "The price break starting at the order quantity applies"
+loss = "The total shown is higher than the real price"
+file = "src/core/vendor/VendorOffer.cpp"
+old = '''
+    if (entry.quantity <= order && (applied'''
+new = '''
+    if (entry.quantity < order && (applied'''
+run = "vendor"
+
+[[break]]
+id = "reel-fee-in-total"
+decision = "The reeling fee is part of the order total"
+loss = "A reel looks cheaper than it is and is bought"
+file = "src/core/vendor/VendorOffer.cpp"
+old = '''
+  cost.totalMicros = static_cast<int64_t>(order) * applied->unitMicros + fee;
+'''
+new = '''
+  cost.totalMicros = static_cast<int64_t>(order) * applied->unitMicros;
+'''
+run = "vendor"
+
+[[break]]
+id = "price-unclear-separator-refused"
+decision = "A price like 1,234 with no hint is refused and not guessed"
+loss = "A price is read a thousand times too high or low"
+file = "src/core/vendor/VendorOffer.cpp"
+old = '''
+    if (decimalPoint == 0 && unclearSeparator(number, number.find(separator))) return std::nullopt;
+'''
+new = '''
+'''
+run = "vendor,mouser"
+
+[[break]]
+id = "order-needs-stock-for-all"
+decision = "An offer is orderable only if the stock covers the whole order"
+loss = "An order is placed that the store cannot ship"
+file = "src/core/vendor/VendorPurchase.cpp"
+old = '''
+  if (!cost.priced || cost.orderQuantity > *offer.stock) return nullopt;
+'''
+new = '''
+  if (!cost.priced || needed > *offer.stock) return nullopt;
+'''
+run = "vendor,bom"
+
+[[break]]
+id = "order-out-of-proportion-refused"
+decision = "A huge minimum order of costly parts is not chosen on its own"
+loss = "Much more money is spent than the project needs"
+file = "src/core/vendor/VendorPurchase.cpp"
+old = '''
+  if (static_cast<double>(cost.totalMicros) > max(static_cast<double>(kAlwaysFineOrderMicros), proportionate)) {
+'''
+new = '''
+  if (false) {
+'''
+run = "vendor,bom"
+
+[[break]]
+id = "best-offer-one-currency"
+decision = "Offers in another currency are not compared by their number"
+loss = "The dearer offer is picked as the cheapest"
+file = "src/core/vendor/VendorPurchase.cpp"
+old = '''
+    if (!currency.empty() && offer.currency != currency) continue;
+'''
+new = '''
+'''
+run = "vendor"
+
+[[break]]
+id = "digikey-reel-sold-whole"
+decision = "Tape and reel is ordered in whole reels"
+loss = "The cart holds a quantity the store does not sell and the total is wrong"
+file = "src/platform/digikey/DigiKeyProductDetails.cpp"
+old = '''
+    if (offer.packaging.find("(TR)") != string::npos) {
+'''
+new = '''
+    if (false) {
+'''
+run = "digikey"
+
+[[break]]
+id = "tme-gross-turned-net"
+decision = "Gross TME prices are turned into net prices"
+loss = "TME looks dearer than it is and another store is bought from"
+file = "src/platform/tme/TmeApi.cpp"
+old = '''
+    if (type == "GROSS") {
+      price = netFromGrossMicros(*price, rate);
+'''
+new = '''
+    if (false) {
+      price = netFromGrossMicros(*price, rate);
+'''
+run = "tme"
+
+[[break]]
+id = "fit-capacitor-voltage"
+decision = "A capacitor rated below the needed voltage does not fit"
+loss = "A part that can burn is bought"
+file = "src/core/bom/BomVendorMatch.cpp"
+old = '''
+      if (spec.voltage.has_value() &&
+          parseVendorQuantity(vendorParameter(candidate, "Voltage - Rated"), "V").value_or(0) < *spec.voltage) {
+        return false;
+      }
+      return true;
+    }
+    case BomPartKind::Inductor:'''
+new = '''
+      return true;
+    }
+    case BomPartKind::Inductor:'''
+run = "bom"
+
+[[break]]
+id = "fit-value-exact"
+decision = "A part fits only if its value is the one of the line"
+loss = "A resistor of the wrong value is marked as fitting and bought"
+file = "src/core/bom/BomVendorMatch.cpp"
+old = '''
+      return closeTo(parseVendorQuantity(vendorParameter(candidate, "Resistance"), "Ohm"), target, 1e-6) &&
+'''
+new = '''
+      return closeTo(parseVendorQuantity(vendorParameter(candidate, "Resistance"), "Ohm"), target, 0.999) &&
+'''
+run = "bom"
+
+[[break]]
+id = "value-milli-is-not-mega"
+decision = "A small m means milli and a big M means mega"
+loss = "10 milliohm is taken for 10 megaohm"
+file = "src/core/parts/PhysicalValue.cpp"
+old = '''
+    case 'm': multiplier = 1e-3; return true;
+'''
+new = '''
+    case 'm': multiplier = 1e6; return true;
+'''
+run = "inventory,bom,label"
+
+[[break]]
+id = "mouser-ambiguous-not-guessed"
+decision = "Several makers with one part number are not guessed"
+loss = "Stock gets the data of another maker part"
+file = "src/platform/mouser/MouserApi.cpp"
+old = '''
+  return remaining == 1 ? chosen : matches.size();
+'''
+new = '''
+  return remaining >= 1 ? chosen : matches.size();
+'''
+run = "mouser"
+
+[[break]]
+id = "digikey-loose-match-rejected"
+decision = "A search result counts only if its number is the one asked for"
+loss = "A part is overwritten with the data of another part"
+file = "src/platform/digikey/DigiKeyProduct.cpp"
+old = '''
+  if (normalizeKey(match.manufacturerPartNumber) == wanted) return match.productNumber;
+  return nullopt;
+'''
+new = '''
+  return match.productNumber;
+'''
+run = "digikey"
+
+[[break]]
+id = "vendor-data-fills-empty-only"
+decision = "Catalogue data fills empty fields and never replaces what the user typed"
+loss = "The maker, category or links the user set are lost"
+file = "src/app/common/AppActionSupport.h"
+old = '''
+    if (target.empty() ||
+        (replaceUnknown && (target == "Unknown" || target == "Unsorted" || target == scanPlaceholder))) {
+'''
+new = '''
+    if (target.empty() || replaceUnknown ||
+        (target == scanPlaceholder)) {
+'''
+run = "tme,mouser"
+
+[[break]]
+id = "vendor-keeps-bound-supplier"
+decision = "A part bought from one store keeps that store number"
+loss = "The reorder and the refresh point at another part"
+file = "src/app/common/AppActionSupport.h"
+old = '''
+  const bool identityOwnedElsewhere = !boundProvider.empty() && boundProvider != "digikey";
+'''
+new = '''
+  const bool identityOwnedElsewhere = false;
+'''
+run = "digikey,import"
+
+[[break]]
+id = "tme-other-value-conflict"
+decision = "A TME record with another value than the stored one is not merged"
+loss = "A part gets the data of a different part"
+file = "src/app/common/AppActionSupport.h"
+old = '''
+      if (comparison && comparison->band == PhysicalValueMatchBand::None) return parameter.name;
+'''
+new = '''
+'''
+run = "tme"
+
+[[break]]
+id = "update-checksum-compared"
+decision = "A downloaded file whose checksum differs is refused"
+loss = "A changed package is installed"
+file = "src/platform/system/UpdateService.cpp"
+old = '''
+  if (toLower(actualHash) != toLower(expectedHash)) {
+'''
+new = '''
+  if (actualHash.size() != expectedHash.size()) {
+'''
+run = "update"
+
+[[break]]
+id = "update-installer-verified"
+decision = "The installer script is checked as well as the archive"
+loss = "A changed installer is run"
+file = "src/platform/system/UpdateService.cpp"
+old = '''
+  return verifyReleaseFileSha256(archive, archiveHash, error) &&
+         verifyReleaseFileSha256(installer, installerHash, error);
+'''
+new = '''
+  return verifyReleaseFileSha256(archive, archiveHash, error);
+'''
+run = "update"
+
+[[break]]
+id = "update-only-own-asset-url"
+decision = "The installer is downloaded only from the release address on GitHub"
+loss = "A program from another place is run"
+file = "src/platform/system/UpdateService.cpp"
+old = '''
+  if (assetName.find('/') != std::string::npos || buildReleaseAssetUrl(repository, tag, assetName) != url) {
+'''
+new = '''
+  if (assetName.find('/') != std::string::npos) {
+'''
+run = "update"
+
+[[break]]
+id = "update-waits-for-saved-data"
+decision = "The update does not start while something is not saved"
+loss = "Unsaved stock is lost when the app closes"
+file = "src/app/AppUpdate.cpp"
+old = '''
+  if (importSyncRunning_ || hasPendingPersistence()) {
+'''
+new = '''
+  if (importSyncRunning_) {
+'''
+run = "app"
+accepted = "The save a few lines below stops the update for stock, projects and settings. Only a scanner token that the keyring refused is checked here alone. Without it the scanner has to be paired again, and nothing else is lost."
+
+[[break]]
+id = "sold-out-not-ordered"
+decision = "A part that the store cannot sell now is not marked as ordered"
+loss = "Receiving everything adds stock that never came"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+    if (!row->buyable()) continue;
+'''
+new = '''
+    if (!row->cost.has_value()) {
+      project->enrichment[bomOrderKey(row->lineKey)] = encodeBomOrder({row->provider, row->part, row->toBuy, now});
+      continue;
+    }
+'''
+run = "app"
+
+[[break]]
+id = "import-keeps-rack-slot"
+decision = "An imported order row does not move a known part out of its slot"
+loss = "The part loses the place the user gave it"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+      if (candidate->item.rackAssignment != RackAssignmentMode::Automatic) {'''
+new = '''
+      if (candidate->item.rackAssignment == RackAssignmentMode::Automatic) {'''
+run = "app"
+
+[[break]]
+id = "import-drop-asks-first"
+decision = "A file dropped during a review asks before it replaces the review"
+loss = "Accepted order rows are gone"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+  return !confirmImportDiscard();'''
+new = '''
+  return false;'''
+run = "app"
+
+[[break]]
+id = "cred-rollback-own-secret"
+decision = "A failed settings save puts each old secret back in its own place"
+loss = "The TME secret is replaced by the TME token"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+restoreCredential(kTmeSecretCredentialName, oldTmeSecret)'''
+new = '''
+restoreCredential(kTmeSecretCredentialName, oldTmeToken)'''
+run = "app,credentials,settings"
+
+[[break]]
+id = "cred-rollback-mouser"
+decision = "A failed settings save puts the old Mouser key back"
+loss = "The working Mouser key is gone"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+    mouserKeyChanged = true;
+'''
+new = '''
+'''
+run = "app,credentials,settings"
+
+[[break]]
+id = "tme-symbol-beside-digikey"
+decision = "A TME bag finds the part that keeps the TME symbol beside another vendor"
+loss = "A second part is made for the same bag"
+file = "src/core/inventory/InventoryScan.cpp"
+old = '''
+if (toLower(trim(tmeProductSymbol(item))) == number) return &item;'''
+new = '''
+if (toLower(trim(item.vendorMetadata.providerProductNumber)) == number) return &item;'''
+run = "inventory,scan,app"
+
+[[break]]
+id = "csv-known-by-maker-number"
+decision = "An order row for a part known by its maker number is matched to it"
+loss = "The order makes a second part"
+file = "src/import/digikey/DigiKeyCsvImport.cpp"
+old = '''
+const auto it = index.bySku.find(skuKey);
+    if (it != index.bySku.end()) {'''
+new = '''
+const auto it = index.byDigiKeyPart.find(skuKey);
+    if (it != index.byDigiKeyPart.end()) {'''
+run = "import,app"
+
+[[break]]
+id = "mouser-minimum"
+decision = "The Mouser minimum order counts"
+loss = "The order is too small and costs more"
+file = "src/platform/mouser/MouserApi.cpp"
+old = '''
+offer.minimumOrder = max<uint64_t>(countField(record, "Min").value_or(1), 1);'''
+new = '''
+offer.minimumOrder = 1;'''
+run = "vendor,platform,bom"
+
+[[break]]
+id = "rkm-zero-after-letter"
+decision = "4K07 is 4.07k and not 4.7k"
+loss = "The search shows and the user takes the wrong resistor"
+file = "src/core/parts/PhysicalValue.cpp"
+old = '''
+    for (size_t index = 0; index < tail.size(); ++index) {'''
+new = '''
+    for (size_t index = 0; index < tail.size() && index < 1; ++index) {'''
+run = "inventory,bom"
