@@ -243,6 +243,19 @@ void testAnotherInventoryForgetsTheOpenProject() {
   assert(countIn(other, "res") != 17);
 }
 
+// The files of a backup have checksums. Working in it would spoil it.
+void testABackupIsNotOpenedAsTheDataFolder() {
+  AppFolder folder("switch-backup");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  const auto backup = makeBackup(app, folder);
+  switchFolder(app, backup);
+  app.press("1+");
+  string error;
+  assert(validateInventatoryBackup(backup, error));
+  assert(savedDataFolder() == folder.data());
+}
+
 // Damaged files
 
 void testADamagedDatabaseIsLeftAlone() {
@@ -471,6 +484,7 @@ void inventatory_test::registerAppFolderTests(TestList& tests) {
   tests.add("app", "AnUnsavedChangeStopsAFolderChange", testAnUnsavedChangeStopsAFolderChange);
   tests.add("app", "AWaitingScanWarnsBeforeAFolderChange", testAWaitingScanWarnsBeforeAFolderChange);
   tests.add("app", "AnotherInventoryForgetsTheOpenProject", testAnotherInventoryForgetsTheOpenProject);
+  tests.add("app", "ABackupIsNotOpenedAsTheDataFolder", testABackupIsNotOpenedAsTheDataFolder);
   tests.add("app", "ADamagedDatabaseIsLeftAlone", testADamagedDatabaseIsLeftAlone);
   tests.add("app", "DamagedSettingsAreLeftAlone", testDamagedSettingsAreLeftAlone);
   tests.add("app", "NothingIsWrittenWhileTheFolderNeedsHelp", testNothingIsWrittenWhileTheFolderNeedsHelp);

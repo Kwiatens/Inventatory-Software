@@ -58,6 +58,11 @@ bool App::saveSettingsDraft() {
   bool candidateQuickLabelsLoaded = false;
   auto candidatePaths = makeInventatoryDataPaths(settingsDraft_.dataDirectory);
   if (dataChanged) {
+    // Working in a backup changes its files, and then it no longer passes its own checks.
+    if (filesystem::exists(settingsDraft_.dataDirectory / "manifest.tsv", error)) {
+      setMessage("That folder is a backup bundle; use Settings > Restore backup", 6);
+      return false;
+    }
     if (filesystem::exists(candidatePaths.inventory, error)) {
       SqliteConnection candidateConnection;
       string candidateValidationError;
