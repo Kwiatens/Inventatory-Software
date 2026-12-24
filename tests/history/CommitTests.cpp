@@ -93,7 +93,8 @@ void testInventoryCommitHistory() {
   InventoryCommit noOpCommit;
   assert(baseline.saveWithCommit(path, baseline, noOpDraft, {}, nullptr, &noOpCommit));
   assert(noOpCommit.id.empty());
-  assert(loadInventoryCommits(path, commits) && commits.size() == 1);
+  assert(loadInventoryCommits(path, commits));
+  assert(commits.size() == 1);
 
   InventoryStore changed = baseline;
   changed.items().front().quantity = 14;
@@ -199,7 +200,8 @@ void testInventoryCommitHistory() {
   InventoryCommit checkpoint;
   assert(restored.saveWithCommit(path, restored, checkpointDraft, {}, nullptr, &checkpoint));
   assert(checkpoint.checkpoint);
-  assert(checkpoint.changedItemCount == 0 && checkpoint.changedRackCount == 0);
+  assert(checkpoint.changedItemCount == 0);
+  assert(checkpoint.changedRackCount == 0);
   assert(loadInventoryCommits(path, commits));
   assert(commits.size() == 6);
   assert(commits.front().sequence == 6);
@@ -252,7 +254,8 @@ void testInventoryHistoryValidation() {
   };
   {
     vector<InventoryCommit> initial;
-    assert(loadInventoryCommits(path, initial) && initial.size() == 1);
+    assert(loadInventoryCommits(path, initial));
+    assert(initial.size() == 1);
     commitIds.push_back(initial.front().id);
   }
   commitChange(0, 20, false);
@@ -262,10 +265,13 @@ void testInventoryHistoryValidation() {
   assert(commitIds.size() == 5);
 
   vector<InventoryCommit> commits;
-  assert(loadInventoryCommits(path, commits) && commits.size() == 5);
+  assert(loadInventoryCommits(path, commits));
+  assert(commits.size() == 5);
   vector<InventoryCommit> unchecked;
-  assert(loadInventoryCommits(path, unchecked, false) && unchecked.size() == 5);
-  assert(unchecked.front().id == commits.front().id && unchecked.back().id == commits.back().id);
+  assert(loadInventoryCommits(path, unchecked, false));
+  assert(unchecked.size() == 5);
+  assert(unchecked.front().id == commits.front().id);
+  assert(unchecked.back().id == commits.back().id);
   InventoryStore reloaded;
   assert(reloaded.load(path));
   filesystem::copy_file(path, pristine, filesystem::copy_options::overwrite_existing);
@@ -380,7 +386,8 @@ void testLatestUndoableInventoryCommit() {
   const vector<InventoryCommit> afterFirstUndo = {commit("c4", "c3", 4, "c3"), commit("c3", "c2", 3),
                                                   commit("c2", "c1", 2, {}, 4), initial};
   const auto* target = latestUndoableInventoryCommit(afterFirstUndo);
-  assert(target != nullptr && target->id == "c2");
+  assert(target != nullptr);
+  assert(target->id == "c2");
 
   // Undoing the build too leaves nothing: the initial inventory has no parent to restore.
   const vector<InventoryCommit> afterSecondUndo = {commit("c5", "c4", 5, "c2"), commit("c4", "c3", 4, "c3"),
@@ -392,7 +399,8 @@ void testLatestUndoableInventoryCommit() {
                                              commit("c4", "c3", 4, "c3"), commit("c3", "c2", 3),
                                              commit("c2", "c1", 2, {}, 4), initial};
   target = latestUndoableInventoryCommit(newChange);
-  assert(target != nullptr && target->id == "c6");
+  assert(target != nullptr);
+  assert(target->id == "c6");
 
   // A commit that changed nothing is not an undo target, and an empty history has nothing to undo.
   const vector<InventoryCommit> noChanges = {commit("c2", "c1", 2, {}, 0), initial};
@@ -510,17 +518,20 @@ void testInventoryCommitDiffSeparatesAmbiguousValues() {
   InventoryStore after = before;
   after.items().front().tags = {"a", "b"};
   auto changes = inventoryCommitDiff(before, after);
-  assert(changes.size() == 1 && changes.front().field == "tags");
+  assert(changes.size() == 1);
+  assert(changes.front().field == "tags");
 
   after = before;
   after.items().front().parameters = {{"a=b", "c"}};
   changes = inventoryCommitDiff(before, after);
-  assert(changes.size() == 1 && changes.front().field == "parameters");
+  assert(changes.size() == 1);
+  assert(changes.front().field == "parameters");
 
   after = before;
   after.items().front().vendorMetadata.categoryPath = {"x", "y"};
   changes = inventoryCommitDiff(before, after);
-  assert(changes.size() == 1 && changes.front().field == "vendor category path");
+  assert(changes.size() == 1);
+  assert(changes.front().field == "vendor category path");
 
   // Identical values, and ordinary values, are unchanged and render as before.
   const auto identical = before;
@@ -531,11 +542,13 @@ void testInventoryCommitDiffSeparatesAmbiguousValues() {
   changes = inventoryCommitDiff(before, after);
   const auto tagChange = find_if(changes.begin(), changes.end(),
                                  [](const InventoryFieldChange& change) { return change.field == "tags"; });
-  assert(tagChange != changes.end() && tagChange->after == "smd,production");
+  assert(tagChange != changes.end());
+  assert(tagChange->after == "smd,production");
   const auto parameterChange = find_if(changes.begin(), changes.end(), [](const InventoryFieldChange& change) {
     return change.field == "parameters";
   });
-  assert(parameterChange != changes.end() && parameterChange->after == "Resistance=10k");
+  assert(parameterChange != changes.end());
+  assert(parameterChange->after == "Resistance=10k");
 }
 
 void testDefaultInventoryCommitMessage() {
@@ -573,7 +586,8 @@ void testDefaultInventoryCommitMessage() {
   InventoryCommit committed;
   assert(second.saveWithCommit(path, first, draft, {}, nullptr, &committed));
   assert(committed.message == "Completed stocktake [count-1]" + dot + "1 part, 0 racks");
-  assert(committed.changedItemCount == 1 && committed.changedRackCount == 0);
+  assert(committed.changedItemCount == 1);
+  assert(committed.changedRackCount == 0);
   filesystem::remove(path, cleanupError);
 }
 
@@ -767,7 +781,8 @@ void testInventoryHistoryPersistenceRoundTrip() {
   replacement.front().itemCount = 99;
   assert(saveInventoryHistory(database, replacement));
   assert(loadInventoryHistory(database, loaded));
-  assert(loaded.size() == 1 && loaded.front().itemCount == 99);
+  assert(loaded.size() == 1);
+  assert(loaded.front().itemCount == 99);
   filesystem::remove(database, cleanupError);
 }
 

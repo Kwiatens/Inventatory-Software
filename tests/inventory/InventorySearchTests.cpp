@@ -87,13 +87,13 @@ void testRackQueryMatchesWholeRackCode() {
     return ids;
   };
 
-  assert((idsFor("rack:r1") == vector<string>{"r1-a1", "r1-a2"}));
-  assert((idsFor("rack:R1") == vector<string>{"r1-a1", "r1-a2"}));
-  assert((idsFor("rack:r10") == vector<string>{"r10-a1"}));
-  assert((idsFor("rack:r2") == vector<string>{"r2-a1"}));
-  assert((idsFor("rack:r1-a1") == vector<string>{"r1-a1"}));
-  assert((idsFor("rack:r1-a") == vector<string>{"r1-a1", "r1-a2"}));
-  assert((idsFor("rack:R1-A2") == vector<string>{"r1-a2"}));
+  assert(idsFor("rack:r1") == vector<string>{"r1-a1", "r1-a2"});
+  assert(idsFor("rack:R1") == vector<string>{"r1-a1", "r1-a2"});
+  assert(idsFor("rack:r10") == vector<string>{"r10-a1"});
+  assert(idsFor("rack:r2") == vector<string>{"r2-a1"});
+  assert(idsFor("rack:r1-a1") == vector<string>{"r1-a1"});
+  assert(idsFor("rack:r1-a") == vector<string>{"r1-a1", "r1-a2"});
+  assert(idsFor("rack:R1-A2") == vector<string>{"r1-a2"});
   assert(idsFor("rack:r3").empty());
 }
 
@@ -128,11 +128,11 @@ void testBareFreeTextRackTokenMatchesWholeRackCode() {
     return ids;
   };
 
-  assert((idsFor("r1") == vector<string>{"r1-a1"}));
-  assert((idsFor("r10") == vector<string>{"r10-a1"}));
-  assert((idsFor("R1-A1") == vector<string>{"r1-a1"}));
-  assert((idsFor("r1-a") == vector<string>{"r1-a1"}));
-  assert((idsFor("10k") == vector<string>{"r2-a1"}));
+  assert(idsFor("r1") == vector<string>{"r1-a1"});
+  assert(idsFor("r10") == vector<string>{"r10-a1"});
+  assert(idsFor("R1-A1") == vector<string>{"r1-a1"});
+  assert(idsFor("r1-a") == vector<string>{"r1-a1"});
+  assert(idsFor("10k") == vector<string>{"r2-a1"});
 }
 
 // param: values on a physical parameter compare by value. "1uF" must not find "11uF", and a bare
@@ -158,7 +158,7 @@ void testParameterQueryMatchesValuesNotSubstrings() {
       withParameter("cap-1uf", "Capacitance", "1 uF"),
       withParameter("cap-1000nf", "Capacitance", "1000 nF"),
   };
-  assert((idsFor(capacitors, "param:Capacitance=1uF") == vector<string>{"cap-1uf", "cap-1000nf"}));
+  assert(idsFor(capacitors, "param:Capacitance=1uF") == vector<string>{"cap-1uf", "cap-1000nf"});
 
   const vector<InventoryItem> resistors = {
       withParameter("res-100ohm", "Resistance", "100 Ohm"),
@@ -166,13 +166,13 @@ void testParameterQueryMatchesValuesNotSubstrings() {
       withParameter("res-10k", "Resistance", "10k"),
       withParameter("res-plain", "Resistance", "10"),
   };
-  assert((idsFor(resistors, "param:Resistance=10") == vector<string>{"res-10ohm", "res-plain"}));
+  assert(idsFor(resistors, "param:Resistance=10") == vector<string>{"res-10ohm", "res-plain"});
 
   const vector<InventoryItem> packages = {
       withParameter("pkg-0603", "Package", "0603 (1608 Metric)"),
       withParameter("pkg-0402", "Package", "0402 (1005 Metric)"),
   };
-  assert((idsFor(packages, "param:Package=0603") == vector<string>{"pkg-0603"}));
+  assert(idsFor(packages, "param:Package=0603") == vector<string>{"pkg-0603"});
 }
 
 void testLowStockClassification() {

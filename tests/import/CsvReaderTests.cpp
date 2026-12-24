@@ -35,21 +35,31 @@ void testCsvInchMarkInUnquotedField() {
   const auto rows = parseCsv(inchText, ';', csvError);
   assert(csvError.empty());
   assert(rows.size() == 3);
-  assert(rows[1][0] == "R1" && rows[1][1] == "2.13\" ePaper");
-  assert(rows[2][0] == "R2" && rows[2][1] == "10k");
+  assert(rows[1][0] == "R1");
+  assert(rows[1][1] == "2.13\" ePaper");
+  assert(rows[2][0] == "R2");
+  assert(rows[2][1] == "10k");
   // Several marks and delimiters after the quote stay in their own fields.
   const auto multi = parseCsv("a,5\" x 7\",c\nd,e,f\n", ',', csvError);
-  assert(csvError.empty() && multi.size() == 2);
-  assert(multi[0].size() == 3 && multi[0][1] == "5\" x 7\"" && multi[0][2] == "c");
+  assert(csvError.empty());
+  assert(multi.size() == 2);
+  assert(multi[0].size() == 3);
+  assert(multi[0][1] == "5\" x 7\"");
+  assert(multi[0][2] == "c");
   // Quoting at the start of a field (also after a blank) still works, with embedded delimiters.
   const auto quoted = parseCsv("x; \"a;b\";\"c\"\"d\"\n", ';', csvError);
-  assert(csvError.empty() && quoted.size() == 1);
-  assert(quoted[0].size() == 3 && quoted[0][1] == "a;b" && quoted[0][2] == "c\"d");
+  assert(csvError.empty());
+  assert(quoted.size() == 1);
+  assert(quoted[0].size() == 3);
+  assert(quoted[0][1] == "a;b");
+  assert(quoted[0][2] == "c\"d");
   assert(sniffDelimiter("\"a,b\";\"c,d\";e\n") == ';');
   // A multi-line quoted cell stays one line; the row after it is still its own row.
   const auto multiline = parseCsv("a,\"first\r\nsecond\nthird\",c\r\nd,e,f\r\n", ',', csvError);
-  assert(csvError.empty() && multiline.size() == 2);
-  assert(multiline[0].size() == 3 && multiline[0][1] == "first second third");
+  assert(csvError.empty());
+  assert(multiline.size() == 2);
+  assert(multiline[0].size() == 3);
+  assert(multiline[0][1] == "first second third");
   assert(multiline[1][0] == "d");
 }
 
@@ -58,7 +68,8 @@ void testCsvEncodingValidation() {
   string utf8;
   string encodingError;
   assert(decodeCsvBytes("\xEF\xBB\xBFRef;Ilo\xC5\x9B\xC4\x87\n", utf8, encodingError));
-  assert(utf8 == "Ref;Ilo\xC5\x9B\xC4\x87\n" && encodingError.empty());
+  assert(utf8 == "Ref;Ilo\xC5\x9B\xC4\x87\n");
+  assert(encodingError.empty());
 
   const auto utf16 = [](const string& ascii, bool littleEndian, const vector<unsigned>& extraUnits) {
     string bytes = littleEndian ? string("\xFF\xFE", 2) : string("\xFE\xFF", 2);
@@ -93,7 +104,8 @@ void testCsvEncodingValidation() {
   // A U+0000 unit would make an embedded NUL byte, so UTF-16 must be refused like UTF-8.
   for (const bool littleEndian : {true, false}) {
     assert(!decodeCsvBytes(utf16("R1;a", littleEndian, {0x0000U, 'b'}), utf8, encodingError));
-    assert(encodingError.find("NUL") != string::npos && utf8.empty());
+    assert(encodingError.find("NUL") != string::npos);
+    assert(utf8.empty());
   }
   // Windows-1250 (0xB5 micro, 0xB3 l-stroke), overlong or truncated UTF-8, and NULs without a BOM.
   for (const string& bad : {string("Description\n10\xB5" "F\n"), string("Ilo\xB3\xE6\n"), string("a\xC0\x80" "b"),
@@ -128,7 +140,8 @@ void testCsvEncodingValidation() {
   writeBytes(encodingRoot / "cp1250.csv", digiKeyHeader + "1,100-1-ND,MPN-1,Acme,CAP CER 10\xB5" "F,2\n");
   string text;
   string error;
-  assert(!readCsvFile(encodingRoot / "cp1250.csv", text, error) && text.empty());
+  assert(!readCsvFile(encodingRoot / "cp1250.csv", text, error));
+  assert(text.empty());
   assert(error.rfind("CSV import failed: CSV is not valid UTF-8", 0) == 0);
   string digiKeyUtf16 = string("\xFF\xFE", 2);
   for (const unsigned char ch : string("Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,"
@@ -139,10 +152,12 @@ void testCsvEncodingValidation() {
   writeBytes(encodingRoot / "utf16.csv", digiKeyUtf16);
   assert(readCsvFile(encodingRoot / "utf16.csv", text, error));
   const auto converted = parseDigiKeyCsvText(text, {});
-  assert(converted.ok && converted.candidates.size() == 1);
+  assert(converted.ok);
+  assert(converted.candidates.size() == 1);
   assert(converted.candidates.front().item.partName == "RES 10K OHM");
   writeBytes(encodingRoot / "legacy-bom.csv", "Id;Designator;Footprint;Quantity;Designation\n1;R1;R_0603;1;10k\xB5\n");
-  assert(!readCsvFile(encodingRoot / "legacy-bom.csv", text, error) && error.find("UTF-8") != string::npos);
+  assert(!readCsvFile(encodingRoot / "legacy-bom.csv", text, error));
+  assert(error.find("UTF-8") != string::npos);
   filesystem::remove_all(encodingRoot, encodingCleanup);
 }
 
@@ -181,13 +196,17 @@ void testCsvQuotedFieldRecovery() {
   // The inch mark inside a quoted field is content; only the quote before the delimiter closes it.
   const auto inch = parseCsv("\"2.13\" ePaper\",x\n", ',', error);
   assert(error.empty());
-  assert(inch.size() == 1 && inch[0].size() == 2);
-  assert(inch[0][0] == "2.13\" ePaper" && inch[0][1] == "x");
+  assert(inch.size() == 1);
+  assert(inch[0].size() == 2);
+  assert(inch[0][0] == "2.13\" ePaper");
+  assert(inch[0][1] == "x");
 
   // A closing quote before CRLF, and one at the very end of the text, both close the field.
   const auto closed = parseCsv("\"a\"\r\n\"b\"", ',', error);
   assert(error.empty());
-  assert(closed.size() == 2 && closed[0] == vector<string>{"a"} && closed[1] == vector<string>{"b"});
+  assert(closed.size() == 2);
+  assert(closed[0] == vector<string>{"a"});
+  assert(closed[1] == vector<string>{"b"});
 
   // A quote followed by text runs the field to the end of the file: an error, with no partial rows.
   const auto swallowed = parseCsv("\"abc\"def,ghi\nnext,row\n", ',', error);
@@ -207,10 +226,13 @@ void testCsvCellBudgetAndHeaderOnlyDetection() {
   // A file within the budget still parses.
   string narrow;
   for (int line = 0; line < 100; ++line) narrow += "a,b,c\n";
-  assert(parseCsv(narrow, ',', error).size() == 100 && error.empty());
+  assert(parseCsv(narrow, ',', error).size() == 100);
+  assert(error.empty());
   // maxRows stops after the header, so a huge body is never scanned.
   const auto header = parseCsv("Designator,Footprint,Quantity\n" + wide, ',', error, 1);
-  assert(header.size() == 1 && header.front().size() == 3 && error.empty());
+  assert(header.size() == 1);
+  assert(header.front().size() == 3);
+  assert(error.empty());
   assert(detectCsvFormat("Designator,Footprint,Quantity,Value\nR1,R_0603,1,10k\n" + wide) == CsvFormat::KicadBom);
 }
 
@@ -218,26 +240,31 @@ void testCsvClosingQuotePadding() {
   string error;
   const auto spaced = parseCsv("\"abc\" ,x\n", ',', error);
   assert(error.empty());
-  assert(spaced.size() == 1 && spaced[0] == (vector<string>{"abc", "x"}));
+  assert(spaced.size() == 1);
+  assert(spaced[0] == (vector<string>{"abc", "x"}));
 
   const auto trailing = parseCsv("\"abc\"  \nnext,row\n", ',', error);
   assert(error.empty());
-  assert(trailing.size() == 2 && trailing[0] == vector<string>{"abc"});
+  assert(trailing.size() == 2);
+  assert(trailing[0] == vector<string>{"abc"});
   assert(trailing[1] == (vector<string>{"next", "row"}));
 
   const auto tabbed = parseCsv("\"abc\"\t;x\r\n", ';', error);
   assert(error.empty());
-  assert(tabbed.size() == 1 && tabbed[0] == (vector<string>{"abc", "x"}));
+  assert(tabbed.size() == 1);
+  assert(tabbed[0] == (vector<string>{"abc", "x"}));
 
   // When the tab is the delimiter it closes the cell itself and is not skipped as padding.
   const auto tabDelimited = parseCsv("\"abc\"\tx\n", '\t', error);
   assert(error.empty());
-  assert(tabDelimited.size() == 1 && tabDelimited[0] == (vector<string>{"abc", "x"}));
+  assert(tabDelimited.size() == 1);
+  assert(tabDelimited[0] == (vector<string>{"abc", "x"}));
 
   // An inch mark keeps its content even when spaces follow the closing quote.
   const auto inch = parseCsv("\"2.13\" ePaper\"  ,x\n", ',', error);
   assert(error.empty());
-  assert(inch.size() == 1 && inch[0] == (vector<string>{"2.13\" ePaper", "x"}));
+  assert(inch.size() == 1);
+  assert(inch[0] == (vector<string>{"2.13\" ePaper", "x"}));
 }
 
 }  // namespace

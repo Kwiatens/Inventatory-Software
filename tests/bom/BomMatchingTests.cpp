@@ -207,19 +207,23 @@ void testBomIdentityMatching() {
   // The manufacturer part number identifies one item, so that item is accepted on identity alone.
   const auto mpnLine = bomTestLine("100nF", "C0402", 4, "", "", "CL05B104KO5NNNC");
   const auto identified = analyzeBom(bomTestFile({mpnLine}), {plain, withMpn}, 1, {}).matches.front();
-  assert(identified.confirmed && identified.check == BomCheckReason::None);
-  assert(identified.chosenItemId() == "cap-100n-mpn" && identified.sufficient);
+  assert(identified.confirmed);
+  assert(identified.check == BomCheckReason::None);
+  assert(identified.chosenItemId() == "cap-100n-mpn");
+  assert(identified.sufficient);
 
   // The named part is not in stock, so the user decides, even though the value fits.
   const auto notInStock = analyzeBom(bomTestFile({mpnLine}), {plain}, 1, {}).matches.front();
-  assert(!notInStock.confirmed && !notInStock.sufficient);
+  assert(!notInStock.confirmed);
+  assert(!notInStock.sufficient);
   assert(notInStock.check == BomCheckReason::IdentityNotInStock);
   assert(notInStock.needsConfirmation());
 
   // An LCSC number the stock cannot identify never matches on value alone.
   const auto lcscLine = bomTestLine("100nF", "C0402", 4, "LCSC", "C60474");
   const auto lcsc = analyzeBom(bomTestFile({lcscLine}), {plain}, 1, {}).matches.front();
-  assert(!lcsc.confirmed && lcsc.check == BomCheckReason::IdentityNotInStock);
+  assert(!lcsc.confirmed);
+  assert(lcsc.check == BomCheckReason::IdentityNotInStock);
 
   // A DigiKey part number identifies its item, even when another item fits by value.
   InventoryItem digiKeyResistor;
@@ -233,7 +237,8 @@ void testBomIdentityMatching() {
   otherResistor.digikeyPartNumber = "311-OTHER-ND";
   const auto dkLine = bomTestLine("10k", "R0402", 1, "DigiKey", "311-10.0KLRCT-ND");
   const auto dk = analyzeBom(bomTestFile({dkLine}), {otherResistor, digiKeyResistor}, 1, {}).matches.front();
-  assert(dk.confirmed && dk.chosenItemId() == "res-dk");
+  assert(dk.confirmed);
+  assert(dk.chosenItemId() == "res-dk");
 
   // Part numbers match whole words: LM3585 is not LM358.
   InventoryItem lm3585 = plain;
@@ -245,10 +250,13 @@ void testBomIdentityMatching() {
   lm358.partName = "LM358 OPAMP SOIC-8";
   const auto opampLine = bomTestLine("LM358", "SOIC-8", 1);
   const auto opamp = analyzeBom(bomTestFile({opampLine}), {lm3585}, 1, {}).matches.front();
-  assert(opamp.candidates.empty() && !opamp.confirmed);
+  assert(opamp.candidates.empty());
+  assert(!opamp.confirmed);
   const auto opampFound = analyzeBom(bomTestFile({opampLine}), {lm3585, lm358}, 1, {}).matches.front();
-  assert(opampFound.confirmed && opampFound.chosenItemId() == "opamp-lm358");
-  assert(opampFound.candidates.size() == 1 && opampFound.candidates.front().identity);
+  assert(opampFound.confirmed);
+  assert(opampFound.chosenItemId() == "opamp-lm358");
+  assert(opampFound.candidates.size() == 1);
+  assert(opampFound.candidates.front().identity);
 
   // Two equally good parts and no identifier: the user decides; the best is only suggested.
   InventoryItem tight = otherResistor;
@@ -262,7 +270,8 @@ void testBomIdentityMatching() {
   loose.digikeyPartNumber.clear();
   loose.quantity = 0;
   const auto ambiguous = analyzeBom(bomTestFile({bomTestLine("10k", "R0402", 1)}), {loose, tight}, 1, {}).matches.front();
-  assert(!ambiguous.confirmed && !ambiguous.sufficient);
+  assert(!ambiguous.confirmed);
+  assert(!ambiguous.sufficient);
   assert(ambiguous.check == BomCheckReason::Ambiguous);
   assert(ambiguous.chosenItemId() == "res-01pct");  // the suggestion is the larger reel, never the authority
 
@@ -272,14 +281,16 @@ void testBomIdentityMatching() {
   noPackage.partName = "CAP CER 100NF 16V X7R";
   noPackage.parameters = {{"Capacitance", "100 nF"}};
   const auto unverified = analyzeBom(bomTestFile({bomTestLine("100nF", "C0402", 4)}), {noPackage}, 1, {}).matches.front();
-  assert(!unverified.confirmed && unverified.check == BomCheckReason::Unverified);
+  assert(!unverified.confirmed);
+  assert(unverified.check == BomCheckReason::Unverified);
   assert(analyzeBom(bomTestFile({bomTestLine("100nF", "C0402", 4)}), {plain}, 1, {}).matches.front().confirmed);
 
   // A quantity that disagrees with the designators waits for the user, even with one part in stock.
   auto conflicted = bomTestLine("10k", "R0402", 3);
   conflicted.quantityConflict = true;
   const auto conflict = analyzeBom(bomTestFile({conflicted}), {loose}, 1, {}).matches.front();
-  assert(!conflict.confirmed && conflict.check == BomCheckReason::QuantityConflict);
+  assert(!conflict.confirmed);
+  assert(conflict.check == BomCheckReason::QuantityConflict);
 }
 
 void testBomNearValueNeedsConfirmation() {
@@ -300,8 +311,11 @@ void testBomNearValueNeedsConfirmation() {
 
   // 12.1k is within 1% of 12k. It is offered with its difference and waits for the user.
   const auto offered = match("12k", {near});
-  assert(!offered.confirmed && !offered.sufficient && offered.check == BomCheckReason::NearValue);
-  assert(offered.candidates.size() == 1U && fabs(offered.candidates.front().valueDifference - 0.1 / 12.0) < 1e-9);
+  assert(!offered.confirmed);
+  assert(!offered.sufficient);
+  assert(offered.check == BomCheckReason::NearValue);
+  assert(offered.candidates.size() == 1U);
+  assert(fabs(offered.candidates.front().valueDifference - 0.1 / 12.0) < 1e-9);
   assert(match("12.1k", {exact}).candidates.front().valueDifference < 0.0);
 
   // The right value is still taken on its own, whichever is listed first and however large the other reel is.
@@ -309,7 +323,9 @@ void testBomNearValueNeedsConfirmation() {
   plenty.quantity = 5000;
   for (const auto& items : {vector<InventoryItem>{exact, plenty}, vector<InventoryItem>{plenty, exact}}) {
     const auto chosen = match("12k", items);
-    assert(chosen.confirmed && chosen.chosenItemId() == "12k" && chosen.candidates.size() == 2U);
+    assert(chosen.confirmed);
+    assert(chosen.chosenItemId() == "12k");
+    assert(chosen.candidates.size() == 2U);
   }
   // Different spellings of one value are the same value.
   for (const auto* spelling : {"12000", "12k", "12K0", "12 kOhm", "0.012M"}) assert(match(spelling, {exact}).confirmed);
@@ -317,7 +333,9 @@ void testBomNearValueNeedsConfirmation() {
   // The right value in an unknown package does not win over a near one in the right package, or the reverse.
   const auto unknownPackage = resistor("12k-loose", "12 kOhms", "");
   const auto unclear = match("12k", {near, unknownPackage});
-  assert(!unclear.confirmed && unclear.check == BomCheckReason::Unverified && unclear.chosenItemId() == "12k-loose");
+  assert(!unclear.confirmed);
+  assert(unclear.check == BomCheckReason::Unverified);
+  assert(unclear.chosenItemId() == "12k-loose");
   assert(match("12k", {resistor("12k1-loose", "12.1 kOhms", "")}).check == BomCheckReason::NearValue);
   // Another package, another unit and a value beyond 1% are not offered at all.
   assert(match("12k", {resistor("12k1-0805", "12.1 kOhms", "0805 (2012 Metric)")}).candidates.empty());
@@ -354,7 +372,9 @@ void testBomLcscPartNumberMatching() {
   assert(matched.check == BomCheckReason::None);
   assert(matched.chosenItemId() == "cap-100n-lcsc");
   assert(matched.sufficient);
-  assert(matched.candidates.size() == 1 && matched.candidates.front().identity && matched.candidates.front().score == 100);
+  assert(matched.candidates.size() == 1);
+  assert(matched.candidates.front().identity);
+  assert(matched.candidates.front().score == 100);
 
   // Also matches when vendorMetadata.provider is LCSC and providerProductNumber matches.
   InventoryItem metaItem = plain;
@@ -362,7 +382,8 @@ void testBomLcscPartNumberMatching() {
   metaItem.vendorMetadata.provider = "LCSC";
   metaItem.vendorMetadata.providerProductNumber = "C60474";
   const auto metaMatched = analyzeBom(bomTestFile({lcscLine}), {metaItem}, 1, {}).matches.front();
-  assert(metaMatched.confirmed && metaMatched.chosenItemId() == "cap-100n-meta");
+  assert(metaMatched.confirmed);
+  assert(metaMatched.chosenItemId() == "cap-100n-meta");
 
   // A different SKU does not match, and the line is not confirmed on value alone.
   const auto unmatched = analyzeBom(bomTestFile({lcscLine}), {differentSkuItem}, 1, {}).matches.front();
@@ -396,7 +417,8 @@ void testBomConfirmationLifecycle() {
   // Confirming the 1% part pins it, even though the 0.1% reel ranks first.
   map<string, string> confirmations = {{key, encodeBomConfirmation({loose.id, bomItemFingerprint(loose)})}};
   const auto confirmed = analyzeBom(bom, items, 1, confirmations).matches.front();
-  assert(confirmed.confirmed && confirmed.chosenItemId() == "res-1pct");
+  assert(confirmed.confirmed);
+  assert(confirmed.chosenItemId() == "res-1pct");
 
   // Stock moving does not invalidate a confirmation: quantity is not part of the fingerprint.
   auto moved = items;
@@ -407,21 +429,25 @@ void testBomConfirmationLifecycle() {
   auto edited = items;
   edited[0].partName = "RES 10K 1% 0402 reel replaced";
   const auto lost = analyzeBom(bom, edited, 1, confirmations).matches.front();
-  assert(!lost.confirmed && lost.check == BomCheckReason::OverrideLost);
+  assert(!lost.confirmed);
+  assert(lost.check == BomCheckReason::OverrideLost);
   assert(lost.chosenItemId() == "res-01pct");
 
   // A confirmation for an item that has gone is lost the same way.
   const auto gone = analyzeBom(bom, {tight}, 1, confirmations).matches.front();
-  assert(!gone.confirmed && gone.check == BomCheckReason::OverrideLost);
+  assert(!gone.confirmed);
+  assert(gone.check == BomCheckReason::OverrideLost);
 
   // "Next match" moves the suggestion but never confirms it.
   const auto suggested = analyzeBom(bom, items, 1, {}, {{key, loose.id}}).matches.front();
-  assert(!suggested.confirmed && suggested.chosenItemId() == "res-1pct");
+  assert(!suggested.confirmed);
+  assert(suggested.chosenItemId() == "res-1pct");
   assert(suggested.check == BomCheckReason::Ambiguous);
 
   // A bare item id from earlier versions is not a confirmation.
   const auto bare =analyzeBom(bom, items, 1, {{key, loose.id}}).matches.front();
-  assert(!bare.confirmed && bare.check == BomCheckReason::OverrideLost);
+  assert(!bare.confirmed);
+  assert(bare.check == BomCheckReason::OverrideLost);
 
   // Only a complete, well-formed confirmation decodes.
   assert(!decodeBomConfirmation("").has_value());
@@ -430,7 +456,9 @@ void testBomConfirmationLifecycle() {
   assert(!decodeBomConfirmation("res-1pct\x1e" "xyz").has_value());
   assert(!decodeBomConfirmation("\x1e" "0123456789abcdef").has_value());
   const auto decoded = decodeBomConfirmation("res-1pct\x1e" "0123456789abcdef");
-  assert(decoded.has_value() && decoded->itemId == "res-1pct" && decoded->fingerprint == "0123456789abcdef");
+  assert(decoded.has_value());
+  assert(decoded->itemId == "res-1pct");
+  assert(decoded->fingerprint == "0123456789abcdef");
 
   // Fingerprints are stable: the same item always gives the same text, and an edit changes it.
   assert(bomItemFingerprint(loose) == bomItemFingerprint(loose));
@@ -484,9 +512,11 @@ void testBomPickPlanRoute() {
   const auto plan = planBomPicks(analysis, store);
   // Racks in rack order, then the loose stop. Lines with nothing on hand never become picks.
   assert(plan.stops.size() == 3);
-  assert(plan.stops[0].title == "Rack 1" && plan.stops[0].rackId == "rack-1");
+  assert(plan.stops[0].title == "Rack 1");
+  assert(plan.stops[0].rackId == "rack-1");
   assert(plan.stops[1].title == "Rack 4");
-  assert(plan.stops[2].rackId.empty() && plan.stops[2].title == "Outside racks");
+  assert(plan.stops[2].rackId.empty());
+  assert(plan.stops[2].title == "Outside racks");
   assert(plan.stops[2].picks.front().slot == "Drawer 2");
   assert(plan.pickLines == 5);
   for (const auto& stop : plan.stops) {
@@ -496,8 +526,11 @@ void testBomPickPlanRoute() {
   // Rack 1 is sorted by slot, and the short line takes what the shelf has.
   const auto& rack = plan.stops[0];
   assert(rack.picks.size() == 3);
-  assert(rack.picks[0].slot == "C5" && rack.picks[1].slot == "E2" && rack.picks[2].slot == "E3");
-  assert(rack.picks[1].needed == 4 && rack.picks[1].quantity == 3);
+  assert(rack.picks[0].slot == "C5");
+  assert(rack.picks[1].slot == "E2");
+  assert(rack.picks[2].slot == "E3");
+  assert(rack.picks[1].needed == 4);
+  assert(rack.picks[1].quantity == 3);
   assert(rack.pieces() == 6 + 3 + 10);
   assert(plan.pieces == 19 + 6 + 2);
 
@@ -607,17 +640,21 @@ void testBomMouserLineMatching() {
 
   const auto mouserLine = bomTestLine("Dual amplifier", "SOIC-8_3.9x4.9mm_P1.27mm", 1, "Mouser", "999-SYN-OPA-0001");
   const auto matched = analyzeBom(bomTestFile({mouserLine}), {digiKeyItem, mouserItem}, 1, {}).matches.front();
-  assert(matched.confirmed && matched.chosenItemId() == "opa-mouser");
-  assert(matched.candidates.size() == 1 && matched.candidates.front().identity);
+  assert(matched.confirmed);
+  assert(matched.chosenItemId() == "opa-mouser");
+  assert(matched.candidates.size() == 1);
+  assert(matched.candidates.front().identity);
 
   // The DigiKey part alone is not the part the line names.
   const auto digiKeyOnly = analyzeBom(bomTestFile({mouserLine}), {digiKeyItem}, 1, {}).matches.front();
-  assert(digiKeyOnly.candidates.empty() && !digiKeyOnly.confirmed);
+  assert(digiKeyOnly.candidates.empty());
+  assert(!digiKeyOnly.confirmed);
 
   // A DigiKey line with the same text matches the DigiKey part, never the Mouser part.
   const auto digiKeyLine = bomTestLine("Dual amplifier", "SOIC-8_3.9x4.9mm_P1.27mm", 1, "DigiKey", "999-SYN-OPA-0001");
   const auto digiKeyMatch = analyzeBom(bomTestFile({digiKeyLine}), {mouserItem, digiKeyItem}, 1, {}).matches.front();
-  assert(digiKeyMatch.confirmed && digiKeyMatch.chosenItemId() == "opa-digikey");
+  assert(digiKeyMatch.confirmed);
+  assert(digiKeyMatch.chosenItemId() == "opa-digikey");
   assert(digiKeyMatch.candidates.size() == 1);
   assert(analyzeBom(bomTestFile({digiKeyLine}), {mouserItem}, 1, {}).matches.front().candidates.empty());
 
@@ -634,7 +671,8 @@ void testBomMouserLineMatching() {
   mouserRecord.providerProductNumber = "999-SYN-OPA-0001";
   beside.vendorSources = {mouserRecord};
   const auto besideMatch = analyzeBom(bomTestFile({mouserLine}), {digiKeyItem, beside}, 1, {}).matches.front();
-  assert(besideMatch.confirmed && besideMatch.chosenItemId() == "opa-beside");
+  assert(besideMatch.confirmed);
+  assert(besideMatch.chosenItemId() == "opa-beside");
 }
 
 }  // namespace

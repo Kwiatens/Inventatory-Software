@@ -91,24 +91,31 @@ PrinterJobResult takeResult(PrinterJobs& jobs) {
 void testPrinterJobsRunOneAtATime() {
   HeldPrinter printer;
   PrinterJobs jobs(printer.run());
-  assert(!jobs.running() && !jobs.takeFinished());
-  assert(jobs.add(wireJob("first")) && jobs.add(wireJob("old folder", 7)) && jobs.add(wireJob("old folder", 7)));
+  assert(!jobs.running());
+  assert(!jobs.takeFinished());
+  assert(jobs.add(wireJob("first")));
+  assert(jobs.add(wireJob("old folder", 7)));
+  assert(jobs.add(wireJob("old folder", 7)));
   assert(jobs.add(wireJob("second")));
   assert(!jobs.running());  // add() alone starts nothing
 
   jobs.startNext(1);
   jobs.startNext(1);
   printer.waitUntilStarted(1);
-  assert(jobs.running() && !jobs.takeFinished() && printer.started() == vector<string>{"first"});
+  assert(jobs.running());
+  assert(!jobs.takeFinished());
+  assert(printer.started() == vector<string>{"first"});
 
   printer.release();
   const auto first = takeResult(jobs);
-  assert(first.success && first.job.text == "first" && !jobs.running());
+  assert(first.success);
+  assert(first.job.text == "first");
+  assert(!jobs.running());
 
   // The jobs from another workspace are skipped.
   jobs.startNext(1);
   printer.waitUntilStarted(2);
-  assert((printer.started() == vector<string>{"first", "second"}));
+  assert(printer.started() == vector<string>{"first", "second"});
   printer.release();
   assert(takeResult(jobs).job.text == "second");
   jobs.startNext(1);
@@ -122,7 +129,9 @@ void testPrinterJobsQueueLimitAndRefresh() {
   refresh.kind = PrinterJobKind::Refresh;
   refresh.workspaceGeneration = 1;
   assert(!jobs.refreshPending(1));
-  assert(jobs.add(refresh) && jobs.refreshPending(1) && !jobs.refreshPending(2));
+  assert(jobs.add(refresh));
+  assert(jobs.refreshPending(1));
+  assert(!jobs.refreshPending(2));
   jobs.startNext(1);
   printer.waitUntilStarted(1);
   assert(jobs.refreshPending(1));  // still true while it runs
@@ -137,11 +146,15 @@ void testPrinterJobsQueueLimitAndRefresh() {
 void testPrinterJobsStopLetsGoOfTheRunningJob() {
   HeldPrinter printer;
   PrinterJobs jobs(printer.run());
-  assert(jobs.add(wireJob("running")) && jobs.add(wireJob("waiting")));
+  assert(jobs.add(wireJob("running")));
+  assert(jobs.add(wireJob("waiting")));
   jobs.startNext(1);
   printer.waitUntilStarted(1);
   auto stopped = jobs.stop();
-  assert(!stopped.finished && stopped.interrupted && stopped.interrupted->text == "running" && !jobs.running());
+  assert(!stopped.finished);
+  assert(stopped.interrupted);
+  assert(stopped.interrupted->text == "running");
+  assert(!jobs.running());
   jobs.startNext(1);
   assert(!jobs.running());  // the waiting job is gone too
 
@@ -151,7 +164,8 @@ void testPrinterJobsStopLetsGoOfTheRunningJob() {
   printer.release();
   printer.release();
   assert(takeResult(jobs).job.text == "next folder");
-  assert(!jobs.running() && !jobs.takeFinished());
+  assert(!jobs.running());
+  assert(!jobs.takeFinished());
 
   // A job that had ended before stop() is handed back, so it can still be logged. Its thread needs
   // a moment to publish the result, so a stop() that came too early is tried again.
@@ -163,9 +177,11 @@ void testPrinterJobsStopLetsGoOfTheRunningJob() {
     stopped = jobs.stop();
     assert(stopped.finished.has_value() != stopped.interrupted.has_value());
   }
-  assert(stopped.finished && stopped.finished->job.text == "ended");
+  assert(stopped.finished);
+  assert(stopped.finished->job.text == "ended");
   stopped = jobs.stop();
-  assert(!stopped.finished && !stopped.interrupted);
+  assert(!stopped.finished);
+  assert(!stopped.interrupted);
 }
 
 void testPrinterJobThatThrowsStillEnds() {
@@ -175,7 +191,9 @@ void testPrinterJobThatThrowsStillEnds() {
   jobs.startNext(1);
   printer.release();
   const auto result = takeResult(jobs);
-  assert(!result.success && result.job.text == "throws" && result.error == "Printer operation failed unexpectedly");
+  assert(!result.success);
+  assert(result.job.text == "throws");
+  assert(result.error == "Printer operation failed unexpectedly");
 }
 
 }  // namespace

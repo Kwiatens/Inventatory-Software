@@ -71,8 +71,10 @@ void testAtomicFileLinks() {
   // Sync helpers succeed on existing paths and report missing ones.
   assert(syncFile(root / "real" / "settings.conf", &error));
   assert(syncDirectory(root / "real", &error));
-  assert(!syncFile(root / "real" / "missing.conf", &error) && !error.empty());
-  assert(!syncDirectory(root / "real" / "missing-directory", &error) && !error.empty());
+  assert(!syncFile(root / "real" / "missing.conf", &error));
+  assert(!error.empty());
+  assert(!syncDirectory(root / "real" / "missing-directory", &error));
+  assert(!error.empty());
   filesystem::remove_all(root, ignored);
 }
 #endif
@@ -112,7 +114,8 @@ void testInventoryItemVendorSourcesRoundTrip() {
   assert(source.title == other.title);
   assert(source.detailedDescription == other.detailedDescription);
   assert(source.parameters.size() == 2);
-  assert(source.parameters[1].name == "Pitch = 2.54" && source.parameters[1].value == "a;b");
+  assert(source.parameters[1].name == "Pitch = 2.54");
+  assert(source.parameters[1].value == "a;b");
   assert(source.productUrl == other.productUrl);
   assert(source.locale == other.locale);
   assert(serializeItem(parsed) == line);
@@ -219,7 +222,8 @@ void testSqliteUpgradesLegacyDatabase() {
       if (item.id == "legacy-resistor") loaded = &item;
     }
     assert(loaded != nullptr);
-    assert(loaded->partName == "Legacy resistor" && loaded->quantity == 12);
+    assert(loaded->partName == "Legacy resistor");
+    assert(loaded->quantity == 12);
     assert(loaded->vendorMetadata.provider == "digikey");
     assert(loaded->vendorMetadata.providerProductNumber == "R1-ND");
     assert(loaded->vendorMetadata.parameters.size() == 1);

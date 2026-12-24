@@ -92,17 +92,20 @@ void testTmeResponseParsing() {
   // A product search nests its records one level down, under data.products.
   assert(parseTmeProductResponse(R"({"status":"OK","data":{"products":{"elements":[{"symbol":"S1","manufacturer_symbols":["MPN1"]}]}}})",
                                  products, &error));
-  assert(products.size() == 1 && products.front().vendorMetadata.providerProductNumber == "S1");
+  assert(products.size() == 1);
+  assert(products.front().vendorMetadata.providerProductNumber == "S1");
   assert(products.front().vendorMetadata.manufacturerPartNumber == "MPN1");
   // The availability flags read as words, and a part that cannot be ordered is marked so.
   assert(parseTmeProductResponse(
       R"({"status":"OK","data":{"elements":[{"symbol":"X1","product_status":["NOT_IN_OFFER","HARDLY_AVAILABLE"]}]}})",
       products, &error));
-  assert(products.size() == 1 && !products.front().orderable);
+  assert(products.size() == 1);
+  assert(!products.front().orderable);
   assert(products.front().productStatus == "Not in offer; Hardly available");
   assert(parseTmeProductResponse(R"({"status":"OK","data":{"elements":[{"symbol":"X2","product_status":[]}]}})",
                                  products, &error));
-  assert(products.front().orderable && products.front().productStatus.empty());
+  assert(products.front().orderable);
+  assert(products.front().productStatus.empty());
 }
 
 void testTmeLookupIdentityRules() {
@@ -179,7 +182,8 @@ void testTmeMergeKeepsSelectedIdentity() {
   tmeByPartNumber.vendorMetadata.provider = "tme";
   tmeByPartNumber.vendorMetadata.manufacturerPartNumber = " 1N4148 ";
   const auto searchedByPartNumber = app_actions::tmeRefreshIdentifier(tmeByPartNumber);
-  assert(!searchedByPartNumber.isSymbol && searchedByPartNumber.value == "1N4148");
+  assert(!searchedByPartNumber.isSymbol);
+  assert(searchedByPartNumber.value == "1N4148");
   // A part with no recorded origin is not looked up at TME at all, even when it has a SKU.
   InventoryItem bySku;
   bySku.sku = " LM358 ";
@@ -272,7 +276,8 @@ void testTmeLabelScan() {
   // The first scan creates one placeholder that carries the TME symbol; a second scan matches it.
   InventoryStore store;
   const auto created = resolveScanCode(store, payload);
-  assert(created.matched && created.created);
+  assert(created.matched);
+  assert(created.created);
   assert(store.items().size() == 1);
   auto* placeholder = store.findById(created.itemId);
   assert(placeholder != nullptr);
@@ -281,7 +286,9 @@ void testTmeLabelScan() {
   assert(placeholder->partName == "Scanned TME Item");
   assert(tmeProductSymbol(*placeholder) == "0ZCM0010FF2G");
   const auto again = resolveScanCode(store, payload);
-  assert(again.matched && !again.created && again.itemId == created.itemId);
+  assert(again.matched);
+  assert(!again.created);
+  assert(again.itemId == created.itemId);
   assert(store.items().size() == 1);
 
   // The TME record replaces the placeholder name, and the item stays bound to TME.
@@ -317,7 +324,8 @@ void testTmeDetailParsing() {
   };
   assert(parameterValue("Mounting Type") == "SMD");
   const auto tolerance = parameterValue("Tolerance");
-  assert(tolerance.size() >= 3 && tolerance.compare(tolerance.size() - 3, 3, "10%") == 0);
+  assert(tolerance.size() >= 3);
+  assert(tolerance.compare(tolerance.size() - 3, 3, "10%") == 0);
   assert(parameterValue("Dielectric") == "X5R");
   assert(parameterValue("Operating Voltage") == "10V");
   assert(parameterValue("Package / Case") == "0603 (1608 Metric)");
@@ -367,7 +375,8 @@ void testTmeOfferParsing() {
   assert(parseTmeProductResponse(found, products, &error));
   assert(products.size() == 1);
   auto product = products.front();
-  assert(product.minimumOrder == 10 && product.multiple == 5);
+  assert(product.minimumOrder == 10);
+  assert(product.multiple == 5);
 
   const auto data = [](const string& prices) {
     return R"({"status":"OK","data":{"elements":[{"stock_quantity":3783,"symbol":"SYN-OPA-0200",)"
@@ -381,13 +390,21 @@ void testTmeOfferParsing() {
   assert(parseTmeStockAndPriceResponse(gross, "SYN-OPA-0200", product, &error));
   assert(product.offer.has_value());
   const auto& offer = *product.offer;
-  assert(offer.provider == "tme" && offer.sku == "SYN-OPA-0200" && offer.currency == "EUR");
-  assert(offer.manufacturer == "SYNTHETIC PARTS" && offer.manufacturerPartNumber == "SYN-OPA-0200");
+  assert(offer.provider == "tme");
+  assert(offer.sku == "SYN-OPA-0200");
+  assert(offer.currency == "EUR");
+  assert(offer.manufacturer == "SYNTHETIC PARTS");
+  assert(offer.manufacturerPartNumber == "SYN-OPA-0200");
   assert(offer.breaks.size() == 3);
-  assert(offer.breaks[0].quantity == 1 && offer.breaks[0].unitMicros == 179024);
-  assert(offer.breaks[1].quantity == 5 && offer.breaks[1].unitMicros == 146992);
-  assert(offer.breaks[2].quantity == 2500 && offer.breaks[2].unitMicros == 86016);
-  assert(offer.stock == 3783ULL && offer.minimumOrder == 10 && offer.multiple == 5);
+  assert(offer.breaks[0].quantity == 1);
+  assert(offer.breaks[0].unitMicros == 179024);
+  assert(offer.breaks[1].quantity == 5);
+  assert(offer.breaks[1].unitMicros == 146992);
+  assert(offer.breaks[2].quantity == 2500);
+  assert(offer.breaks[2].unitMicros == 86016);
+  assert(offer.stock == 3783ULL);
+  assert(offer.minimumOrder == 10);
+  assert(offer.multiple == 5);
   // The label price stays as TME printed it.
   assert(product.unitPrice == "0.2202 EUR");
 
@@ -395,7 +412,9 @@ void testTmeOfferParsing() {
   auto net = product;
   assert(parseTmeStockAndPriceResponse(
       data(R"({"elements":[{"amount":1,"price":0.17}],"currency":"PLN","type":"NET"})"), "SYN-OPA-0200", net, &error));
-  assert(net.offer.has_value() && net.offer->currency == "PLN" && net.offer->breaks.front().unitMicros == 170000);
+  assert(net.offer.has_value());
+  assert(net.offer->currency == "PLN");
+  assert(net.offer->breaks.front().unitMicros == 170000);
 
   // Gross without a rate, an unknown type, an unreadable price or a bad currency: no offer.
   for (const char* prices :
@@ -617,10 +636,14 @@ void testTmeScannedPartLabelPlan() {
   assert(!plan.rackCell.empty());
   // The rating and the limits fill the four tiles, as the DigiKey tiles do for a fuse.
   assert(plan.parameters.size() == 4);
-  assert(plan.parameters[0].caption == "RATED CURRENT" && plan.parameters[0].value == "100mA");
-  assert(plan.parameters[1].caption == "MAX VOLTAGE" && plan.parameters[1].value == "15V");
-  assert(plan.parameters[2].caption == "MAX CURRENT" && plan.parameters[2].value == "40A");
-  assert(plan.parameters[3].caption == "POWER" && plan.parameters[3].value == "500mW");
+  assert(plan.parameters[0].caption == "RATED CURRENT");
+  assert(plan.parameters[0].value == "100mA");
+  assert(plan.parameters[1].caption == "MAX VOLTAGE");
+  assert(plan.parameters[1].value == "15V");
+  assert(plan.parameters[2].caption == "MAX CURRENT");
+  assert(plan.parameters[2].value == "40A");
+  assert(plan.parameters[3].caption == "POWER");
+  assert(plan.parameters[3].value == "500mW");
 
   // A typed name prints as is; a supplier's description is replaced by the part number.
   InventoryItem connector;
@@ -874,20 +897,32 @@ void testTmeVocabularyMapsKinds() {
   // A TME parameter that names the device becomes the matching DigiKey parameter.
   const string discrete = "Discrete Semiconductor Products";
   const auto nChannel = tmeParameters("Type of transistor", "N-MOSFET", discrete);
-  assert(nChannel.size() == 1 && nChannel[0].name == "FET Type" && nChannel[0].value == "N-Channel");
+  assert(nChannel.size() == 1);
+  assert(nChannel[0].name == "FET Type");
+  assert(nChannel[0].value == "N-Channel");
   const auto pChannel = tmeParameters("Type of transistor", "P-MOSFET", discrete);
-  assert(pChannel.size() == 1 && pChannel[0].name == "FET Type" && pChannel[0].value == "P-Channel");
+  assert(pChannel.size() == 1);
+  assert(pChannel[0].name == "FET Type");
+  assert(pChannel[0].value == "P-Channel");
   const auto pnp = tmeParameters("Type of transistor", "PNP", discrete);
-  assert(pnp.size() == 1 && pnp[0].name == "Transistor Type" && pnp[0].value == "PNP");
+  assert(pnp.size() == 1);
+  assert(pnp[0].name == "Transistor Type");
+  assert(pnp[0].value == "PNP");
   const auto schottky = tmeParameters("Type of diode", "Schottky rectifying", discrete);
-  assert(schottky.size() == 2 && schottky[0].name == "Diode Type" && schottky[1].name == "Technology" &&
-         schottky[1].value == "Schottky");
+  assert(schottky.size() == 2);
+  assert(schottky[0].name == "Diode Type");
+  assert(schottky[1].name == "Technology");
+  assert(schottky[1].value == "Schottky");
   const auto universal = tmeParameters("Type of diode", "universal", discrete);
-  assert(universal.size() == 2 && universal[1].value == "Standard");
+  assert(universal.size() == 2);
+  assert(universal[1].value == "Standard");
   const auto tvs = tmeParameters("Type of diode", "TVS", "Circuit Protection");
-  assert(tvs.size() == 1 && tvs[0].value == "TVS");
+  assert(tvs.size() == 1);
+  assert(tvs[0].value == "TVS");
   const auto rectifier = tmeParameters("Diode Type", "rectifying", discrete);
-  assert(rectifier.size() == 2 && rectifier[1].name == "Technology" && rectifier[1].value == "Standard");
+  assert(rectifier.size() == 2);
+  assert(rectifier[1].name == "Technology");
+  assert(rectifier[1].value == "Standard");
   // A composite memory field gives the program memory and the RAM, as DigiKey's records do.
   const auto memory = tmeParameters("Memory", "1kB EEPROM, 2kB SRAM, 32kB FLASH", "Integrated Circuits (ICs)");
   const auto figure = [&](const string& name) {
@@ -896,8 +931,10 @@ void testTmeVocabularyMapsKinds() {
     }
     return string();
   };
-  assert(memory.size() == 3 && figure("Program Memory Size") == "32kB" && figure("RAM Size") == "2kB" &&
-         figure("EEPROM Size") == "1kB");
+  assert(memory.size() == 3);
+  assert(figure("Program Memory Size") == "32kB");
+  assert(figure("RAM Size") == "2kB");
+  assert(figure("EEPROM Size") == "1kB");
   assert(tmeParameters("Kind of core", "8-bit", "Integrated Circuits (ICs)")[0].name == "Core Size");
   // An LED's operating voltage is its forward voltage; a diode type of LED adds nothing.
   assert(tmeParameterName("Operating voltage", "Optoelectronics") == "Voltage - Forward (Vf) (Typ)");
@@ -1020,13 +1057,13 @@ void testTmeSearchTokens() {
     for (size_t index : filterItems(items, query, racks, 5)) ids.push_back(items[index].id);
     return ids;
   };
-  assert((idsFor("tme:0ZCM0010FF2G") == vector<string>{"tme-bound"}));
-  assert((idsFor("tme:0603X474K100CT") == vector<string>{"digikey-bound"}));
+  assert(idsFor("tme:0ZCM0010FF2G") == vector<string>{"tme-bound"});
+  assert(idsFor("tme:0603X474K100CT") == vector<string>{"digikey-bound"});
   // A partial symbol matches as it does for the other field tokens, such as sku:.
-  assert((idsFor("tme:0603X474K100C") == vector<string>{"digikey-bound"}));
-  assert((idsFor("tme:0603X474K100CX") == vector<string>{}));
+  assert(idsFor("tme:0603X474K100C") == vector<string>{"digikey-bound"});
+  assert(idsFor("tme:0603X474K100CX") == vector<string>{});
   // Plain text search reaches the TME record beside a DigiKey part as well.
-  assert((idsFor("0603X474K100CT") == vector<string>{"digikey-bound"}));
+  assert(idsFor("0603X474K100CT") == vector<string>{"digikey-bound"});
 }
 
 void testTmeSettingsPersistOptionalKeys() {
@@ -1044,7 +1081,9 @@ void testTmeSettingsPersistOptionalKeys() {
   assert(readText(path).find("tme_") == string::npos);
   AppSettings loaded;
   assert(loadAppSettings(path, loaded));
-  assert(loaded.tmeCountry == "PL" && loaded.tmeLanguage == "EN" && loaded.tmeCurrency == "EUR");
+  assert(loaded.tmeCountry == "PL");
+  assert(loaded.tmeLanguage == "EN");
+  assert(loaded.tmeCurrency == "EUR");
 
   AppSettings changed = defaults;
   changed.tmeCountry = "DE";

@@ -67,7 +67,8 @@ void testLabelHeaderUsesFullNameAndKeepsLogoGap() {
   converter.parameters = {{"Function", "PMIC"}, {"Type", "DC/DC converter"}, {"Voltage - Input", "1.8 to 5.5V"}, {"Output Voltage", "3.3V"},
                           {"Output Current", "0.5A"}, {"Topology", "buck-boost"}, {"Package / Case", "WSON10"}};
   const auto plan = service.buildLabelPlan(converter);
-  assert(plan.categoryHeader == "Buck-Boost Conv." && plan.categoryHeaderFull == "Buck-Boost Converter");
+  assert(plan.categoryHeader == "Buck-Boost Conv.");
+  assert(plan.categoryHeaderFull == "Buck-Boost Converter");
   const auto title = labelHeaderTitle(service.buildZpl(converter));
   assert(title.text == "BUCK-BOOST CONVERTER");
 
@@ -79,7 +80,9 @@ void testLabelHeaderUsesFullNameAndKeepsLogoGap() {
     ostringstream out;
     label_printer_detail::writeBrandHeader(out, {text});
     const auto printed = labelHeaderTitle(out.str());
-    assert(!printed.text.empty() && printed.size >= 12 && printed.size <= 16);
+    assert(!printed.text.empty());
+    assert(printed.size >= 12);
+    assert(printed.size <= 16);
     const auto end = printed.x + estimateFont0Width(printed.text, printed.size);
     const auto gap = logoX - end;
     if (gap < label_printer_detail::headerLogoGap(printed.size)) {
@@ -325,10 +328,14 @@ void testCompactPartNameWrapping() {
   assert(!plan.mainIsMeasuredValue);
   assert(plan.mainTolerance.empty());
   assert(plan.parameters.size() == 4);
-  assert(plan.parameters[0].caption == "CORE" && plan.parameters[0].value == "Cortex-M0+");
-  assert(plan.parameters[1].caption == "CLOCK SPEED" && plan.parameters[1].value == "64MHz");
-  assert(plan.parameters[2].caption == "FLASH / RAM" && plan.parameters[2].value == "128KB/36KB");
-  assert(plan.parameters[3].caption == "SUPPLY VOLTAGE" && plan.parameters[3].value == "3.3V");
+  assert(plan.parameters[0].caption == "CORE");
+  assert(plan.parameters[0].value == "Cortex-M0+");
+  assert(plan.parameters[1].caption == "CLOCK SPEED");
+  assert(plan.parameters[1].value == "64MHz");
+  assert(plan.parameters[2].caption == "FLASH / RAM");
+  assert(plan.parameters[2].value == "128KB/36KB");
+  assert(plan.parameters[3].caption == "SUPPLY VOLTAGE");
+  assert(plan.parameters[3].value == "3.3V");
   const auto zpl = service.buildZpl(item);
   // A manufacturer that cannot fit beside the package pill uses its short name.
   assert(zpl.find("^FDSTMicro") == string::npos);
@@ -380,7 +387,8 @@ void testPackageAndMosfetTiles() {
   const auto mainField = zpl.find("^FDIRLML6344TRPBF^FS");
   const auto mainFont = zpl.rfind("^A0N,", mainField);
   const auto mainSize = stoi(zpl.substr(mainFont + 5));
-  assert(mainSize >= 18 && mainSize <= 40);
+  assert(mainSize >= 18);
+  assert(mainSize <= 40);
   assert(estimateFont0Width("IRLML6344TRPBF", mainSize) <= 164);
   assert(zpl.find("^FO12,84^A0N,16,16^FR^FDTO-263-3^FS") != string::npos);
   assert(zpl.find("^FDDRAIN-SOURCE V^FS") != string::npos);
@@ -415,9 +423,12 @@ void testDiodeParameterTiles() {
   diode.parameters = {{"Forward Voltage", "0.38V"}, {"Reverse Voltage", "40V"}, {"Current", "1A"}};
   const auto diodePlan = service.buildLabelPlan(diode);
   assert(diodePlan.parameters.size() == 3);
-  assert(diodePlan.parameters[0].caption == "REV. VOLTAGE" && diodePlan.parameters[0].value == "40V");
-  assert(diodePlan.parameters[1].caption == "AVG CURRENT" && diodePlan.parameters[1].value == "1A");
-  assert(diodePlan.parameters[2].caption == "FORWARD V." && diodePlan.parameters[2].value == "380mV");
+  assert(diodePlan.parameters[0].caption == "REV. VOLTAGE");
+  assert(diodePlan.parameters[0].value == "40V");
+  assert(diodePlan.parameters[1].caption == "AVG CURRENT");
+  assert(diodePlan.parameters[1].value == "1A");
+  assert(diodePlan.parameters[2].caption == "FORWARD V.");
+  assert(diodePlan.parameters[2].value == "380mV");
 
   InventoryItem connector;
   connector.id = "conn-1";
@@ -600,13 +611,17 @@ void testCapacitorValueAndTiles() {
 
   // Width fitting steps down, then shortens; nothing exceeds the box.
   const auto fits = fitFont0Text("SS34", 166, {40, 36});
-  assert(fits.size == 40 && fits.text == "SS34");
+  assert(fits.size == 40);
+  assert(fits.text == "SS34");
   const auto steps = fitFont0Text("STM32G031K8T6", 166, {40, 36, 32, 28, 26, 24, 22});
-  assert(steps.size < 40 && steps.text == "STM32G031K8T6" && steps.width <= 166);
+  assert(steps.size < 40);
+  assert(steps.text == "STM32G031K8T6");
+  assert(steps.width <= 166);
   const auto shortened = fitFont0Text("A very long manufacturer name that cannot fit", 60, {16, 12});
   assert(shortened.size == 12);
   assert(shortened.width <= 60);
-  assert(shortened.text.size() > 3 && shortened.text.compare(shortened.text.size() - 3, 3, "...") == 0);
+  assert(shortened.text.size() > 3);
+  assert(shortened.text.compare(shortened.text.size() - 3, 3, "...") == 0);
   const auto utf8 = fitFont0Text(u8"\u03A9\u03A9\u03A9\u03A9\u03A9\u03A9\u03A9\u03A9", 20, {12});
   // At size 12, one omega plus the ellipsis (18 dots) fits in 20. A cut inside omega must fail.
   assert(utf8.size == 12);
@@ -618,33 +633,49 @@ void testCapacitorValueAndTiles() {
 void testFont0TruncationMatchesSearch() {
   // Text that fits is returned unchanged, with its estimated width.
   const auto unchanged = fitFont0Text("SS34", 166, {40, 36});
-  assert(unchanged.text == "SS34" && unchanged.size == 40 && unchanged.width == 85);
+  assert(unchanged.text == "SS34");
+  assert(unchanged.size == 40);
+  assert(unchanged.width == 85);
 
   // Longest prefix whose width plus "..." fits. The values must not change with the search.
   const auto manufacturer = fitFont0Text("A very long manufacturer name that cannot fit", 60, {16, 12});
-  assert(manufacturer.text == "A very lon..." && manufacturer.size == 12 && manufacturer.width == 60);
+  assert(manufacturer.text == "A very lon...");
+  assert(manufacturer.size == 12);
+  assert(manufacturer.width == 60);
   const auto part = fitFont0Text("Texas Instruments LM358 dual op-amp, 8-pin SOIC", 100, {16, 14, 12});
-  assert(part.text == "Texas Instrumen..." && part.size == 12 && part.width == 95);
+  assert(part.text == "Texas Instrumen...");
+  assert(part.size == 12);
+  assert(part.width == 95);
   const auto rack = fitFont0Text("R1234567890ABCDEF", 30, {17, 16, 15, 14, 13});
-  assert(rack.text == "R1..." && rack.size == 13 && rack.width == 25);
+  assert(rack.text == "R1...");
+  assert(rack.size == 13);
+  assert(rack.width == 25);
   // A cut ending in a space is measured without it ("Wa Wb..." fits, "Wa Wb ..." would not).
   const auto spaced = fitFont0Text("Wa Wb Wc Wd", 50, {12});
-  assert(spaced.text == "Wa Wb..." && spaced.size == 12 && spaced.width == 43);
+  assert(spaced.text == "Wa Wb...");
+  assert(spaced.size == 12);
+  assert(spaced.width == 43);
   const auto spacedWide = fitFont0Text("MMM MMMM", 45, {12});
-  assert(spacedWide.text == "MMM..." && spacedWide.width == 39);
+  assert(spacedWide.text == "MMM...");
+  assert(spacedWide.width == 39);
   // Multi-byte characters are removed whole.
   const auto euro = fitFont0Text(u8"€€€€€€", 30, {12});
-  assert(euro.text == u8"€€..." && euro.size == 12 && euro.width == 25);
+  assert(euro.text == u8"€€...");
+  assert(euro.size == 12);
+  assert(euro.width == 25);
   // When even the ellipsis is too wide, the bare ellipsis is returned.
   const auto nothingFits = fitFont0Text("abc", 2, {12});
-  assert(nothingFits.text == "..." && nothingFits.size == 12 && nothingFits.width == 11);
+  assert(nothingFits.text == "...");
+  assert(nothingFits.size == 12);
+  assert(nothingFits.width == 11);
 
   // A 1 MiB name must finish quickly and still fit the box, with the ellipsis at the end.
   string megabyte;
   while (megabyte.size() < (1u << 20)) megabyte += "Resistor 10k 1% 0603 MM ";
   megabyte.resize(1u << 20);
   const auto longName = fitFont0Text(megabyte, 166, {40, 36, 32, 28, 26, 24, 22});
-  assert(longName.width <= 166 && longName.text.size() > 3);
+  assert(longName.width <= 166);
+  assert(longName.text.size() > 3);
   assert(longName.text.compare(0, 8, "Resistor") == 0);
   assert(longName.text.compare(longName.text.size() - 3, 3, "...") == 0);
 
@@ -652,7 +683,8 @@ void testFont0TruncationMatchesSearch() {
   string omegas;
   while (omegas.size() < (1u << 20)) omegas += u8"Ω";
   const auto longOmegas = fitFont0Text(omegas, 60, {12});
-  assert(longOmegas.width <= 60 && longOmegas.size == 12);
+  assert(longOmegas.width <= 60);
+  assert(longOmegas.size == 12);
   assert(longOmegas.text.compare(longOmegas.text.size() - 3, 3, "...") == 0);
   assert((longOmegas.text.size() - 3) % 2 == 0);
 
@@ -699,7 +731,8 @@ void testLabelTextScannersAreLinear() {
   footprint.parameters = {{"Size / Dimension", digits + " mm x 2mm"}};
   const auto longSize = label_printer_detail::shortPackageLine(footprint);
   // A size too long for the line is left off rather than clipped, so the line is empty or whole.
-  assert(longSize.size() <= 12 && longSize.find("...") == string::npos);
+  assert(longSize.size() <= 12);
+  assert(longSize.find("...") == string::npos);
   assert(voltageTile(digits).empty());
   assert(voltageTile("1" + string(1000000, ' ')).empty());
 }

@@ -40,12 +40,16 @@ void testDigiKeySearchProducts() {
   const auto products = parseSearchProducts(*root);
   assert(products.size() == 2);
   const auto candidate = digiKeyCandidate(products[0]);
-  assert(candidate.manufacturerPartNumber == "SYN-19K1" && candidate.stock == 5560ULL);
-  assert(vendorParameter(candidate, "Resistance") == "19.1 kOhms" && candidate.offers.size() == 1);
-  assert(candidate.offers[0].currency == "EUR" && candidate.offers[0].sku == "SYN-19K1-CT-ND");
+  assert(candidate.manufacturerPartNumber == "SYN-19K1");
+  assert(candidate.stock == 5560ULL);
+  assert(vendorParameter(candidate, "Resistance") == "19.1 kOhms");
+  assert(candidate.offers.size() == 1);
+  assert(candidate.offers[0].currency == "EUR");
+  assert(candidate.offers[0].sku == "SYN-19K1-CT-ND");
   assert(vendorCandidateCost(candidate, 10)->totalMicros == 900000);
   // Another seller's listing has no offer, so matching never prefers it.
-  assert(digiKeyCandidate(products[1]).offers.empty() && !vendorCandidateCost(digiKeyCandidate(products[1]), 1));
+  assert(digiKeyCandidate(products[1]).offers.empty());
+  assert(!vendorCandidateCost(digiKeyCandidate(products[1]), 1));
 }
 
 }  // namespace

@@ -85,7 +85,8 @@ void testBackupAndRestoreThroughDataFolderLinks() {
   assert(filesystem::is_symlink(linkedTarget));
   InventoryStore restored;
   assert(restored.load(linkedTarget / "inventory.db"));
-  assert(restored.items().size() == 1 && restored.items().front().id == "link-item");
+  assert(restored.items().size() == 1);
+  assert(restored.items().front().id == "link-item");
   assert(readTextFile(realTarget / "notes.txt") == "user file");
   // Settings keep naming the link, so retargeting it later still works.
   {
@@ -124,7 +125,8 @@ void testRestoreHoldsWaitingScans() {
   const auto restored = root / "target" / "inventory.db";
   assert(loadPendingDeviceSyncEvents(restored).empty());
   const auto records = loadDeviceSyncEventRecords(restored);
-  assert(records.size() == 1 && deviceSyncEventHeld(records.front()));
+  assert(records.size() == 1);
+  assert(deviceSyncEventHeld(records.front()));
   // Scans the R1 sends next are held too.
   request.events = {{"scan-2", "inventory.adjust", "0001", 1, ""}};
   assert(acceptDeviceSyncEvents(restored, request, response, error));
@@ -166,16 +168,19 @@ void testRestoreKeepsMachineSpecificSettings() {
   AppSettings afterRestore;
   assert(loadAppSettings(root / "local-settings.conf", afterRestore));
   // Machine-specific state is not taken from the bundle; workspace state still is.
-  assert(!afterRestore.backgroundServiceEnabled && !afterRestore.backgroundConsentAsked);
+  assert(!afterRestore.backgroundServiceEnabled);
+  assert(!afterRestore.backgroundConsentAsked);
   assert(afterRestore.deviceServicePort == 9191);
-  assert(afterRestore.completedOnboardingVersion == 1 && afterRestore.dataDirectory == target);
+  assert(afterRestore.completedOnboardingVersion == 1);
+  assert(afterRestore.dataDirectory == target);
 
   // Without settings, a computer starts from defaults, not the bundle's machine state.
   const auto freshTarget = root / "fresh-target";
   assert(restoreInventatoryBackup(root / "bundle", freshTarget, root / "fresh-settings.conf", error));
   AppSettings fresh;
   assert(loadAppSettings(root / "fresh-settings.conf", fresh));
-  assert(!fresh.backgroundServiceEnabled && !fresh.backgroundConsentAsked);
+  assert(!fresh.backgroundServiceEnabled);
+  assert(!fresh.backgroundConsentAsked);
   assert(fresh.deviceServicePort == AppSettings{}.deviceServicePort);
   filesystem::remove_all(root, ignored);
 }
@@ -279,7 +284,8 @@ void testBackupExportAndRestoreWorkflow() {
     const auto blocked = testTempRoot() / "inventatory-transfer-export-blocked";
     filesystem::remove_all(blocked, ignoredExportError);
     filesystem::create_directories(blocked / "keep");
-    assert(!exportInventoryCsv(store, blocked, error) && !error.empty());
+    assert(!exportInventoryCsv(store, blocked, error));
+    assert(!error.empty());
     assert(filesystem::is_directory(blocked / "keep"));
     filesystem::remove_all(blocked, ignoredExportError);
   }
@@ -833,7 +839,8 @@ void testBackupExportAndRestoreWorkflow() {
       }
     }
     // Crashes before the commit point roll back, later ones complete; both outcomes must occur.
-    assert(committedRecoveries > 0 && rolledBackRecoveries > 0);
+    assert(committedRecoveries > 0);
+    assert(rolledBackRecoveries > 0);
 
     // 5. Cleanup moves leftover unmanaged entries into the workspace before deleting old data.
     //    On a name clash the protected data stays in place.
@@ -1193,7 +1200,8 @@ void testBackupAndRestoreCheckFreeSpace() {
   string error;
   assert(inventatoryBackupSpace(data, bundle, space, error, &hooks));
   assert(space.payload == filesystem::file_size(data / "inventory.db"));
-  assert(space.required > space.payload && filesystem::equivalent(space.folder, bundle.parent_path()));
+  assert(space.required > space.payload);
+  assert(filesystem::equivalent(space.folder, bundle.parent_path()));
   available = space.required - 1U;
   assert(!createInventatoryBackup(data, settingsPath, bundle, "1.0.0", error, &hooks));
   assert(error.find("Not enough free space") == 0);
@@ -1207,20 +1215,25 @@ void testBackupAndRestoreCheckFreeSpace() {
   TransferSpace restore;
   assert(inventatoryRestoreSpace(bundle, data, restore, error, &hooks));
   assert(inventatoryBackupSpace(data, root, space, error, &hooks));
-  assert(restore.payload > space.payload && restore.required > space.required);
+  assert(restore.payload > space.payload);
+  assert(restore.required > space.required);
   available = restore.required - 1U;
-  assert(inventatoryRestoreSpace(bundle, data, restore, error, &hooks) && !restore.enough());
+  assert(inventatoryRestoreSpace(bundle, data, restore, error, &hooks));
+  assert(!restore.enough());
 
   // With no room for the staged files, the current workspace is untouched and nothing is left behind.
   const auto before = entries(root);
   available = 1U;
   assert(!restoreInventatoryBackup(bundle, data, settingsPath, error, &hooks));
-  assert(error.find("Not enough free space") == 0 && entries(root) == before);
+  assert(error.find("Not enough free space") == 0);
+  assert(entries(root) == before);
   InventoryStore current;
-  assert(current.load(data / "inventory.db") && current.items().front().quantity == 9);
+  assert(current.load(data / "inventory.db"));
+  assert(current.items().front().quantity == 9);
   available = restore.required;
   assert(restoreInventatoryBackup(bundle, data, settingsPath, error, &hooks));
-  assert(current.load(data / "inventory.db") && current.items().front().quantity == 5);
+  assert(current.load(data / "inventory.db"));
+  assert(current.items().front().quantity == 5);
   filesystem::remove_all(root, cleanupError);
 }
 
@@ -1291,7 +1304,8 @@ void testBackupBundleDetectsSameSizeCorruption() {
   assert(marker != string::npos);
   string altered = original;
   altered[marker] = 'B';  // "bundle marker" becomes "Bundle marker": same length, different bytes
-  assert(altered.size() == original.size() && altered != original);
+  assert(altered.size() == original.size());
+  assert(altered != original);
   {
     ofstream output(activityPath, ios::binary | ios::trunc);
     output << altered;
@@ -1367,7 +1381,8 @@ void testCorruptRestoreJournalLeavesWorkspaceAlone() {
   assert(filesystem::exists(journalPath));
   InventoryStore reloaded;
   assert(reloaded.load(workspace / "inventory.db"));
-  assert(reloaded.items().size() == 1 && reloaded.items().front().id == "journal-item");
+  assert(reloaded.items().size() == 1);
+  assert(reloaded.items().front().id == "journal-item");
   filesystem::remove_all(root, cleanupError);
 }
 

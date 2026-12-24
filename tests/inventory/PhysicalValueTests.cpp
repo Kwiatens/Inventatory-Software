@@ -178,16 +178,22 @@ void testPhysicalValueMatching() {
   assert(comparePhysicalValues("1MHz", "1000kHz")->band == PhysicalValueMatchBand::Exact);
 
   // Affix helpers shared by the BOM matcher and the label printer
-  assert(startsWithInsensitive("ARM Cortex-M4", "arm ") && !startsWithInsensitive("AR", "arm"));
-  assert(startsWithInsensitive("abc", "") && endsWith("10 Typ", " Typ") && !endsWith("Typ", " Typ"));
-  assert(endsWith("abc", "") && !endsWith("10 typ", " Typ"));
+  assert(startsWithInsensitive("ARM Cortex-M4", "arm "));
+  assert(!startsWithInsensitive("AR", "arm"));
+  assert(startsWithInsensitive("abc", ""));
+  assert(endsWith("10 Typ", " Typ"));
+  assert(!endsWith("Typ", " Typ"));
+  assert(endsWith("abc", ""));
+  assert(!endsWith("10 typ", " Typ"));
 
   // Free-text helpers shared by the DigiKey importer and the label printer
   assert(value_text::extractInductance("FIXED IND 4R7 uH 3.7A").value_or("") == "4.7uH");
   assert(value_text::extractInductance("10 MH choke").value_or("") == "10mH");
   assert(!value_text::extractInductance("no value here").has_value());
-  assert(value_text::looksLikeInductanceValue("4.7 uH") && !value_text::looksLikeInductanceValue("100 kHz"));
-  assert(value_text::looksLikeFrequencyValue("100 kHz") && !value_text::looksLikeFrequencyValue("4.7uH"));
+  assert(value_text::looksLikeInductanceValue("4.7 uH"));
+  assert(!value_text::looksLikeInductanceValue("100 kHz"));
+  assert(value_text::looksLikeFrequencyValue("100 kHz"));
+  assert(!value_text::looksLikeFrequencyValue("4.7uH"));
 
   assert(!comparePhysicalValues("100nF", "100 Ohm").has_value());
 
@@ -237,7 +243,8 @@ void testInductanceTextScanner() {
   // A 1 MiB digit run must neither overflow the stack nor take quadratic time.
   const string digits(1000000, '7');
   const auto withUnit = extractInductance(digits + " mH");
-  assert(withUnit.has_value() && withUnit->size() == digits.size() + 2);
+  assert(withUnit.has_value());
+  assert(withUnit->size() == digits.size() + 2);
   assert(withUnit->compare(digits.size(), 2, "mH") == 0);
   assert(!extractInductance(digits).has_value());
 
@@ -280,9 +287,16 @@ void testClosestValueSearchStaysWithinFamilyAndBand() {
     ids.push_back(items[match.itemIndex].id);
   }
   const auto listed = [&](const char* id) { return find(ids.begin(), ids.end(), id) != ids.end(); };
-  assert(listed("exact") && listed("edge-high") && listed("edge-low") && listed("name-only"));
-  assert(!listed("too-high") && !listed("too-low") && !listed("far-uf"));
-  assert(!listed("switch") && !listed("mosfet") && !listed("resistor"));
+  assert(listed("exact"));
+  assert(listed("edge-high"));
+  assert(listed("edge-low"));
+  assert(listed("name-only"));
+  assert(!listed("too-high"));
+  assert(!listed("too-low"));
+  assert(!listed("far-uf"));
+  assert(!listed("switch"));
+  assert(!listed("mosfet"));
+  assert(!listed("resistor"));
   assert(closest.size() == 4);
   assert(closest.front().band == PhysicalValueMatchBand::Exact);
 
@@ -290,7 +304,9 @@ void testClosestValueSearchStaysWithinFamilyAndBand() {
   const auto ordinary = filterItems(items, "100nF");
   for (const size_t index : ordinary) {
     const auto& id = items[index].id;
-    assert(id != "too-high" && id != "too-low" && id != "far-uf");
+    assert(id != "too-high");
+    assert(id != "too-low");
+    assert(id != "far-uf");
   }
 }
 
@@ -339,7 +355,8 @@ void testPhysicalValueCommaDecimalLocale() {
   for (const char* query : {"100nf", "100nF", "0.1uf", "100000pf"}) {
     const auto matches = filterItems(items, query);
     assert(matches.size() == 2);
-    assert(items[matches[0]].id != "locale-other" && items[matches[1]].id != "locale-other");
+    assert(items[matches[0]].id != "locale-other");
+    assert(items[matches[1]].id != "locale-other");
   }
   // Only items within the match band are listed; the 1 uF item is outside +/-33%.
   const auto closest = findClosestPhysicalValues(items, "100nF");
@@ -360,11 +377,15 @@ void testDecimalParsingCommaLocale() {
   const auto checkAll = [] {
     ValueKind kind = ValueKind::Resistance;
     const auto tenth = parseElectricalValue("0.1uF", kind);
-    assert(tenth.has_value() && kind == ValueKind::Capacitance && std::abs(*tenth - 1e-7) < 1e-15);
+    assert(tenth.has_value());
+    assert(kind == ValueKind::Capacitance);
+    assert(std::abs(*tenth - 1e-7) < 1e-15);
     const auto resistor = parseElectricalValue("4.7k", kind);
-    assert(resistor.has_value() && std::abs(*resistor - 4700.0) < 1e-9);
+    assert(resistor.has_value());
+    assert(std::abs(*resistor - 4700.0) < 1e-9);
     const auto fourK7 = parseElectricalValue("4k7", kind);
-    assert(fourK7.has_value() && std::abs(*fourK7 - 4700.0) < 1e-9);  // RKM notation: 4k7 is 4.7 kOhm
+    assert(fourK7.has_value());
+    assert(std::abs(*fourK7 - 4700.0) < 1e-9);  // RKM notation: 4k7 is 4.7 kOhm
     assert(!parseElectricalValue("1.2.3k", kind).has_value());
 
     assert(digikey_detail::isFiniteDecimal("0.1", 1000.0));
@@ -490,12 +511,18 @@ void testLabelValuesIdenticalInEveryLocale() {
   // The baseline itself is right: the label from the video.
   const auto tiles = label_printer_detail::parameterTilesForItem(buckBoostLabelFixture());
   assert(tiles.size() >= 3);
-  assert(tiles[0].caption == "OUTPUT VOLTAGE" && tiles[0].value == "3.3V");
-  assert(tiles[1].caption == "INPUT VOLTAGE" && tiles[1].value == "1.8 to 5.5V");
-  assert(tiles[2].caption == "OUTPUT CURRENT" && tiles[2].value == "500mA");
-  assert(labelTileValue("0.6V") == "600mV" && labelTileValue("600 mV") == "600mV");
+  assert(tiles[0].caption == "OUTPUT VOLTAGE");
+  assert(tiles[0].value == "3.3V");
+  assert(tiles[1].caption == "INPUT VOLTAGE");
+  assert(tiles[1].value == "1.8 to 5.5V");
+  assert(tiles[2].caption == "OUTPUT CURRENT");
+  assert(tiles[2].value == "500mA");
+  assert(labelTileValue("0.6V") == "600mV");
+  assert(labelTileValue("600 mV") == "600mV");
   const auto& zpl = baseline.back();
-  assert(zpl.find("3.3V") != string::npos && zpl.find("1.8 to 5.5V") != string::npos && zpl.find("500mA") != string::npos);
+  assert(zpl.find("3.3V") != string::npos);
+  assert(zpl.find("1.8 to 5.5V") != string::npos);
+  assert(zpl.find("500mA") != string::npos);
   assert(normalizeKey("IOUT") == "iout");
 
   size_t tested = 0;
@@ -675,7 +702,8 @@ void testPhysicalValueSearchIntegration() {
 
     const auto byName = filterItems(named, "100nf");
     assert(byName.size() == 2);
-    assert(named[byName[0]].id != "name-only-1uf" && named[byName[1]].id != "name-only-1uf");
+    assert(named[byName[0]].id != "name-only-1uf");
+    assert(named[byName[1]].id != "name-only-1uf");
     assert(filterItems(named, "100nF").size() == 2);
     assert(!findClosestPhysicalValues(named, "100nF").empty());
   }

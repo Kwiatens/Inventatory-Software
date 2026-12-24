@@ -61,11 +61,16 @@ void testUpdateDownloadFolderAndInstallDirectory() {
   // The download folder is new and private each time, never a predictable name.
   const auto first = createUpdateDownloadDirectory(root);
   const auto second = createUpdateDownloadDirectory(root);
-  assert(!first.empty() && !second.empty() && first != second);
-  assert(first.parent_path() == root && first.filename().string().rfind("Inventatory-update-", 0) == 0);
+  assert(!first.empty());
+  assert(!second.empty());
+  assert(first != second);
+  assert(first.parent_path() == root);
+  assert(first.filename().string().rfind("Inventatory-update-", 0) == 0);
   struct stat status{};
-  assert(stat(first.c_str(), &status) == 0 && S_ISDIR(status.st_mode));
-  assert((status.st_mode & 0777) == 0700 && status.st_uid == geteuid());
+  assert(stat(first.c_str(), &status) == 0);
+  assert(S_ISDIR(status.st_mode));
+  assert((status.st_mode & 0777) == 0700);
+  assert(status.st_uid == geteuid());
   assert(filesystem::is_empty(first, ignored));
   assert(createUpdateDownloadDirectory(root / "missing-parent").empty());
 
@@ -109,9 +114,12 @@ void testUpdateDownloadFolderAndInstallDirectory() {
 
     assert(removeStaleUpdateDownloadDirectories(sweepRoot) == 1);
     assert(!filesystem::exists(stale));
-    assert(filesystem::is_directory(fresh) && filesystem::is_directory(otherName) && filesystem::is_directory(bareName));
+    assert(filesystem::is_directory(fresh));
+    assert(filesystem::is_directory(otherName));
+    assert(filesystem::is_directory(bareName));
     assert(filesystem::is_regular_file(staleFile));
-    assert(filesystem::is_symlink(linked) && filesystem::is_regular_file(outside / "keep.txt"));
+    assert(filesystem::is_symlink(linked));
+    assert(filesystem::is_regular_file(outside / "keep.txt"));
     // The caller sets the age threshold; a short one sweeps the fresh folder too.
     assert(removeStaleUpdateDownloadDirectories(sweepRoot, chrono::seconds(60)) == 1);
     assert(!filesystem::exists(fresh));

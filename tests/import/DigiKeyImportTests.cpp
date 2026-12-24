@@ -58,27 +58,41 @@ void testDigiKeyOfferParsing() {
   // Marketplace and unreadable variations are left out.
   assert(details.offers.size() == 3);
   const auto& reel = details.offers[0];
-  assert(reel.provider == "digikey" && reel.sku == "SYN-0100-2-ND" && reel.currency == "EUR");
+  assert(reel.provider == "digikey");
+  assert(reel.sku == "SYN-0100-2-ND");
+  assert(reel.currency == "EUR");
   assert(reel.packaging == "Tape & Reel (TR)");
-  assert(reel.minimumOrder == 10000 && reel.multiple == 10000 && reel.stock == 0ULL);
-  assert(reel.breaks.size() == 1 && reel.breaks[0].unitMicros == 4600);
+  assert(reel.minimumOrder == 10000);
+  assert(reel.multiple == 10000);
+  assert(reel.stock == 0ULL);
+  assert(reel.breaks.size() == 1);
+  assert(reel.breaks[0].unitMicros == 4600);
   assert(!reel.reelingFeeMicros.has_value());
   const auto& cut = details.offers[1];
-  assert(cut.sku == "SYN-0100-1-ND" && cut.multiple == 1 && cut.stock == 1200ULL);
-  assert(cut.breaks.size() == 2 && cut.breaks[0].quantity == 1 && cut.breaks[0].unitMicros == 90000);
-  assert(cut.manufacturer == "Synthetic Parts Co" && cut.manufacturerPartNumber == "SYN-CAP-0100");
-  assert(cut.productUrl == details.productUrl && cut.lifecycle == "Active" && cut.orderable);
+  assert(cut.sku == "SYN-0100-1-ND");
+  assert(cut.multiple == 1);
+  assert(cut.stock == 1200ULL);
+  assert(cut.breaks.size() == 2);
+  assert(cut.breaks[0].quantity == 1);
+  assert(cut.breaks[0].unitMicros == 90000);
+  assert(cut.manufacturer == "Synthetic Parts Co");
+  assert(cut.manufacturerPartNumber == "SYN-CAP-0100");
+  assert(cut.productUrl == details.productUrl);
+  assert(cut.lifecycle == "Active");
+  assert(cut.orderable);
   const auto& digiReel = details.offers[2];
   assert(digiReel.reelingFeeMicros == 5500000);
   assert(offerCost(digiReel, 90).totalMicros == 90 * 90000 + 5500000);
 
   // Without the locale DigiKey used, the currency is unknown: no offers.
   root = parseJson(document("{", ""), &error);
-  assert(root.has_value() && parseProductDetails("SYN-0100-1-ND", *root).offers.empty());
+  assert(root.has_value());
+  assert(parseProductDetails("SYN-0100-1-ND", *root).offers.empty());
 
   // The currency is the one DigiKey used, not the one asked for: the US site answers in USD.
   root = parseJson(document(R"j({"SearchLocaleUsed":{"Site":"US","Language":"en","Currency":"USD"},)j", ""), &error);
-  assert(root.has_value() && parseProductDetails("SYN-0100-1-ND", *root).offers.front().currency == "USD");
+  assert(root.has_value());
+  assert(parseProductDetails("SYN-0100-1-ND", *root).offers.front().currency == "USD");
 
   // An obsolete part still in stock is sold: its cut tape stays orderable, marked obsolete. Only a discontinued
   // part is refused, whatever its end-of-life flag says.
@@ -92,12 +106,16 @@ void testDigiKeyOfferParsing() {
   root = parseJson(obsoleteText("Obsolete", "false"), &error);
   assert(root.has_value());
   const auto obsolete = parseProductDetails("SYN-OBS-1-ND", *root);
-  assert(obsolete.offers.size() == 1 && obsolete.offers[0].orderable && obsolete.offers[0].lifecycle == "Obsolete");
+  assert(obsolete.offers.size() == 1);
+  assert(obsolete.offers[0].orderable);
+  assert(obsolete.offers[0].lifecycle == "Obsolete");
   assert(orderableOffer(obsolete.offers[0], 1).has_value());
   root = parseJson(obsoleteText("Discontinued at Digi-Key", "false"), &error);
-  assert(root.has_value() && !parseProductDetails("SYN-OBS-1-ND", *root).offers.front().orderable);
+  assert(root.has_value());
+  assert(!parseProductDetails("SYN-OBS-1-ND", *root).offers.front().orderable);
   root = parseJson(obsoleteText("Obsolete", "true"), &error);
-  assert(root.has_value() && !parseProductDetails("SYN-OBS-1-ND", *root).offers.front().orderable);
+  assert(root.has_value());
+  assert(!parseProductDetails("SYN-OBS-1-ND", *root).offers.front().orderable);
 }
 
 // An oversized string must not fail the whole DigiKey document. It is validated but never stored,
@@ -144,7 +162,8 @@ void testDigiKeyOversizedJsonStrings() {
     const auto* items = findMember(*root, "items");
     assert(items != nullptr);
     const auto* array = asArray(*items);
-    assert(array != nullptr && array->size() == 2);
+    assert(array != nullptr);
+    assert(array->size() == 2);
     assert(valueText((*array)[0]).empty());
     assert(valueText((*array)[1]) == "kept");
   }
@@ -237,19 +256,22 @@ void testDigiKeyParsingRobustness() {
         {"ParameterText":"-","ValueText":"misleading"},
         {"ParameterText":"Supplier Device Package","ValueText":"SOT-23-3"}]}})json");
     const auto package = readParameterValue(*findMember(dashed, "Product"), {"Package / Case", "Supplier Device Package"});
-    assert(package.has_value() && *package == "SOT-23-3");
+    assert(package.has_value());
+    assert(*package == "SOT-23-3");
 
     // An exact label beats a loose one that appears first.
     const auto ordering = parse(R"json({"Product":{"Parameters":[
         {"ParameterText":"Package / Case Notes","ValueText":"loose"},
         {"ParameterText":"Package / Case","ValueText":"exact"}]}})json");
     const auto exact = readParameterValue(*findMember(ordering, "Product"), {"Package / Case"});
-    assert(exact.has_value() && *exact == "exact");
+    assert(exact.has_value());
+    assert(*exact == "exact");
 
     // The predicate skips a rejected value and keeps looking.
     const auto skipped = readParameterValue(
         *findMember(product, "Product"), {"Package"}, [](const string& value) { return value.find("Reel") == string::npos; });
-    assert(skipped.has_value() && *skipped == "0603 (1608 Metric)");
+    assert(skipped.has_value());
+    assert(*skipped == "0603 (1608 Metric)");
   }
 
   {
@@ -259,15 +281,18 @@ void testDigiKeyParsingRobustness() {
     details.manufacturerLeadWeeks = "12 Weeks";
     details.unitPrice = "0.0123";
     assert(clearInvalidOptionalFields(details));
-    assert(details.quantityAvailable.empty() && details.manufacturerLeadWeeks.empty());
+    assert(details.quantityAvailable.empty());
+    assert(details.manufacturerLeadWeeks.empty());
     assert(details.unitPrice == "0.0123");
     assert(details.productDescription == "CAP CER 100NF");
     details.quantityAvailable = "5000";
     details.manufacturerLeadWeeks = "8";
     assert(!clearInvalidOptionalFields(details));
-    assert(details.quantityAvailable == "5000" && details.manufacturerLeadWeeks == "8");
+    assert(details.quantityAvailable == "5000");
+    assert(details.manufacturerLeadWeeks == "8");
     details.unitPrice = "1e999999";
-    assert(clearInvalidOptionalFields(details) && details.unitPrice.empty());
+    assert(clearInvalidOptionalFields(details));
+    assert(details.unitPrice.empty());
   }
 
   {
@@ -373,9 +398,11 @@ void testPackageGHardening() {
         &parseError);
     assert(root.has_value());
     const auto byVariation = digikey_detail::resolveSearchResult(*root, "abc-100-1-nd");
-    assert(byVariation.has_value() && byVariation->productNumber == "ABC-100-1-ND");
+    assert(byVariation.has_value());
+    assert(byVariation->productNumber == "ABC-100-1-ND");
     const auto byMpn = digikey_detail::resolveSearchResult(*root, "ABC100");
-    assert(byMpn.has_value() && byMpn->productNumber == "ABC-100-ND");
+    assert(byMpn.has_value());
+    assert(byMpn->productNumber == "ABC-100-ND");
     assert(!digikey_detail::resolveSearchResult(*root, "XYZ-999-ND").has_value());
     assert(!digikey_detail::resolveSearchResult(*root, "nd").has_value());
     assert(!digikey_detail::resolveSearchResult(*root, "resistor").has_value());
@@ -429,7 +456,8 @@ void testPackageGHardening() {
     assert(!fileError);
     string fileText;
     string fileMessage;
-    assert(!readCsvFile(oversizedCsvPath, fileText, fileMessage) && fileText.empty());
+    assert(!readCsvFile(oversizedCsvPath, fileText, fileMessage));
+    assert(fileText.empty());
     assert(fileMessage == "CSV import exceeds the 25 MiB safety limit");
     assert(!readCsvFile(testTempRoot() / "no-such-file.csv", fileText, fileMessage));
     assert(fileMessage == "Unable to open no-such-file.csv");
@@ -610,11 +638,14 @@ void testDigiKeyCsvConflictLookup() {
   blank.id = "blank";
 
   const auto result = parseDigiKeyCsvText(csv, {blank, first, duplicate, bySku});
-  assert(result.ok && result.candidates.size() == 3);
+  assert(result.ok);
+  assert(result.candidates.size() == 3);
   // The first matching item in inventory order wins, ignoring case and surrounding spaces.
-  assert(result.candidates[0].hasConflict && result.candidates[0].existingItemId == "first");
+  assert(result.candidates[0].hasConflict);
+  assert(result.candidates[0].existingItemId == "first");
   assert(result.candidates[0].matchedField == "DigiKey part");
-  assert(result.candidates[1].hasConflict && result.candidates[1].existingItemId == "by-sku");
+  assert(result.candidates[1].hasConflict);
+  assert(result.candidates[1].existingItemId == "by-sku");
   assert(result.candidates[1].matchedField == "Manufacturer part");
   // An item with empty codes never conflicts.
   assert(!result.candidates[2].hasConflict);
@@ -730,37 +761,49 @@ void testDigiKeyCsvOrderDownload() {
       ",,,,,,,Subtotal,$16.43\n";
   assert(detectCsvFormat(csv) == CsvFormat::DigiKeyOrder);
   const auto result = parseDigiKeyCsvText(csv, {});
-  assert(result.ok && result.warnings.empty() && result.candidates.size() == 3);
+  assert(result.ok);
+  assert(result.warnings.empty());
+  assert(result.candidates.size() == 3);
   const auto& first = result.candidates.front().item;
-  assert(first.digikeyPartNumber == "A129830CT-ND" && first.sku == "CRGCQ1206F47K" && first.quantity == 500);
-  assert(first.manufacturer.empty() && first.category == "Resistors" && first.syncStatus == "needs_metadata");
+  assert(first.digikeyPartNumber == "A129830CT-ND");
+  assert(first.sku == "CRGCQ1206F47K");
+  assert(first.quantity == 500);
+  assert(first.manufacturer.empty());
+  assert(first.category == "Resistors");
+  assert(first.syncStatus == "needs_metadata");
   // A line with a DigiKey number counts even when the maker's number has no digit in it.
   assert(result.candidates.back().item.sku == "KNOB-RED");
 
   // A parts list with DigiKey numbers is not an order: its parts must never be added to stock.
   const string row = "\nR1,2,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K\n";
   const string bom = "Reference,Quantity,DigiKey Part Number,Manufacturer Part Number,Description" + row;
-  assert(detectCsvFormat(bom) != CsvFormat::DigiKeyOrder && !parseDigiKeyCsvText(bom, {}).ok);
+  assert(detectCsvFormat(bom) != CsvFormat::DigiKeyOrder);
+  assert(!parseDigiKeyCsvText(bom, {}).ok);
   const string makerBom = "Reference,Quantity,DigiKey Part Number,Manufacturer Part Number,Description,Manufacturer"
                           "\nR1,2,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,YAGEO\n";
-  assert(detectCsvFormat(makerBom) != CsvFormat::DigiKeyOrder && !parseDigiKeyCsvText(makerBom, {}).ok);
+  assert(detectCsvFormat(makerBom) != CsvFormat::DigiKeyOrder);
+  assert(!parseDigiKeyCsvText(makerBom, {}).ok);
   // The same list as OrCAD, Eagle and Polish tools name the column.
   for (const char* column : {"Part Reference", "Parts", "Oznaczenie", "Reference(s)", "Ref Designator", "Ref Des"}) {
     const auto other = column + makerBom.substr(makerBom.find(','));
-    assert(detectCsvFormat(other) != CsvFormat::DigiKeyOrder && !parseDigiKeyCsvText(other, {}).ok);
+    assert(detectCsvFormat(other) != CsvFormat::DigiKeyOrder);
+    assert(!parseDigiKeyCsvText(other, {}).ok);
   }
   // A Polish order without the maker's column is still an order, by its backorder column.
   const string polish = "Indeks,Nr kat. DigiKey,Nr producenta,Opis,Ilość,Niezrealizowana pozycja zamówienia"
                         "\n1,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,10,0\n";
-  assert(detectCsvFormat(polish) == CsvFormat::DigiKeyOrder && parseDigiKeyCsvText(polish, {}).ok);
+  assert(detectCsvFormat(polish) == CsvFormat::DigiKeyOrder);
+  assert(parseDigiKeyCsvText(polish, {}).ok);
   const string list = "Line,Quantity,DigiKey Part Number,Manufacturer Part Number,Description" + row;
-  assert(detectCsvFormat(list) != CsvFormat::DigiKeyOrder && !parseDigiKeyCsvText(list, {}).ok);
+  assert(detectCsvFormat(list) != CsvFormat::DigiKeyOrder);
+  assert(!parseDigiKeyCsvText(list, {}).ok);
 
   // A row that cannot be read is still counted, and a file that has the column still needs it filled in.
   assert(parseDigiKeyCsvText(csv + "4,,,LOOSE PART,,1,0,,\n", {}).warnings.size() == 1);
   const auto unnamed = parseDigiKeyCsvText("Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
                                            "1-ND,A1,Acme,RES,1\n2-ND,A2,,RES,1\n", {});
-  assert(unnamed.candidates.size() == 1 && unnamed.warnings.size() == 1);
+  assert(unnamed.candidates.size() == 1);
+  assert(unnamed.warnings.size() == 1);
 }
 
 void testDigiKeyCsvCategoriesFromWholeWords() {
@@ -862,7 +905,9 @@ void testDigiKeyPackageSearchIsBounded() {
 
   // Only the first 4096 bytes are searched, so a long digit run cannot exhaust the matcher stack.
   const auto longRun = extractComponentPackageFromText("SOIC-" + string(1000000, '7'));
-  assert(longRun.has_value() && longRun->size() <= 4096 && longRun->rfind("SOIC-", 0) == 0);
+  assert(longRun.has_value());
+  assert(longRun->size() <= 4096);
+  assert(longRun->rfind("SOIC-", 0) == 0);
   assert(!extractComponentPackageFromText(string(4096, ' ') + "SOIC-16").has_value());
 }
 

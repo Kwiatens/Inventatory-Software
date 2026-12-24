@@ -50,7 +50,8 @@ void testSharedVendorCurrencyPersists() {
 
   // One currency, written into the existing keys only, so an older release still loads the file.
   setSharedVendorCurrency(settings, "PLN");
-  assert(settings.digiKeyCurrency == "PLN" && settings.tmeCurrency == "PLN");
+  assert(settings.digiKeyCurrency == "PLN");
+  assert(settings.tmeCurrency == "PLN");
   assert(saveAppSettings(path, settings));
   AppSettings loaded;
   assert(loadAppSettings(path, loaded));
@@ -60,8 +61,12 @@ void testSharedVendorCurrencyPersists() {
   loaded.tmeCurrency = "EUR";
   assert(sharedVendorCurrency(loaded).empty());
 
-  assert(isSupportedVendorCurrency("EUR") && isSupportedVendorCurrency("PLN") && isSupportedVendorCurrency("USD"));
-  assert(!isSupportedVendorCurrency("eur") && !isSupportedVendorCurrency("GBP") && !isSupportedVendorCurrency(""));
+  assert(isSupportedVendorCurrency("EUR"));
+  assert(isSupportedVendorCurrency("PLN"));
+  assert(isSupportedVendorCurrency("USD"));
+  assert(!isSupportedVendorCurrency("eur"));
+  assert(!isSupportedVendorCurrency("GBP"));
+  assert(!isSupportedVendorCurrency(""));
   filesystem::remove(path, cleanupError);
 }
 
@@ -73,7 +78,9 @@ void testSharedVendorRegionAndEnabledPersist() {
   // Defaults differ (DigiKey US, TME PL), so no shared region is chosen yet; every vendor is on.
   AppSettings settings;
   assert(sharedVendorRegion(settings).empty());
-  assert(settings.digiKeyEnabled && settings.tmeEnabled && settings.mouserEnabled);
+  assert(settings.digiKeyEnabled);
+  assert(settings.tmeEnabled);
+  assert(settings.mouserEnabled);
 
   setSharedVendorRegion(settings, "DE");
   settings.tmeEnabled = false;
@@ -81,24 +88,32 @@ void testSharedVendorRegionAndEnabledPersist() {
   AppSettings loaded;
   assert(loadAppSettings(path, loaded));
   assert(sharedVendorRegion(loaded) == "DE");
-  assert(loaded.digiKeyEnabled && !loaded.tmeEnabled && loaded.mouserEnabled);
+  assert(loaded.digiKeyEnabled);
+  assert(!loaded.tmeEnabled);
+  assert(loaded.mouserEnabled);
 
   // An on vendor writes no key, so an older release still reads the file.
   settings.tmeEnabled = true;
   assert(saveAppSettings(path, settings));
   ifstream input(path);
   const string text((istreambuf_iterator<char>(input)), istreambuf_iterator<char>());
-  assert(text.find("digikey_enabled") == string::npos && text.find("tme_enabled") == string::npos &&
-         text.find("mouser_enabled") == string::npos);
+  assert(text.find("digikey_enabled") == string::npos);
+  assert(text.find("tme_enabled") == string::npos);
+  assert(text.find("mouser_enabled") == string::npos);
 
-  assert(isValidVendorRegion("DE") && isValidVendorRegion("PL"));
-  assert(!isValidVendorRegion("de") && !isValidVendorRegion("D") && !isValidVendorRegion("DEU") && !isValidVendorRegion(""));
+  assert(isValidVendorRegion("DE"));
+  assert(isValidVendorRegion("PL"));
+  assert(!isValidVendorRegion("de"));
+  assert(!isValidVendorRegion("D"));
+  assert(!isValidVendorRegion("DEU"));
+  assert(!isValidVendorRegion(""));
   filesystem::remove(path, cleanupError);
 }
 
 void testParseIntegerInRange() {
   int parsed = 0;
-  assert(parseIntegerInRange("42", 0, 100, parsed) && parsed == 42);
+  assert(parseIntegerInRange("42", 0, 100, parsed));
+  assert(parsed == 42);
   assert(!parseIntegerInRange("42x", 0, 100, parsed));
   assert(!parseIntegerInRange(" 42", 0, 100, parsed));
   assert(!parseIntegerInRange("", 0, 100, parsed));
@@ -347,7 +362,8 @@ void testAtomicAuxiliaryFiles() {
     vector<ActivityEntry> reloaded;
     assert(loadActivities(activityPath, reloaded));
     assert(reloaded.size() == 3);
-    assert(reloaded[0].message.size() < quotes.size() && reloaded[0].message.size() > 1024U);
+    assert(reloaded[0].message.size() < quotes.size());
+    assert(reloaded[0].message.size() > 1024U);
     assert(reloaded[0].message.substr(reloaded[0].message.size() - 3) == "...");
     assert(reloaded[1].message.size() < multibyte.size());
     assert(reloaded[1].message.substr(reloaded[1].message.size() - 3) == "...");
@@ -542,7 +558,8 @@ void testSymbolStandardPersistence() {
   }
   AppSettings loaded;
   loaded.symbolStandard = SymbolStandard::Us;
-  assert(loadAppSettings(path, loaded) && loaded.symbolStandard == SymbolStandard::Eu);
+  assert(loadAppSettings(path, loaded));
+  assert(loaded.symbolStandard == SymbolStandard::Eu);
 
   defaults.symbolStandard = SymbolStandard::Us;
   assert(saveAppSettings(path, defaults));
@@ -553,7 +570,8 @@ void testSymbolStandardPersistence() {
   }
   assert(savedText.find("symbol_standard=\"us\"\n") != string::npos);
   AppSettings reloaded;
-  assert(loadAppSettings(path, reloaded) && reloaded.symbolStandard == SymbolStandard::Us);
+  assert(loadAppSettings(path, reloaded));
+  assert(reloaded.symbolStandard == SymbolStandard::Us);
 
   // An unknown value and a repeated key both invalidate the file rather than silently falling back.
   const auto writeWith = [&](const string& extra) {

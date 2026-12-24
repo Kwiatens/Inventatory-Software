@@ -45,48 +45,75 @@ VendorCandidate syntheticCandidate(const string& mpn, const string& maker, vecto
 
 void testBomPartSpecReading() {
   auto spec = bomPartSpec(syntheticBomLine("10K", "R_0603_1608Metric"));
-  assert(spec.kind == BomPartKind::Resistor && spec.chipCode == "0603" && spec.value && fabs(*spec.value - 10000) < 1e-9);
+  assert(spec.kind == BomPartKind::Resistor);
+  assert(spec.chipCode == "0603");
+  assert(spec.value);
+  assert(fabs(*spec.value - 10000) < 1e-9);
   assert(spec.partNumbers.empty());
   // RKM notation: R280 is 0.28 ohm, unlike 280R.
   spec = bomPartSpec(syntheticBomLine("R280", "R_0603_1608Metric"));
-  assert(spec.kind == BomPartKind::Resistor && fabs(*spec.value - 0.28) < 1e-12);
+  assert(spec.kind == BomPartKind::Resistor);
+  assert(fabs(*spec.value - 0.28) < 1e-12);
   spec = bomPartSpec(syntheticBomLine("100nF/50V X7R", "C_0603_1608Metric"));
-  assert(spec.kind == BomPartKind::Capacitor && fabs(*spec.value - 1e-7) < 1e-15);
-  assert(spec.voltage == 50.0 && spec.dielectric == "X7R");
+  assert(spec.kind == BomPartKind::Capacitor);
+  assert(fabs(*spec.value - 1e-7) < 1e-15);
+  assert(spec.voltage == 50.0);
+  assert(spec.dielectric == "X7R");
   spec = bomPartSpec(syntheticBomLine("100uF", "CP_Radial_D5.0mm_P2.50mm"));
-  assert(spec.kind == BomPartKind::Electrolytic && spec.diameterMm == 5.0 && fabs(*spec.value - 1e-4) < 1e-12);
+  assert(spec.kind == BomPartKind::Electrolytic);
+  assert(spec.diameterMm == 5.0);
+  assert(fabs(*spec.value - 1e-4) < 1e-12);
   spec = bomPartSpec(syntheticBomLine("32.768KHz", "Crystal_AT310_D3.0mm_L10.0mm_Horizontal"));
-  assert(spec.kind == BomPartKind::Crystal && spec.diameterMm == 3.0 && fabs(*spec.value - 32768) < 1e-6);
+  assert(spec.kind == BomPartKind::Crystal);
+  assert(spec.diameterMm == 3.0);
+  assert(fabs(*spec.value - 32768) < 1e-6);
   spec = bomPartSpec(syntheticBomLine("8MHz", "Crystal_SMD_3225-4Pin_3.2x2.5mm"));
-  assert(spec.kind == BomPartKind::Crystal && spec.crystalCode == "3225" && spec.crystalSize == "3.20mm x 2.50mm");
+  assert(spec.kind == BomPartKind::Crystal);
+  assert(spec.crystalCode == "3225");
+  assert(spec.crystalSize == "3.20mm x 2.50mm");
   spec = bomPartSpec(syntheticBomLine("0.5A", "Fuse_1206_3216Metric"));
-  assert(spec.kind == BomPartKind::Fuse && spec.value == 0.5 && spec.chipCode == "1206");
+  assert(spec.kind == BomPartKind::Fuse);
+  assert(spec.value == 0.5);
+  assert(spec.chipCode == "1206");
   spec = bomPartSpec(syntheticBomLine("LED", "LED_0603_1608Metric_Pad1.05x0.95mm_HandSolder"));
-  assert(spec.kind == BomPartKind::Led && spec.colour.empty() && spec.partNumbers.empty());
+  assert(spec.kind == BomPartKind::Led);
+  assert(spec.colour.empty());
+  assert(spec.partNumbers.empty());
   assert(bomPartSpec(syntheticBomLine("LED Red", "LED_0603_1608Metric")).colour == "red");
   // Part numbers hide in footprints; package and IPC names are not part numbers.
   spec = bomPartSpec(syntheticBomLine("RGBW_Strip", "JST_PH_B3B-PH-K_1x03_P2.00mm_Vertical"));
-  assert(spec.kind == BomPartKind::PartNumber && spec.partNumbers == vector<string>{"B3B-PH-K"});
+  assert(spec.kind == BomPartKind::PartNumber);
+  assert(spec.partNumbers == vector<string>{"B3B-PH-K"});
   spec = bomPartSpec(syntheticBomLine("GP1A57HRJ00F", "XDCR_GP1A57HRJ00F"));
   assert(spec.partNumbers == vector<string>{"GP1A57HRJ00F"});
   spec = bomPartSpec(syntheticBomLine("DRV8461SPWP", "SOP65P640X120-29N"));
-  assert(spec.partNumbers == vector<string>{"DRV8461SPWP"} && spec.icFamily == "TSSOP" && spec.icPins == 28);
+  assert(spec.partNumbers == vector<string>{"DRV8461SPWP"});
+  assert(spec.icFamily == "TSSOP");
+  assert(spec.icPins == 28);
   spec = bomPartSpec(syntheticBomLine("BQ32000", "SOIC-8_3.9x4.9mm_P1.27mm"));
-  assert(spec.partNumbers == vector<string>{"BQ32000"} && spec.icFamily == "SOIC" && spec.icPins == 8);
+  assert(spec.partNumbers == vector<string>{"BQ32000"});
+  assert(spec.icFamily == "SOIC");
+  assert(spec.icPins == 8);
   spec = bomPartSpec(syntheticBomLine("USB_B_Micro", "USB_Micro-B_Molex-105017-0001"));
   assert(spec.partNumbers == vector<string>{"105017-0001"});
   spec = bomPartSpec(syntheticBomLine("RST", "SW_Push_SPST_NO_Alps_SKRK"));
-  assert(spec.kind == BomPartKind::PartNumber && spec.seriesCode == "SKRK" && spec.partNumbers.empty());
+  assert(spec.kind == BomPartKind::PartNumber);
+  assert(spec.seriesCode == "SKRK");
+  assert(spec.partNumbers.empty());
   spec = bomPartSpec(syntheticBomLine("4.7uH", "CDMC6D28NP-4R7MC"));
-  assert(spec.kind == BomPartKind::PartNumber && spec.partNumbers == vector<string>{"CDMC6D28NP-4R7MC"});
+  assert(spec.kind == BomPartKind::PartNumber);
+  assert(spec.partNumbers == vector<string>{"CDMC6D28NP-4R7MC"});
   assert(bomPartSpec(syntheticBomLine("MPB", "SW_PUSH_6mm_H5mm")).kind == BomPartKind::Generic);
   spec = bomPartSpec(syntheticBomLine("Conn_01x04", "PinHeader_1x04_P2.54mm_Vertical"));
-  assert(spec.kind == BomPartKind::Generic && spec.positions == 4 && spec.pitchMm == 2.54);
+  assert(spec.kind == BomPartKind::Generic);
+  assert(spec.positions == 4);
+  assert(spec.pitchMm == 2.54);
   // An MPN column wins over everything else.
   auto easyEda = syntheticBomLine("100nF", "C_0402_1005Metric");
   easyEda.manufacturerPartNumber = "CL05B104KO5NNNC";
   spec = bomPartSpec(easyEda);
-  assert(spec.kind == BomPartKind::PartNumber && spec.partNumbers.front() == "CL05B104KO5NNNC");
+  assert(spec.kind == BomPartKind::PartNumber);
+  assert(spec.partNumbers.front() == "CL05B104KO5NNNC");
 }
 
 void testVendorQuantity() {
@@ -122,7 +149,8 @@ void testBomPickerFitsByValue() {
                                                {resistor("R-10K-5", "10 kOhms", "0603 (1608 Metric)", 0.01, "\xC2\xB1" "5%"),
                                                 resistor("R-10K-1B", "10 kOhms", "0603 (1608 Metric)", 0.05),
                                                 resistor("R-10K-1A", "10 kOhms", "0603 (1608 Metric)", 0.02)});
-  assert(ranking.entries.size() == 3 && ranking.entries[0].candidate.manufacturerPartNumber == "R-10K-1A");
+  assert(ranking.entries.size() == 3);
+  assert(ranking.entries[0].candidate.manufacturerPartNumber == "R-10K-1A");
   assert(ranking.entries[1].candidate.manufacturerPartNumber == "R-10K-1B");
 
   // A radial can: the SMD body never fits, and one rated below 16 V comes after one that is not.
@@ -135,8 +163,11 @@ void testBomPickerFitsByValue() {
                                             {can("CAN-SMD", "Radial, Can - SMD", "25 V", 0.01),
                                              can("CAN-6V3", "Radial, Can", "6.3 V", 0.05),
                                              can("CAN-25V", "Radial, Can", "25 V", 0.20)});
-  assert(cans.entries.size() == 3 && cans.entries[0].candidate.manufacturerPartNumber == "CAN-25V");
-  assert(cans.entries[1].candidate.manufacturerPartNumber == "CAN-6V3" && cans.entries[1].fits && !cans.entries[2].fits);
+  assert(cans.entries.size() == 3);
+  assert(cans.entries[0].candidate.manufacturerPartNumber == "CAN-25V");
+  assert(cans.entries[1].candidate.manufacturerPartNumber == "CAN-6V3");
+  assert(cans.entries[1].fits);
+  assert(!cans.entries[2].fits);
 }
 
 void testBomPickerFitsByPartNumber() {
@@ -159,8 +190,10 @@ void testBomPickerFitsByPartNumber() {
               part("74HC595PW", "Nexperia", "16-TSSOP (0.173\", 4.40mm Width)", 9000, 0.10),
               part("74HC595D", "Nexperia", "16-SOIC (0.154\", 3.90mm Width)", 9000, 0.25)};
   const auto picker = rankBomPickerCandidates(syntheticBomLine("74HC595", "SOIC-16_3.9x9.9mm_P1.27mm"), 1, products);
-  assert(picker.entries.size() == 2 && picker.entries[0].fits &&
-         picker.entries[0].candidate.manufacturerPartNumber == "74HC595D" && !picker.entries[1].fits);
+  assert(picker.entries.size() == 2);
+  assert(picker.entries[0].fits);
+  assert(picker.entries[0].candidate.manufacturerPartNumber == "74HC595D");
+  assert(!picker.entries[1].fits);
   assert(bomPickerQuery(syntheticBomLine("Conn_01x04", "PinHeader_1x04_P2.54mm_Vertical")) == "CONN HEADER VERT 4POS 2.54MM");
   assert(bomPickerQuery(syntheticBomLine("LED", "LED_0603_1608Metric")) == "LED 0603");
 }
@@ -169,7 +202,8 @@ void testBomPickerTypedWords() {
   const auto cap = syntheticBomLine("330nF", "C_0603_1608Metric");
   // The value is found among the typed words; the other words are not part of it.
   const auto typed = bomPickerTypedValue(cap, "0,33 uF 0603 (1608 Metric)");
-  assert(typed.has_value() && fabs(*typed - 0.33e-6) < 1e-15);
+  assert(typed.has_value());
+  assert(fabs(*typed - 0.33e-6) < 1e-15);
   assert(bomPickerReading(cap, "0,33 uF 0603 (1608 Metric)") == "330nF");
   assert(!bomPickerTypedValue(cap, "0603 (1608 Metric)").has_value());
   // A non-breaking space looks like a space on screen and separates the words the same way.
@@ -189,7 +223,8 @@ void testBomPickerTypedWords() {
   assert(narrow.size() == 4);
   assert(narrow[0] == "0.33 \xC2\xB5"
                       "F 0603 (1608 Metric) X7R 16V");
-  assert(narrow[2] == plain[0] && narrow[3] == "CAP CER 0.33UF 0603");
+  assert(narrow[2] == plain[0]);
+  assert(narrow[3] == "CAP CER 0.33UF 0603");
 }
 
 void testBomPickerCommaDecimalLocale() {
@@ -242,11 +277,15 @@ void testBomPickerSearchWords() {
   // Resistor notation reads as written: R280 is 0.28 ohm, 280R is 280 ohm and 4k7 is 4.7 kohm.
   const auto line = syntheticBomLine("280R", "R_0603_1608Metric");
   const auto typed = bomPickerTypedValue(line, "R280");
-  assert(typed.has_value() && fabs(*typed - 0.28) < 1e-9);
-  assert(bomPickerTypedValue(line, "280R").has_value() && fabs(*bomPickerTypedValue(line, "280R") - 280) < 1e-9);
+  assert(typed.has_value());
+  assert(fabs(*typed - 0.28) < 1e-9);
+  assert(bomPickerTypedValue(line, "280R").has_value());
+  assert(fabs(*bomPickerTypedValue(line, "280R") - 280) < 1e-9);
   assert(!bomPickerTypedValue(line, "pin header").has_value());
-  assert(bomPickerReading(line, "R280") == "0.28 ohm" && bomPickerReading(line, "4k7") == "4.7 kohm");
-  assert(bomPickerReading(line, "").empty() && bomPickerReading(line, "pin header").empty());
+  assert(bomPickerReading(line, "R280") == "0.28 ohm");
+  assert(bomPickerReading(line, "4k7") == "4.7 kohm");
+  assert(bomPickerReading(line, "").empty());
+  assert(bomPickerReading(line, "pin header").empty());
 
   // A typed value is searched in the vendor's wording, as an automatic match searches it. With nothing
   // typed a value line has both of its searches; other words are searched as they are.
@@ -267,17 +306,24 @@ void testBomPickerSearchWords() {
       listed("IN-STOCK-1K", "1 kOhms", 2000, 0.10),
       listed("IN-STOCK-280", "280 Ohms", 5000, 0.05),
   };
-  assert(bomPickerFits(line, products[0]) && bomPickerFits(line, products[3]) && !bomPickerFits(line, products[2]));
+  assert(bomPickerFits(line, products[0]));
+  assert(bomPickerFits(line, products[3]));
+  assert(!bomPickerFits(line, products[2]));
   // The 1k part is of another value, so beside a 280 ohm part that fits it is left out and counted.
   const auto ranking = rankBomPickerCandidates(line, 1, products);
-  assert(ranking.entries.size() == 1 && ranking.leftOut == 2 && ranking.otherValue == 1);
-  assert(ranking.entries[0].candidate.manufacturerPartNumber == "IN-STOCK-280" && ranking.entries[0].fits);
+  assert(ranking.entries.size() == 1);
+  assert(ranking.leftOut == 2);
+  assert(ranking.otherValue == 1);
+  assert(ranking.entries[0].candidate.manufacturerPartNumber == "IN-STOCK-280");
+  assert(ranking.entries[0].fits);
   assert(bomPickerSummary("DigiKey", 1, 2, 1) ==
          "DigiKey has 1 part in stock at a normal price. 2 left out: out of stock or not at a normal price. "
          "1 part of another value left out.");
   // With nothing that fits, the other value stays, under the "might not match" heading: the search may have asked for it.
   const auto onlyOther = rankBomPickerCandidates(line, 1, {products[2]});
-  assert(onlyOther.entries.size() == 1 && !onlyOther.entries[0].fits && onlyOther.otherValue == 0);
+  assert(onlyOther.entries.size() == 1);
+  assert(!onlyOther.entries[0].fits);
+  assert(onlyOther.otherValue == 0);
 }
 
 void testOrderableOffer() {
@@ -295,7 +341,8 @@ void testOrderableOffer() {
   pack.minimumOrder = 100;
   pack.stock = 5000;
   const auto packOrder = orderableOffer(pack, 2);
-  assert(packOrder.has_value() && packOrder->orderQuantity == 100);
+  assert(packOrder.has_value());
+  assert(packOrder->orderQuantity == 100);
   // One part costing 25 euro is fine when one is needed: the line asks for a single expensive part.
   VendorOffer chip;
   chip.currency = "EUR";
@@ -318,15 +365,18 @@ void testOrderableOffer() {
   // An obsolete part is still sold while stock lasts: only the stock and price rules apply to it.
   VendorOffer obsolete = chip;
   obsolete.lifecycle = "Obsolete";
-  assert(offerIsObsolete(obsolete) && orderableOffer(obsolete, 1).has_value());
+  assert(offerIsObsolete(obsolete));
+  assert(orderableOffer(obsolete, 1).has_value());
   obsolete.stock = 0;
   assert(!orderableOffer(obsolete, 1).has_value());
   VendorOffer upper = chip;
   upper.lifecycle = "OBSOLETE";
-  assert(offerIsObsolete(upper) && !offerIsObsolete(chip));
+  assert(offerIsObsolete(upper));
+  assert(!offerIsObsolete(chip));
   VendorOffer notNew = chip;
   notNew.lifecycle = "Not For New Designs";
-  assert(!offerIsObsolete(notNew) && orderableOffer(notNew, 1).has_value());
+  assert(!offerIsObsolete(notNew));
+  assert(orderableOffer(notNew, 1).has_value());
 }
 
 // The part a DigiKey search reported as not at a normal price: obsolete at DigiKey, with its cut tape in stock at
@@ -355,17 +405,20 @@ void testBomPickerObsoleteInStock() {
   reel.breaks = {{1000, 461560}};
   part.offers = {reel, cut};
   const auto ranking = rankBomPickerCandidates(line, 1, {part});
-  assert(ranking.entries.size() == 1 && ranking.leftOut == 0);
+  assert(ranking.entries.size() == 1);
+  assert(ranking.leftOut == 0);
   assert(ranking.entries[0].candidate.manufacturerPartNumber == "CDMC6D28NP-4R7MC");
   // It stays listed and orderable, marked End of life: the picker never recommends it as Best.
-  assert(candidateEndOfLife(part) && vendorCandidateCost(part, 1).has_value());
+  assert(candidateEndOfLife(part));
+  assert(vendorCandidateCost(part, 1).has_value());
   auto active = part;
   active.status = "Active";
   assert(!candidateEndOfLife(active));
   // Without the cut tape, the reel alone is out of proportion for one piece: the part is left out.
   part.offers = {reel};
   const auto reelOnly = rankBomPickerCandidates(line, 1, {part});
-  assert(reelOnly.entries.empty() && reelOnly.leftOut == 1);
+  assert(reelOnly.entries.empty());
+  assert(reelOnly.leftOut == 1);
 }
 
 void testBomPickerSummaryWords() {
@@ -375,8 +428,10 @@ void testBomPickerSummaryWords() {
   assert(bomPickerSummary("TME", 1, 0) == "TME has 1 part in stock at a normal price.");
   assert(bomPickerSummary("DigiKey", 6, 4) ==
          "DigiKey has 6 parts in stock at a normal price. 4 left out: out of stock or not at a normal price.");
-  assert(bomPickerSearchable(kVendorProviderDigiKey) && bomPickerSearchable(kVendorProviderTme));
-  assert(bomPickerSearchable(kVendorProviderMouser) && !bomPickerSearchable("farnell"));
+  assert(bomPickerSearchable(kVendorProviderDigiKey));
+  assert(bomPickerSearchable(kVendorProviderTme));
+  assert(bomPickerSearchable(kVendorProviderMouser));
+  assert(!bomPickerSearchable("farnell"));
 }
 
 void testTmeCandidateNotSold() {
@@ -385,7 +440,8 @@ void testTmeCandidateNotSold() {
   product.vendorMetadata.manufacturerPartNumber = "B41858G8107M000";
   product.manufacturerName = "EPCOS";
   product.orderable = false;
-  assert(tmeCandidate(product).discontinued && tmeCandidate(product).offers.empty());
+  assert(tmeCandidate(product).discontinued);
+  assert(tmeCandidate(product).offers.empty());
   product.orderable = true;
   assert(!vendorCandidateCost(tmeCandidate(product), 1).has_value());
   VendorOffer offer;
@@ -395,8 +451,10 @@ void testTmeCandidateNotSold() {
   offer.stock = 10;
   product.offer = offer;
   const auto candidate = tmeCandidate(product);
-  assert(candidate.manufacturerPartNumber == "B41858G8107M000" && !candidate.discontinued);
-  assert(vendorCandidateCost(candidate, 1).has_value() && !vendorCandidateCost(candidate, 11).has_value());
+  assert(candidate.manufacturerPartNumber == "B41858G8107M000");
+  assert(!candidate.discontinued);
+  assert(vendorCandidateCost(candidate, 1).has_value());
+  assert(!vendorCandidateCost(candidate, 11).has_value());
 }
 
 }  // namespace

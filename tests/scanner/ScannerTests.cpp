@@ -473,39 +473,48 @@ void testScannerCredentialStorage() {
 
   InventatoryScanConfig config;
   auto res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::FreshCredential && !res.token.has_value());
+  assert(res.status == WorkspaceScannerCredentialStatus::FreshCredential);
+  assert(!res.token.has_value());
 
   config = {};
   config.setupComplete = true;
   res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::RequiresPairing && !res.token.has_value());
+  assert(res.status == WorkspaceScannerCredentialStatus::RequiresPairing);
+  assert(!res.token.has_value());
 
   config = {};
   config.deviceId = "r1-secure";
   res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::RequiresPairing && !res.token.has_value());
+  assert(res.status == WorkspaceScannerCredentialStatus::RequiresPairing);
+  assert(!res.token.has_value());
 
   config = {};
   config.deviceId = "   ";
   res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::FreshCredential && !res.token.has_value());
+  assert(res.status == WorkspaceScannerCredentialStatus::FreshCredential);
+  assert(!res.token.has_value());
 
   assert(CredentialStore::writeForWorkspace(workspace, kInventatoryScanTokenCredential, validLower));
   config = {};
   config.setupComplete = false;
   res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::Loaded && res.token.has_value() && *res.token == validLower);
+  assert(res.status == WorkspaceScannerCredentialStatus::Loaded);
+  assert(res.token.has_value());
+  assert(*res.token == validLower);
 
   config = {};
   config.setupComplete = true;
   res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::Loaded && res.token.has_value() && *res.token == validLower);
+  assert(res.status == WorkspaceScannerCredentialStatus::Loaded);
+  assert(res.token.has_value());
+  assert(*res.token == validLower);
   assert(CredentialStore::eraseForWorkspace(workspace, kInventatoryScanTokenCredential));
 
   assert(CredentialStore::writeForWorkspace(workspace, kInventatoryScanTokenCredential, "not-a-valid-token"));
   config = {};
   res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::RequiresPairing && !res.token.has_value());
+  assert(res.status == WorkspaceScannerCredentialStatus::RequiresPairing);
+  assert(!res.token.has_value());
   assert(CredentialStore::eraseForWorkspace(workspace, kInventatoryScanTokenCredential));
 
   filesystem::remove_all(testBase, cleanupError);
@@ -663,7 +672,8 @@ FailedSaveScanFixture makeFailedSaveScanFixture(const string& name) {
     InventoryCommitDraft draft;
     draft.source = "manual";
     const auto save = saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, draft);
-    assert(!save.inventorySaved && save.needsCommit);
+    assert(!save.inventorySaved);
+    assert(save.needsCommit);
     fixture.retryDraft = save.draft;
   }
 
@@ -713,11 +723,17 @@ void testScannerEventWaitsForFailedSave() {
   auto step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0, 1);
   assert(step.outcome == ScannerEventOutcome::WaitingForSave);
   assert(step.committed.items().empty());
-  assert(step.followUp.itemId.empty() && !step.followUp.created && step.followUp.digiKeyProductNumber.empty() &&
-         step.followUp.tmeSymbol.empty() && step.followUp.mouserPartNumber.empty());
-  assert(retry.consecutiveFailures == 0 && !scannerRetryWaiting(retry, t0));
-  assert(diskQuantity(path, "part-a") == 5 && diskQuantity(path, "part-b") == 5);
-  assert(fixture.live.findById("part-a")->quantity == 9 && fixture.live.findById("part-b")->quantity == 5);
+  assert(step.followUp.itemId.empty());
+  assert(!step.followUp.created);
+  assert(step.followUp.digiKeyProductNumber.empty());
+  assert(step.followUp.tmeSymbol.empty());
+  assert(step.followUp.mouserPartNumber.empty());
+  assert(retry.consecutiveFailures == 0);
+  assert(!scannerRetryWaiting(retry, t0));
+  assert(diskQuantity(path, "part-a") == 5);
+  assert(diskQuantity(path, "part-b") == 5);
+  assert(fixture.live.findById("part-a")->quantity == 9);
+  assert(fixture.live.findById("part-b")->quantity == 5);
   assert(loadPendingDeviceSyncEvents(path, 8).size() == 1);
   assert(loadInventoryMovements(path).empty());
   assert(commitCount(path) == 1);
@@ -728,10 +744,12 @@ void testScannerEventWaitsForFailedSave() {
   //    inventory.
   {
     const auto save = saveInventoryChanges(path, fixture.live, fixture.saved, true, fixture.retryDraft);
-    assert(save.inventorySaved && save.needsCommit);
+    assert(save.inventorySaved);
+    assert(save.needsCommit);
     fixture.saved = fixture.live;
   }
-  assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 5);
+  assert(diskQuantity(path, "part-a") == 9);
+  assert(diskQuantity(path, "part-b") == 5);
   assert(commitCount(path) == 2);
 
   // 3. The scanner commit fails once: all of it rolls back, the event stays pending and the
@@ -741,53 +759,76 @@ void testScannerEventWaitsForFailedSave() {
     step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0, 1);
   }
   assert(step.outcome == ScannerEventOutcome::CommitFailed);
-  assert(step.committed.items().empty() && step.followUp.itemId.empty());
-  assert(retry.consecutiveFailures == 1 && retry.workspaceGeneration == 1);
+  assert(step.committed.items().empty());
+  assert(step.followUp.itemId.empty());
+  assert(retry.consecutiveFailures == 1);
+  assert(retry.workspaceGeneration == 1);
   assert(scannerRetryWaiting(retry, t0 + chrono::milliseconds(1999)));
   assert(!scannerRetryWaiting(retry, t0 + chrono::seconds(2)));
-  assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 5);
+  assert(diskQuantity(path, "part-a") == 9);
+  assert(diskQuantity(path, "part-b") == 5);
   assert(loadPendingDeviceSyncEvents(path, 8).size() == 1);
   assert(commitCount(path) == 2);
   {
     const auto movements = loadInventoryMovements(path);
-    assert(movements.size() == 1 && movements.front().source == "manual");
+    assert(movements.size() == 1);
+    assert(movements.front().source == "manual");
   }
 
   // 4. The retry after the back-off commits: 9/6 on disk, in memory and in every record.
   step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0 + chrono::seconds(2), 1);
   assert(step.outcome == ScannerEventOutcome::Committed);
-  assert(retry.consecutiveFailures == 0 && !scannerRetryWaiting(retry, t0 + chrono::seconds(2)));
-  assert(step.result.status == "completed" && step.result.eventId == eventId);
-  assert(step.result.requestedDelta == 1 && step.result.appliedDelta == 1 && step.result.quantity == 6);
-  assert(step.followUp.itemId == "part-b" && !step.followUp.created);
-  assert(step.followUp.digiKeyProductNumber.empty() && step.followUp.tmeSymbol.empty() &&
-         step.followUp.mouserPartNumber.empty());
+  assert(retry.consecutiveFailures == 0);
+  assert(!scannerRetryWaiting(retry, t0 + chrono::seconds(2)));
+  assert(step.result.status == "completed");
+  assert(step.result.eventId == eventId);
+  assert(step.result.requestedDelta == 1);
+  assert(step.result.appliedDelta == 1);
+  assert(step.result.quantity == 6);
+  assert(step.followUp.itemId == "part-b");
+  assert(!step.followUp.created);
+  assert(step.followUp.digiKeyProductNumber.empty());
+  assert(step.followUp.tmeSymbol.empty());
+  assert(step.followUp.mouserPartNumber.empty());
   fixture.live = step.committed;
   fixture.saved = fixture.live;
-  assert(fixture.live.findById("part-a")->quantity == 9 && fixture.live.findById("part-b")->quantity == 6);
-  assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 6);
+  assert(fixture.live.findById("part-a")->quantity == 9);
+  assert(fixture.live.findById("part-b")->quantity == 6);
+  assert(diskQuantity(path, "part-a") == 9);
+  assert(diskQuantity(path, "part-b") == 6);
   assert(loadPendingDeviceSyncEvents(path, 8).empty());
   {
     const auto records = loadDeviceSyncEventRecords(path);
     const auto* record = findEventRecord(records, eventId);
-    assert(record != nullptr && record->state == "completed" && record->resultStatus == "completed");
+    assert(record != nullptr);
+    assert(record->state == "completed");
+    assert(record->resultStatus == "completed");
   }
   {
     const auto movements = loadInventoryMovements(path);  // newest first
     assert(movements.size() == 2);
-    assert(movements[0].itemId == "part-b" && movements[0].source == "scanner" &&
-           movements[0].reference == eventId && movements[0].quantityBefore == 5 && movements[0].delta == 1 &&
-           movements[0].quantityAfter == 6);
-    assert(movements[1].itemId == "part-a" && movements[1].source == "manual" && movements[1].quantityBefore == 5 &&
-           movements[1].delta == 4 && movements[1].quantityAfter == 9);
+    assert(movements[0].itemId == "part-b");
+    assert(movements[0].source == "scanner");
+    assert(movements[0].reference == eventId);
+    assert(movements[0].quantityBefore == 5);
+    assert(movements[0].delta == 1);
+    assert(movements[0].quantityAfter == 6);
+    assert(movements[1].itemId == "part-a");
+    assert(movements[1].source == "manual");
+    assert(movements[1].quantityBefore == 5);
+    assert(movements[1].delta == 4);
+    assert(movements[1].quantityAfter == 9);
   }
   {
     vector<InventoryCommit> commits;  // newest first
     assert(loadInventoryCommits(path, commits));
     assert(commits.size() == 3);
-    assert(commits[0].source == "scanner" && commits[0].reference == eventId);
-    assert(commits[0].changedItemCount == 1 && commits[0].changedRackCount == 0);  // only B
-    assert(commits[1].source == "manual" && commits[1].changedItemCount == 1);    // only A
+    assert(commits[0].source == "scanner");
+    assert(commits[0].reference == eventId);
+    assert(commits[0].changedItemCount == 1);
+    assert(commits[0].changedRackCount == 0);  // only B
+    assert(commits[1].source == "manual");
+    assert(commits[1].changedItemCount == 1);    // only A
     InventoryCommitDetail detail;
     assert(loadInventoryCommit(path, commits[0].id, detail));
     assert(inventoryCommitDiff(detail.snapshot, fixture.live).empty());
@@ -804,7 +845,8 @@ void testScannerEventWaitsForFailedSave() {
     assert(acceptDeviceSyncEvents(path, fixture.request, response, error));
     step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0 + chrono::seconds(3), 1);
     assert(step.outcome == ScannerEventOutcome::NothingPending);
-    assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 6);
+    assert(diskQuantity(path, "part-a") == 9);
+    assert(diskQuantity(path, "part-b") == 6);
     assert(loadInventoryMovements(path).size() == 2);
     assert(commitCount(path) == 3);
   }
@@ -827,10 +869,14 @@ void testScannerEventDiscardedEditKeepsScan() {
   fixture.saved = reopened;
   const auto step = runScannerEventStep(path, fixture.live, &fixture.saved, retry, t0, 1);
   assert(step.outcome == ScannerEventOutcome::Committed);
-  assert(diskQuantity(path, "part-a") == 5 && diskQuantity(path, "part-b") == 6);
-  assert(step.committed.findById("part-a")->quantity == 5 && step.committed.findById("part-b")->quantity == 6);
+  assert(diskQuantity(path, "part-a") == 5);
+  assert(diskQuantity(path, "part-b") == 6);
+  assert(step.committed.findById("part-a")->quantity == 5);
+  assert(step.committed.findById("part-b")->quantity == 6);
   const auto movements = loadInventoryMovements(path);
-  assert(movements.size() == 1 && movements.front().itemId == "part-b" && movements.front().source == "scanner");
+  assert(movements.size() == 1);
+  assert(movements.front().itemId == "part-b");
+  assert(movements.front().source == "scanner");
   assert(commitCount(path) == 2);
   assert(loadPendingDeviceSyncEvents(path, 8).empty());
   error_code cleanupError;
@@ -849,7 +895,8 @@ void testScannerRetryRunsWhenBackOffEnds() {
   chrono::steady_clock::time_point lastPoll{};
 
   assert(scannerStepDue(retry, 1, hint, lastPoll, t0));
-  assert(!hint.load() && lastPoll == t0);
+  assert(!hint.load());
+  assert(lastPoll == t0);
   ScannerEventStep step;
   {
     FailingSqliteCommits failing;
@@ -861,7 +908,8 @@ void testScannerRetryRunsWhenBackOffEnds() {
 
   // During the back-off nothing runs and the hint is kept for the retry.
   assert(!scannerStepDue(retry, 1, hint, lastPoll, t0 + chrono::milliseconds(1999)));
-  assert(hint.load() && lastPoll == t0);
+  assert(hint.load());
+  assert(lastPoll == t0);
   // A back-off left over from another workspace does not hold this one.
   {
     atomic<bool> otherHint{true};
@@ -870,7 +918,8 @@ void testScannerRetryRunsWhenBackOffEnds() {
     // Nor does it hold while no workspace is open (generation 0 never matches).
     otherHint.store(true);
     assert(scannerStepDue(retry, 0, otherHint, otherPoll, t0 + chrono::milliseconds(2)));
-    assert(!scannerRetryInWorkspace(retry, 0) && scannerRetryInWorkspace(retry, 1));
+    assert(!scannerRetryInWorkspace(retry, 0));
+    assert(scannerRetryInWorkspace(retry, 1));
   }
   // At 2 s the retry runs, 3 s before the safety poll would, and commits.
   assert(scannerStepDue(retry, 1, hint, lastPoll, t0 + chrono::seconds(2)));
@@ -907,20 +956,24 @@ void testScannerRetryDelayRestartsInNewWorkspace() {
 
   auto step = runScannerEventStep(fixture.path, fixture.live, &fixture.saved, retry, t0, 1);
   assert(step.outcome == ScannerEventOutcome::CommitFailed);
-  assert(retry.consecutiveFailures == 1 && retry.retryAfter == t0 + chrono::seconds(2));
+  assert(retry.consecutiveFailures == 1);
+  assert(retry.retryAfter == t0 + chrono::seconds(2));
   step = runScannerEventStep(fixture.path, fixture.live, &fixture.saved, retry, t0 + chrono::seconds(2), 1);
   assert(step.outcome == ScannerEventOutcome::CommitFailed);
-  assert(retry.consecutiveFailures == 2 && retry.retryAfter == t0 + chrono::seconds(6));
+  assert(retry.consecutiveFailures == 2);
+  assert(retry.retryAfter == t0 + chrono::seconds(6));
 
   // The user switches workspace; the first failure there waits 2 s, not 8 s.
   const auto t1 = t0 + chrono::seconds(3);
   step = runScannerEventStep(fixture.path, fixture.live, &fixture.saved, retry, t1, 2);
   assert(step.outcome == ScannerEventOutcome::CommitFailed);
-  assert(retry.workspaceGeneration == 2 && retry.consecutiveFailures == 1);
+  assert(retry.workspaceGeneration == 2);
+  assert(retry.consecutiveFailures == 1);
   assert(retry.retryAfter == t1 + chrono::seconds(2));
   // Further failures in the new workspace still grow.
   step = runScannerEventStep(fixture.path, fixture.live, &fixture.saved, retry, t1 + chrono::seconds(2), 2);
-  assert(retry.consecutiveFailures == 2 && retry.retryAfter == t1 + chrono::seconds(6));
+  assert(retry.consecutiveFailures == 2);
+  assert(retry.retryAfter == t1 + chrono::seconds(6));
 }
 
 // Planning leaves the live inventory unchanged. A refused event also leaves the candidate
@@ -936,16 +989,23 @@ void testScannerEventPlanWritesNothing() {
   auto plan = planScannerEvent(adjust, live);
   assert(inventoryCommitDiff(before, live).empty());
   assert(plan.candidate.findById("part-a")->quantity == 3);
-  assert(plan.result.status == "completed" && plan.result.eventId == "plan-adjust" &&
-         !plan.result.resultId.empty() && plan.result.deviceId == "device-a");
-  assert(plan.result.requestedDelta == -2 && plan.result.appliedDelta == -2 && plan.result.quantity == 3);
-  assert(plan.followUp.itemId == "part-a" && !plan.followUp.created);
+  assert(plan.result.status == "completed");
+  assert(plan.result.eventId == "plan-adjust");
+  assert(!plan.result.resultId.empty());
+  assert(plan.result.deviceId == "device-a");
+  assert(plan.result.requestedDelta == -2);
+  assert(plan.result.appliedDelta == -2);
+  assert(plan.result.quantity == 3);
+  assert(plan.followUp.itemId == "part-a");
+  assert(!plan.followUp.created);
 
   const DeviceSyncEvent receive{"plan-receive", "inventory.receive", code, 4, "device-a"};
   plan = planScannerEvent(receive, live);
   assert(inventoryCommitDiff(before, live).empty());
   assert(plan.candidate.findById("part-a")->quantity == 9);
-  assert(plan.result.status == "completed" && plan.result.existing && plan.result.appliedDelta == 4);
+  assert(plan.result.status == "completed");
+  assert(plan.result.existing);
+  assert(plan.result.appliedDelta == 4);
 
   // Refused events: the candidate is `live` and the scanner gets a reason.
   // A numeric machine code no part carries.
@@ -955,7 +1015,9 @@ void testScannerEventPlanWritesNothing() {
   const DeviceSyncEvent unsupported{"plan-other", "inventory.delete", code, 1, "device-a"};
   for (const auto* event : {&unknown, &zeroReceive, &unsupported}) {
     plan = planScannerEvent(*event, live);
-    assert(plan.result.status == "failed" && !plan.result.code.empty() && !plan.result.message.empty());
+    assert(plan.result.status == "failed");
+    assert(!plan.result.code.empty());
+    assert(!plan.result.message.empty());
     assert(inventoryCommitDiff(live, plan.candidate).empty());
     assert(plan.followUp.itemId.empty());
   }
@@ -972,40 +1034,55 @@ void testInventorySaveRetryRecordsChangeOnce() {
   const auto& path = fixture.path;
   // The failed save wrote nothing and kept a draft with its message filled in.
   assert(diskQuantity(path, "part-a") == 5);
-  assert(loadInventoryMovements(path).empty() && commitCount(path) == 1);
-  assert(fixture.retryDraft.source == "manual" && !fixture.retryDraft.message.empty());
+  assert(loadInventoryMovements(path).empty());
+  assert(commitCount(path) == 1);
+  assert(fixture.retryDraft.source == "manual");
+  assert(!fixture.retryDraft.message.empty());
 
   // A second failure changes nothing either.
   {
     FailingSqliteCommits failing;
     const auto save = saveInventoryChanges(path, fixture.live, fixture.saved, true, fixture.retryDraft);
-    assert(!save.inventorySaved && save.needsCommit && save.draft.message == fixture.retryDraft.message);
+    assert(!save.inventorySaved);
+    assert(save.needsCommit);
+    assert(save.draft.message == fixture.retryDraft.message);
   }
-  assert(diskQuantity(path, "part-a") == 5 && loadInventoryMovements(path).empty() && commitCount(path) == 1);
+  assert(diskQuantity(path, "part-a") == 5);
+  assert(loadInventoryMovements(path).empty());
+  assert(commitCount(path) == 1);
 
   // The retry succeeds: one movement and one commit for A, 5 -> 9.
   auto save = saveInventoryChanges(path, fixture.live, fixture.saved, true, fixture.retryDraft);
-  assert(save.inventorySaved && save.needsCommit);
+  assert(save.inventorySaved);
+  assert(save.needsCommit);
   fixture.saved = fixture.live;
-  assert(diskQuantity(path, "part-a") == 9 && commitCount(path) == 2);
+  assert(diskQuantity(path, "part-a") == 9);
+  assert(commitCount(path) == 2);
   {
     const auto movements = loadInventoryMovements(path);
-    assert(movements.size() == 1 && movements.front().itemId == "part-a" && movements.front().delta == 4 &&
-           movements.front().source == "manual");
+    assert(movements.size() == 1);
+    assert(movements.front().itemId == "part-a");
+    assert(movements.front().delta == 4);
+    assert(movements.front().source == "manual");
   }
 
   // R again, as after a later settings failure: the App has cleared the draft and saves "manual".
   InventoryCommitDraft manual;
   manual.source = "manual";
   save = saveInventoryChanges(path, fixture.live, fixture.saved, true, manual);
-  assert(save.inventorySaved && !save.needsCommit);
-  assert(diskQuantity(path, "part-a") == 9 && loadInventoryMovements(path).size() == 1 && commitCount(path) == 2);
+  assert(save.inventorySaved);
+  assert(!save.needsCommit);
+  assert(diskQuantity(path, "part-a") == 9);
+  assert(loadInventoryMovements(path).size() == 1);
+  assert(commitCount(path) == 2);
 
   // With the previous state unknown nothing is diffed: no movement, and no commit without a
   // checkpoint.
   save = saveInventoryChanges(path, fixture.live, InventoryStore{}, false, manual);
-  assert(save.inventorySaved && !save.needsCommit);
-  assert(loadInventoryMovements(path).size() == 1 && commitCount(path) == 2);
+  assert(save.inventorySaved);
+  assert(!save.needsCommit);
+  assert(loadInventoryMovements(path).size() == 1);
+  assert(commitCount(path) == 2);
   error_code cleanupError;
   filesystem::remove(path, cleanupError);
 }
@@ -1016,9 +1093,11 @@ void testInventoryLockAndRecovery() {
   auto stale = fixture.saved;
   {
     SqliteConnection other;
-    assert(openDatabase(fixture.path, other) && execSql(other, "BEGIN IMMEDIATE"));
+    assert(openDatabase(fixture.path, other));
+    assert(execSql(other, "BEGIN IMMEDIATE"));
     auto blocked = saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, fixture.retryDraft);
-    assert(!blocked.inventorySaved && blocked.failure == InventoryWriteFailure::Busy);
+    assert(!blocked.inventorySaved);
+    assert(blocked.failure == InventoryWriteFailure::Busy);
     assert(execSql(other, "ROLLBACK"));
   }
   assert(saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, fixture.retryDraft).inventorySaved);
@@ -1029,16 +1108,19 @@ void testInventoryLockAndRecovery() {
   ScannerRetryState retry;
   auto step = runScannerEventStep(fixture.path, fixture.live, &fixture.saved, retry, chrono::steady_clock::now(), 1);
   assert(step.outcome == ScannerEventOutcome::Committed);
-  assert(diskQuantity(fixture.path, "part-a") == 9 && diskQuantity(fixture.path, "part-b") == 6);
+  assert(diskQuantity(fixture.path, "part-a") == 9);
+  assert(diskQuantity(fixture.path, "part-b") == 6);
   assert(loadInventoryMovements(fixture.path).size() == 2);
   DeviceSyncResponse reply;
   string error;
   fixture.request.events.clear();
   assert(acceptDeviceSyncEvents(fixture.path, fixture.request, reply, error));
-  assert(reply.pendingCount == 1 && reply.results.size() == 1);
+  assert(reply.pendingCount == 1);
+  assert(reply.results.size() == 1);
   fixture.request.resultAcks = {reply.results.front().resultId};
   assert(acceptDeviceSyncEvents(fixture.path, fixture.request, reply, error));
-  assert(reply.pendingCount == 0 && reply.results.empty());
+  assert(reply.pendingCount == 0);
+  assert(reply.results.empty());
   filesystem::remove(fixture.path);
 }
 
@@ -1058,10 +1140,13 @@ void testInventoryFullDiskRetry() {
   fixture.live.findById("part-a")->notes.assign(16000, 'a');
   const auto blocked = saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, fixture.retryDraft);
   sqliteApi().exec = original;
-  assert(!blocked.inventorySaved && blocked.failure == InventoryWriteFailure::Full);
-  assert(diskQuantity(fixture.path, "part-a") == 5 && loadInventoryMovements(fixture.path).empty());
+  assert(!blocked.inventorySaved);
+  assert(blocked.failure == InventoryWriteFailure::Full);
+  assert(diskQuantity(fixture.path, "part-a") == 5);
+  assert(loadInventoryMovements(fixture.path).empty());
   assert(saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, fixture.retryDraft).inventorySaved);
-  assert(diskQuantity(fixture.path, "part-a") == 9 && loadInventoryMovements(fixture.path).size() == 1);
+  assert(diskQuantity(fixture.path, "part-a") == 9);
+  assert(loadInventoryMovements(fixture.path).size() == 1);
   filesystem::remove(fixture.path);
 }
 
@@ -1074,7 +1159,8 @@ void testBuildSavesStockAndProjectTogether() {
   assert(saveBomProjects(fixture.path, {project}, {project.id}));
   const auto lastBuilt = [&] {
     vector<BomProject> projects;
-    assert(loadBomProjects(fixture.path, projects) && projects.size() == 1U);
+    assert(loadBomProjects(fixture.path, projects));
+    assert(projects.size() == 1U);
     return projects.front().lastBuilt;
   };
   auto draft = fixture.retryDraft;
@@ -1091,12 +1177,15 @@ void testBuildSavesStockAndProjectTogether() {
   const auto failed = saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, draft);
   sqliteApi().prepare_v2 = original;
   assert(!failed.inventorySaved);
-  assert(diskQuantity(fixture.path, "part-a") == 5 && loadInventoryMovements(fixture.path).empty() && lastBuilt() == 0);
+  assert(diskQuantity(fixture.path, "part-a") == 5);
+  assert(loadInventoryMovements(fixture.path).empty());
+  assert(lastBuilt() == 0);
 
   // The retry writes both once.
   assert(saveInventoryChanges(fixture.path, fixture.live, fixture.saved, true, draft).inventorySaved);
-  assert(diskQuantity(fixture.path, "part-a") == 9 && loadInventoryMovements(fixture.path).size() == 1 &&
-         lastBuilt() == draft.builtAt);
+  assert(diskQuantity(fixture.path, "part-a") == 9);
+  assert(loadInventoryMovements(fixture.path).size() == 1);
+  assert(lastBuilt() == draft.builtAt);
   filesystem::remove(fixture.path);
 }
 
@@ -1117,7 +1206,8 @@ OpenWorkspaceFixture makeOpenWorkspaceFixture(const string& name) {
   created.items().push_back(mergeTestItem("part-b", "Part B", 5));
   ensureInventoryIdentifiers(created.items());
   reconcileRackAssignments(created);
-  assert(created.save(fixture.path) && ensureInventoryCommitHistory(fixture.path, created));
+  assert(created.save(fixture.path));
+  assert(ensureInventoryCommitHistory(fixture.path, created));
   assert(fixture.live.load(fixture.path));
   fixture.saver.markSaved(fixture.live);
   return fixture;
@@ -1127,7 +1217,8 @@ OpenWorkspaceFixture makeOpenWorkspaceFixture(const string& name) {
 template <typename Work>
 void withLockedDatabase(const filesystem::path& path, Work whileLocked) {
   SqliteConnection other;
-  assert(openDatabase(path, other) && execSql(other, "BEGIN IMMEDIATE"));
+  assert(openDatabase(path, other));
+  assert(execSql(other, "BEGIN IMMEDIATE"));
   whileLocked();
   assert(execSql(other, "ROLLBACK"));
 }
@@ -1145,33 +1236,51 @@ void testInventorySaverRetriesAnEdit() {
   auto& [path, live, saver] = fixture;
   const auto start = chrono::steady_clock::now();
   const auto after = [&](int seconds) { return start + chrono::seconds(seconds); };
-  assert(!saver.waiting() && !saver.hasUnsavedEdits(live) && saver.status() == Status::Quiet);
+  assert(!saver.waiting());
+  assert(!saver.hasUnsavedEdits(live));
+  assert(saver.status() == Status::Quiet);
 
   live.findById("part-a")->quantity = 9;
-  assert(saver.hasUnsavedEdits(live) && !saver.waiting());
+  assert(saver.hasUnsavedEdits(live));
+  assert(!saver.waiting());
   string message;
   withLockedDatabase(path, [&, &live = live, &saver = saver, &path = path] {
     assert(!saver.save(path, live, {}, start).inventorySaved);
-    assert(saver.waiting() && saver.hasUnsavedEdits(live) && saver.status() == Status::Unsaved);
+    assert(saver.waiting());
+    assert(saver.hasUnsavedEdits(live));
+    assert(saver.status() == Status::Unsaved);
     assert(saver.saved()->findById("part-a")->quantity == 5);
     message = saver.retryDraft().message;
-    assert(saver.retryDraft().source == "manual" && !message.empty());
-    assert(!saver.retryDue(start) && saver.retryDue(after(1)));
+    assert(saver.retryDraft().source == "manual");
+    assert(!message.empty());
+    assert(!saver.retryDue(start));
+    assert(saver.retryDue(after(1)));
     assert(!saver.save(path, live, saver.retryDraft(), after(1)).inventorySaved);
-    assert(saver.status() == Status::Delayed && !saver.retryDue(after(2)) && saver.retryDue(after(3)));
+    assert(saver.status() == Status::Delayed);
+    assert(!saver.retryDue(after(2)));
+    assert(saver.retryDue(after(3)));
     assert(!saver.save(path, live, saver.retryDraft(), after(30)).inventorySaved);
-    assert(saver.status() == Status::GaveUp && !saver.retryDue(after(3600)) && saver.waiting());
+    assert(saver.status() == Status::GaveUp);
+    assert(!saver.retryDue(after(3600)));
+    assert(saver.waiting());
   });
   saver.holdScans();
-  assert(saver.scansHeld() && saver.retryDraft().message == message);
+  assert(saver.scansHeld());
+  assert(saver.retryDraft().message == message);
 
   const auto step = saver.save(path, live, saver.retryDraft(), after(40));
-  assert(step.inventorySaved && step.needsCommit);
-  assert(!saver.waiting() && !saver.hasUnsavedEdits(live) && !saver.scansHeld());
-  assert(saver.status() == Status::Quiet && !saver.retryDue(after(3600)));
-  assert(diskQuantity(path, "part-a") == 9 && loadInventoryMovements(path).size() == 1);
+  assert(step.inventorySaved);
+  assert(step.needsCommit);
+  assert(!saver.waiting());
+  assert(!saver.hasUnsavedEdits(live));
+  assert(!saver.scansHeld());
+  assert(saver.status() == Status::Quiet);
+  assert(!saver.retryDue(after(3600)));
+  assert(diskQuantity(path, "part-a") == 9);
+  assert(loadInventoryMovements(path).size() == 1);
   // R once more has nothing to write.
-  assert(!saver.save(path, live, saver.retryDraft(), after(41)).needsCommit && commitCount(path) == 2);
+  assert(!saver.save(path, live, saver.retryDraft(), after(41)).needsCommit);
+  assert(commitCount(path) == 2);
 
   // A full disk may clear by itself too.
   const auto original = sqliteApi().exec;
@@ -1185,7 +1294,9 @@ void testInventorySaverRetriesAnEdit() {
   live.findById("part-a")->notes.assign(16000, 'a');
   const auto full = saver.save(path, live, {}, start);
   sqliteApi().exec = original;
-  assert(full.failure == InventoryWriteFailure::Full && saver.status() == Status::Unsaved && saver.retryDue(after(1)));
+  assert(full.failure == InventoryWriteFailure::Full);
+  assert(saver.status() == Status::Unsaved);
+  assert(saver.retryDue(after(1)));
   filesystem::remove(path);
 }
 
@@ -1203,9 +1314,12 @@ void testInventorySaverStopsWhenRetryingCannotHelp() {
   };
   live.findById("part-a")->quantity = 9;
   failWhileLocked({});
-  assert(saver.status() == Status::Unsaved && saver.retryDue(later));
+  assert(saver.status() == Status::Unsaved);
+  assert(saver.retryDue(later));
   failWhileLocked(draftFrom("stocktake"));
-  assert(saver.status() == Status::Quiet && !saver.retryDue(later) && saver.retryDraft().source == "stocktake");
+  assert(saver.status() == Status::Quiet);
+  assert(!saver.retryDue(later));
+  assert(saver.retryDraft().source == "stocktake");
 
   // Another program saves its own change while the timer runs.
   failWhileLocked({});
@@ -1218,13 +1332,18 @@ void testInventorySaverStopsWhenRetryingCannotHelp() {
   otherEdited.findById("part-b")->quantity = 8;
   assert(saveInventoryChanges(path, otherEdited, other, true, {}).inventorySaved);
   assert(saver.save(path, live, saver.retryDraft(), now).failure == InventoryWriteFailure::Conflict);
-  assert(saver.status() == Status::Conflict && saver.waiting() && !saver.retryDue(later));
-  assert(diskQuantity(path, "part-a") == 5 && diskQuantity(path, "part-b") == 8);
+  assert(saver.status() == Status::Conflict);
+  assert(saver.waiting());
+  assert(!saver.retryDue(later));
+  assert(diskQuantity(path, "part-a") == 5);
+  assert(diskQuantity(path, "part-b") == 8);
 
   // With the right file back, R saves the edit and the warning goes.
   filesystem::copy_file(original, path, filesystem::copy_options::overwrite_existing);
   assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
-  assert(saver.status() == Status::Quiet && !saver.waiting() && diskQuantity(path, "part-a") == 9);
+  assert(saver.status() == Status::Quiet);
+  assert(!saver.waiting());
+  assert(diskQuantity(path, "part-a") == 9);
   filesystem::remove(original);
   filesystem::remove(path);
 }
@@ -1238,15 +1357,21 @@ void testInventorySaverStartsOver() {
   live.findById("part-a")->quantity = 9;
   const auto fail = [&, &live = live, &saver = saver, &path = path] {
     FailingSqliteCommits failing;
-    assert(!saver.save(path, live, {}, now).inventorySaved && saver.waiting());
+    assert(!saver.save(path, live, {}, now).inventorySaved);
+    assert(saver.waiting());
   };
   fail();
   saver.reset();
-  assert(!saver.waiting() && saver.saved() == nullptr && !saver.hasUnsavedEdits(live));
+  assert(!saver.waiting());
+  assert(saver.saved() == nullptr);
+  assert(!saver.hasUnsavedEdits(live));
   fail();
-  assert(saver.status() == InventorySaveStatus::Quiet && !saver.retryDue(now + chrono::minutes(1)));
+  assert(saver.status() == InventorySaveStatus::Quiet);
+  assert(!saver.retryDue(now + chrono::minutes(1)));
   assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
-  assert(!saver.waiting() && saver.saved() != nullptr && diskQuantity(path, "part-a") == 9);
+  assert(!saver.waiting());
+  assert(saver.saved() != nullptr);
+  assert(diskQuantity(path, "part-a") == 9);
   filesystem::remove(path);
 }
 
@@ -1265,8 +1390,11 @@ void testInventorySaverTakesAChangeBack() {
   saveFails(draftFrom("stocktake"));
   assert(!saver.retryDue(now + chrono::seconds(1)));
   assert(saver.takeBack(before, live, now));
-  assert(live.findById("part-b")->quantity == 5 && !saver.waiting() && !saver.hasUnsavedEdits(live));
-  assert(!saver.save(path, live, saver.retryDraft(), now).needsCommit && commitCount(path) == 1);
+  assert(live.findById("part-b")->quantity == 5);
+  assert(!saver.waiting());
+  assert(!saver.hasUnsavedEdits(live));
+  assert(!saver.save(path, live, saver.retryDraft(), now).needsCommit);
+  assert(commitCount(path) == 1);
 
   // An older edit waits, and an import fails on top of a failed stocktake. Both are discarded.
   live.findById("part-a")->quantity = 9;
@@ -1277,13 +1405,19 @@ void testInventorySaverTakesAChangeBack() {
   const auto beforeImport = saver.before(live);
   live.findById("part-b")->quantity = 107;
   saveFails(draftFrom("import"));
-  assert(saver.takeBack(beforeImport, live, now) && live.findById("part-b")->quantity == 7);
-  assert(saver.retryDraft().source == "stocktake" && !saver.retryDue(now + chrono::seconds(1)));
-  assert(saver.takeBack(beforeStocktake, live, now) && live.findById("part-b")->quantity == 5);
-  assert(saver.retryDraft().source == "manual" && saver.status() == InventorySaveStatus::Unsaved);
+  assert(saver.takeBack(beforeImport, live, now));
+  assert(live.findById("part-b")->quantity == 7);
+  assert(saver.retryDraft().source == "stocktake");
+  assert(!saver.retryDue(now + chrono::seconds(1)));
+  assert(saver.takeBack(beforeStocktake, live, now));
+  assert(live.findById("part-b")->quantity == 5);
+  assert(saver.retryDraft().source == "manual");
+  assert(saver.status() == InventorySaveStatus::Unsaved);
   assert(saver.retryDue(now + chrono::seconds(1)));
   assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
-  assert(diskQuantity(path, "part-a") == 9 && diskQuantity(path, "part-b") == 5 && commitCount(path) == 2);
+  assert(diskQuantity(path, "part-a") == 9);
+  assert(diskQuantity(path, "part-b") == 5);
+  assert(commitCount(path) == 2);
 
   // R saves the stocktake, and a scan changes the stock after it. A later failure does not make the
   // stocktake unsaved again.
@@ -1293,8 +1427,10 @@ void testInventorySaverTakesAChangeBack() {
   assert(saver.save(path, live, saver.retryDraft(), now).inventorySaved);
   live.findById("part-b")->quantity = 8;
   saveFails({});
-  assert(!saver.canTakeBack(before) && !saver.takeBack(before, live, now));
-  assert(live.findById("part-b")->quantity == 8 && saver.waiting());
+  assert(!saver.canTakeBack(before));
+  assert(!saver.takeBack(before, live, now));
+  assert(live.findById("part-b")->quantity == 8);
+  assert(saver.waiting());
 
   // Nor does another workspace.
   before = saver.before(live);
@@ -1310,14 +1446,18 @@ void testStocktakeCountsGoInOnce() {
   Stocktake stocktake;
   stocktake.counts = {{"part-a", 5}, {"part-b", 7}};
   assert(applyStocktakeCounts(stocktake, store, 100) == 1);
-  assert(store.findById("part-b")->quantity == 7 && store.findById("part-b")->lastUpdated == 100);
-  assert(store.findById("part-a")->quantity == 5 && store.findById("part-c")->quantity == 5);
+  assert(store.findById("part-b")->quantity == 7);
+  assert(store.findById("part-b")->lastUpdated == 100);
+  assert(store.findById("part-a")->quantity == 5);
+  assert(store.findById("part-c")->quantity == 5);
 
   store.findById("part-b")->quantity = 8;  // the first save worked after all, then a scan added one
-  assert(applyStocktakeCounts(stocktake, store, 200) == 0 && store.findById("part-b")->quantity == 8);
+  assert(applyStocktakeCounts(stocktake, store, 200) == 0);
+  assert(store.findById("part-b")->quantity == 8);
   stocktake.counts["part-a"] = 9;
   assert(applyStocktakeCounts(stocktake, store, 300) == 1);
-  assert(store.findById("part-a")->quantity == 9 && store.findById("part-b")->quantity == 8);
+  assert(store.findById("part-a")->quantity == 9);
+  assert(store.findById("part-b")->quantity == 8);
 }
 
 // A build that still waits keeps its "Last built" mark when a later edit saves it. An undo drops it.
@@ -1340,10 +1480,15 @@ void testInventorySaverKeepsTheBuildMark() {
   });
   live.findById("part-b")->quantity = 6;
   const auto step = saver.save(path, live, {}, now);
-  assert(step.inventorySaved && step.draft.source == "manual" && step.draft.builtProjectId == project.id);
+  assert(step.inventorySaved);
+  assert(step.draft.source == "manual");
+  assert(step.draft.builtProjectId == project.id);
   vector<BomProject> projects;
-  assert(loadBomProjects(path, projects) && projects.size() == 1U && projects.front().lastBuilt == build.builtAt);
-  assert(diskQuantity(path, "part-a") == 4 && diskQuantity(path, "part-b") == 6);
+  assert(loadBomProjects(path, projects));
+  assert(projects.size() == 1U);
+  assert(projects.front().lastBuilt == build.builtAt);
+  assert(diskQuantity(path, "part-a") == 4);
+  assert(diskQuantity(path, "part-b") == 6);
   filesystem::remove(path);
 }
 
@@ -1357,7 +1502,8 @@ void testInventoryRetryDeadline() {
     assert(retry.due(due));
     retry.failed(due);
   }
-  assert(retry.exhausted() && !retry.due(start + chrono::seconds(60)));
+  assert(retry.exhausted());
+  assert(!retry.due(start + chrono::seconds(60)));
   retry = {};
   assert(!retry.due(start + chrono::minutes(2)));
 }
@@ -1378,9 +1524,11 @@ void testInventoryReplacementDuringRetry() {
   assert(saveInventoryChanges(path, clean, fixture.saved, true, {}).inventorySaved);
   assert(diskQuantity(path, "replacement") == 42);
   const auto save = saveInventoryChanges(path, fixture.live, fixture.saved, true, fixture.retryDraft);
-  assert(!save.inventorySaved && save.failure == InventoryWriteFailure::Conflict);
+  assert(!save.inventorySaved);
+  assert(save.failure == InventoryWriteFailure::Conflict);
   assert(fixture.live.findById("part-a")->quantity == 9);
-  assert(diskQuantity(path, "replacement") == 42 && diskQuantity(original, "part-a") == 5);
+  assert(diskQuantity(path, "replacement") == 42);
+  assert(diskQuantity(original, "part-a") == 5);
   filesystem::remove(path);
   filesystem::remove(original);
 }
@@ -1414,23 +1562,31 @@ void testScannerReceiveResultsAndLookups() {
     const auto failed = runScannerEventStep(path, live, &saved, retry, t0, 1);
     assert(failed.outcome == ScannerEventOutcome::CommitFailed);
     assert(failed.committed.items().empty());
-    assert(!failed.followUp.created && failed.followUp.itemId.empty());
-    assert(failed.followUp.digiKeyProductNumber.empty() && failed.followUp.tmeSymbol.empty() &&
-           failed.followUp.mouserPartNumber.empty());
+    assert(!failed.followUp.created);
+    assert(failed.followUp.itemId.empty());
+    assert(failed.followUp.digiKeyProductNumber.empty());
+    assert(failed.followUp.tmeSymbol.empty());
+    assert(failed.followUp.mouserPartNumber.empty());
   }
   assert(loadPendingDeviceSyncEvents(path, 2).size() == 2);
-  assert(loadInventoryMovements(path).empty() && commitCount(path) == 1);
+  assert(loadInventoryMovements(path).empty());
+  assert(commitCount(path) == 1);
 
   // Only the successful retry supplies an item ID for the lookup and automatic label.
   const auto retryAt = retry.retryAfter;
   auto step = runScannerEventStep(path, live, &saved, retry, retryAt, 1);
   assert(step.outcome == ScannerEventOutcome::Committed);
-  assert(step.result.status == "completed" && step.result.code.empty());
-  assert(step.result.message == "New item received" && !step.result.existing);
-  assert(step.result.quantity == 2 && step.result.appliedDelta == 2);
-  assert(step.followUp.created && !step.followUp.itemId.empty());
+  assert(step.result.status == "completed");
+  assert(step.result.code.empty());
+  assert(step.result.message == "New item received");
+  assert(!step.result.existing);
+  assert(step.result.quantity == 2);
+  assert(step.result.appliedDelta == 2);
+  assert(step.followUp.created);
+  assert(!step.followUp.itemId.empty());
   assert(step.followUp.digiKeyProductNumber == "445-15749-1-ND");
-  assert(step.followUp.tmeSymbol.empty() && step.followUp.mouserPartNumber.empty());
+  assert(step.followUp.tmeSymbol.empty());
+  assert(step.followUp.mouserPartNumber.empty());
   live = step.committed;
   saved = live;
   assert(live.findById(step.followUp.itemId) != nullptr);
@@ -1438,9 +1594,13 @@ void testScannerReceiveResultsAndLookups() {
   // A known part: updated, no lookup.
   step = runScannerEventStep(path, live, &saved, retry, retryAt, 1);
   assert(step.outcome == ScannerEventOutcome::Committed);
-  assert(step.result.status == "completed" && step.result.code.empty());
-  assert(step.result.message == "Existing item updated" && step.result.existing);
-  assert(step.result.quantity == 7 && step.followUp.itemId == "known-part" && !step.followUp.created);
+  assert(step.result.status == "completed");
+  assert(step.result.code.empty());
+  assert(step.result.message == "Existing item updated");
+  assert(step.result.existing);
+  assert(step.result.quantity == 7);
+  assert(step.followUp.itemId == "known-part");
+  assert(!step.followUp.created);
   assert(step.followUp.digiKeyProductNumber.empty());
   assert(diskQuantity(path, "known-part") == 7);
   filesystem::remove(path, cleanupError);
@@ -1494,9 +1654,12 @@ void testScannerPreviewNamesTheAdjustedPart() {
 
     const auto preview = lookupDeviceItem(path, {"lookup", "1234"});
     const auto adjusted = applyDeviceQuantity(store, {"r1-a", "event", "1234", 1});
-    assert(preview.status == "found" && preview.itemName == "Capacitor");
-    assert(adjusted.ok && adjusted.item == preview.itemName);
-    assert(store.findById("diode")->quantity == 5 && store.findById("capacitor")->quantity == 6);
+    assert(preview.status == "found");
+    assert(preview.itemName == "Capacitor");
+    assert(adjusted.ok);
+    assert(adjusted.item == preview.itemName);
+    assert(store.findById("diode")->quantity == 5);
+    assert(store.findById("capacitor")->quantity == 6);
   }
 
   // A number only a vendor uses cannot be adjusted, so it is not previewed either.
@@ -1539,7 +1702,8 @@ void testScannerLongNameLookupReadsOneRow() {
   assert(store.save(path));
   assert(ensureInventoryCommitHistory(path, store));
   const auto expected = deviceItemName(store.items().front());
-  assert(!expected.empty() && expected.size() <= kDeviceItemNameLimit);
+  assert(!expected.empty());
+  assert(expected.size() <= kDeviceItemNameLimit);
   {
     SqliteConnection connection;
     assert(openDatabase(path, connection));
@@ -1548,7 +1712,8 @@ void testScannerLongNameLookupReadsOneRow() {
   InventoryStore unreadable;
   assert(!unreadable.load(path));
   const auto lookup = lookupDeviceItem(path, {"lookup", "0001"});
-  assert(lookup.status == "found" && lookup.itemName == expected);
+  assert(lookup.status == "found");
+  assert(lookup.itemName == expected);
   filesystem::remove(path, cleanupError);
 }
 
@@ -1597,21 +1762,27 @@ void testScannerRetriedResultSurvivesOldAcknowledgment() {
   fixture.sync({scan});
   fixture.applyNext();
   const auto failure = fixture.sync({}).results;
-  assert(failure.size() == 1 && failure.front().status == "failed");
+  assert(failure.size() == 1);
+  assert(failure.front().status == "failed");
   const auto listed = loadDeviceSyncEventRecords(fixture.path);
-  assert(listed.size() == 1 && deviceSyncEventFailed(listed.front()));
+  assert(listed.size() == 1);
+  assert(deviceSyncEventFailed(listed.front()));
 
   // The user gives the part that code and retries. The scan now applies.
   fixture.store.items().front().machineCode = "0002";
   assert(fixture.store.save(fixture.path));
   size_t retried = 0;
-  assert(retryFailedDeviceSyncEvents(fixture.path, retried) && retried == 1);
+  assert(retryFailedDeviceSyncEvents(fixture.path, retried));
+  assert(retried == 1);
   assert(!deviceSyncEventFailed(loadDeviceSyncEventRecords(fixture.path).front()));
   fixture.applyNext();
 
   const auto success = fixture.sync({}, {failure.front().resultId}).results;
-  assert(success.size() == 1 && success.front().status == "completed" && success.front().quantity == 6);
-  assert(success.front().eventId == "scan-1" && success.front().resultId != failure.front().resultId);
+  assert(success.size() == 1);
+  assert(success.front().status == "completed");
+  assert(success.front().quantity == 6);
+  assert(success.front().eventId == "scan-1");
+  assert(success.front().resultId != failure.front().resultId);
   assert(fixture.sync({}, {success.front().resultId}).results.empty());
   error_code cleanupError;
   filesystem::remove(fixture.path, cleanupError);
@@ -1651,13 +1822,16 @@ void testScannerRepeatedScanAppliesOnce() {
   fixture.sync({unknown});
   fixture.applyNext();
   size_t discarded = 0;
-  assert(discardFailedDeviceSyncEvents(fixture.path, discarded) && discarded == 1);
+  assert(discardFailedDeviceSyncEvents(fixture.path, discarded));
+  assert(discarded == 1);
   assert(findEventRecord(loadDeviceSyncEventRecords(fixture.path, 1000), "scan-unknown") == nullptr);
   const auto repeated = fixture.sync({unknown});
-  assert(repeated.results.empty() && repeated.pendingCount == 0);
+  assert(repeated.results.empty());
+  assert(repeated.pendingCount == 0);
   assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
   size_t retried = 0;
-  assert(retryFailedDeviceSyncEvents(fixture.path, retried) && retried == 0);
+  assert(retryFailedDeviceSyncEvents(fixture.path, retried));
+  assert(retried == 0);
   error_code cleanupError;
   filesystem::remove(fixture.path, cleanupError);
 }
@@ -1680,7 +1854,8 @@ void testScannerBatchStopsAtRefusedScan() {
 
   // The clash is now the device's head and refuses the request, so the R1 can say it is blocked.
   fixture.request.events = {clash, after};
-  assert(!acceptDeviceSyncEvents(fixture.path, fixture.request, response, error) && !error.empty());
+  assert(!acceptDeviceSyncEvents(fixture.path, fixture.request, response, error));
+  assert(!error.empty());
   assert(loadPendingDeviceSyncEvents(fixture.path, 4).size() == 1);
 
   // Once the user drops it on the R1, the scan behind it goes through.
@@ -1702,11 +1877,13 @@ void testScannerPendingAgeIgnoresUnseenResults() {
   };
   age("UPDATE inventatory_device_events SET received_at=unixepoch()-20");
   auto reply = fixture.sync({});
-  assert(reply.pendingCount == 1 && reply.pendingSeconds >= 20);
+  assert(reply.pendingCount == 1);
+  assert(reply.pendingSeconds >= 20);
 
   fixture.applyNext();
   reply = fixture.sync({});
-  assert(reply.pendingCount == 1 && reply.pendingSeconds == 0);
+  assert(reply.pendingCount == 1);
+  assert(reply.pendingSeconds == 0);
   error_code cleanupError;
   filesystem::remove(fixture.path, cleanupError);
 }
@@ -1727,16 +1904,19 @@ void testScannerLeftoverScansWaitForReview() {
   auto reply = fixture.sync({known, kept});
   fixture.request.queueDepth = 1;
   reply = fixture.sync({dropped});
-  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 6);
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
+  assert(diskQuantity(fixture.path, "part") == 6);
   int review = 0;
   for (const auto& result : reply.results) {
     if (result.code != kDeviceScanNeedsReview) continue;
-    assert(result.status == "failed" && !result.resultId.empty());
+    assert(result.status == "failed");
+    assert(!result.resultId.empty());
     ++review;
   }
   assert(review == 2);
   const auto record = [&](const string& id) { return *findEventRecord(loadDeviceSyncEventRecords(fixture.path), id); };
-  assert(deviceSyncEventFailed(record("scan-1")) && !deviceSyncEventFailed(record("scan-0")));
+  assert(deviceSyncEventFailed(record("scan-1")));
+  assert(!deviceSyncEventFailed(record("scan-0")));
 
   // An empty queue ends the hold: the next scan applies at once. The older ones still wait.
   fixture.request.queueDepth = 0;
@@ -1750,34 +1930,46 @@ void testScannerLeftoverScansWaitForReview() {
   size_t count = 0;
   fixture.sync({{"scan-bad", "inventory.adjust", "0404", 1, ""}});
   fixture.applyNext();
-  assert(deviceSyncEventFailed(record("scan-bad")) && !deviceSyncEventHeld(record("scan-bad")));
-  assert(retryFailedDeviceSyncEvents(fixture.path, count) && count == 1);
+  assert(deviceSyncEventFailed(record("scan-bad")));
+  assert(!deviceSyncEventHeld(record("scan-bad")));
+  assert(retryFailedDeviceSyncEvents(fixture.path, count));
+  assert(count == 1);
   fixture.applyNext();
-  assert(discardFailedDeviceSyncEvents(fixture.path, count) && count == 1);
-  assert(deviceSyncEventHeld(record("scan-1")) && deviceSyncEventHeld(record("scan-2")));
+  assert(discardFailedDeviceSyncEvents(fixture.path, count));
+  assert(count == 1);
+  assert(deviceSyncEventHeld(record("scan-1")));
+  assert(deviceSyncEventHeld(record("scan-2")));
   assert(diskQuantity(fixture.path, "part") == 7);
 
   // Each held scan is decided on its own, and applied once.
-  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "scan-1", count) && count == 1);
+  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "scan-1", count));
+  assert(count == 1);
   fixture.applyNext();
-  assert(diskQuantity(fixture.path, "part") == 9 && deviceSyncEventHeld(record("scan-2")));
-  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "scan-1", count) && count == 0);
-  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "", count) && count == 1);
+  assert(diskQuantity(fixture.path, "part") == 9);
+  assert(deviceSyncEventHeld(record("scan-2")));
+  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "scan-1", count));
+  assert(count == 0);
+  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "", count));
+  assert(count == 1);
   fixture.applyNext();
   fixture.sync({kept, dropped});
-  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 13);
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
+  assert(diskQuantity(fixture.path, "part") == 13);
 
   // Discard drops them for good, and a file without the hold table takes one.
   {
     SqliteConnection connection;
-    assert(openDatabase(fixture.path, connection) && execSql(connection, "DROP TABLE inventatory_scanner_hold"));
+    assert(openDatabase(fixture.path, connection));
+    assert(execSql(connection, "DROP TABLE inventatory_scanner_hold"));
   }
   assert(holdDeviceScansForReview(fixture.path));
   const DeviceSyncEvent unwanted{"scan-4", "inventory.adjust", "0001", 9, ""};
   fixture.sync({unwanted});
-  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Drop, "scan-4", count) && count == 1);
+  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Drop, "scan-4", count));
+  assert(count == 1);
   fixture.sync({unwanted});
-  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty() && diskQuantity(fixture.path, "part") == 13);
+  assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
+  assert(diskQuantity(fixture.path, "part") == 13);
   error_code cleanupError;
   filesystem::remove(fixture.path, cleanupError);
 }
@@ -1794,9 +1986,11 @@ void testRestoreHoldsScansAlreadyWaiting() {
   assert(holdDeviceScansForReview(fixture.path, DeviceScanHold::NewAndWaitingScans));
   assert(loadPendingDeviceSyncEvents(fixture.path, 4).empty());
   const auto records = loadDeviceSyncEventRecords(fixture.path);
-  assert(deviceSyncEventHeld(*findEventRecord(records, "scan-1")) && diskQuantity(fixture.path, "part") == before);
+  assert(deviceSyncEventHeld(*findEventRecord(records, "scan-1")));
+  assert(diskQuantity(fixture.path, "part") == before);
   size_t count = 0;
-  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "", count) && count == 1);
+  assert(decideHeldDeviceScans(fixture.path, HeldScanDecision::Apply, "", count));
+  assert(count == 1);
   fixture.applyNext();
   assert(diskQuantity(fixture.path, "part") == before + 2);
   error_code cleanupError;
@@ -1825,12 +2019,16 @@ void testSameNamePartsGetADetail() {
       part("alone", "Crystal", "Abracon", "ABS07"),
   };
   const auto details = sameNameDetails(items, {});
-  assert(details.at("yageo") == "CC0603KRX7R7BB104" && details.at("kemet") == "C0603C104K4RACTU");
+  assert(details.at("yageo") == "CC0603KRX7R7BB104");
+  assert(details.at("kemet") == "C0603C104K4RACTU");
   // One part number on both: the maker tells them apart.
-  assert(details.at("same-a") == "Wurth" && details.at("same-b") == "Harwin");
+  assert(details.at("same-a") == "Wurth");
+  assert(details.at("same-b") == "Harwin");
   // Only the place is left, and an inbox is not a place.
-  assert(details.at("drawer") == "Drawer 2" && details.count("inbox") == 0);
-  assert(details.count("alone") == 0 && details.size() == 5);
+  assert(details.at("drawer") == "Drawer 2");
+  assert(details.count("inbox") == 0);
+  assert(details.count("alone") == 0);
+  assert(details.size() == 5);
   for (const auto& item : items) {
     const auto found = details.find(item.id);
     assert(sameNameDetail(item, items, {}) == (found == details.end() ? string() : found->second));
@@ -1858,10 +2056,12 @@ void testScannerNamesSameNamePartsApart() {
   for (const auto& [code, number] : switches) {
     const auto preview = lookupDeviceItem(path, {"lookup", code});
     const auto adjusted = applyDeviceQuantity(store, {"r1-a", "event-" + code, code, 1});
-    assert(preview.status == "found" && adjusted.ok && adjusted.item == preview.itemName);
+    assert(preview.status == "found");
+    assert(adjusted.ok);
+    assert(adjusted.item == preview.itemName);
     assert(preview.itemName.size() <= kDeviceDetailedNameLimit);
-    assert(preview.itemName.size() > number.size() &&
-           preview.itemName.compare(preview.itemName.size() - number.size(), number.size(), number) == 0);
+    assert(preview.itemName.size() > number.size());
+    assert(preview.itemName.compare(preview.itemName.size() - number.size(), number.size(), number) == 0);
   }
   assert(lookupDeviceItem(path, {"lookup", "0003"}).itemName == "10k resistor");
   filesystem::remove(path, cleanupError);
@@ -2155,7 +2355,8 @@ void testHttpWorkspaceIsolationAndPortSelection() {
     int previousStatus = 0;
     assert(waitpid(previousInstance, &previousStatus, 0) == previousInstance);
     assert(reported == static_cast<ssize_t>(sizeof(helperPid)));
-    assert(WIFEXITED(previousStatus) && WEXITSTATUS(previousStatus) == 0);
+    assert(WIFEXITED(previousStatus));
+    assert(WEXITSTATUS(previousStatus) == 0);
 
     LocalHttpServer rebound;
     rebound.setDeviceCredentials(deviceId, rotatedToken, replayState);
@@ -2388,14 +2589,22 @@ void testDeviceQuantityAdjustments() {
 
   // Only the part with the scanned code changes.
   const auto taken = applyDeviceQuantity(store, {"r1-a", "req-9", "0002", -2});
-  assert(taken.ok && taken.appliedDelta == -2 && taken.quantity == 3 && taken.item == "10k resistor");
+  assert(taken.ok);
+  assert(taken.appliedDelta == -2);
+  assert(taken.quantity == 3);
+  assert(taken.item == "10k resistor");
   const auto other = applyDeviceQuantity(store, {"r1-a", "req-10", "0003", 1});
-  assert(other.ok && other.item == "1k resistor" && other.appliedDelta == 1);
-  assert(store.items().front().quantity == 3 && store.items().back().quantity == 8);
+  assert(other.ok);
+  assert(other.item == "1k resistor");
+  assert(other.appliedDelta == 1);
+  assert(store.items().front().quantity == 3);
+  assert(store.items().back().quantity == 8);
 
   // Taking more than there is stops at zero and says how many pieces were really taken.
   const auto rest = applyDeviceQuantity(store, {"r1-a", "req-11", "0002", -5});
-  assert(rest.ok && rest.appliedDelta == -3 && rest.quantity == 0);
+  assert(rest.ok);
+  assert(rest.appliedDelta == -3);
+  assert(rest.quantity == 0);
   assert(store.items().front().quantity == 0);
   assert(statusResultJson(false, "Unauthorized device").find("Unauthorized device") != string::npos);
 }
@@ -2408,7 +2617,8 @@ void testDeviceSyncRequestParsing() {
     return R"({"protocolVersion":1,"requestId":"sync-q","deviceId":"r1-a","firmwareVersion":"0.2.5","mode":"ready","rssi":-48,"queueDepth":)" +
            to_string(scans) + R"(,"events":[],"resultAcks":[]})";
   };
-  assert(parseDeviceSyncRequestJson(withQueue(128), request, error) && request.queueDepth == 128);
+  assert(parseDeviceSyncRequestJson(withQueue(128), request, error));
+  assert(request.queueDepth == 128);
   assert(!parseDeviceSyncRequestJson(withQueue(129), request, error));
   assert(parseDeviceSyncRequestJson(
       R"({"protocolVersion":1,"requestId":"sync-1","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":1,"capabilities":["lcd.128x64"],"events":[{"eventId":"r1-a-77","type":"inventory.adjust","code":"0002","value":2}],"resultAcks":["r1-a-76-result"]})",
@@ -2464,7 +2674,8 @@ void testDeviceSyncRequestParsing() {
   assert(parseDeviceSyncRequestJson(syncWith("e1", "\xC2\xB5" "F", "e1-result"), request, error));
   assert(request.events.front().code == "\xC2\xB5" "F");
   assert(parseDeviceSyncRequestJson(syncWith(R"(idé)", "0002", R"(idé)"), request, error));
-  assert(request.events.front().eventId == "id\xC3\xA9" && request.resultAcks.front() == "id\xC3\xA9");
+  assert(request.events.front().eventId == "id\xC3\xA9");
+  assert(request.resultAcks.front() == "id\xC3\xA9");
   // A NUL escape, unpaired surrogates and raw control characters are refused, not altered.
   assert(!parseDeviceSyncRequestJson(syncWith("e1", R"(ab\u0000c)", "e1-result"), request, error));
   assert(!parseDeviceSyncRequestJson(syncWith("e1", "0002", R"(ack\u0000)"), request, error));
@@ -2591,7 +2802,8 @@ void testDeviceSyncRequestParsing() {
       syncEnvelope +
           R"({"eventId":"e1","type":"inventory.adjust","code":"[)>\u001e06\u001dP718-2362-1-ND\u001dQ2\u001e\u0004","value":2}]})",
       request, error));
-  assert(request.events.size() == 1 && request.events.front().value == 2);
+  assert(request.events.size() == 1);
+  assert(request.events.front().value == 2);
   assert(request.events.front().code ==
          string("[)>") + '\x1e' + "06" + '\x1d' + "P718-2362-1-ND" + '\x1d' + "Q2" + '\x1e' + '\x04');
   assert(parseDeviceSyncRequestJson(
@@ -2838,18 +3050,23 @@ void testScanFirmwareTransferProgress() {
   const auto parsed = parsedScanFirmwareTestPackage();
   ScanFirmwareCourier courier;
   auto transfer = courier.transfer();
-  assert(transfer.version.empty() && transfer.imageBytes == 0 && transfer.sentBytes == 0);
+  assert(transfer.version.empty());
+  assert(transfer.imageBytes == 0);
+  assert(transfer.sentBytes == 0);
   assert(!transfer.lastChunkAt);
 
   courier.setPackage(parsed);
   transfer = courier.transfer();
-  assert(transfer.version == "0.2.0" && transfer.imageBytes == parsed.image.size() && transfer.sentBytes == 0);
+  assert(transfer.version == "0.2.0");
+  assert(transfer.imageBytes == parsed.image.size());
+  assert(transfer.sentBytes == 0);
   assert(!transfer.lastChunkAt);
 
   string body;
   ScanFirmwareChunkRequest chunk{parsed.imageSha256, 0, 16};
   assert(courier.chunk(chunk, body) == 200);
-  assert(courier.transfer().sentBytes == 16 && courier.transfer().lastChunkAt);
+  assert(courier.transfer().sentBytes == 16);
+  assert(courier.transfer().lastChunkAt);
   chunk = {parsed.imageSha256, 103, 17};
   assert(courier.chunk(chunk, body) == 200);
   assert(courier.transfer().sentBytes == parsed.image.size());
@@ -2865,7 +3082,9 @@ void testScanFirmwareTransferProgress() {
 
   courier.setPackage(parsed);  // A new offer starts with no progress and no scanner report.
   transfer = courier.transfer();
-  assert(transfer.sentBytes == 0 && !transfer.lastChunkAt && transfer.status.state.empty());
+  assert(transfer.sentBytes == 0);
+  assert(!transfer.lastChunkAt);
+  assert(transfer.status.state.empty());
 
   assert(ScanFirmwareCourier().transfer().version.empty());
 }
@@ -2901,13 +3120,16 @@ void testScanFirmwareCourierAnswers() {
   assert(body == scanFirmwareOfferJson(hexText(parsed.header)));
   assert(body.rfind(R"({"available":true,"package":")", 0) == 0);
   request.version = "0.2.0";
-  assert(courier.offer(request, body) == 200 && body == R"({"available":false})");
+  assert(courier.offer(request, body) == 200);
+  assert(body == R"({"available":false})");
   request.version = "0.1.0";
   request.product = "Inventatory-Scanner-R2";
-  assert(courier.offer(request, body) == 200 && body == R"({"available":false})");
+  assert(courier.offer(request, body) == 200);
+  assert(body == R"({"available":false})");
   request.product = kScanFirmwareProduct;
   request.securityCounter = 2;  // The scanner's minimum is above this package's counter.
-  assert(courier.offer(request, body) == 200 && body == R"({"available":false})");
+  assert(courier.offer(request, body) == 200);
+  assert(body == R"({"available":false})");
 
   ScanFirmwareChunkRequest chunk{parsed.imageSha256, 0, 16};
   assert(courier.chunk(chunk, body) == 200);
@@ -2916,13 +3138,15 @@ void testScanFirmwareCourierAnswers() {
   assert(courier.chunk(chunk, body) == 200);
   assert(body == parsed.image.substr(103));
   chunk = {parsed.imageSha256, 103, 18};
-  assert(courier.chunk(chunk, body) == 416 && body == R"({"error":"bad_range"})");
+  assert(courier.chunk(chunk, body) == 416);
+  assert(body == R"({"error":"bad_range"})");
   chunk = {parsed.imageSha256, 0, 0};
   assert(courier.chunk(chunk, body) == 416);
   chunk = {parsed.imageSha256, 0, kScanFirmwareChunkLimit + 1U};
   assert(courier.chunk(chunk, body) == 416);
   chunk = {string(64U, '0'), 0, 16};
-  assert(courier.chunk(chunk, body) == 404 && body == R"({"error":"no_offer"})");
+  assert(courier.chunk(chunk, body) == 404);
+  assert(body == R"({"error":"no_offer"})");
 
   ScanFirmwareStatusReport report{parsed.imageSha256, "installed", "", ""};
   courier.recordStatus(report);
@@ -2942,18 +3166,23 @@ void testScanFirmwareRequestJson() {
   assert(parseScanFirmwareOfferJson(
       R"({"product":"Inventatory-Scanner-R1","hardware":"waveshare-esp32s3-nano","version":"0.1.0","securityCounter":1,"keyIds":["90672e78dd33152a"]})",
       offer, error));
-  assert(offer.product == kScanFirmwareProduct && offer.version == "0.1.0" && offer.securityCounter == 1U);
+  assert(offer.product == kScanFirmwareProduct);
+  assert(offer.version == "0.1.0");
+  assert(offer.securityCounter == 1U);
   assert(!parseScanFirmwareOfferJson(R"({"product":"Inventatory-Scanner-R1"})", offer, error));
 
   ScanFirmwareChunkRequest chunk;
   assert(parseScanFirmwareChunkJson(R"({"imageSha256":"00","offset":8192,"length":8192})", chunk, error));
-  assert(chunk.offset == 8192U && chunk.length == 8192U);
+  assert(chunk.offset == 8192U);
+  assert(chunk.length == 8192U);
   assert(!parseScanFirmwareChunkJson(R"({"imageSha256":"00","offset":-1,"length":1})", chunk, error));
 
   ScanFirmwareStatusReport report;
   assert(parseScanFirmwareStatusJson(
       R"({"imageSha256":"00","state":"failed","error":"OTA-01","reason":"bad_signature"})", report, error));
-  assert(report.state == "failed" && report.error == "OTA-01" && report.reason == "bad_signature");
+  assert(report.state == "failed");
+  assert(report.error == "OTA-01");
+  assert(report.reason == "bad_signature");
   assert(!parseScanFirmwareStatusJson(R"({"state":"failed"})", report, error));
 
   // The sync answer carries the hint only when an offer waits.

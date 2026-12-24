@@ -355,7 +355,8 @@ void testCategoryHeadersAndPartDescriptors() {
   assert(wideRackField != string::npos);
   const auto wideRackFont = wideRackZpl.rfind("^A0N,", wideRackField);
   const auto wideRackSize = stoi(wideRackZpl.substr(wideRackFont + 5));
-  assert(wideRackSize >= 13 && wideRackSize <= 17);
+  assert(wideRackSize >= 13);
+  assert(wideRackSize <= 17);
   assert(estimateFont0Width("R123", wideRackSize) <= 35);
   assert(wideRackZpl.find("^FDB2^FS") != string::npos);
   assert(zpl.find("^BC") == string::npos);
@@ -489,7 +490,8 @@ void testCategoryHeadersAndPartDescriptors() {
   const auto wideRackNumberField = wideRackLabelZpl.find("^FD128^FS");
   assert(wideRackNumberField != string::npos);
   const auto wideRackNumberSize = stoi(wideRackLabelZpl.substr(wideRackLabelZpl.rfind("^A0N,", wideRackNumberField) + 5));
-  assert(wideRackNumberSize >= 48 && wideRackNumberSize < 88);
+  assert(wideRackNumberSize >= 48);
+  assert(wideRackNumberSize < 88);
   assert(estimateFont0Width("128", wideRackNumberSize) <= 90);
   for (const auto* type : {"Resistors", "Capacitors", "Inductors", "Diodes", "Indicators", "Transistors",
                            "Integrated Circuits", "Timing", "Fuses", "Connectors", "smd widgets",
@@ -509,30 +511,42 @@ void testCategoryHeadersAndPartDescriptors() {
         if (const auto graphic = field.find("^GFA,"); graphic != string::npos) {
           const auto bytesPerRow = stoi(field.substr(field.find(',', field.find(',', graphic + 5) + 1) + 1));
           const auto bytes = stoi(field.substr(graphic + 5));
-          assert(fieldX + bytesPerRow * 8 <= 243 && fieldY + bytes / bytesPerRow <= 179);
+          assert(fieldX + bytesPerRow * 8 <= 243);
+          assert(fieldY + bytes / bytesPerRow <= 179);
         } else if (const auto box = field.find("^GB"); box != string::npos) {
           const auto width = stoi(field.substr(box + 3));
           const auto height = stoi(field.substr(field.find(',', box) + 1));
-          assert(fieldX + width <= 243 && fieldY + height <= 179);
+          assert(fieldX + width <= 243);
+          assert(fieldY + height <= 179);
         } else if (const auto font = field.find("^A0N,"); font != string::npos) {
           const auto size = stoi(field.substr(font + 5));
           const auto text = field.substr(field.find("^FD") + 3);
-          assert(fieldX + estimateFont0Width(text, size) <= 243 && fieldY + size <= 179 + 4);
+          assert(fieldX + estimateFont0Width(text, size) <= 243);
+          assert(fieldY + size <= 179 + 4);
         }
       }
     }
   }
 
   // Symbol lookup follows the rack allocator's singular and plural spellings.
-  assert(rackSymbolKey("Resistor") == "resistor" && rackSymbolKey("  RESISTORS ") == "resistor");
-  assert(rackSymbolKey("Integrated Circuits") == "ic" && rackSymbolKey("ICs") == "ic");
-  assert(rackSymbolKey("Timing") == "crystal" && rackSymbolKey("Crystals") == "crystal");
-  assert(rackSymbolKey("Indicators") == "led" && rackSymbolKey("Fuses") == "fuse");
-  assert(rackSymbolKey("") == "grid" && rackSymbolKey("Widgets") == "grid");
+  assert(rackSymbolKey("Resistor") == "resistor");
+  assert(rackSymbolKey("  RESISTORS ") == "resistor");
+  assert(rackSymbolKey("Integrated Circuits") == "ic");
+  assert(rackSymbolKey("ICs") == "ic");
+  assert(rackSymbolKey("Timing") == "crystal");
+  assert(rackSymbolKey("Crystals") == "crystal");
+  assert(rackSymbolKey("Indicators") == "led");
+  assert(rackSymbolKey("Fuses") == "fuse");
+  assert(rackSymbolKey("") == "grid");
+  assert(rackSymbolKey("Widgets") == "grid");
   for (size_t index = 0; index < kRackSymbolSetCount; ++index) {
     for (const auto* bitmap : {kRackSymbolSets[index].eu, kRackSymbolSets[index].us}) {
-      assert(bitmap != nullptr && bitmap->width > 0 && bitmap->width <= 120 && bitmap->height > 0 &&
-             bitmap->height <= 80 && bitmap->bytesPerRow == (bitmap->width + 7) / 8);
+      assert(bitmap != nullptr);
+      assert(bitmap->width > 0);
+      assert(bitmap->width <= 120);
+      assert(bitmap->height > 0);
+      assert(bitmap->height <= 80);
+      assert(bitmap->bytesPerRow == (bitmap->width + 7) / 8);
       bool anyBlack = false;
       for (int byte = 0; byte < bitmap->bytesPerRow * bitmap->height; ++byte) anyBlack = anyBlack || bitmap->data[byte] != 0;
       assert(anyBlack);
@@ -564,9 +578,12 @@ void testCategoryHeadersAndPartDescriptors() {
   assert(abs(symbolBitmap("transistor").width - symbolBitmap("transistor").height) <= 1);
 
   SymbolStandard parsedStandard = SymbolStandard::Us;
-  assert(parseSymbolStandard(" EU ", parsedStandard) && parsedStandard == SymbolStandard::Eu);
-  assert(parseSymbolStandard("us", parsedStandard) && parsedStandard == SymbolStandard::Us);
-  assert(!parseSymbolStandard("iso", parsedStandard) && parsedStandard == SymbolStandard::Us);
+  assert(parseSymbolStandard(" EU ", parsedStandard));
+  assert(parsedStandard == SymbolStandard::Eu);
+  assert(parseSymbolStandard("us", parsedStandard));
+  assert(parsedStandard == SymbolStandard::Us);
+  assert(!parseSymbolStandard("iso", parsedStandard));
+  assert(parsedStandard == SymbolStandard::Us);
 
   error.clear();
   assert(service.printRackLabel(resistorRack, &error));
@@ -589,9 +606,12 @@ void testCategoryHeadersAndPartDescriptors() {
   const auto tvsPlan = service.buildLabelPlan(tvsDiode);
   assert(tvsPlan.categoryHeader == "TVS Diode");
   assert(tvsPlan.parameters.size() == 4);
-  assert(tvsPlan.parameters[0].caption == "STANDOFF V." && tvsPlan.parameters[0].value == "16V");
-  assert(tvsPlan.parameters[1].caption == "CLAMP VOLTAGE" && tvsPlan.parameters[1].value == "26V");
-  assert(tvsPlan.parameters[2].caption == "PEAK PULSE I" && tvsPlan.parameters[2].value == "23.1A");
+  assert(tvsPlan.parameters[0].caption == "STANDOFF V.");
+  assert(tvsPlan.parameters[0].value == "16V");
+  assert(tvsPlan.parameters[1].caption == "CLAMP VOLTAGE");
+  assert(tvsPlan.parameters[1].value == "26V");
+  assert(tvsPlan.parameters[2].caption == "PEAK PULSE I");
+  assert(tvsPlan.parameters[2].value == "23.1A");
   assert(labelTile(tvsPlan, "PEAK PULSE P.") == "600W");
   const auto tvsZpl = service.buildZpl(tvsDiode);
   assert(tvsZpl.find("^FR^FDTVS DIODE^FS") != string::npos);
@@ -892,7 +912,9 @@ void testUnitsManufacturersAndPackagesAgreeAcrossVendors() {
 
   // The label falls back to the leading word, "Panasonic".
   const auto panasonic = label_printer_detail::manufacturerWordCandidates("Panasonic Industry");
-  assert(panasonic.size() == 2 && panasonic.front() == "Panasonic Industry" && panasonic.back() == "Panasonic");
+  assert(panasonic.size() == 2);
+  assert(panasonic.front() == "Panasonic Industry");
+  assert(panasonic.back() == "Panasonic");
   LabelPrinterService service(make_unique<MockPrinterBackend>());
   InventoryItem radialCapacitor;
   radialCapacitor.id = "radial-capacitor";
@@ -971,7 +993,8 @@ void testDielectricNeverComesFromMountingType() {
   // The tolerance sign sits 3 dots above its digits' baseline offset.
   const auto signField = electrolyticZpl.find(u8"^FD\u00B1^FS");
   const auto percentField = electrolyticZpl.find("^FD20%^FS");
-  assert(signField != string::npos && percentField != string::npos);
+  assert(signField != string::npos);
+  assert(percentField != string::npos);
   const auto fieldY = [&](size_t field) {
     const auto origin = electrolyticZpl.rfind("^FO", field);
     return stoi(electrolyticZpl.substr(electrolyticZpl.find(',', origin) + 1));
@@ -1078,11 +1101,15 @@ void testDiscreteSemiconductorKinds() {
 
   // Candidates run from the full name to the shortest.
   const auto names = label_printer_detail::manufacturerCandidates("Infineon Technologies");
-  assert(names.size() == 2 && names[0] == "Infineon Technologies" && names[1] == "Infineon");
+  assert(names.size() == 2);
+  assert(names[0] == "Infineon Technologies");
+  assert(names[1] == "Infineon");
   assert(label_printer_detail::manufacturerCandidates("Nexperia USA Inc.").back() == "Nexperia");
   assert(label_printer_detail::manufacturerCandidates("Murata").size() == 1);
   const auto alpha = label_printer_detail::manufacturerCandidates("Alpha & Omega Semiconductor Inc.");
-  assert(alpha.size() == 4 && alpha[2] == "Alpha & Omega" && alpha[3] == "Alpha");
+  assert(alpha.size() == 4);
+  assert(alpha[2] == "Alpha & Omega");
+  assert(alpha[3] == "Alpha");
   const auto shenzhen = label_printer_detail::manufacturerCandidates("Shenzhen Slkormicro Semicon Co., Ltd.");
   assert(shenzhen.back() == "Slkormicro");
   assert(label_printer_detail::manufacturerCandidates("Texas Instruments").back() == "TI");
@@ -1115,7 +1142,8 @@ void testDiscreteSemiconductorKinds() {
                         {"Response Time", "Fast Blow"}};
   const auto fusePlan = service.buildLabelPlan(smdFuse);
   assert(fusePlan.parameters.size() == 4);
-  assert(labelTile(fusePlan, "DC VOLTAGE") == "63V" && labelTile(fusePlan, "SPEED") == "Fast Blow");
+  assert(labelTile(fusePlan, "DC VOLTAGE") == "63V");
+  assert(labelTile(fusePlan, "SPEED") == "Fast Blow");
 
   InventoryItem timer;
   timer.partName = "IC OSC SNGL TIMER 100KHZ 8-SOIC";

@@ -82,16 +82,22 @@ void testKicadBomParsing() {
 
   // A part row without a value is reported and skipped; the rest of the BOM still imports.
   const auto noValue = parseKicadBomText("Designator,Designation,Footprint\nR1,10k,R_0603\nC1 C2,,C_0603\n", "no value");
-  assert(noValue.ok && noValue.lines.size() == 1U);
-  assert(noValue.warnings.size() == 1U && noValue.warnings.front() == "Row 3: no value for C1,C2");
+  assert(noValue.ok);
+  assert(noValue.lines.size() == 1U);
+  assert(noValue.warnings.size() == 1U);
+  assert(noValue.warnings.front() == "Row 3: no value for C1,C2");
   // A non-orderable row without a value is still only a warning.
   const auto holeNoValue =
       parseKicadBomText("Designator,Designation,Footprint\nR1,10k,R_0603\nH1,,MountingHole_3.2mm\n", "hole");
-  assert(holeNoValue.ok && holeNoValue.lines.size() == 1U);
-  assert(holeNoValue.warnings.size() == 1U && holeNoValue.warnings.front() == "Row 3: H1 is not orderable");
+  assert(holeNoValue.ok);
+  assert(holeNoValue.lines.size() == 1U);
+  assert(holeNoValue.warnings.size() == 1U);
+  assert(holeNoValue.warnings.front() == "Row 3: H1 is not orderable");
   // A row with no designators is not a part and is still skipped.
   const auto blankRow = parseKicadBomText("Designator,Designation\nR1,10k\n,\n", "blank");
-  assert(blankRow.ok && blankRow.lines.size() == 1U && blankRow.warnings.empty());
+  assert(blankRow.ok);
+  assert(blankRow.lines.size() == 1U);
+  assert(blankRow.warnings.empty());
 }
 
 void testKicadBomAnyLanguage() {
@@ -105,7 +111,8 @@ void testKicadBomAnyLanguage() {
       "4;\"U1\";\"SOIC-8_5.3x5.3mm_P1.27mm\";1;\"W25Q128JVSIQ\";;;\n";
   assert(detectCsvFormat(polish) == CsvFormat::KicadBom);
   const auto bom = parseBomText(polish, "Polish");
-  assert(bom.ok && bom.lines.size() == 4U);
+  assert(bom.ok);
+  assert(bom.lines.size() == 4U);
   assert(bom.lines.front().designators.size() == 3U);
   assert(bom.lines.front().designation == "100nF");
   assert(bom.lines.front().footprint == "C_0603_1608Metric");
@@ -126,7 +133,8 @@ void testKicadBomAnyLanguage() {
   assert(readCsvFile(filesystem::path(Inventatory_TEST_SOURCE_DIR) / "tests" / "fixtures" / "kicad-polish-headers.csv",
                      exported, error));
   const auto real = parseKicadBomText(exported, "kicad polish headers");
-  assert(real.ok && real.lines.size() == 51U);  // JP1 is a solder jumper, not a part to buy
+  assert(real.ok);
+  assert(real.lines.size() == 51U);  // JP1 is a solder jumper, not a part to buy
   assert(real.warnings.size() == 1U);
 }
 
@@ -360,7 +368,9 @@ void testEasyEdaBomParsing() {
   assert(bom.lines[1].footprint == "R0402");
   ValueKind kind = ValueKind::None;
   const auto resistance = parseElectricalValue(bom.lines[1].designation, kind);
-  assert(resistance.has_value() && kind == ValueKind::Resistance && fabs(*resistance - 10000.0) < 1e-6);
+  assert(resistance.has_value());
+  assert(kind == ValueKind::Resistance);
+  assert(fabs(*resistance - 10000.0) < 1e-6);
 
   const auto& module = bom.lines[2];
   assert(module.supplier == "DigiKey");
@@ -379,16 +389,20 @@ void testEasyEdaBomRefusesAmbiguousRows() {
 
   // A row without a name or designator cannot be placed or priced, so it is refused, not dropped.
   const auto noName = parseEasyEdaBomText(header + "\tR1\tR0402\t1\tC25744\n", "no name");
-  assert(!noName.ok && noName.error.find("has no Name for R1") != string::npos);
+  assert(!noName.ok);
+  assert(noName.error.find("has no Name for R1") != string::npos);
   const auto noDesignator = parseEasyEdaBomText(header + "10k\t\tR0402\t1\tC25744\n", "no designator");
-  assert(!noDesignator.ok && noDesignator.error.find("has no designator") != string::npos);
+  assert(!noDesignator.ok);
+  assert(noDesignator.error.find("has no designator") != string::npos);
 
   // A quantity that is not a whole number means the export is damaged.
   const auto badQuantity = parseEasyEdaBomText(header + "10k\tR1\tR0402\ttwo\tC25744\n", "bad quantity");
-  assert(!badQuantity.ok && badQuantity.error.find("is not a whole number") != string::npos);
+  assert(!badQuantity.ok);
+  assert(badQuantity.error.find("is not a whole number") != string::npos);
 
   const auto noNameColumn = parseEasyEdaBomText("Designator\tFootprint\tQuantity\nR1\tR0402\t1\n", "no column");
-  assert(!noNameColumn.ok && noNameColumn.error.find("missing the Name") != string::npos);
+  assert(!noNameColumn.ok);
+  assert(noNameColumn.error.find("missing the Name") != string::npos);
 
   // A mismatched Quantity stays visible; demand is never less than the designators placed.
   const auto mismatch = parseEasyEdaBomText(header + "10k\tR1,R2,R3\tR0402\t2\tC25744\n", "mismatch");
@@ -399,7 +413,9 @@ void testEasyEdaBomRefusesAmbiguousRows() {
   assert(mismatch.warnings.size() == 1);
 
   const auto matching = parseEasyEdaBomText(header + "10k\tR1,R2\tR0402\t2\tC25744\n", "matching");
-  assert(matching.ok && !matching.lines.front().quantityConflict && matching.lines.front().quantityPerBoard == 2);
+  assert(matching.ok);
+  assert(!matching.lines.front().quantityConflict);
+  assert(matching.lines.front().quantityPerBoard == 2);
 }
 
 void testEasyEdaRowWithPartNumberKept() {
@@ -452,7 +468,7 @@ void testEasyEdaProDialectDetectionAndParsing() {
   assert(bom.lines[0].supplier == "LCSC");
   assert(bom.lines[0].quantityPerBoard == 1);
 
-  assert((bom.lines[1].designators == vector<string>{"R1", "R2"}));
+  assert(bom.lines[1].designators == vector<string>{"R1", "R2"});
   assert(bom.lines[1].designation == "10k");
   assert(bom.lines[1].manufacturerPartNumber == "RC0402FR-0710KL");
   assert(bom.lines[1].supplierPartNumber == "C25744");
@@ -496,7 +512,8 @@ string readAltiumFixture(const string& name) {
   assert(input.good());
   string line;
   const bool notice = static_cast<bool>(getline(input, line));
-  assert(notice && line.rfind("# SYNTHETIC", 0) == 0);
+  assert(notice);
+  assert(line.rfind("# SYNTHETIC", 0) == 0);
   string text;
   while (getline(input, line)) text += line + "\n";
   return text;
@@ -515,7 +532,8 @@ string readRealAltiumFixture(const string& name) {
   assert(input.good());
   string line;
   const bool notice = static_cast<bool>(getline(input, line));
-  assert(notice && line.rfind("# REAL", 0) == 0);
+  assert(notice);
+  assert(line.rfind("# REAL", 0) == 0);
   string text;
   while (getline(input, line)) text += line + "\n";
   return text;
@@ -530,14 +548,21 @@ void testAltiumRealExportsParse() {
     assert(bom.ok);
     assert(!bom.lines.empty());
     for (const auto& line : bom.lines) {
-      assert(!line.designation.empty() && !line.designators.empty() && !line.footprint.empty());
+      assert(!line.designation.empty());
+      assert(!line.designators.empty());
+      assert(!line.footprint.empty());
     }
   }
   const auto ledsp = parseBomText(readRealAltiumFixture("altium-real-ledsp.csv"), "ledsp");
-  assert(ledsp.ok && ledsp.lines.front().designation == "2u2" && ledsp.lines.front().quantityPerBoard == 10);
-  assert(ledsp.lines.front().supplier == "LCSC" && ledsp.lines.front().supplierPartNumber == "C23630");
+  assert(ledsp.ok);
+  assert(ledsp.lines.front().designation == "2u2");
+  assert(ledsp.lines.front().quantityPerBoard == 10);
+  assert(ledsp.lines.front().supplier == "LCSC");
+  assert(ledsp.lines.front().supplierPartNumber == "C23630");
   const auto battman = parseBomText(readRealAltiumFixture("altium-real-battman.csv"), "battman");
-  assert(battman.ok && battman.lines[1].designators.size() == 12 && battman.lines[1].designators.front() == "C1_S1");
+  assert(battman.ok);
+  assert(battman.lines[1].designators.size() == 12);
+  assert(battman.lines[1].designators.front() == "C1_S1");
 }
 
 void testAltiumReadsPartNumberParameters() {
@@ -546,7 +571,8 @@ void testAltiumReadsPartNumberParameters() {
       ",,,,,,,,\n"
       "ANT-A-1JB,CON-0006,1,ANT_UFL,,UFL,ANT-A-1JB,Amphenol,A-1JB\n",
       "parameters");
-  assert(bom.ok && bom.lines.size() == 1);
+  assert(bom.ok);
+  assert(bom.lines.size() == 1);
   assert(bom.lines.front().manufacturerPartNumber == "A-1JB");
 }
 
@@ -557,11 +583,13 @@ void testAltiumSkipsHeadingRows() {
       "\"Through Hole Items \",,,,\n"
       "USB-C,J2,USB_C,USB,1\n",
       "headings");
-  assert(bom.ok && bom.lines.size() == 2);
+  assert(bom.ok);
+  assert(bom.lines.size() == 2);
   assert(altiumWarningContains(bom.warnings, "Row 3: \"Through Hole Items\" has no designator and looks like a heading"));
   // A row with a footprint but no designator is still a part that lost its designator.
   const auto lost = parseAltiumBomText("Comment,Designator,Footprint,LibRef\n10k,,R0402,RES\n", "lost");
-  assert(!lost.ok && lost.error.rfind("Row 2: has no designator", 0) == 0);
+  assert(!lost.ok);
+  assert(lost.error.rfind("Row 2: has no designator", 0) == 0);
 }
 
 void testExcelWorkbookIsNamedNotMisread() {
@@ -597,8 +625,10 @@ void testAltiumDefaultFixtureParses() {
 
   // A blank Quantity counts the designators placed.
   const auto& led = bom.lines[2];
-  assert(led.designation == "LED" && led.designators == (vector<string>{"D1"}));
-  assert(led.quantityPerBoard == 1 && !led.quantityConflict);
+  assert(led.designation == "LED");
+  assert(led.designators == (vector<string>{"D1"}));
+  assert(led.quantityPerBoard == 1);
+  assert(!led.quantityConflict);
 
   // Test point, mounting hole and fiducial rows are never bought: each is left out with a warning.
   assert(bom.warnings.size() == 3);
@@ -623,14 +653,16 @@ void testAltiumSupplierFixtureFillsSupplierColumns() {
   // A row whose supplier columns are blank leaves them empty.
   const auto& mcu = bom.lines[2];
   assert(mcu.designation == "Synthetic microcontroller");
-  assert(mcu.supplier.empty() && mcu.supplierPartNumber.empty());
+  assert(mcu.supplier.empty());
+  assert(mcu.supplierPartNumber.empty());
   assert(mcu.manufacturerPartNumber == "SYN-MCU-0001");
 }
 
 void testAltiumQuotedCellsKeepCommas() {
   const auto bom = parseAltiumBomText("Comment,Designator,Footprint,LibRef\n\"10k, 1%\",\"R1,R2\",R0402,SYN_RES\n",
                                       "quoted");
-  assert(bom.ok && bom.lines.size() == 1);
+  assert(bom.ok);
+  assert(bom.lines.size() == 1);
   assert(bom.lines.front().designation == "10k, 1%");
   assert(bom.lines.front().designators == (vector<string>{"R1", "R2"}));
   assert(bom.lines.front().quantityPerBoard == 2);
@@ -646,43 +678,53 @@ void testAltiumRefusesAmbiguousRows() {
 
   // A row with no designator cannot be placed, so it is refused rather than dropped.
   const auto noDesignator = parseAltiumBomText(header + "10k,,R0402,1\n", "no designator");
-  assert(!noDesignator.ok && noDesignator.error.find("has no designator") != string::npos);
+  assert(!noDesignator.ok);
+  assert(noDesignator.error.find("has no designator") != string::npos);
 
   // A row with no value cannot be priced or matched, so it is refused too.
   const auto noValue = parseAltiumBomText(header + ",R1,R0402,1\n", "no value");
-  assert(!noValue.ok && noValue.error.find("has no Comment, Description or Name") != string::npos);
+  assert(!noValue.ok);
+  assert(noValue.error.find("has no Comment, Description or Name") != string::npos);
   const auto emptyName =
       parseAltiumBomText("Comment,Description,Designator,Name,LibRef,Quantity\n,,R1,,,1\n", "empty name");
-  assert(!emptyName.ok && emptyName.error.find("has no Comment, Description or Name") != string::npos);
+  assert(!emptyName.ok);
+  assert(emptyName.error.find("has no Comment, Description or Name") != string::npos);
 
   // A quantity that is not a whole number means the export is damaged.
   const auto badQuantity = parseAltiumBomText(header + "10k,R1,R0402,two\n", "bad quantity");
-  assert(!badQuantity.ok && badQuantity.error.find("is not a whole number") != string::npos);
+  assert(!badQuantity.ok);
+  assert(badQuantity.error.find("is not a whole number") != string::npos);
 
   // A cell past the last column means a misread quote: the row is refused. Empty ones are fine.
   const auto shifted = parseAltiumBomText(header + "10k,R1,R0402,1,extra\n", "shifted");
-  assert(!shifted.ok && shifted.error.find("has a cell past the last column") != string::npos);
+  assert(!shifted.ok);
+  assert(shifted.error.find("has a cell past the last column") != string::npos);
   const auto trailingCommas = parseAltiumBomText(header + "10k,R1,R0402,1,,\n", "trailing commas");
-  assert(trailingCommas.ok && trailingCommas.lines.size() == 1);
+  assert(trailingCommas.ok);
+  assert(trailingCommas.lines.size() == 1);
 
   // A part with a part number but no designator is still refused, so a total row cannot hide it.
   const auto partWithoutDesignator =
       parseAltiumBomText("Comment,Designator,Manufacturer Part Number 1\n,,SYN-PART-1\n", "part without designator");
-  assert(!partWithoutDesignator.ok && partWithoutDesignator.error.find("has no designator") != string::npos);
+  assert(!partWithoutDesignator.ok);
+  assert(partWithoutDesignator.error.find("has no designator") != string::npos);
 }
 
 void testAltiumHeaderErrors() {
   const auto noDesignatorColumn =
       parseAltiumBomText("Comment,Footprint,Quantity\n10k,R0402,1\n", "no designator column");
-  assert(!noDesignatorColumn.ok && noDesignatorColumn.error.find("missing the Designator column") != string::npos);
+  assert(!noDesignatorColumn.ok);
+  assert(noDesignatorColumn.error.find("missing the Designator column") != string::npos);
 
   const auto noValueColumn = parseAltiumBomText("Designator,Footprint,Quantity\nR1,R0402,1\n", "no value column");
-  assert(!noValueColumn.ok && noValueColumn.error.find("both the Comment and Description") != string::npos);
+  assert(!noValueColumn.ok);
+  assert(noValueColumn.error.find("both the Comment and Description") != string::npos);
 
   // Description stands in for Comment when a report has no Comment column.
   const auto described =
       parseAltiumBomText("Description,Designator,Footprint\nSynthetic resistor,R1,R0402\n", "described");
-  assert(described.ok && described.lines.size() == 1);
+  assert(described.ok);
+  assert(described.lines.size() == 1);
   assert(described.lines.front().designation == "Synthetic resistor");
 }
 
@@ -695,7 +737,8 @@ void testAltiumEmptyCommentFallsBackPerRow() {
       ",Synthetic capacitor,C1,C0603,SYN_CAP,1,2.2uF\n"
       ",,D1,SOD123,SYN-ZENER-1,1,\n",
       "fallback");
-  assert(bom.ok && bom.lines.size() == 4);
+  assert(bom.ok);
+  assert(bom.lines.size() == 4);
   assert(bom.lines[0].designation == "10k");
   assert(bom.lines[1].designation == "Synthetic op amp");
   assert(bom.lines[2].designation == "2.2uF");
@@ -709,19 +752,23 @@ void testAltiumValueColumnStaysAltium() {
       "0.1uF,Synthetic capacitor,C1,C0603,SYN_CAP,1,\n";
   assert(detectCsvFormat(withValue) == CsvFormat::KicadBom);
   const auto bom = parseBomText(withValue, "value column");
-  assert(bom.ok && bom.lines.size() == 1 && bom.lines.front().designation == "0.1uF");
+  assert(bom.ok);
+  assert(bom.lines.size() == 1);
+  assert(bom.lines.front().designation == "0.1uF");
 
   // Without a Footprint column the file is still found to be a BOM.
   const string noFootprint = "Quantity,Designator,Value,Comment,Description,LibRef\n1,R1,10k,,Synthetic,SYN_RES\n";
   assert(detectCsvFormat(noFootprint) == CsvFormat::KicadBom);
   const auto noFootprintBom = parseBomText(noFootprint, "no footprint");
-  assert(noFootprintBom.ok && noFootprintBom.lines.front().designation == "10k");
+  assert(noFootprintBom.ok);
+  assert(noFootprintBom.lines.front().designation == "10k");
 
   // A KiCad BOM with Value and no Altium-only column stays on the KiCad parser.
   const string kicadWithDescription =
       "Designator,Value,Description,Footprint,Manufacturer Part Number\nR1,10k,Synthetic,R0402,SYN-RES\n";
   const auto kicad = parseBomText(kicadWithDescription, "kicad");
-  assert(kicad.ok && kicad.lines.front().manufacturerPartNumber.empty());
+  assert(kicad.ok);
+  assert(kicad.lines.front().manufacturerPartNumber.empty());
 }
 
 void testBomRowLabelsCountBlankLines() {
@@ -729,15 +776,19 @@ void testBomRowLabelsCountBlankLines() {
   string error;
   vector<size_t> rowLines;
   const auto rows = parseCsv("a,b\n\n\"x\ny\",1\nz,2\n", ',', error, (numeric_limits<size_t>::max)(), &rowLines);
-  assert(error.empty() && rows.size() == 3);
+  assert(error.empty());
+  assert(rows.size() == 3);
   assert(rowLines == (vector<size_t>{1, 3, 5}));
 
   // Altium exports put a blank line after the header; messages name the line the user sees.
   const auto altium = parseAltiumBomText("Comment,Designator,Footprint,Quantity\n\n10k,R1,R0402,1\n100nF,,C0402,1\n",
                                          "blank line");
-  assert(!altium.ok && altium.error.rfind("Row 4: has no designator", 0) == 0);
+  assert(!altium.ok);
+  assert(altium.error.rfind("Row 4: has no designator", 0) == 0);
   const auto kicad = parseKicadBomText("Reference,Value,Footprint,Qty\n\nR1,,R0402,1\n", "blank line");
-  assert(!kicad.ok && !kicad.warnings.empty() && kicad.warnings.front().rfind("Row 3: no value", 0) == 0);
+  assert(!kicad.ok);
+  assert(!kicad.warnings.empty());
+  assert(kicad.warnings.front().rfind("Row 3: no value", 0) == 0);
 }
 
 void testAltiumQuantityConflictIsKept() {
@@ -745,13 +796,16 @@ void testAltiumQuantityConflictIsKept() {
 
   // A mismatched Quantity stays visible; demand is never less than the designators placed.
   const auto mismatch = parseAltiumBomText(header + "10k,\"R1,R2,R3\",R0402,2\n", "mismatch");
-  assert(mismatch.ok && mismatch.lines.size() == 1);
+  assert(mismatch.ok);
+  assert(mismatch.lines.size() == 1);
   assert(mismatch.lines.front().quantityConflict);
   assert(mismatch.lines.front().quantityPerBoard == 3);
   assert(mismatch.warnings.size() == 1);
 
   const auto matching = parseAltiumBomText(header + "10k,\"R1,R2\",R0402,2\n", "matching");
-  assert(matching.ok && !matching.lines.front().quantityConflict && matching.lines.front().quantityPerBoard == 2);
+  assert(matching.ok);
+  assert(!matching.lines.front().quantityConflict);
+  assert(matching.lines.front().quantityPerBoard == 2);
 }
 
 void testAltium365ExportReachesAltiumParser() {
@@ -759,30 +813,38 @@ void testAltium365ExportReachesAltiumParser() {
   const auto text = readAltiumFixture("altium-365.csv");
   assert(detectCsvFormat(text) == CsvFormat::KicadBom);
   const auto bom = parseBomText(text, "Altium 365");
-  assert(bom.ok && bom.lines.size() == 4);
+  assert(bom.ok);
+  assert(bom.lines.size() == 4);
 
   // The resistors have two designators and the Mouser supplier columns.
   const auto& resistors = bom.lines[0];
   assert(resistors.designation == "Synthetic resistor, 10k 1%");
   assert(resistors.designators == (vector<string>{"R1", "R2"}));
-  assert(resistors.quantityPerBoard == 2 && !resistors.quantityConflict);
-  assert(resistors.supplier == "Mouser" && resistors.supplierPartNumber == "999-SYN-RES-10K");
+  assert(resistors.quantityPerBoard == 2);
+  assert(!resistors.quantityConflict);
+  assert(resistors.supplier == "Mouser");
+  assert(resistors.supplierPartNumber == "999-SYN-RES-10K");
 
   // A \" inside a quoted cell stays a quote, and later cells keep their own columns.
   const auto& header = bom.lines[1];
   assert(header.designation == "10 Pin Shrouded Header, 0.050\", Key Pin 7");
-  assert(header.designators == (vector<string>{"J4"}) && header.quantityPerBoard == 1);
-  assert(header.supplier == "Digikey" && header.supplierPartNumber == "SYN-HDR-1000-ND");
+  assert(header.designators == (vector<string>{"J4"}));
+  assert(header.quantityPerBoard == 1);
+  assert(header.supplier == "Digikey");
+  assert(header.supplierPartNumber == "SYN-HDR-1000-ND");
   assert(header.manufacturerPartNumber == "SYN-HDR-10");
 
   // The microcontroller has no supplier, so its supplier columns stay empty.
   const auto& mcu = bom.lines[2];
-  assert(mcu.designators == (vector<string>{"U1"}) && mcu.supplier.empty());
+  assert(mcu.designators == (vector<string>{"U1"}));
+  assert(mcu.supplier.empty());
 
   // A row with an empty Description takes its Name as the part name, as an EasyEDA row does.
   const auto& connector = bom.lines[3];
-  assert(connector.designation == "SYN-CONN-0001" && connector.designators == (vector<string>{"P7"}));
-  assert(connector.supplier == "Digikey" && connector.supplierPartNumber == "SYN-CONN-1000-ND");
+  assert(connector.designation == "SYN-CONN-0001");
+  assert(connector.designators == (vector<string>{"P7"}));
+  assert(connector.supplier == "Digikey");
+  assert(connector.supplierPartNumber == "SYN-CONN-1000-ND");
 
   // The total at the foot holds a price and no part, so it is neither a line nor a warning.
   assert(bom.warnings.empty());
@@ -792,12 +854,17 @@ void testAltiumBackslashQuotes() {
   // In the backslash reader, \" is one quote, and the cell ends at its real closing quote.
   string error;
   const auto escaped = parseCsvBackslashQuotes("\"0.050\\\", key\",x\n", ',', error);
-  assert(error.empty() && escaped.size() == 1 && escaped.front().size() == 2);
-  assert(escaped.front()[0] == "0.050\", key" && escaped.front()[1] == "x");
+  assert(error.empty());
+  assert(escaped.size() == 1);
+  assert(escaped.front().size() == 2);
+  assert(escaped.front()[0] == "0.050\", key");
+  assert(escaped.front()[1] == "x");
 
   // The shared reader still ends the cell at the backslash.
   const auto shared = parseCsv("\"0.050\\\", key\",x\n", ',', error);
-  assert(error.empty() && shared.size() == 1 && shared.front().size() == 3);
+  assert(error.empty());
+  assert(shared.size() == 1);
+  assert(shared.front().size() == 3);
   assert(shared.front()[0] == "0.050\\");
 }
 
@@ -805,20 +872,26 @@ void testAltiumDetectionKeepsOtherDialects() {
   // An Altium export reaches the Altium parser: only that parser reads the Supplier 1 columns.
   const auto altium = readAltiumFixture("altium-supplier.csv");
   const auto altiumBom = parseBomText(altium, "dispatch");
-  assert(altiumBom.ok && altiumBom.lines.front().supplierPartNumber == "999-SYN-RES-10K");
+  assert(altiumBom.ok);
+  assert(altiumBom.lines.front().supplierPartNumber == "999-SYN-RES-10K");
   const auto kicadReading = parseKicadBomText(altium, "dispatch");
-  assert(kicadReading.ok && kicadReading.lines.front().supplierPartNumber.empty());
+  assert(kicadReading.ok);
+  assert(kicadReading.lines.front().supplierPartNumber.empty());
 
   // A KiCad BOM stays on the KiCad parser, with the same lines and warnings.
   const auto viaDispatch = parseBomText(kicadBom, "kicad");
   const auto direct = parseKicadBomText(kicadBom, "kicad");
-  assert(viaDispatch.ok == direct.ok && viaDispatch.lines.size() == direct.lines.size());
+  assert(viaDispatch.ok == direct.ok);
+  assert(viaDispatch.lines.size() == direct.lines.size());
   for (size_t index = 0; index < direct.lines.size(); ++index) {
     const auto& got = viaDispatch.lines[index];
     const auto& want = direct.lines[index];
-    assert(got.designators == want.designators && got.designation == want.designation);
-    assert(got.footprint == want.footprint && got.quantityPerBoard == want.quantityPerBoard);
-    assert(got.supplier == want.supplier && got.supplierPartNumber == want.supplierPartNumber);
+    assert(got.designators == want.designators);
+    assert(got.designation == want.designation);
+    assert(got.footprint == want.footprint);
+    assert(got.quantityPerBoard == want.quantityPerBoard);
+    assert(got.supplier == want.supplier);
+    assert(got.supplierPartNumber == want.supplierPartNumber);
   }
   assert(viaDispatch.warnings == direct.warnings);
 
@@ -829,7 +902,8 @@ void testAltiumDetectionKeepsOtherDialects() {
   // A file with a KiCad-only Qty column is not Altium, even with Altium-shaped columns.
   const string withQty = "Comment,Designator,Footprint,Description,Qty,Supplier 1\n10k,R1,R0402,Synthetic,1,Mouser\n";
   const auto kicadShaped = parseBomText(withQty, "qty");
-  assert(kicadShaped.ok && kicadShaped.lines.size() == 1);
+  assert(kicadShaped.ok);
+  assert(kicadShaped.lines.size() == 1);
   assert(kicadShaped.lines.front().supplier.empty());
 }
 
@@ -868,42 +942,56 @@ void testDecimalCommaValues() {
   const auto parsed = [&kind](const char* text) { return parseElectricalValue(text, kind); };
   // "0,33uF" is 0.33 uF (330 nF), not 33 uF; "4,7k" is 4.7 kOhm.
   const auto thirtyThree = parsed("0,33uF");
-  assert(thirtyThree.has_value() && kind == ValueKind::Capacitance && fabs(*thirtyThree - 0.33e-6) < 1e-15);
+  assert(thirtyThree.has_value());
+  assert(kind == ValueKind::Capacitance);
+  assert(fabs(*thirtyThree - 0.33e-6) < 1e-15);
   const auto spaced = parsed("0,33 uF");
-  assert(spaced.has_value() && fabs(*spaced - 0.33e-6) < 1e-15);
+  assert(spaced.has_value());
+  assert(fabs(*spaced - 0.33e-6) < 1e-15);
   const auto fourK7 = parsed("4,7k");
-  assert(fourK7.has_value() && kind == ValueKind::Resistance && fabs(*fourK7 - 4700.0) < 1e-9);
+  assert(fourK7.has_value());
+  assert(kind == ValueKind::Resistance);
+  assert(fabs(*fourK7 - 4700.0) < 1e-9);
   const auto noLeadingDigit = parsed(",33uF");
-  assert(noLeadingDigit.has_value() && fabs(*noLeadingDigit - 0.33e-6) < 1e-15);
+  assert(noLeadingDigit.has_value());
+  assert(fabs(*noLeadingDigit - 0.33e-6) < 1e-15);
   // A comma that groups thousands stays a group, with or without a unit after it.
   const auto tenThousand = parsed("10,000");
-  assert(tenThousand.has_value() && fabs(*tenThousand - 10000.0) < 1e-9);
+  assert(tenThousand.has_value());
+  assert(fabs(*tenThousand - 10000.0) < 1e-9);
   const auto pico = parsed("1,000pF");
-  assert(pico.has_value() && kind == ValueKind::Capacitance && fabs(*pico - 1e-9) < 1e-21);
+  assert(pico.has_value());
+  assert(kind == ValueKind::Capacitance);
+  assert(fabs(*pico - 1e-9) < 1e-21);
   const auto millions = parsed("4,700,000");
-  assert(millions.has_value() && fabs(*millions - 4.7e6) < 1e-3);
+  assert(millions.has_value());
+  assert(fabs(*millions - 4.7e6) < 1e-3);
   // Other commas are refused, and a dot still works.
   assert(!parsed("1,2,3").has_value());
   assert(!parsed("4,").has_value());
   const auto dotted = parsed("0.033uF");
-  assert(dotted.has_value() && fabs(*dotted - 0.033e-6) < 1e-15);
+  assert(dotted.has_value());
+  assert(fabs(*dotted - 0.033e-6) < 1e-15);
 }
 
 void testBomFootprintLibraryPrefix() {
   // KiCad writes the footprint with its library in front: "Capacitor_SMD:C_0603_1608Metric". The library name must
   // not hide the part kind, the package or the IC family.
   const auto cap = syntheticBomLine("330nF", "Capacitor_SMD:C_0603_1608Metric");
-  assert(bomPartSpec(cap).kind == BomPartKind::Capacitor && bomPartSpec(cap).chipCode == "0603");
+  assert(bomPartSpec(cap).kind == BomPartKind::Capacitor);
+  assert(bomPartSpec(cap).chipCode == "0603");
   assert(packageFromFootprint("Capacitor_SMD:C_0603_1608Metric") == "0603");
   assert(bomPickerReading(cap, "0,33 uF 0603 (1608 Metric)") == "330nF");
   assert(bomPickerQueries(cap, "0,33 uF 0603 (1608 Metric)") ==
          bomPickerQueries(syntheticBomLine("330nF", "C_0603_1608Metric"), "0,33 uF 0603 (1608 Metric)"));
 
   const auto resistor = syntheticBomLine("10k", "Resistor_SMD:R_0603_1608Metric");
-  assert(bomPartSpec(resistor).kind == BomPartKind::Resistor && bomPartSpec(resistor).value.has_value());
+  assert(bomPartSpec(resistor).kind == BomPartKind::Resistor);
+  assert(bomPartSpec(resistor).value.has_value());
 
   const auto ic = syntheticBomLine("STM32F030", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm");
-  assert(bomPartSpec(ic).icFamily == "SOIC" && bomPartSpec(ic).icPins == 8);
+  assert(bomPartSpec(ic).icFamily == "SOIC");
+  assert(bomPartSpec(ic).icPins == 8);
 }
 
 }  // namespace

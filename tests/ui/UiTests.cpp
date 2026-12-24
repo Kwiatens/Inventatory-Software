@@ -92,20 +92,20 @@ void testHistoryPagePresentationData() {
   assert(history_page_detail::historyCommitImpactSummary(checkpoint) == "No inventory changes");
 
   const auto correctiveOnly = history_page_detail::filteredHistoryIndices(commits, {}, HistorySourceFilter::Corrective);
-  assert((correctiveOnly == vector<size_t>{1}));
+  assert(correctiveOnly == vector<size_t>{1});
   const auto searchResults = history_page_detail::filteredHistoryIndices(commits, "refresh", HistorySourceFilter::All);
-  assert((searchResults == vector<size_t>{2}));
+  assert(searchResults == vector<size_t>{2});
   const auto messageAndTypeResults =
       history_page_detail::filteredHistoryIndices(commits, "DIGI", HistorySourceFilter::All);
-  assert((messageAndTypeResults == vector<size_t>{2}));
+  assert(messageAndTypeResults == vector<size_t>{2});
 
   const auto groups = history_page_detail::groupedHistoryCommits(commits, {}, HistorySourceFilter::All,
                                                                   localTime(2026, 9, 16, 20));
   assert(groups.size() == 2);
   assert(groups[0].label == "Today");
-  assert((groups[0].indices == vector<size_t>{0, 1}));
+  assert(groups[0].indices == vector<size_t>{0, 1});
   assert(groups[1].label == "Sep 04, 2026");
-  assert((groups[1].indices == vector<size_t>{2, 3}));
+  assert(groups[1].indices == vector<size_t>{2, 3});
 
   InventoryCommit legacyMessage;
   legacyMessage.message = "Updated inventory · 1 part, 0 racks";
@@ -122,8 +122,12 @@ void testHistoryPagePresentationData() {
   };
   const auto diffs = history_page_detail::historyFieldDiffs(record);
   assert(diffs.size() == 2);
-  assert((diffs[0].field == "Quantity" && diffs[0].previous == "8" && diffs[0].next == "12"));
-  assert((diffs[1].field == "Location" && diffs[1].previous == "R2-B3" && diffs[1].next == "R2-B4"));
+  assert(diffs[0].field == "Quantity");
+  assert(diffs[0].previous == "8");
+  assert(diffs[0].next == "12");
+  assert(diffs[1].field == "Location");
+  assert(diffs[1].previous == "R2-B3");
+  assert(diffs[1].next == "R2-B4");
 
   HistoryRecord providerRecord;
   providerRecord.entityType = "item";
@@ -315,17 +319,20 @@ void testActionSheetLayout() {
       const auto window = as::windowFor(rows.size(), cursor, maxRows);
       assert(window.count <= maxRows);
       assert(window.count == std::min(maxRows, rows.size()));
-      assert(window.first <= cursor && cursor < window.first + window.count);  // cursor row is drawn
+      assert(window.first <= cursor);
+      assert(cursor < window.first + window.count);  // cursor row is drawn
       assert(window.first + window.count <= rows.size());
     }
   }
   // Small lists are never windowed; windows move one row at a time with the cursor.
-  assert(as::windowFor(10, 9, 18).first == 0 && as::windowFor(10, 9, 18).count == 10);
+  assert(as::windowFor(10, 9, 18).first == 0);
+  assert(as::windowFor(10, 9, 18).count == 10);
   size_t previous = as::windowFor(rows.size(), 0, 18).first;
   assert(previous == 0);
   for (size_t cursor = 1; cursor < rows.size(); ++cursor) {
     const auto first = as::windowFor(rows.size(), cursor, 18).first;
-    assert(first >= previous && first - previous <= 1);
+    assert(first >= previous);
+    assert(first - previous <= 1);
     previous = first;
   }
   assert(as::windowFor(0, 0, 18).count == 0);
@@ -338,16 +345,19 @@ void testNumericPromptReplacesDefault() {
   std::string buffer = "5";
   bool replace = true;
   assert(np::applyDigit(buffer, '1', replace, 9));
-  assert(buffer == "1" && !replace);  // "5" then "10" must never become "510"
+  assert(buffer == "1");
+  assert(!replace);  // "5" then "10" must never become "510"
   assert(np::applyDigit(buffer, '0', replace, 9));
   assert(buffer == "10");
-  assert(!np::applyDigit(buffer, 'x', replace, 9) && buffer == "10");  // non-digits are ignored
+  assert(!np::applyDigit(buffer, 'x', replace, 9));
+  assert(buffer == "10");  // non-digits are ignored
 
   // Backspace edits the default as text and ends replacement.
   buffer = "25";
   replace = true;
   assert(np::applyBackspace(buffer, replace));
-  assert(buffer == "2" && !replace);
+  assert(buffer == "2");
+  assert(!replace);
   assert(np::applyDigit(buffer, '7', replace, 9));
   assert(buffer == "27");
 
@@ -355,7 +365,8 @@ void testNumericPromptReplacesDefault() {
   buffer.clear();
   replace = false;
   for (char ch : std::string("123456789")) assert(np::applyDigit(buffer, ch, replace, 9));
-  assert(!np::applyDigit(buffer, '0', replace, 9) && buffer == "123456789");
+  assert(!np::applyDigit(buffer, '0', replace, 9));
+  assert(buffer == "123456789");
   assert(!np::applyBackspace(buffer = "", replace));
 }
 
@@ -374,15 +385,18 @@ void testConfirmGuard() {
   namespace cg = inventatory::confirm_guard;
   std::time_t armed = 0;
   const std::time_t now = 1000;
-  assert(cg::confirmed(now, armed, 6, false) && armed == 0);  // nothing to lose: no prompt
+  assert(cg::confirmed(now, armed, 6, false));
+  assert(armed == 0);  // nothing to lose: no prompt
   assert(!cg::confirmed(now, armed, 6, true));                 // first request only arms
   assert(armed == now + 6);
-  assert(cg::confirmed(now + 3, armed, 6, true) && armed == 0);  // repeat inside the window confirms
+  assert(cg::confirmed(now + 3, armed, 6, true));
+  assert(armed == 0);  // repeat inside the window confirms
   assert(!cg::confirmed(now + 10, armed, 6, true));              // a fresh request re-arms
   assert(!cg::confirmed(now + 20, armed, 6, true));              // an expired window never confirms
   assert(armed == now + 26);
   assert(cg::confirmed(now + 26, armed, 6, true));
-  assert(cg::confirmed(now + 30, armed, 6, false) && armed == 0);
+  assert(cg::confirmed(now + 30, armed, 6, false));
+  assert(armed == 0);
 }
 
 void testUiDeleteConfirmationLayout() {
@@ -435,7 +449,8 @@ void testUtf8AwareTextLayout() {
   using inventatory::wrapText;
 
   const std::string capacitor = "Kondensator 1000\xC2\xB5" "F";  // 18 cells, 19 bytes
-  assert(capacitor.size() == 19 && displayWidth(capacitor) == 18);
+  assert(capacitor.size() == 19);
+  assert(displayWidth(capacitor) == 18);
   assert(ellipsize(capacitor, 18) == capacitor);                    // fits: nothing is dropped early
   assert(ellipsize(capacitor, 17) == "Kondensator 10...");
   assert(displayWidth("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E") == 6);  // wide glyphs count 2 cells
@@ -653,8 +668,10 @@ void testStockElectricalFieldsForVendorParts() {
   legacy.parameters = {{"Voltage - DC Reverse (Vr) (Max)", "40 V"}, {"Voltage - Forward (Vf) (Max) @ If", "0.6 V"}};
   const auto fields = electricalFieldsForItem(legacy);
   assert(fields.size() == 2);
-  assert(fields[0].label == "Forward Voltage: " && fields[0].value == "0.6 V");
-  assert(fields[1].label == "Reverse Voltage: " && fields[1].value == "40 V");
+  assert(fields[0].label == "Forward Voltage: ");
+  assert(fields[0].value == "0.6 V");
+  assert(fields[1].label == "Reverse Voltage: ");
+  assert(fields[1].value == "40 V");
 }
 
 void testBoxContains() {

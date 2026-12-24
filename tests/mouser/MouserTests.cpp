@@ -83,10 +83,13 @@ void testMouserResponseParsing() {
   // Attributes pass through trimmed; an unnamed one is dropped, and the package is read by name.
   assert(resistor.packageName == "0603 (1608 metric)");
   assert(resistor.parameters.size() == 2);
-  assert(resistor.parameters[0].name == "Resistance" && resistor.parameters[0].value == "10 kOhms");
-  assert(resistor.parameters[1].name == "package / case" && resistor.parameters[1].value == "0603 (1608 metric)");
+  assert(resistor.parameters[0].name == "Resistance");
+  assert(resistor.parameters[0].value == "10 kOhms");
+  assert(resistor.parameters[1].name == "package / case");
+  assert(resistor.parameters[1].value == "0603 (1608 metric)");
   assert(resistor.vendorMetadata.parameters.size() == 2);
-  assert(resistor.orderable && resistor.productStatus.empty());
+  assert(resistor.orderable);
+  assert(resistor.productStatus.empty());
 
   // Breaks with no quantity or price are skipped. A currency in the price is not repeated,
   // and a first break above one piece says where it starts.
@@ -95,7 +98,8 @@ void testMouserResponseParsing() {
   assert(capacitor.manufacturerName == "Example Components");
   assert(capacitor.unitPrice == "0.02 EUR from 100 pcs");
   assert(capacitor.quantityAvailable.empty());
-  assert(capacitor.packageName.empty() && capacitor.parameters.empty());
+  assert(capacitor.packageName.empty());
+  assert(capacitor.parameters.empty());
   assert(capacitor.vendorMetadata.categoryPath.empty());
 }
 
@@ -159,8 +163,10 @@ void testMouserFerriteParametersFromDescription() {
   assert(plan.categoryHeader == "Ferrite Bead");
   assert(plan.mainValue == "74279226101");
   assert(plan.parameters.size() == 2);
-  assert(plan.parameters[0].caption == "IMPEDANCE" && plan.parameters[0].value == "100Ω");
-  assert(plan.parameters[1].caption == "FREQUENCY" && plan.parameters[1].value == "100MHz");
+  assert(plan.parameters[0].caption == "IMPEDANCE");
+  assert(plan.parameters[0].value == "100Ω");
+  assert(plan.parameters[1].caption == "FREQUENCY");
+  assert(plan.parameters[1].value == "100MHz");
 }
 
 // The parameters Mouser's description gives, by label.
@@ -267,7 +273,8 @@ void testMouserPickerOnLiveAnswers() {
     // "10K OHM", "10 kOhms" and "10 kOhm" all name the value; the size is written out in every one.
     string text = toUpper(entry.candidate.description);
     text.erase(remove(text.begin(), text.end(), ' '), text.end());
-    assert(text.find("10K") != string::npos && text.find("0603") != string::npos);
+    assert(text.find("10K") != string::npos);
+    assert(text.find("0603") != string::npos);
     assert(containsInsensitive(entry.candidate.category, "resistors"));
   }
   assert(fitting > 0);
@@ -300,7 +307,8 @@ void testMouserPickerOnLiveAnswers() {
   for (const auto& candidate : inductors) {
     if (bomPickerFits(syntheticBomLine("10uH", "L_1210_3225Metric"), candidate)) {
       ++inductorsFitting;
-      assert(containsInsensitive(candidate.description, "1210") && containsInsensitive(candidate.description, "10uH"));
+      assert(containsInsensitive(candidate.description, "1210"));
+      assert(containsInsensitive(candidate.description, "10uH"));
     }
   }
   assert(inductorsFitting > 0);
@@ -361,11 +369,15 @@ void testMouserCandidateMapping() {
   product.productStatus = "New at Mouser";
   product.productUrl = "https://www.mouser.com/ProductDetail/YAGEO/RC0603FR-0710KL";
   auto candidate = mouserCandidate(product);
-  assert(candidate.manufacturerPartNumber == "RC0603FR-0710KL" && candidate.manufacturer == "YAGEO");
+  assert(candidate.manufacturerPartNumber == "RC0603FR-0710KL");
+  assert(candidate.manufacturer == "YAGEO");
   // A new part is in full production; it is not ranked below an active one.
-  assert(candidate.status == "Active" && !candidate.discontinued && !candidateEndOfLife(candidate));
+  assert(candidate.status == "Active");
+  assert(!candidate.discontinued);
+  assert(!candidateEndOfLife(candidate));
   assert(candidate.stock.value_or(0) == 5000);
-  assert(vendorParameter(candidate, "Resistance") == "10 kOhms" && vendorParameter(candidate, "Package / Case") == "0603");
+  assert(vendorParameter(candidate, "Resistance") == "10 kOhms");
+  assert(vendorParameter(candidate, "Package / Case") == "0603");
   assert(candidate.productUrl == product.productUrl);
 
   // An attribute Mouser sent wins over the description.
@@ -380,10 +392,13 @@ void testMouserCandidateMapping() {
   product.productUrl = "https://example.org/phish";
   assert(mouserCandidate(product).productUrl.empty());
 
-  assert(bomPickerSearchable(kVendorProviderMouser) && bomPickerSearchable(kVendorProviderDigiKey) &&
-         bomPickerSearchable(kVendorProviderTme) && !bomPickerSearchable("farnell"));
+  assert(bomPickerSearchable(kVendorProviderMouser));
+  assert(bomPickerSearchable(kVendorProviderDigiKey));
+  assert(bomPickerSearchable(kVendorProviderTme));
+  assert(!bomPickerSearchable("farnell"));
   assert(!bomPickerStoreNote(kVendorProviderMouser).empty());
-  assert(bomPickerStoreNote(kVendorProviderDigiKey).empty() && bomPickerStoreNote(kVendorProviderTme).empty());
+  assert(bomPickerStoreNote(kVendorProviderDigiKey).empty());
+  assert(bomPickerStoreNote(kVendorProviderTme).empty());
 }
 
 // Shaped like a live part-number answer for a Polish account: localized price text in PLN,
@@ -417,22 +432,32 @@ void testMouserOfferParsing() {
   const auto& capacitor = products[0];
   assert(capacitor.offer.has_value());
   const auto& offer = *capacitor.offer;
-  assert(offer.provider == kVendorProviderMouser && offer.sku == "999-SYN-CAP-0100");
-  assert(offer.manufacturer == "Synthetic Parts Co" && offer.manufacturerPartNumber == "SYN-CAP-0100");
+  assert(offer.provider == kVendorProviderMouser);
+  assert(offer.sku == "999-SYN-CAP-0100");
+  assert(offer.manufacturer == "Synthetic Parts Co");
+  assert(offer.manufacturerPartNumber == "SYN-CAP-0100");
   assert(offer.productUrl == capacitor.productUrl);
   assert(offer.currency == "PLN");
   assert(offer.breaks.size() == 3);
-  assert(offer.breaks[0].quantity == 1 && offer.breaks[0].unitMicros == 453000);
-  assert(offer.breaks[1].quantity == 10 && offer.breaks[1].unitMicros == 114000);
-  assert(offer.breaks[2].quantity == 10000 && offer.breaks[2].unitMicros == 26000);
-  assert(offer.stock == 7812462ULL && offer.minimumOrder == 1 && offer.multiple == 1);
-  assert(offer.orderable && offer.fetchedAt == 0);
+  assert(offer.breaks[0].quantity == 1);
+  assert(offer.breaks[0].unitMicros == 453000);
+  assert(offer.breaks[1].quantity == 10);
+  assert(offer.breaks[1].unitMicros == 114000);
+  assert(offer.breaks[2].quantity == 10000);
+  assert(offer.breaks[2].unitMicros == 26000);
+  assert(offer.stock == 7812462ULL);
+  assert(offer.minimumOrder == 1);
+  assert(offer.multiple == 1);
+  assert(offer.orderable);
+  assert(offer.fetchedAt == 0);
 
   // No price breaks: no offer, though the record is still listed.
   assert(!products[1].offer.has_value());
   // Grouped counts are read; unknown stock stays unknown.
   const auto& reel = products[2].offer;
-  assert(reel.has_value() && reel->minimumOrder == 2500 && reel->multiple == 2500);
+  assert(reel.has_value());
+  assert(reel->minimumOrder == 2500);
+  assert(reel->multiple == 2500);
   assert(reel->breaks.front().unitMicros == 1234500000);
   assert(!reel->stock.has_value());
   // Two currencies, or one unreadable price, drop the whole offer.
@@ -442,7 +467,9 @@ void testMouserOfferParsing() {
   assert(!products[5].offer.has_value());
   // A clear price in the same list settles it: "0,986" makes the comma the decimal point.
   const auto& hinted = products[6].offer;
-  assert(hinted.has_value() && hinted->breaks[0].unitMicros == 1234000 && hinted->breaks[1].unitMicros == 986000);
+  assert(hinted.has_value());
+  assert(hinted->breaks[0].unitMicros == 1234000);
+  assert(hinted->breaks[1].unitMicros == 986000);
 }
 
 void testMouserEmptyPartsIsSuccess() {
@@ -630,10 +657,12 @@ void testMouserLookupGuardsMakeNoRequest() {
   MouserApiClient unconfigured(MouserConfig{});
   assert(!unconfigured.lookupByPartNumber("SYN-0001", outcome, &error).has_value());
   assert(outcome == MouserLookupOutcome::Failed);
-  assert(error.find("Mouser") != string::npos && error.find("DigiKey") == string::npos);
+  assert(error.find("Mouser") != string::npos);
+  assert(error.find("DigiKey") == string::npos);
   error.clear();
   assert(!unconfigured.testConnection(&error));
-  assert(error.find("Mouser") != string::npos && error.find("DigiKey") == string::npos);
+  assert(error.find("Mouser") != string::npos);
+  assert(error.find("DigiKey") == string::npos);
 }
 
 // One synthetic Mouser product, as a lookup returns it. Every value is made up.
@@ -795,9 +824,9 @@ void testMouserPartNumberOf() {
     for (size_t index : filterItems(items, query, racks, 5)) ids.push_back(items[index].id);
     return ids;
   };
-  assert((idsFor("mouser:999-SYN-0001") == vector<string>{"mouser-bound"}));
-  assert((idsFor("mouser:999-SYN-0002") == vector<string>{"digikey-bound"}));
-  assert((idsFor("mouser:SYN-TME-0001") == vector<string>{}));
+  assert(idsFor("mouser:999-SYN-0001") == vector<string>{"mouser-bound"});
+  assert(idsFor("mouser:999-SYN-0002") == vector<string>{"digikey-bound"});
+  assert(idsFor("mouser:SYN-TME-0001") == vector<string>{});
 }
 
 // A part is refreshed only from its own vendor: a Mouser part never from DigiKey or TME.
@@ -857,9 +886,9 @@ void testMouserHistoryFilter() {
   mouser.message = "Mouser refresh batch";
   const vector<InventoryCommit> commits = {tme, mouser};
   assert(history_page_detail::historyCommitType(mouser) == "MOUSER");
-  assert((history_page_detail::filteredHistoryIndices(commits, {}, HistorySourceFilter::Mouser) ==
-          vector<size_t>{1}));
-  assert((history_page_detail::filteredHistoryIndices(commits, {}, HistorySourceFilter::Tme) == vector<size_t>{0}));
+  assert(history_page_detail::filteredHistoryIndices(commits, {}, HistorySourceFilter::Mouser) ==
+          vector<size_t>{1});
+  assert(history_page_detail::filteredHistoryIndices(commits, {}, HistorySourceFilter::Tme) == vector<size_t>{0});
 }
 
 // A Mouser commit without a message gets the Mouser wording, and the record survives a reload.
@@ -1058,11 +1087,14 @@ void testMouserKeyAcceptedChecksTheAnswer() {
   assert(error == "Mouser rejected the API key (HTTP 403)");
   // A limit can come with a failing status; its Errors entry names the limit, not the key.
   assert(!mouserKeyAccepted(403, R"({"Errors":[{"Message":"Maximum calls per minute exceeded"}]})", &error));
-  assert(mouserLimitReached(error) && !mouserKeyRejected(error));
+  assert(mouserLimitReached(error));
+  assert(!mouserKeyRejected(error));
   assert(!mouserKeyAccepted(401, R"({"Errors":[{"Message":"Maximum calls per day exceeded"}]})", &error));
-  assert(mouserLimitReached(error) && !mouserKeyRejected(error));
+  assert(mouserLimitReached(error));
+  assert(!mouserKeyRejected(error));
   assert(!mouserKeyAccepted(403, R"({"Errors":[{"Message":"The API key is not valid."}]})", &error));
-  assert(mouserKeyRejected(error) && !mouserLimitReached(error));
+  assert(mouserKeyRejected(error));
+  assert(!mouserLimitReached(error));
   // Errors about the key on a failing status read as a rejected key.
   assert(!mouserKeyAccepted(400, R"({"Errors":[{"Message":"The API key is not valid."}]})", &error));
   assert(mouserKeyRejected(error));

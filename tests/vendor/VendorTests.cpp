@@ -44,7 +44,8 @@ void testVendorRateLimitCountsAndWarns() {
   assert(snapshot.availableAt == 0);
   assert(snapshot.windows.size() == 2);
   assert(snapshot.windows[1].used == 801);
-  assert(snapshot.windows[1].warn && !snapshot.windows[1].full);
+  assert(snapshot.windows[1].warn);
+  assert(!snapshot.windows[1].full);
   limits.reset();
 }
 
@@ -79,7 +80,8 @@ void testVendorRateLimitServerAnswerBlocks() {
   limits.recordLimitReached(Vendor::DigiKey, start, 3 * 3600);
   assert(limits.waitSeconds(Vendor::DigiKey, start + 10) == 3 * 3600 - 10);
   auto notices = limits.takeNotices();
-  assert(notices.size() == 1 && notices[0].limitReached);
+  assert(notices.size() == 1);
+  assert(notices[0].limitReached);
   assert(notices[0].text.find("available again at") != string::npos);
   // The same block is announced once.
   limits.recordLimitReached(Vendor::DigiKey, start, 3 * 3600);
@@ -113,7 +115,8 @@ void testVendorRateLimitWithoutPublishedLimit() {
   for (int i = 0; i < 500; ++i) limits.recordRequest(Vendor::Tme, start + i);
   assert(limits.waitSeconds(Vendor::Tme, start + 500) == 0);
   const auto snapshot = limits.snapshot(Vendor::Tme, start + 500);
-  assert(snapshot.windows.empty() && snapshot.requestsLastDay == 500);
+  assert(snapshot.windows.empty());
+  assert(snapshot.requestsLastDay == 500);
   assert(VendorRateLimits::usageSummary(snapshot).find("500 requests") != string::npos);
   assert(limits.takeNotices().empty());
   // A 429 from TME still blocks and is reported.
@@ -169,7 +172,10 @@ void testVendorOfferDecimalAndFormat() {
   assert(formatPriceMicros(179050) == "0.1791");
   assert(formatPriceMicros(8520) == "0.00852");
   assert(formatPriceMicros(4600) == "0.0046");
-  assert(isCurrencyCode("EUR") && !isCurrencyCode("eur") && !isCurrencyCode("EURO") && !isCurrencyCode(""));
+  assert(isCurrencyCode("EUR"));
+  assert(!isCurrencyCode("eur"));
+  assert(!isCurrencyCode("EURO"));
+  assert(!isCurrencyCode(""));
 }
 
 void testVendorOfferPriceText() {
@@ -199,7 +205,9 @@ void testVendorOfferPriceText() {
   assert(priceDecimalPoint("$0.10") == '.');
   assert(priceDecimalPoint("1.234,56 \xE2\x82\xAC") == ',');
   assert(priceDecimalPoint("1,234,567") == '.');
-  assert(priceDecimalPoint("$1,234") == 0 && priceDecimalPoint("12") == 0 && priceDecimalPoint("call") == 0);
+  assert(priceDecimalPoint("$1,234") == 0);
+  assert(priceDecimalPoint("12") == 0);
+  assert(priceDecimalPoint("call") == 0);
   for (const char* bad : {"", "zl", "-$1.00", "+1", ".5", "1,2,3", "1.234.5", "1,234.5,6", "1 2,5", "1x2"}) {
     assert(!parsePriceTextMicros(bad).has_value());
   }
@@ -273,13 +281,19 @@ void testChooseBestOffer() {
 
   // 100 pieces: the cheaper vendor lacks the stock, so the one that can deliver wins.
   auto choice = chooseBestOffer({cheap, base, other, notSold}, 100, "EUR", now);
-  assert(choice.has_value() && choice->offer.provider == "digikey" && choice->enoughStock && !choice->oldPrice);
-  assert(choice->cost.orderQuantity == 100 && choice->cost.totalMicros == 100 * 12200);
+  assert(choice.has_value());
+  assert(choice->offer.provider == "digikey");
+  assert(choice->enoughStock);
+  assert(!choice->oldPrice);
+  assert(choice->cost.orderQuantity == 100);
+  assert(choice->cost.totalMicros == 100 * 12200);
 
   // With enough stock on both, the lower total wins.
   cheap.stock = 1000;
   choice = chooseBestOffer({base, cheap}, 100, "EUR", now);
-  assert(choice.has_value() && choice->offer.provider == "tme" && choice->cost.totalMicros == 100 * 9000);
+  assert(choice.has_value());
+  assert(choice->offer.provider == "tme");
+  assert(choice->cost.totalMicros == 100 * 9000);
 
   // An obsolete offer is still sold, but it comes after the offers the maker still makes, however cheap it is.
   auto obsoleteCheap = base;
@@ -288,21 +302,28 @@ void testChooseBestOffer() {
   obsoleteCheap.lifecycle = "Obsolete";
   obsoleteCheap.breaks = {{1, 1000}};
   choice = chooseBestOffer({base, cheap, obsoleteCheap}, 100, "EUR", now);
-  assert(choice.has_value() && choice->offer.sku == cheap.sku && !offerIsObsolete(choice->offer));
+  assert(choice.has_value());
+  assert(choice->offer.sku == cheap.sku);
+  assert(!offerIsObsolete(choice->offer));
   assert(!choice->cheaperElsewhere);  // The cheaper obsolete offer is not offered as a saving.
   choice = chooseBestOffer({obsoleteCheap}, 100, "EUR", now);
-  assert(choice.has_value() && choice->offer.sku == "OBS-0603" && choice->cost.totalMicros == 100 * 1000);
+  assert(choice.has_value());
+  assert(choice->offer.sku == "OBS-0603");
+  assert(choice->cost.totalMicros == 100 * 1000);
 
   // Only vendors that cannot supply the quantity: still the cheapest, flagged as low on stock.
   cheap.stock = 20;
   base.stock = 30;
   choice = chooseBestOffer({base, cheap}, 100, "EUR", now);
-  assert(choice.has_value() && !choice->enoughStock && choice->offer.provider == "tme");
+  assert(choice.has_value());
+  assert(!choice->enoughStock);
+  assert(choice->offer.provider == "tme");
 
   // An old price is still chosen, but flagged.
   base.fetchedAt = now - kOfferFreshSeconds - 1;
   choice = chooseBestOffer({base}, 1, "EUR", now);
-  assert(choice.has_value() && choice->oldPrice);
+  assert(choice.has_value());
+  assert(choice->oldPrice);
 
   // Another currency or nothing orderable gives no choice; with no shared currency set, any currency counts.
   assert(!chooseBestOffer({other, notSold}, 1, "EUR", now).has_value());
@@ -324,24 +345,35 @@ void testChooseBestOfferPrefersVendor() {
 
   // The preferred vendor wins even when the other is cheaper, and the saving is reported.
   auto choice = chooseBestOffer({tme, digikey}, 100, "EUR", now, "digikey");
-  assert(choice.has_value() && choice->offer.provider == "digikey" && !choice->notPreferred);
-  assert(choice->cheaperElsewhere && choice->cheaperOffer.provider == "tme");
-  assert(choice->cheaperCost.totalMicros == 100 * 9000 && choice->cost.totalMicros == 100 * 12200);
+  assert(choice.has_value());
+  assert(choice->offer.provider == "digikey");
+  assert(!choice->notPreferred);
+  assert(choice->cheaperElsewhere);
+  assert(choice->cheaperOffer.provider == "tme");
+  assert(choice->cheaperCost.totalMicros == 100 * 9000);
+  assert(choice->cost.totalMicros == 100 * 12200);
 
   // Without a preference the cheapest wins and nothing is cheaper.
   choice = chooseBestOffer({tme, digikey}, 100, "EUR", now);
-  assert(choice.has_value() && choice->offer.provider == "tme" && !choice->cheaperElsewhere && !choice->notPreferred);
+  assert(choice.has_value());
+  assert(choice->offer.provider == "tme");
+  assert(!choice->cheaperElsewhere);
+  assert(!choice->notPreferred);
 
   // A preferred vendor without enough stock gives way, and the fallback is flagged.
   digikey.stock = 10;
   choice = chooseBestOffer({tme, digikey}, 100, "EUR", now, "digikey");
-  assert(choice.has_value() && choice->offer.provider == "tme" && choice->notPreferred);
+  assert(choice.has_value());
+  assert(choice->offer.provider == "tme");
+  assert(choice->notPreferred);
 
   // A cheaper offer that is out of stock is no saving.
   digikey.stock = 5000;
   tme.stock = 5;
   choice = chooseBestOffer({tme, digikey}, 100, "EUR", now, "digikey");
-  assert(choice.has_value() && choice->offer.provider == "digikey" && !choice->cheaperElsewhere);
+  assert(choice.has_value());
+  assert(choice->offer.provider == "digikey");
+  assert(!choice->cheaperElsewhere);
 
   // TME opens its search for the number; other vendors keep their own page.
   assert(vendorPurchaseUrl(tme) == "https://www.tme.eu/en/katalog/?search=RES-0603");
@@ -358,9 +390,11 @@ void testChooseBestOfferPrefersVendor() {
 
   // The project's choice lives beside its suggestions.
   map<string, string> enrichment;
-  assert(bomPreferredVendor(enrichment).empty() && bomPreferredProvider(enrichment).empty());
+  assert(bomPreferredVendor(enrichment).empty());
+  assert(bomPreferredProvider(enrichment).empty());
   enrichment[kBomPreferredVendorKey] = "any";
-  assert(bomPreferredVendor(enrichment) == "any" && bomPreferredProvider(enrichment).empty());
+  assert(bomPreferredVendor(enrichment) == "any");
+  assert(bomPreferredProvider(enrichment).empty());
   enrichment[kBomPreferredVendorKey] = "mouser";
   assert(bomPreferredProvider(enrichment) == "mouser");
 }
@@ -398,27 +432,34 @@ void testBomShortageCsvWithOffers() {
     return choice;
   };
   const auto csv = buildBomShortageCsv(analysis, {}, finder);
-  assert(csv.rows == 1 && csv.pricedRows == 1 && asked == 7);
+  assert(csv.rows == 1);
+  assert(csv.pricedRows == 1);
+  assert(asked == 7);
   assert(csv.text.find("Suggestion check,Vendor,Vendor part number,Order quantity,Unit price,Order total,Currency,Link,Cheaper elsewhere\r\n") !=
          string::npos);
   // 7 pieces at the quantity-1 break of 0.09 each.
   assert(csv.text.find(",\"DigiKey\",\"490-3261-1-ND\",7,0.09,0.63,\"EUR\",\"https://www.digikey.de/en/products/detail/x/490-3261-1-ND\",\"\"\r\n") !=
          string::npos);
-  assert(csv.totalMicros == 7 * 90000 && csv.purchaseCurrency == "EUR");
+  assert(csv.totalMicros == 7 * 90000);
+  assert(csv.purchaseCurrency == "EUR");
 
   // A line without an offer keeps empty cells in the same columns.
   const auto none = buildBomShortageCsv(analysis, {}, [](const BomLine&, const BomMatch&, uint64_t) { return optional<PurchaseChoice>(); });
-  assert(none.pricedRows == 0 && none.text.find(",\"\",\"\",\"\",,,,,,,,\r\n") != string::npos);
+  assert(none.pricedRows == 0);
+  assert(none.text.find(",\"\",\"\",\"\",,,,,,,,\r\n") != string::npos);
 }
 
 void testVendorOfferPriceBreaksAndFreshness() {
   vector<PriceBreak> breaks = {{100, 12200}, {0, 5}, {1, 90000}, {10, 0}, {100, 99}, {10, 22000}};
   assert(normalizePriceBreaks(breaks));
   assert(breaks.size() == 3);
-  assert(breaks[0].quantity == 1 && breaks[1].quantity == 10 && breaks[2].quantity == 100);
+  assert(breaks[0].quantity == 1);
+  assert(breaks[1].quantity == 10);
+  assert(breaks[2].quantity == 100);
   assert(breaks[2].unitMicros == 12200);
   vector<PriceBreak> none = {{0, 1}, {5, 0}};
-  assert(!normalizePriceBreaks(none) && none.empty());
+  assert(!normalizePriceBreaks(none));
+  assert(none.empty());
 
   VendorOffer offer = cutTapeOffer();
   const std::time_t now = 1792750000;
@@ -436,8 +477,11 @@ void testVendorOfferCost() {
   const auto offer = cutTapeOffer();
   // 90 pieces fall in the 50 break.
   const auto ninety = offerCost(offer, 90);
-  assert(ninety.priced && ninety.orderQuantity == 90 && ninety.extra == 0);
-  assert(ninety.unitMicros == 14400 && ninety.totalMicros == 1296000);
+  assert(ninety.priced);
+  assert(ninety.orderQuantity == 90);
+  assert(ninety.extra == 0);
+  assert(ninety.unitMicros == 14400);
+  assert(ninety.totalMicros == 1296000);
   assert(!offerCost(offer, 0).priced);
 
   // A reel: the minimum order and the multiple raise the order; the reeling fee is added once.
@@ -446,7 +490,9 @@ void testVendorOfferCost() {
   reel.minimumOrder = 2500;
   reel.multiple = 2500;
   const auto one = offerCost(reel, 1);
-  assert(one.priced && one.orderQuantity == 2500 && one.extra == 2499);
+  assert(one.priced);
+  assert(one.orderQuantity == 2500);
+  assert(one.extra == 2499);
   assert(offerCost(reel, 2501).orderQuantity == 5000);
   reel.reelingFeeMicros = 5500000;
   assert(offerCost(reel, 1).totalMicros == 2500 * 105800 + 5500000);
@@ -465,8 +511,11 @@ void testVendorOfferDescribe() {
   offer.stock = 1200;
   offer.fetchedAt = now - 60;
   auto line = describeOffer(offer, "EUR", now);
-  assert(line.sku == "490-3261-1-ND" && line.price == "0.09 EUR" && line.facts == "1200 in stock, Cut Tape");
-  assert(line.status == OfferStatus::None && line.statusWord.empty());
+  assert(line.sku == "490-3261-1-ND");
+  assert(line.price == "0.09 EUR");
+  assert(line.facts == "1200 in stock, Cut Tape");
+  assert(line.status == OfferStatus::None);
+  assert(line.statusWord.empty());
 
   // A reel starts at its first break; the fee and a non-ASCII mark are handled.
   VendorOffer reel = offer;
@@ -489,7 +538,9 @@ void testVendorOfferDescribe() {
   tme.breaks = {{2, 1816016}};
   tme.stock = 7916;
   line = describeOffer(tme, "PLN", now);
-  assert(line.sku == "SYN-OPA-0200" && line.price == "1.816 PLN" && line.facts == "7916 in stock, from 2 pcs");
+  assert(line.sku == "SYN-OPA-0200");
+  assert(line.price == "1.816 PLN");
+  assert(line.facts == "7916 in stock, from 2 pcs");
 
   // Not sold outranks another currency, which outranks an old price.
   offer.fetchedAt = now - kOfferFreshSeconds - 1;
@@ -499,7 +550,9 @@ void testVendorOfferDescribe() {
   assert(describeOffer(offer, "", now).status == OfferStatus::OldPrice);
   // An obsolete part is End of life: it outranks an old price, and another currency outranks it.
   offer.lifecycle = "Obsolete";
-  assert(lifecycleIsObsolete("OBSOLETE") && !lifecycleIsObsolete("Not For New Designs") && !lifecycleIsObsolete(""));
+  assert(lifecycleIsObsolete("OBSOLETE"));
+  assert(!lifecycleIsObsolete("Not For New Designs"));
+  assert(!lifecycleIsObsolete(""));
   assert(describeOffer(offer, "EUR", now).status == OfferStatus::EndOfLife);
   assert(describeOffer(offer, "EUR", now).statusWord == "End of life");
   assert(describeOffer(offer, "", now).status == OfferStatus::EndOfLife);
@@ -519,7 +572,8 @@ void testVendorOfferStoreRoundTrip() {
   // No file yet: no offers, and no error.
   vector<VendorOffer> loaded;
   string error;
-  assert(loadVendorOffers(path, "digikey", "SYN-0100-1-ND", loaded, &error) && loaded.empty());
+  assert(loadVendorOffers(path, "digikey", "SYN-0100-1-ND", loaded, &error));
+  assert(loaded.empty());
 
   auto cut = cutTapeOffer();
   cut.stock = 1200;
@@ -537,27 +591,40 @@ void testVendorOfferStoreRoundTrip() {
   assert(saveVendorOffers(path, "digikey", "SYN-0100-1-ND", {cut, reel}, &error));
   assert(loadVendorOffers(path, "digikey", "SYN-0100-1-ND", loaded, &error));
   assert(loaded.size() == 2);
-  assert(loaded[0].sku == "490-3261-1-ND" && loaded[0].currency == "EUR" && loaded[0].stock == 1200ULL);
-  assert(loaded[0].breaks.size() == 5 && loaded[0].breaks[2].quantity == 50 && loaded[0].breaks[2].unitMicros == 14400);
-  assert(loaded[0].productUrl == cut.productUrl && loaded[0].packaging == "Cut Tape (CT)");
-  assert(loaded[0].lifecycle == "Active" && loaded[0].orderable && loaded[0].fetchedAt == 1792750000);
+  assert(loaded[0].sku == "490-3261-1-ND");
+  assert(loaded[0].currency == "EUR");
+  assert(loaded[0].stock == 1200ULL);
+  assert(loaded[0].breaks.size() == 5);
+  assert(loaded[0].breaks[2].quantity == 50);
+  assert(loaded[0].breaks[2].unitMicros == 14400);
+  assert(loaded[0].productUrl == cut.productUrl);
+  assert(loaded[0].packaging == "Cut Tape (CT)");
+  assert(loaded[0].lifecycle == "Active");
+  assert(loaded[0].orderable);
+  assert(loaded[0].fetchedAt == 1792750000);
   assert(!loaded[0].reelingFeeMicros.has_value());
-  assert(loaded[1].sku == "SYN-0100-6-ND" && !loaded[1].stock.has_value());
-  assert(loaded[1].reelingFeeMicros == 5500000 && !loaded[1].orderable);
+  assert(loaded[1].sku == "SYN-0100-6-ND");
+  assert(!loaded[1].stock.has_value());
+  assert(loaded[1].reelingFeeMicros == 5500000);
+  assert(!loaded[1].orderable);
   // Another lookup or vendor sees nothing of these.
-  assert(loadVendorOffers(path, "mouser", "SYN-0100-1-ND", loaded, &error) && loaded.empty());
+  assert(loadVendorOffers(path, "mouser", "SYN-0100-1-ND", loaded, &error));
+  assert(loaded.empty());
 
   // A refresh replaces the offers of that lookup only.
   cut.breaks = {{1, 80000}};
   assert(saveVendorOffers(path, "digikey", "SYN-0100-1-ND", {cut}, &error));
   assert(loadVendorOffers(path, "digikey", "SYN-0100-1-ND", loaded, &error));
-  assert(loaded.size() == 1 && loaded[0].breaks.size() == 1 && loaded[0].breaks[0].unitMicros == 80000);
+  assert(loaded.size() == 1);
+  assert(loaded[0].breaks.size() == 1);
+  assert(loaded[0].breaks[0].unitMicros == 80000);
 
   // An incomplete offer fails the save and leaves the saved ones as they were.
   VendorOffer incomplete = cut;
   incomplete.currency = "euro";
   assert(!saveVendorOffers(path, "digikey", "SYN-0100-1-ND", {incomplete}, &error));
-  assert(loadVendorOffers(path, "digikey", "SYN-0100-1-ND", loaded, &error) && loaded.size() == 1);
+  assert(loadVendorOffers(path, "digikey", "SYN-0100-1-ND", loaded, &error));
+  assert(loaded.size() == 1);
   assert(!saveVendorOffers(path, "", "SYN-0100-1-ND", {cut}, &error));
 
   // A file from a newer release is refused, not overwritten.

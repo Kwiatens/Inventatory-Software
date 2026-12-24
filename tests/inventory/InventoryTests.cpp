@@ -112,7 +112,8 @@ void testInventoryMerge() {
     auto merged = mergeEditedItem(base, edited, base, QuantityMerge::PreferEdited, &notices);
     assert(merged.rackSlot == "A3");  // the merge alone cannot see the other parts
     assert(releaseConflictingRackPlacement(store, merged, &notices));
-    assert(merged.rackId.empty() && merged.rackSlot.empty());
+    assert(merged.rackId.empty());
+    assert(merged.rackSlot.empty());
     assert(merged.rackAssignment == RackAssignmentMode::Automatic);
     assert(anyNoticeContains(notices, "A3"));
 
@@ -121,7 +122,8 @@ void testInventoryMerge() {
     auto free = edited;
     free.rackSlot = "B1";
     assert(!releaseConflictingRackPlacement(store, free, &notices));
-    assert(free.rackSlot == "B1" && notices.empty());
+    assert(free.rackSlot == "B1");
+    assert(notices.empty());
     auto orphan = edited;
     orphan.rackId = "gone";
     assert(releaseConflictingRackPlacement(store, orphan, &notices));
@@ -264,13 +266,18 @@ void testInventoryMerge() {
     const auto merged = mergeInventoryChanges(base, staged, current, QuantityMerge::ApplyDelta, &notices);
     assert(notices.empty());
     assert(merged.items().size() == 4);
-    assert(merged.findById("store-x") != nullptr && merged.findById("store-x")->quantity == 12);
+    assert(merged.findById("store-x") != nullptr);
+    assert(merged.findById("store-x")->quantity == 12);
     assert(merged.findById("store-z")->notes == "enriched by import");
-    assert(merged.findById("store-y") != nullptr && merged.findById("store-y")->quantity == 20);
-    assert(merged.findById("store-s") != nullptr && merged.findById("store-s")->quantity == 1);
+    assert(merged.findById("store-y") != nullptr);
+    assert(merged.findById("store-y")->quantity == 20);
+    assert(merged.findById("store-s") != nullptr);
+    assert(merged.findById("store-s")->quantity == 1);
     // Live items keep their order; staged additions are appended.
-    assert(merged.items()[0].id == "store-x" && merged.items()[1].id == "store-z" &&
-           merged.items()[2].id == "store-s" && merged.items()[3].id == "store-y");
+    assert(merged.items()[0].id == "store-x");
+    assert(merged.items()[1].id == "store-z");
+    assert(merged.items()[2].id == "store-s");
+    assert(merged.items()[3].id == "store-y");
     assert(merged.racks().size() == 1);
 
     // Nothing staged: the live store is returned untouched.
@@ -300,11 +307,13 @@ void testInventoryMerge() {
     const auto merged = mergeInventoryChanges(base, staged, current, QuantityMerge::ApplyDelta, &notices);
     assert(merged.findById("gone") == nullptr);
     assert(anyNoticeContains(notices, "Removed meanwhile"));
-    assert(merged.findById("drop") != nullptr && merged.findById("drop")->quantity == 6);
+    assert(merged.findById("drop") != nullptr);
+    assert(merged.findById("drop")->quantity == 6);
     assert(anyNoticeContains(notices, "Dropped by import"));
     size_t twins = 0;
     for (const auto& item : merged.items()) twins += item.id == "twin" ? 1 : 0;
-    assert(twins == 1 && merged.findById("twin")->quantity == 7);
+    assert(twins == 1);
+    assert(merged.findById("twin")->quantity == 7);
     assert(anyNoticeContains(notices, "Same id staged: a part with the same id already exists"));
     // A staged removal of an unchanged live part applies.
     InventoryStore plainBase;
@@ -395,8 +404,8 @@ void testInventoryMerge() {
     assert(merged.findById("slot-import")->rackAssignment == RackAssignmentMode::Automatic);
     // Without a collision the staged placement is kept.
     const auto uncontested = mergeInventoryChanges(base, staged, base, QuantityMerge::ApplyDelta);
-    assert(uncontested.findById("slot-import")->rackId == "slot-rack" &&
-           uncontested.findById("slot-import")->rackSlot == "A1");
+    assert(uncontested.findById("slot-import")->rackId == "slot-rack");
+    assert(uncontested.findById("slot-import")->rackSlot == "A1");
   }
 
   // End to end: a scanner commit during the import review, then the import is saved.
@@ -465,7 +474,8 @@ void testInventoryMerge() {
     vector<InventoryCommit> commits;
     assert(loadInventoryCommits(path, commits));  // validates the whole history
     assert(commits.size() == 4);                  // initial, two scanner events, import
-    assert(commits.front().source == "import" && commits.front().changedItemCount == 2);
+    assert(commits.front().source == "import");
+    assert(commits.front().changedItemCount == 2);
     InventoryStore reloaded;
     assert(reloaded.load(path));
     assert(reloaded.findById("e2e-x")->quantity == 12);
@@ -485,7 +495,8 @@ void testScanCodeResolution() {
   // Only a vendor bag's main code adds or finds parts; a plain part number is refused.
   const char* refusedMessage = "This code is not from a supported vendor bag. Add the part manually";
   const auto plainNumber = resolveScanCode(store, "311-10.0KHRCT-ND");
-  assert(!plainNumber.matched && !plainNumber.created);
+  assert(!plainNumber.matched);
+  assert(!plainNumber.created);
   assert(plainNumber.message == refusedMessage);
 
   // A Mouser bag's large Data Matrix, copied from a real bag, names a customer part number (here the
@@ -497,12 +508,14 @@ void testScanCodeResolution() {
   const string mouserBag = "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P74279226101" + gs + "Q3" + gs +
                            "11K088863023" + gs + "4LTW" + gs + "1VWurth" + rs + eot;
   const auto mouserLinear = resolveScanCode(store, "710-74279226101");
-  assert(!mouserLinear.matched && !mouserLinear.created);
+  assert(!mouserLinear.matched);
+  assert(!mouserLinear.created);
   assert(mouserLinear.message == refusedMessage);
 
   const auto itemsBeforeMouser = store.items().size();
   const auto mouserCreated = resolveScanCode(store, mouserBag);
-  assert(mouserCreated.matched && mouserCreated.created);
+  assert(mouserCreated.matched);
+  assert(mouserCreated.created);
   assert(store.items().size() == itemsBeforeMouser + 1);
   const auto* mouserItem = store.findById(mouserCreated.itemId);
   assert(mouserItem != nullptr);
@@ -515,7 +528,9 @@ void testScanCodeResolution() {
   assert(mouserItem->syncStatus == "needs_metadata");
   // The same bag again finds that part, however the number is punctuated.
   const auto mouserAgain = resolveScanCode(store, mouserBag);
-  assert(mouserAgain.matched && !mouserAgain.created && mouserAgain.itemId == mouserCreated.itemId);
+  assert(mouserAgain.matched);
+  assert(!mouserAgain.created);
+  assert(mouserAgain.itemId == mouserCreated.itemId);
   assert(store.items().size() == itemsBeforeMouser + 1);
 
   const auto machineResolution = resolveScanCode(store, "0002");
@@ -533,12 +548,14 @@ void testScanCodeResolution() {
 
   // A bag of a part the store holds matches that part, by its DigiKey number.
   const auto matchedBag = resolveScanCode(store, digiKeyBagCode("311-10.0KHRCT-ND", "RC0603FR-0710KL"));
-  assert(matchedBag.matched && !matchedBag.created);
+  assert(matchedBag.matched);
+  assert(!matchedBag.created);
   assert(matchedBag.itemId == "res-0603-10k");
 
   // A bag of a part not in the store creates one part.
   const auto created = resolveScanCode(store, digiKeyBagCode("311-22KHRCT-ND", "RC0603FR-0722KL"));
-  assert(created.matched && created.created);
+  assert(created.matched);
+  assert(created.created);
   assert(store.findById(created.itemId) != nullptr);
   const auto sizeAfterCreate = store.items().size();
 
@@ -546,7 +563,8 @@ void testScanCodeResolution() {
   for (const char* generic : {"new-digikey-code", "te", "SMD", "datasheet", "products",
                               "HTTPS://www.digikey.com/en/products/detail/te-connectivity/12345/"}) {
     const auto refused = resolveScanCode(store, generic);
-    assert(!refused.matched && !refused.created);
+    assert(!refused.matched);
+    assert(!refused.created);
     assert(refused.message == refusedMessage);
   }
   assert(store.items().size() == sizeAfterCreate);
@@ -608,7 +626,8 @@ void testDuplicateMachineCodesAreReassigned() {
   ensureInventoryIdentifiers(items);
   // The first holder keeps its code, so its printed label stays valid; only the duplicate changes.
   assert(items[0].machineCode == "0002");
-  assert(items[1].machineCode != "0002" && !items[1].machineCode.empty());
+  assert(items[1].machineCode != "0002");
+  assert(!items[1].machineCode.empty());
   const auto settled = items;
   ensureInventoryIdentifiers(items);
   assert(items[0].machineCode == settled[0].machineCode);
@@ -632,20 +651,27 @@ void testDuplicateInventatoryIdsGetFreshIds() {
   assert(items[1].inventatoryId != items[0].inventatoryId);
   assert(items[2].inventatoryId != items[0].inventatoryId);
   assert(items[1].inventatoryId != items[2].inventatoryId);
-  assert(isInventatoryId(items[1].inventatoryId) && isInventatoryId(items[2].inventatoryId));
+  assert(isInventatoryId(items[1].inventatoryId));
+  assert(isInventatoryId(items[2].inventatoryId));
   assert(validateInventoryIdentifiers(items, {}));
 }
 
 void testTextKeysAndHex() {
   // Part numbers and names are compared by letters and digits. Anything outside ASCII is dropped.
-  assert(normalizeKey(" RC0603FR-0710KL ") == "rc0603fr0710kl" && normalizeKey(u8"10kΩ ±1%") == "10k1");
+  assert(normalizeKey(" RC0603FR-0710KL ") == "rc0603fr0710kl");
+  assert(normalizeKey(u8"10kΩ ±1%") == "10k1");
   assert(normalizeKey("- / -").empty());
-  assert((normalizedWords("IC BUF 5.5V SC70-5") == vector<string>{"ic", "buf", "5", "5v", "sc70", "5"}));
+  assert(normalizedWords("IC BUF 5.5V SC70-5") == vector<string>{"ic", "buf", "5", "5v", "sc70", "5"});
   assert(normalizedWords(" ,;").empty());
 
   assert(hexText(string("\x00\x7F\xFF", 3)) == "007fff");
-  assert(hexDigit('9') == 9 && hexDigit('a') == 10 && hexDigit('F') == 15 && hexDigit('g') == -1);
-  assert(isSha256Text(string(64, 'A')) && !isSha256Text(string(63, 'a')) && !isSha256Text(string(63, 'a') + "g"));
+  assert(hexDigit('9') == 9);
+  assert(hexDigit('a') == 10);
+  assert(hexDigit('F') == 15);
+  assert(hexDigit('g') == -1);
+  assert(isSha256Text(string(64, 'A')));
+  assert(!isSha256Text(string(63, 'a')));
+  assert(!isSha256Text(string(63, 'a') + "g"));
 
   // The checksum written into backups: the published SHA-256 values for "abc" and for no bytes at all.
   const auto path = testTempRoot() / "inventatory-sha256.bin";
@@ -663,7 +689,8 @@ void testTextKeysAndHex() {
   assert(hash == "008ffc88d3c96a9f307524eb361e47c5222a887fc45fa0c1fb8d429c5c23b430");
   error_code cleanupError;
   filesystem::remove(path, cleanupError);
-  assert(!inventory_transfer_detail::sha256File(path, hash, error) && !error.empty());
+  assert(!inventory_transfer_detail::sha256File(path, hash, error));
+  assert(!error.empty());
 }
 
 // A vendor key names its vendor regardless of case or spaces; unknown keys name none.
@@ -697,12 +724,14 @@ void testSupplierRefreshRun() {
     string value;
   };
   SupplierRefresh<FakeClient, string, FakeResult> run;
-  assert(!run.running() && !run.takeResult());
+  assert(!run.running());
+  assert(!run.takeResult());
 
   // Without a client nothing starts and the queue is kept.
   run.queue.emplace_back("item-1", "a");
   assert(!run.startNext([](FakeClient&, const string&, FakeResult&) {}));
-  assert(run.running() && run.queue.size() == 1);
+  assert(run.running());
+  assert(run.queue.size() == 1);
 
   // A lookup runs on the worker with the run's workspace and returns its item id.
   run.client = make_unique<FakeClient>();
@@ -712,11 +741,16 @@ void testSupplierRefreshRun() {
     ++client.calls;
     result.value = request + "!";
   }));
-  assert(run.running() && run.queue.size() == 1);
+  assert(run.running());
+  assert(run.queue.size() == 1);
   run.future.wait();
   const auto result = run.takeResult();
-  assert(result && result->itemId == "item-1" && result->workspaceGeneration == 7 && result->value == "a!");
-  assert(run.client->calls == 1 && !run.takeResult());
+  assert(result);
+  assert(result->itemId == "item-1");
+  assert(result->workspaceGeneration == 7);
+  assert(result->value == "a!");
+  assert(run.client->calls == 1);
+  assert(!run.takeResult());
 
   // stop() waits for a running lookup, then clears the whole run.
   assert(run.startNext(
@@ -731,9 +765,19 @@ void testSupplierRefreshRun() {
   run.lastError = "lookup failed";
   assert(catalogueRefreshCounts(run) == "1 updated, 1 not found, 2 ambiguous, 3 errors");
   run.stop();
-  assert(!run.running() && !run.future.valid() && run.client == nullptr && run.queue.empty());
-  assert(run.total == 0 && run.completed == 0 && run.succeeded == 0 && run.notFound == 0 && run.ambiguous == 0 &&
-         run.errors == 0 && !run.changed && run.generation == 0 && run.lastError.empty());
+  assert(!run.running());
+  assert(!run.future.valid());
+  assert(run.client == nullptr);
+  assert(run.queue.empty());
+  assert(run.total == 0);
+  assert(run.completed == 0);
+  assert(run.succeeded == 0);
+  assert(run.notFound == 0);
+  assert(run.ambiguous == 0);
+  assert(run.errors == 0);
+  assert(!run.changed);
+  assert(run.generation == 0);
+  assert(run.lastError.empty());
 }
 
 }  // namespace

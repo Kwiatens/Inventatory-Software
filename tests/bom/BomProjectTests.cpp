@@ -41,7 +41,8 @@ void testBomPickCommitsAndProblems() {
   const auto plan = planBomPicks(analysis, store);
   const auto commits = bomPickCommits(plan, analysis, store);
   assert(commits.size() == 2);
-  assert(commits[0].quantity == 5 && commits[1].quantity == 7);
+  assert(commits[0].quantity == 5);
+  assert(commits[1].quantity == 7);
   assert(sameBomPickCommits(commits, commits));
   assert(bomPickProblems(commits, {5, 7}, store).empty());
 
@@ -55,12 +56,14 @@ void testBomPickCommitsAndProblems() {
   store.items()[0].quantity = 20;
   store.items()[0].partName = "RES 10K 0.1% 0402";
   const auto changed = bomPickProblems(commits, {5, 7}, store);
-  assert(!changed.empty() && changed.front().find("changed since the walkthrough began") != string::npos);
+  assert(!changed.empty());
+  assert(changed.front().find("changed since the walkthrough began") != string::npos);
 
   // An item that has gone is reported. A pick the user took zero from is not a problem.
   store.items().clear();
   const auto gone = bomPickProblems(commits, {5, 7}, store);
-  assert(!gone.empty() && gone.front().find("is no longer in stock") != string::npos);
+  assert(!gone.empty());
+  assert(gone.front().find("is no longer in stock") != string::npos);
   assert(bomPickProblems(commits, {0, 0}, store).empty());
 
   // The commit list differs when the plan does, so a deduction against a changed plan is refused.
@@ -84,10 +87,12 @@ void testBomUnconfirmedLinesAreNeverPicked() {
   const auto analysis = analyzeBom(bomTestFile({bomTestLine("10k", "R0402", 3)}), store.items(), 1, {});
   const auto plan = planBomPicks(analysis, store);
   assert(plan.empty());  // nothing is picked from a match the user has not confirmed
-  assert(plan.pickLines == 0 && plan.pieces == 0);
+  assert(plan.pickLines == 0);
+  assert(plan.pieces == 0);
   assert(plan.unconfirmedMatches == vector<size_t>{0});
   assert(!bomBuildReady(analysis));
-  assert(analysis.confirmCount == 1 && analysis.shortCount == 0);
+  assert(analysis.confirmCount == 1);
+  assert(analysis.shortCount == 0);
 }
 
 void testProjectStorePersistence() {
@@ -153,7 +158,8 @@ void testProjectSaveKeepsOtherRows() {
   };
   vector<BomProject> open = {named("mine", 1, 1710000300), named("forgotten", 1, 1710000200)};
   // The data folder was moved away: a new database would hold one project and nothing else.
-  assert(!saveBomProjects(path, open, {"mine"}) && !filesystem::exists(path));
+  assert(!saveBomProjects(path, open, {"mine"}));
+  assert(!filesystem::exists(path));
 
   assert(InventoryStore().save(path));
   assert(saveBomProjects(path, open, {"mine", "forgotten"}));
@@ -164,15 +170,21 @@ void testProjectSaveKeepsOtherRows() {
   open[0].boards = 4;
   assert(saveBomProjects(path, open, {"mine"}));
   vector<BomProject> loaded;
-  assert(loadBomProjects(path, loaded) && loaded.size() == 3U);
-  assert(loaded[0].id == "mine" && loaded[0].boards == 4);
-  assert(loaded[1].id == "forgotten" && loaded[1].boards == 9);
-  assert(loaded[2].id == "added" && loaded[2].boards == 5);
+  assert(loadBomProjects(path, loaded));
+  assert(loaded.size() == 3U);
+  assert(loaded[0].id == "mine");
+  assert(loaded[0].boards == 4);
+  assert(loaded[1].id == "forgotten");
+  assert(loaded[1].boards == 9);
+  assert(loaded[2].id == "added");
+  assert(loaded[2].boards == 5);
 
   open.pop_back();
   assert(saveBomProjects(path, open, {"forgotten"}));
-  assert(loadBomProjects(path, loaded) && loaded.size() == 2U);
-  assert(loaded[0].id == "mine" && loaded[1].id == "added");
+  assert(loadBomProjects(path, loaded));
+  assert(loaded.size() == 2U);
+  assert(loaded[0].id == "mine");
+  assert(loaded[1].id == "added");
 
   filesystem::remove(path, cleanupError);
 }
@@ -299,34 +311,54 @@ void testBomProjectProgress() {
   map<string, string> enrichment;
   auto analysis = analyzeBom(bom, store.items(), 1, confirmations);
   auto progress = bomProjectProgress(analysis, enrichment, store);
-  assert(progress.lines == 6 && progress.inStock == 3 && progress.inRacks == 1 && progress.otherPlaces == 1);
-  assert(progress.noLocation == 1 && progress.places == vector<string>{"Drawer 4"});
+  assert(progress.lines == 6);
+  assert(progress.inStock == 3);
+  assert(progress.inRacks == 1);
+  assert(progress.otherPlaces == 1);
+  assert(progress.noLocation == 1);
+  assert(progress.places == vector<string>{"Drawer 4"});
   assert(progress.noLocationParts == vector<string>{"1k 0603"});
-  assert(progress.toConfirm == 1 && progress.toChoose == 2 && progress.chosen == 0 && progress.ordered == 0);
+  assert(progress.toConfirm == 1);
+  assert(progress.toChoose == 2);
+  assert(progress.chosen == 0);
+  assert(progress.ordered == 0);
 
   // A chosen part, then an order for it.
   const auto capacitorKey = bomLineKey(bom.lines[4]);
   enrichment[capacitorKey] = encodeBomChoice("CL21A226MAQNNNE", false, kVendorProviderTme);
   progress = bomProjectProgress(analysis, enrichment, store);
-  assert(progress.toChoose == 1 && progress.chosen == 1);
+  assert(progress.toChoose == 1);
+  assert(progress.chosen == 1);
   auto steps = bomProjectSteps(progress, "1.20 EUR", "TME");
-  assert(steps.size() == 4 && steps[0].count == "1 to do" && steps[0].open);
-  assert(steps[1].sentence == "2 parts are not in stock. 1 chosen at TME." && steps[1].count == "1 to do");
-  assert(steps[2].sentence == "1 part chosen, about 1.20 EUR at TME." && steps[3].count == "-" && !steps[3].open);
+  assert(steps.size() == 4);
+  assert(steps[0].count == "1 to do");
+  assert(steps[0].open);
+  assert(steps[1].sentence == "2 parts are not in stock. 1 chosen at TME.");
+  assert(steps[1].count == "1 to do");
+  assert(steps[2].sentence == "1 part chosen, about 1.20 EUR at TME.");
+  assert(steps[3].count == "-");
+  assert(!steps[3].open);
   const BomOrder order{kVendorProviderTme, "CL21A226MAQNNNE", 10, 1700000000};
-  assert(decodeBomOrder(encodeBomOrder(order))->quantity == 10 && !decodeBomOrder("tme\x1fpart\x1fx\x1f" "1").has_value());
+  assert(decodeBomOrder(encodeBomOrder(order))->quantity == 10);
+  assert(!decodeBomOrder("tme\x1fpart\x1fx\x1f" "1").has_value());
   enrichment[bomOrderKey(capacitorKey)] = encodeBomOrder(order);
   progress = bomProjectProgress(analysis, enrichment, store);
-  assert(progress.chosen == 0 && progress.ordered == 1);
+  assert(progress.chosen == 0);
+  assert(progress.ordered == 1);
   steps = bomProjectSteps(progress, "", "");
-  assert(steps[2].count == "-" && steps[3].sentence == "1 part ordered, not received yet." && steps[3].open);
+  assert(steps[2].count == "-");
+  assert(steps[3].sentence == "1 part ordered, not received yet.");
+  assert(steps[3].open);
 
   // "None of these" sends the line to buying. A part confirmed for a line counts though the matcher would not list it.
   confirmations[bomLineKey(bom.lines[3])] = kBomNotInStock;
   confirmations[bomLineKey(bom.lines[5])] = encodeBomConfirmation({"p-header", bomItemFingerprint(header)});
   analysis = analyzeBom(bom, store.items(), 1, confirmations);
   progress = bomProjectProgress(analysis, enrichment, store);
-  assert(progress.toConfirm == 0 && progress.inStock == 4 && progress.otherPlaces == 2 && progress.toChoose == 1);
+  assert(progress.toConfirm == 0);
+  assert(progress.inStock == 4);
+  assert(progress.otherPlaces == 2);
+  assert(progress.toChoose == 1);
   assert(bomQuantityToBuy(analysis.matches[3]) == 1);
   header.partName = "Renamed part";
   store.items().back() = header;
@@ -338,26 +370,34 @@ void testBomEnrichmentFlags() {
   // A part the user picked: stored with its store, and with whether the vendor's record fits the line.
   const auto tme = encodeBomChoice("0ZCM0010FF2G", false, kVendorProviderTme);
   assert(tme == "chosen\x1etme\x1e" "0ZCM0010FF2G");
-  assert(bomEnrichmentProvider(tme) == kVendorProviderTme && bomEnrichmentChosen(tme));
+  assert(bomEnrichmentProvider(tme) == kVendorProviderTme);
+  assert(bomEnrichmentChosen(tme));
   assert(bomSuggestionCheckText(tme) == "chosen by you");
   const auto fitting = encodeBomChoice(" SYN-0001-ND ", true, kVendorProviderDigiKey);
   assert(fitting == "verified\x1e" "chosen\x1eSYN-0001-ND");
-  assert(bomEnrichmentPart(fitting) == "SYN-0001-ND" && bomEnrichmentFlags(fitting).verified);
+  assert(bomEnrichmentPart(fitting) == "SYN-0001-ND");
+  assert(bomEnrichmentFlags(fitting).verified);
   assert(bomEnrichmentProvider(fitting) == kVendorProviderDigiKey);
 
   // What the automatic lookup of older versions left behind still reads.
   const string variant = "verified\x1e" "check\x1enote\x1fvariants: N4, N8\x1e" "ESP32-S3-WROOM-1-N4";
   assert(bomEnrichmentPart(variant) == "ESP32-S3-WROOM-1-N4");
   const auto read = bomEnrichmentFlags(variant);
-  assert(read.verified && read.check && !read.chosen && read.note == "variants: N4, N8");
+  assert(read.verified);
+  assert(read.check);
+  assert(!read.chosen);
+  assert(read.note == "variants: N4, N8");
   assert(bomSuggestionCheckText(variant) == "check: variants: N4, N8");
   // No part: the note says why, and a line many parts fit waits for the user's pick.
   const string missing = "note\x1fnot sold as 16-HTSSOP at DigiKey\x1e(no match)";
-  assert(bomEnrichmentPart(missing).empty() && bomEnrichmentProvider(missing).empty());
+  assert(bomEnrichmentPart(missing).empty());
+  assert(bomEnrichmentProvider(missing).empty());
   assert(bomSuggestionCheckText(missing) == "not sold as 16-HTSSOP at DigiKey");
-  assert(bomEnrichmentPart("(pick a part)").empty() && bomSuggestionCheckText("(pick a part)") == "pick a part");
+  assert(bomEnrichmentPart("(pick a part)").empty());
+  assert(bomSuggestionCheckText("(pick a part)") == "pick a part");
   // Values written before the flags read as they did.
-  assert(bomSuggestionCheckText("verified\x1eSYN-1") == "verified" && !bomEnrichmentFlags("verified\x1eSYN-1").check);
+  assert(bomSuggestionCheckText("verified\x1eSYN-1") == "verified");
+  assert(!bomEnrichmentFlags("verified\x1eSYN-1").check);
   assert(bomSuggestionCheckText("SYN-1") == "check before ordering");
   // A pick in one project is offered to the others with the same line.
   vector<BomProject> projects(2);

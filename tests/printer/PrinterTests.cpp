@@ -40,8 +40,10 @@ void testCupsBackendRunsBoundedHelpers() {
   const auto backend = createPlatformPrinterBackend();
 
   const auto printers = backend->enumeratePrinters();
-  assert(printers.size() == 1 && printers.front().name == "Zebra");
-  assert(printers.front().isDefault && printers.front().isReady);
+  assert(printers.size() == 1);
+  assert(printers.front().name == "Zebra");
+  assert(printers.front().isDefault);
+  assert(printers.front().isReady);
 
   // A failing query reports one trimmed line, not the raw multi-line stderr.
   assert(firstOutputLine("\n  lpstat: Invalid destination name  \r\nsecond line\n") == "lpstat: Invalid destination name");
@@ -53,7 +55,8 @@ void testCupsBackendRunsBoundedHelpers() {
                 "exit 1\n",
                 true);
   const auto probe = backend->probePrinter("Gone");
-  assert(!probe.ok && probe.message == "lpstat: Invalid destination name in list \"Gone\".");
+  assert(!probe.ok);
+  assert(probe.message == "lpstat: Invalid destination name in list \"Gone\".");
 
   // The job is streamed to lp's standard input, also when it is larger than a pipe buffer.
   string zpl = "^XA^FDtest^FS^XZ";
@@ -66,10 +69,12 @@ void testCupsBackendRunsBoundedHelpers() {
 
   // A queue that rejects the job, or stops reading it, is reported instead of waiting forever.
   lpScript("cat > /dev/null\nexit 1\n");
-  assert(!backend->sendRawJob("Zebra", "Label 2", "^XA^XZ", &error) && !error.empty());
+  assert(!backend->sendRawJob("Zebra", "Label 2", "^XA^XZ", &error));
+  assert(!error.empty());
   lpScript("exit 0\n");
   error.clear();
-  assert(!backend->sendRawJob("Zebra", "Label 3", zpl, &error) && !error.empty());
+  assert(!backend->sendRawJob("Zebra", "Label 3", zpl, &error));
+  assert(!error.empty());
   filesystem::remove_all(root, ignored);
 }
 #endif

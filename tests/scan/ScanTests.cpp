@@ -147,7 +147,8 @@ void testTmeScanEventCommitsAndLooksUp() {
   assert(pending.size() == 1);
   auto candidate = persisted;
   const auto resolution = resolveScanCode(candidate, pending.front().code);
-  assert(resolution.matched && resolution.created);
+  assert(resolution.matched);
+  assert(resolution.created);
   auto* item = candidate.findById(resolution.itemId);
   assert(item != nullptr);
   item->quantity += pending.front().value;
@@ -287,7 +288,8 @@ void testBagScanRecordsOrigin() {
   InventoryStore store;
   const auto code = digiKeyBagCode("445-15749-1-ND", "MLZ2012M3R3HT000");
   const auto created = resolveScanCode(store, code);
-  assert(created.matched && created.created);
+  assert(created.matched);
+  assert(created.created);
   const auto* item = store.findById(created.itemId);
   assert(item != nullptr);
   assert(originProvider(*item) == "digikey");
@@ -301,7 +303,9 @@ void testBagScanRecordsOrigin() {
 
   // The same bag again matches the part it created.
   const auto again = resolveScanCode(store, code);
-  assert(again.matched && !again.created && again.itemId == created.itemId);
+  assert(again.matched);
+  assert(!again.created);
+  assert(again.itemId == created.itemId);
   assert(store.items().size() == 1);
 
   // A TME bag of another part creates a TME part, which refresh looks up at TME and not at DigiKey.

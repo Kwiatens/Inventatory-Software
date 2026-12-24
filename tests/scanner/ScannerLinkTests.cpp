@@ -38,7 +38,8 @@ struct LinkFixture {
     store.items().push_back(item);
     ensureInventoryIdentifiers(store.items());
     code = store.items().front().machineCode;
-    assert(store.save(paths.inventory) && ensureInventoryCommitHistory(paths.inventory, store));
+    assert(store.save(paths.inventory));
+    assert(ensureInventoryCommitHistory(paths.inventory, store));
     open(1);
     link.setQuickLabels({"3V3", "GND"}, 4);
     link.setPrinter("Zebra");
@@ -66,7 +67,8 @@ struct LinkFixture {
     request.quickLabelPrint = {printId, preset, revision};
     DeviceSyncResponse response;
     string error;
-    assert(link.handleSync(request, response, error) && response.hasQuickLabelPrintResult);
+    assert(link.handleSync(request, response, error));
+    assert(response.hasQuickLabelPrintResult);
     return response.quickLabelPrintResult;
   }
   // Prints every label that waits in the queue, one after another, as the main loop would.
@@ -114,17 +116,27 @@ void testScannerLinkTakesScansAndContacts() {
   };
   const bool stored = link.handleSync(request, response, error);
   sqliteApi().exec = exec;
-  assert(stored && !hintBeforeCommit);
-  assert((response.acceptedEventIds == vector<string>{"scan-1", "scan-2"}));
+  assert(stored);
+  assert(!hintBeforeCommit);
+  assert(response.acceptedEventIds == vector<string>{"scan-1", "scan-2"});
   assert(loadPendingDeviceSyncEvents(fixture.paths.inventory, 8).size() == 2);  // stored before the reply
-  assert(link.inboxHint().load() && link.takeScansArrived() && !link.takeScansArrived());
-  assert(response.hasQuickLabels && response.quickLabelRevision == 4 && response.quickLabelPresets.size() == 2);
-  assert(!response.hasLookupResult && !response.hasQuickLabelPrintResult && !response.firmwareOffer);
+  assert(link.inboxHint().load());
+  assert(link.takeScansArrived());
+  assert(!link.takeScansArrived());
+  assert(response.hasQuickLabels);
+  assert(response.quickLabelRevision == 4);
+  assert(response.quickLabelPresets.size() == 2);
+  assert(!response.hasLookupResult);
+  assert(!response.hasQuickLabelPrintResult);
+  assert(!response.firmwareOffer);
 
   // The accepted scans no longer count as waiting on the scanner.
   auto contacts = link.takeContacts();
-  assert(contacts.size() == 1 && contacts[0].workspaceGeneration == 1 && contacts[0].report.deviceId == "r1");
-  assert(contacts[0].report.pendingEventCount == 1 && contacts[0].report.rssi == -60);
+  assert(contacts.size() == 1);
+  assert(contacts[0].workspaceGeneration == 1);
+  assert(contacts[0].report.deviceId == "r1");
+  assert(contacts[0].report.pendingEventCount == 1);
+  assert(contacts[0].report.rssi == -60);
   assert(link.takeContacts().empty());
 
   // The scans cannot be stored: nothing is accepted, and the scanner keeps them.
@@ -138,10 +150,12 @@ void testScannerLinkTakesScansAndContacts() {
   };
   const bool accepted = link.handleSync(request, response, error);
   sqliteApi().exec = exec;
-  assert(!accepted && !error.empty());
+  assert(!accepted);
+  assert(!error.empty());
   assert(!link.takeScansArrived());
   contacts = link.takeContacts();
-  assert(contacts.size() == 1 && contacts[0].report.pendingEventCount == 1);
+  assert(contacts.size() == 1);
+  assert(contacts[0].report.pendingEventCount == 1);
 
   // A lookup is answered from the database. A contact is marked with the folder it was meant for.
   fixture.open(2);
@@ -149,9 +163,11 @@ void testScannerLinkTakesScansAndContacts() {
   request.hasLookup = true;
   request.lookup = {"lookup-1", fixture.code};
   response = {};
-  assert(link.handleSync(request, response, error) && response.hasLookupResult);
+  assert(link.handleSync(request, response, error));
+  assert(response.hasLookupResult);
   contacts = link.takeContacts();
-  assert(contacts.size() == 1 && contacts[0].workspaceGeneration == 2);
+  assert(contacts.size() == 1);
+  assert(contacts[0].workspaceGeneration == 2);
 
   // The main loop is busy: the oldest contacts go, the newest one is kept.
   for (int index = 0; index < 300; ++index) {
@@ -160,7 +176,8 @@ void testScannerLinkTakesScansAndContacts() {
     assert(link.handleSync(request, response, error));
   }
   contacts = link.takeContacts();
-  assert(contacts.size() == 256 && contacts.front().report.pendingEventCount == 44);
+  assert(contacts.size() == 256);
+  assert(contacts.front().report.pendingEventCount == 44);
   assert(contacts.back().report.pendingEventCount == 299);
   assert(link.handleSync(fixture.contact("last"), response, error));
   link.dropContacts();
@@ -170,14 +187,17 @@ void testScannerLinkTakesScansAndContacts() {
   ScanFirmwarePackage package;
   package.version = "0.3.0";
   fixture.firmware.setPackage(package);
-  assert(link.handleSync(fixture.contact("update"), response, error) && response.firmwareOffer);
+  assert(link.handleSync(fixture.contact("update"), response, error));
+  assert(response.firmwareOffer);
   package.version = "0.2.0";
   fixture.firmware.setPackage(package);
-  assert(link.handleSync(fixture.contact("no-update"), response, error) && !response.firmwareOffer);
+  assert(link.handleSync(fixture.contact("no-update"), response, error));
+  assert(!response.firmwareOffer);
   link.dropContacts();
 
   link.openWorkspace(nullptr);
-  assert(!link.handleSync(fixture.contact("closed"), response, error) && link.takeContacts().empty());
+  assert(!link.handleSync(fixture.contact("closed"), response, error));
+  assert(link.takeContacts().empty());
 }
 
 // One request prints one label, however often the scanner asks.
@@ -185,51 +205,68 @@ void testScannerLinkPrintsAQuickLabelOnce() {
   LinkFixture fixture("scanner-link-labels");
   auto& link = fixture.link;
   assert(fixture.print("stale", 1, 3).code == "stale_presets");
-  assert(fixture.print("missing", 3).code == "missing_preset" && fixture.print("zero", 0).code == "missing_preset");
+  assert(fixture.print("missing", 3).code == "missing_preset");
+  assert(fixture.print("zero", 0).code == "missing_preset");
 
   // The scanner asks again until it hears the end. One label comes out.
-  assert(fixture.print("a", 2).status == "pending" && fixture.print("a", 2).status == "pending");
+  assert(fixture.print("a", 2).status == "pending");
+  assert(fixture.print("a", 2).status == "pending");
   const auto first = fixture.printWaitingLabels();
-  assert(first.size() == 1 && first[0].text == "GND" && first[0].printerName == "Zebra" && first[0].quickLabel);
+  assert(first.size() == 1);
+  assert(first[0].text == "GND");
+  assert(first[0].printerName == "Zebra");
+  assert(first[0].quickLabel);
   link.quickLabelEnded(*first[0].quickLabel, true, {});
-  assert(fixture.print("a", 2).status == "completed" && fixture.printWaitingLabels().empty());
+  assert(fixture.print("a", 2).status == "completed");
+  assert(fixture.printWaitingLabels().empty());
 
   // The same id for another label is a new request. The late result of the first one is ignored.
   assert(fixture.print("a", 1).status == "pending");
   link.quickLabelEnded(*first[0].quickLabel, true, {});
   assert(fixture.print("a", 1).status == "pending");
   const auto second = fixture.printWaitingLabels();
-  assert(second.size() == 1 && second[0].text == "3V3");
+  assert(second.size() == 1);
+  assert(second[0].text == "3V3");
   link.quickLabelEnded(*second[0].quickLabel, false, "Out of paper");
   const auto failed = fixture.print("a", 1);
-  assert(failed.status == "failed" && failed.code == "printer_failed" && failed.message == "Out of paper");
+  assert(failed.status == "failed");
+  assert(failed.code == "printer_failed");
+  assert(failed.message == "Out of paper");
   assert(fixture.printWaitingLabels().empty());
   // Another scanner with the same id is another request too.
-  assert(fixture.print("a", 1, 4, "r2").status == "pending" && fixture.printWaitingLabels().size() == 1);
+  assert(fixture.print("a", 1, 4, "r2").status == "pending");
+  assert(fixture.printWaitingLabels().size() == 1);
 
   // A folder change stops the printer: the label being printed and the one that waits both end. A
   // label that is done stays done.
   assert(fixture.print("done", 1).status == "pending");
   link.quickLabelEnded(*fixture.printWaitingLabels().at(0).quickLabel, true, {});
-  assert(fixture.print("printing", 1).status == "pending" && fixture.print("waiting", 1).status == "pending");
+  assert(fixture.print("printing", 1).status == "pending");
+  assert(fixture.print("waiting", 1).status == "pending");
   fixture.printer.stop();
   link.printingStopped("printing");
-  assert(fixture.print("printing", 1).code == "cancelled" && fixture.print("waiting", 1).code == "workspace_changed");
-  assert(fixture.print("done", 1).status == "completed" && fixture.printWaitingLabels().empty());
+  assert(fixture.print("printing", 1).code == "cancelled");
+  assert(fixture.print("waiting", 1).code == "workspace_changed");
+  assert(fixture.print("done", 1).status == "completed");
+  assert(fixture.printWaitingLabels().empty());
 
   // The next folder starts without results, and its labels print there.
   fixture.open(2);
-  assert(fixture.print("waiting", 1).status == "pending" && fixture.printWaitingLabels(2).size() == 1);
+  assert(fixture.print("waiting", 1).status == "pending");
+  assert(fixture.printWaitingLabels(2).size() == 1);
   link.forgetQuickLabels();
-  assert(fixture.print("waiting", 1).status == "pending" && fixture.printWaitingLabels(2).size() == 1);
+  assert(fixture.print("waiting", 1).status == "pending");
+  assert(fixture.printWaitingLabels(2).size() == 1);
 
   // The last 64 results are kept. One that is still pending is never the one to go.
   link.forgetQuickLabels();
-  assert(fixture.print("slow", 1).status == "pending" && fixture.print("oldest", 1, 3).status == "failed");
+  assert(fixture.print("slow", 1).status == "pending");
+  assert(fixture.print("oldest", 1, 3).status == "failed");
   for (int index = 0; index < 63; ++index) fixture.print("stale-" + to_string(index), 1, 3);
   link.setQuickLabels({"3V3", "GND"}, 3);
   assert(fixture.print("stale-0", 1, 3).code == "stale_presets");  // still the answer from before
-  assert(fixture.print("slow", 1).status == "pending" && fixture.printWaitingLabels(2).size() == 1);
+  assert(fixture.print("slow", 1).status == "pending");
+  assert(fixture.printWaitingLabels(2).size() == 1);
   assert(fixture.print("oldest", 1, 3).status == "pending");  // forgotten, so a new request
   link.setQuickLabels({"3V3", "GND"}, 4);
   fixture.printWaitingLabels(2);
@@ -239,7 +276,8 @@ void testScannerLinkPrintsAQuickLabelOnce() {
   link.setPrinter("Zebra");
   while (fixture.printer.add({})) {
   }
-  assert(fixture.print("d", 1).code == "printer_queue_full" && fixture.print("d", 1).code == "printer_queue_full");
+  assert(fixture.print("d", 1).code == "printer_queue_full");
+  assert(fixture.print("d", 1).code == "printer_queue_full");
 }
 
 // What the main loop does while contacts arrive. Run it with ThreadSanitizer after a change to the

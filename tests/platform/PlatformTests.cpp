@@ -47,7 +47,8 @@ void testLinuxExecutablePathHasNoDeletedSuffix() {
   assert(stripDeletedExecutableSuffix(" (deleted)") == " (deleted)");
   assert(stripDeletedExecutableSuffix("/opt/app (deleted)/bin") == "/opt/app (deleted)/bin");
   const auto executable = currentExecutablePath();
-  assert(!executable.empty() && executable.is_absolute());
+  assert(!executable.empty());
+  assert(executable.is_absolute());
   assert(executable.string().find("(deleted)") == string::npos);
   error_code ignored;
   assert(filesystem::is_regular_file(executable, ignored));
@@ -134,25 +135,31 @@ void testLinuxChildProcessIsBounded() {
   using namespace std::chrono;
   {
     const auto result = runChildProcess({"sh", "-c", "printf out; printf err >&2; exit 0"});
-    assert(result.succeeded() && result.output == "out");  // stderr never reaches the output
+    assert(result.succeeded());
+    assert(result.output == "out");  // stderr never reaches the output
   }
   {
     ChildProcessOptions options;
     options.mergeStderr = true;
     const auto result = runChildProcess({"sh", "-c", "printf out; printf err >&2; exit 3"}, options);
-    assert(result.started && !result.succeeded() && result.exitCode == 3);
-    assert(result.output.find("out") != string::npos && result.output.find("err") != string::npos);
+    assert(result.started);
+    assert(!result.succeeded());
+    assert(result.exitCode == 3);
+    assert(result.output.find("out") != string::npos);
+    assert(result.output.find("err") != string::npos);
   }
   {
     const auto result = runChildProcess({"inventatory-no-such-helper"});
-    assert(!result.succeeded() && result.exitCode == 127);
+    assert(!result.succeeded());
+    assert(result.exitCode == 127);
   }
   {
     ChildProcessOptions options;
     options.hasInput = true;
     options.input = "label data";
     const auto result = runChildProcess({"cat"}, options);
-    assert(result.succeeded() && result.output == "label data");
+    assert(result.succeeded());
+    assert(result.output == "label data");
   }
   {
     // Input larger than the pipe is streamed while output is read, so no deadlock.
@@ -162,7 +169,8 @@ void testLinuxChildProcessIsBounded() {
     options.maxOutputBytes = 2U << 20U;
     options.timeout = seconds(20);
     const auto result = runChildProcess({"cat"}, options);
-    assert(result.succeeded() && result.output.size() == options.input.size());
+    assert(result.succeeded());
+    assert(result.output.size() == options.input.size());
   }
   {
     // A helper that quits without reading its input is reported, not killed by SIGPIPE.
@@ -170,7 +178,9 @@ void testLinuxChildProcessIsBounded() {
     options.hasInput = true;
     options.input.assign(1U << 20U, 'x');
     const auto result = runChildProcess({"true"}, options);
-    assert(result.started && result.inputFailed && !result.succeeded());
+    assert(result.started);
+    assert(result.inputFailed);
+    assert(!result.succeeded());
   }
   {
     ChildProcessOptions options;
@@ -178,7 +188,9 @@ void testLinuxChildProcessIsBounded() {
     options.timeout = seconds(20);
     const auto begin = steady_clock::now();
     const auto result = runChildProcess({"yes"}, options);
-    assert(result.outputTooLarge && !result.succeeded() && result.output.size() == 1000U);
+    assert(result.outputTooLarge);
+    assert(!result.succeeded());
+    assert(result.output.size() == 1000U);
     assert(steady_clock::now() - begin < seconds(10));
   }
   {
@@ -192,7 +204,8 @@ void testLinuxChildProcessIsBounded() {
     options.timeout = milliseconds(400);
     const auto begin = steady_clock::now();
     const auto result = runChildProcess({"sh", "-c", "sleep 30 & echo $! > \"$1\"; wait", "sh", pidFile.string()}, options);
-    assert(result.timedOut && !result.succeeded());
+    assert(result.timedOut);
+    assert(!result.succeeded());
     assert(steady_clock::now() - begin < seconds(10));
     pid_t grandchild = 0;
     {
@@ -216,7 +229,8 @@ void testLinuxChildProcessIsBounded() {
     options.timeout = milliseconds(300);
     const auto begin = steady_clock::now();
     const auto result = runChildProcess({"sh", "-c", "exec >&- 2>&-; sleep 30"}, options);
-    assert(result.timedOut && steady_clock::now() - begin < seconds(10));
+    assert(result.timedOut);
+    assert(steady_clock::now() - begin < seconds(10));
   }
 }
 
@@ -266,7 +280,8 @@ void testSystemctlOutputStaysOffTheTerminal() {
   fflush(stderr);
   const int savedError = dup(STDERR_FILENO);
   const int capture = open(stderrFile.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-  assert(savedError >= 0 && capture >= 0);
+  assert(savedError >= 0);
+  assert(capture >= 0);
   dup2(capture, STDERR_FILENO);
   close(capture);
   string unitError;
@@ -302,7 +317,8 @@ void testDesktopLauncherKeepsRegisteredExecutable() {
   const auto desktopCopy = environment.desktopCopy();
   string shortcutError;
   assert(createDesktopShortcut(shortcutError));
-  assert(filesystem::is_regular_file(applications) && filesystem::is_regular_file(desktopCopy));
+  assert(filesystem::is_regular_file(applications));
+  assert(filesystem::is_regular_file(desktopCopy));
   const auto currentExec = "Exec=\"" + currentExecutablePath().string() + "\"\n";
   assert(readTextFile(applications).find(currentExec) != string::npos);
 
@@ -449,7 +465,8 @@ void testWindowsEnvironmentValueIsUtf8() {
   const std::wstring longValue(700U, L'x');
   assert(_wputenv_s(L"INVENTATORY_TEST_ENVIRONMENT_LONG", longValue.c_str()) == 0);
   const auto longResult = environmentValue("INVENTATORY_TEST_ENVIRONMENT_LONG");
-  assert(longResult.has_value() && *longResult == std::string(700U, 'x'));
+  assert(longResult.has_value());
+  assert(*longResult == std::string(700U, 'x'));
   assert(_wputenv_s(L"INVENTATORY_TEST_ENVIRONMENT_LONG", L"") == 0);
 
   wchar_t* previous = nullptr;
@@ -588,7 +605,9 @@ void testApplicationIconAsset() {
     icoStream.read(reinterpret_cast<char*>(&reserved), 2);
     icoStream.read(reinterpret_cast<char*>(&type), 2);
     icoStream.read(reinterpret_cast<char*>(&count), 2);
-    assert(reserved == 0 && type == 1 && count == 7);
+    assert(reserved == 0);
+    assert(type == 1);
+    assert(count == 7);
     for (int i = 0; i < count; ++i) {
       icoStream.seekg(6 + i * 16);
       uint8_t w = 0, h = 0, colors = 0, res = 0;
@@ -709,7 +728,8 @@ void testOtherWindowTakeover() {
     assert(launcher.stopInteractiveInstance(5000, 1000) == BackgroundStopResult::Stopped);
     int status = 0;
     assert(waitpid(child, &status, 0) == child);
-    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    assert(WIFEXITED(status));
+    assert(WEXITSTATUS(status) == 0);
     assert(launcher.acquireSingleInstance(false));
     launcher.stop();
   }
@@ -719,7 +739,8 @@ void testOtherWindowTakeover() {
     assert(launcher.stopInteractiveInstance(500, 2000) == BackgroundStopResult::Forced);
     int status = 0;
     assert(waitpid(child, &status, 0) == child);
-    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+    assert(WIFSIGNALED(status));
+    assert(WTERMSIG(status) == SIGKILL);
     assert(launcher.acquireSingleInstance(false));
     launcher.stop();
   }
@@ -821,7 +842,8 @@ void testBackgroundServiceTakeover() {
     assert(launcher.stopBackgroundService(5000, 1000) == BackgroundStopResult::Stopped);
     int status = 0;
     assert(waitpid(child, &status, 0) == child);
-    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    assert(WIFEXITED(status));
+    assert(WEXITSTATUS(status) == 0);
     assert(!launcher.backgroundServiceRunning());
   }
   {
@@ -833,7 +855,8 @@ void testBackgroundServiceTakeover() {
     assert(reported >= 1);  // the countdown callback fires while waiting; how often depends on timing
     int status = 0;
     assert(waitpid(child, &status, 0) == child);
-    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+    assert(WIFSIGNALED(status));
+    assert(WTERMSIG(status) == SIGKILL);
     assert(!launcher.backgroundServiceRunning());
   }
   {
@@ -856,7 +879,8 @@ void testBackgroundServiceTakeover() {
       this_thread::sleep_for(chrono::milliseconds(10));
     }
     const auto text = to_string(sleeper) + "\n";
-    assert(ftruncate(descriptor, 0) == 0 && write(descriptor, text.data(), text.size()) == static_cast<ssize_t>(text.size()));
+    assert(ftruncate(descriptor, 0) == 0);
+    assert(write(descriptor, text.data(), text.size()) == static_cast<ssize_t>(text.size()));
     BackgroundController launcher;
     assert(launcher.backgroundServiceRunning());
     assert(!launcher.requestBackgroundServiceQuit());
@@ -969,7 +993,8 @@ void testFileDialogWithoutADisplay() {
   dialog("kdialog", "exit 134");
   assert(openFolderDialog(selected, "Folder") == PathDialogResult::Unavailable);
   dialog("kdialog", "echo /tmp");
-  assert(openFolderDialog(selected, "Folder") == PathDialogResult::Chosen && selected == "/tmp");
+  assert(openFolderDialog(selected, "Folder") == PathDialogResult::Chosen);
+  assert(selected == "/tmp");
   dialog("zenity", "sleep 1.2; exit 1");
   assert(openFolderDialog(selected, "Folder") == PathDialogResult::Cancelled);
   error_code cleanupError;
@@ -1002,13 +1027,15 @@ void testSystemdUnitRegistration() {
   assert(!startBackgroundServiceUnit(unitError));  // not registered yet
   assert(setBackgroundStartupEnabled(true, unitError));
   assert(filesystem::is_regular_file(unit));
-  assert(countLines("daemon-reload") == 1 && countLines("enable") == 1);
+  assert(countLines("daemon-reload") == 1);
+  assert(countLines("enable") == 1);
   struct stat first{}, second{};
   assert(stat(unit.c_str(), &first) == 0);
   assert(setBackgroundStartupEnabled(true, unitError));
   assert(stat(unit.c_str(), &second) == 0);
   assert(first.st_ino == second.st_ino);
-  assert(countLines("daemon-reload") == 1 && countLines("--user enable") == 1);
+  assert(countLines("daemon-reload") == 1);
+  assert(countLines("--user enable") == 1);
 
   ifstream unitStream(unit);
   const string unitText((istreambuf_iterator<char>(unitStream)), istreambuf_iterator<char>());

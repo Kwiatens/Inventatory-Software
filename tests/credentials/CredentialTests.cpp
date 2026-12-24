@@ -86,11 +86,14 @@ if (!credentialStoreAvailable()) {
   assert(CredentialStore::writeForWorkspace(workspaceB, key, "workspace-b-token"));
   const auto scopedA = CredentialStore::readForWorkspace(workspaceA, key);
   const auto scopedB = CredentialStore::readForWorkspace(workspaceB, key);
-  assert(scopedA.has_value() && *scopedA == "workspace-a-token");
-  assert(scopedB.has_value() && *scopedB == "workspace-b-token");
+  assert(scopedA.has_value());
+  assert(*scopedA == "workspace-a-token");
+  assert(scopedB.has_value());
+  assert(*scopedB == "workspace-b-token");
   // The workspace path is normalised, so an equivalent spelling reaches the same entry.
   const auto equivalentSpelling = CredentialStore::readForWorkspace(workspaceA / "child" / "..", key);
-  assert(equivalentSpelling.has_value() && *equivalentSpelling == "workspace-a-token");
+  assert(equivalentSpelling.has_value());
+  assert(*equivalentSpelling == "workspace-a-token");
 
   const auto replayA = inventatoryScanReplayStatePath(workspaceA);
   const auto replayB = inventatoryScanReplayStatePath(workspaceB);
