@@ -578,10 +578,10 @@ decision = "The installer is downloaded only from the release address on GitHub"
 loss = "A program from another place is run"
 file = "src/platform/system/UpdateService.cpp"
 old = '''
-  if (assetName.find('/') != std::string::npos || buildReleaseAssetUrl(repository, tag, assetName) != url) {
+  return buildReleaseAssetUrl(repository, tag, assetName) == url ? assetName : std::string();
 '''
 new = '''
-  if (assetName.find('/') != std::string::npos) {
+  return assetName;
 '''
 run = "update"
 

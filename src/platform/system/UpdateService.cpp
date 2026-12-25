@@ -17,6 +17,7 @@
 #include <winhttp.h>
 #pragma comment(lib, "winhttp.lib")
 #else
+#include "platform/system/CurlReady.h"
 #include <curl/curl.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -401,8 +402,7 @@ size_t receiveReleaseMetadata(char* data, size_t size, size_t count, void* conte
 
 std::string fetchLatestReleaseJson(const std::string& repository) {
   if (!validRepository(repository)) return {};
-  static const bool curlReady = curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
-  if (!curlReady) return {};
+  if (!curlReady()) return {};
   const std::string url = "https://api.github.com/repos/" + repository + "/releases?per_page=1";
   CURL* request = curl_easy_init();
   if (request == nullptr) return {};
@@ -603,9 +603,33 @@ bool parseSha256Checksum(const std::string& checksums, const std::string& assetN
   return found;
 }
 
+namespace {
+
+// The file name in a download address that buildReleaseAssetUrl made, or empty for any other address.
+std::string releaseAssetOfUrl(const std::string& url) {
+  const std::string prefix = "https://github.com/";
+  const std::string marker = "/releases/download/";
+  const auto markerAt = url.find(marker);
+  if (url.rfind(prefix, 0) != 0 || markerAt == std::string::npos || markerAt < prefix.size()) return {};
+  const auto tagBegin = markerAt + marker.size();
+  const auto tagEnd = url.find('/', tagBegin);
+  if (tagEnd == std::string::npos) return {};
+  const auto assetName = url.substr(tagEnd + 1U);
+  const auto repository = url.substr(prefix.size(), markerAt - prefix.size());
+  const auto tag = url.substr(tagBegin, tagEnd - tagBegin);
+  return buildReleaseAssetUrl(repository, tag, assetName) == url ? assetName : std::string();
+}
+
+}  // namespace
+
 bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& destination,
                           const UpdateDownloadProgress& progress, std::string& error) {
   error.clear();
+  const auto assetName = releaseAssetOfUrl(url);
+  if (assetName.empty()) {
+    error = "The update asset URL is not an approved GitHub download";
+    return false;
+  }
 #ifdef _WIN32
   URL_COMPONENTS components{};
   std::wstring wideUrl;
@@ -615,10 +639,6 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
   }
   const auto host = wideToUtf8(components.lpszHostName, components.dwHostNameLength);
   const auto path = wideToUtf8(components.lpszUrlPath, components.dwUrlPathLength);
-  if (host != "github.com" || path.empty()) {
-    error = "The update asset URL is not an approved GitHub download";
-    return false;
-  }
   // Component pointers are length-delimited, not null-terminated; copy them before LPCWSTR use.
   const auto wideHost = utf8ToWide(host);
   const auto widePath = utf8ToWide(path + wideToUtf8(components.lpszExtraInfo, components.dwExtraInfoLength));
@@ -687,7 +707,7 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
     output.write(buffer.data(), static_cast<std::streamsize>(read));
     if (!output) { successful = false; break; }
     downloaded += read;
-    if (progress && !progress(std::filesystem::path(path).filename().string(), downloaded, total)) {
+    if (progress && !progress(assetName, downloaded, total)) {
       error = "Update download cancelled";
       successful = false;
       break;
@@ -709,40 +729,14 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
     std::filesystem::remove(destination, filesystemError);
     return false;
   }
-  if (progress && !progress(std::filesystem::path(path).filename().string(), downloaded, total)) {
+  if (progress && !progress(assetName, downloaded, total)) {
     error = "Update download cancelled";
     std::filesystem::remove(destination, filesystemError);
     return false;
   }
   return true;
 #else
-  constexpr const char* kDownloadPrefix = "https://github.com/";
-  const std::string prefix(kDownloadPrefix);
-  const auto repositoryBegin = prefix.size();
-  const auto downloadMarker = url.find("/releases/download/", repositoryBegin);
-  if (url.rfind(prefix, 0) != 0) {
-    error = "The update asset URL is not an approved GitHub download";
-    return false;
-  }
-  if (downloadMarker == std::string::npos) {
-    error = "The update asset URL is invalid";
-    return false;
-  }
-  const auto repository = url.substr(repositoryBegin, downloadMarker - repositoryBegin);
-  const auto tagBegin = downloadMarker + std::string("/releases/download/").size();
-  const auto tagEnd = url.find('/', tagBegin);
-  if (tagEnd == std::string::npos) {
-    error = "The update asset URL is invalid";
-    return false;
-  }
-  const auto tag = url.substr(tagBegin, tagEnd - tagBegin);
-  const auto assetName = url.substr(tagEnd + 1U);
-  if (assetName.find('/') != std::string::npos || buildReleaseAssetUrl(repository, tag, assetName) != url) {
-    error = "The update asset URL is not an approved GitHub download";
-    return false;
-  }
-  static const bool curlReady = curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
-  if (!curlReady) {
+  if (!curlReady()) {
     error = "Could not start the update download";
     return false;
   }

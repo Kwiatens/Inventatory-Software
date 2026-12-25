@@ -5,6 +5,7 @@
 #include "core/text/AsciiText.h"
 #include "core/parts/DecimalParse.h"
 #include "core/text/Utf8.h"
+#include "platform/system/CurlReady.h"
 
 #include <algorithm>
 #include <chrono>
@@ -13,7 +14,6 @@
 #include <cstdint>
 #include <iomanip>
 #include <limits>
-#include <mutex>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -23,13 +23,6 @@
 namespace inventatory {
 namespace digikey_detail {
 namespace {
-
-std::once_flag gCurlInitialized;
-bool gCurlAvailable = false;
-
-void initializeCurl() {
-  gCurlAvailable = curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
-}
 
 struct CurlResponse {
   std::string body;
@@ -178,8 +171,7 @@ string narrow(const wstring& value) {
 
 bool requestHttp(const wstring& method, const wstring& url, const wstring& headers, const string& body,
                  HttpResponse& response, string* error, const string& service) {
-  std::call_once(gCurlInitialized, initializeCurl);
-  if (!gCurlAvailable) {
+  if (!curlReady()) {
     if (error != nullptr) *error = "Unable to initialize the Linux HTTPS transport";
     return false;
   }
