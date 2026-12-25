@@ -1262,7 +1262,6 @@ class App {
   std::string scanFirmwareLatestVersion_;
   bool scanFirmwareChecked_ = false;
   bool scanFirmwareCheckFailed_ = false;
-  bool scanFirmwareStartupCheckStarted_ = false;
   mutable std::deque<UiTarget> uiTargets_;  // deque: element addresses must stay stable
   mutable std::string hoveredTargetId_;
   // Keyboard focus by target id; set by Tab, cleared by other keys, clicks and page changes.

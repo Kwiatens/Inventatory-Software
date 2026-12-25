@@ -701,7 +701,7 @@ void App::beginUpdateCheckIfDue() {
   }
   updateCheckFailed_ = false;
   updateCheckFuture_ = async(launch::async, [version = softwareVersion()] { return checkLatestRelease(version); });
-  beginScanFirmwareCheck();
+  if (inventatoryScanConfig_.setupComplete) beginScanFirmwareCheck();
 }
 
 void App::beginUpdateChecks() {

@@ -273,6 +273,13 @@ bool App::saveSettingsDraft() {
   }
 
   settings_ = settingsDraft_;
+  // A store that was turned off gets no more requests, also not for what already waits.
+  if (!settings_.digiKeyEnabled) {
+    digiKeyRefresh_.queue.clear();
+    scanDigiKeyEnrichmentQueue_.clear();
+  }
+  if (!settings_.tmeEnabled) tmeRefresh_.queue.clear();
+  if (!settings_.mouserEnabled) mouserRefresh_.queue.clear();
   // The server keeps running when only labels changed, so it is told here.
   scannerLink_.setQuickLabels(settings_.quickLabelPresets, settings_.quickLabelRevision);
   applyUiAppearance(settings_.appearance);

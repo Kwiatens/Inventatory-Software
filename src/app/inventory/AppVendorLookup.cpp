@@ -35,9 +35,10 @@ void App::beginVendorLookup() {
     setMessage("Enter the part number first", 4, UiMessageSeverity::Warning);
     return;
   }
-  const auto digiKeyConfig = loadDigiKeyConfig();
-  const auto tmeConfig = loadTmeConfig();
-  const auto mouserConfig = loadMouserConfig();
+  // A store that is off is not asked: an empty configuration is not valid.
+  const auto digiKeyConfig = settings_.digiKeyEnabled ? loadDigiKeyConfig() : DigiKeyConfig{};
+  const auto tmeConfig = settings_.tmeEnabled ? loadTmeConfig() : TmeConfig{};
+  const auto mouserConfig = settings_.mouserEnabled ? loadMouserConfig() : MouserConfig{};
   if (!digiKeyConfig.valid() && !tmeConfig.valid() && !mouserConfig.valid()) {
     setMessage("No vendor is set up: add DigiKey, TME or Mouser credentials in Settings", 5,
                UiMessageSeverity::Warning);

@@ -62,10 +62,37 @@ void testStartShowsTheInventory() {
   assert(folder.count("r1") == 5);
 }
 
+#ifndef _WIN32
+// The setup does not say that the app asks GitHub for updates, so it waits for the next start: until then
+// the user can turn it off. Not on Windows, where the test would really go online.
+void testTheFirstStartStaysOffline() {
+  AppFolder folder("first-start");
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.completedOnboardingVersion = 0;
+  settings.updateChecksEnabled = true;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  {
+    AppDriver app(folder);
+    app.press(KeyType::Escape);  // Ends the setup.
+    app.press("6");
+    app.press(KeyType::Right, 2);  // Updates
+    assert(app.shows("not been checked yet"));
+  }
+  AppDriver app(folder);
+  app.press("6");
+  app.press(KeyType::Right, 2);
+  assert(app.waitUntil([&] { return app.shows("update check failed"); }));
+}
+#endif
+
 }  // namespace
 
 void inventatory_test::registerStartTests(TestList& tests) {
   tests.add("app", "WorkspaceGenerationAndQuickLabelCache", testWorkspaceGenerationAndQuickLabelCache);
   tests.add("app", "OnboardingRequired", testOnboardingRequired);
+#ifndef _WIN32
+  tests.add("app", "TheFirstStartStaysOffline", testTheFirstStartStaysOffline);
+#endif
   tests.add("app", "StartShowsTheInventory", testStartShowsTheInventory);
 }

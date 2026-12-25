@@ -397,6 +397,19 @@ void testALateAnswerOfTheLastStoreIsNotShown() {
   assert(app.waitUntil([&] { return app.shows("LATE-PART"); }));
 }
 
+void testAPartIsNotSearchedInAStoreThatIsOff() {
+  AppFolder folder("picker-off");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project().save(folder);
+  folder.setUpStores(false);
+  AppDriver app(folder);
+  openStep(app, Step::Choose);
+  assert(app.shows("is off"));
+  app.press("vv");
+  for (int tick = 0; tick < 50; ++tick) app.tick();
+  assert(webRequests() == 0);
+}
+
 // DigiKey has two capacitors for the line. The user moves down this often and takes the one there.
 string chosenPart(const string& name, int down) {
   AppFolder folder(name);
@@ -552,6 +565,7 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "ImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts", testImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts);
   tests.add("app", "ABuildThatLacksPartsIsNotMarkedAsBuilt", testABuildThatLacksPartsIsNotMarkedAsBuilt);
   tests.add("app", "TheConfirmedPartIsTheOneUnderTheCursor", testTheConfirmedPartIsTheOneUnderTheCursor);
+  tests.add("app", "APartIsNotSearchedInAStoreThatIsOff", testAPartIsNotSearchedInAStoreThatIsOff);
   tests.add("app", "TheChosenPartIsTheOneUnderTheCursor", testTheChosenPartIsTheOneUnderTheCursor);
   tests.add("app", "RetryDoesNotSaySavedWhileTheDiskIsFull", testRetryDoesNotSaySavedWhileTheDiskIsFull);
 }

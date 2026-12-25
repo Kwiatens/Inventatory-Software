@@ -75,6 +75,7 @@ void App::beginMouserRefresh() {
 // Shares the refresh queue, so lookups run one at a time and merge on the UI thread. A Mouser bag names no
 // Mouser number, so the lookup is by manufacturer part number and the manufacturer on the bag.
 bool App::enqueueMouserScanLookup(const string& itemId, const string& partNumber, const string& manufacturer) {
+  if (!settings_.mouserEnabled) return false;
   if (mouserRefresh_.client == nullptr) {
     const auto config = loadMouserConfig();
     if (!config.valid()) {

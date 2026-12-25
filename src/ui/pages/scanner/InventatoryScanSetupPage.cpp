@@ -233,11 +233,6 @@ void App::prepareScanFirmwareCourier() {
     }
   }
   server_.setFirmwareCourier(&scanFirmware_);
-  // Check for a new Scan R1 release once per start, when a scanner is paired and daily checks are on.
-  if (!scanFirmwareStartupCheckStarted_ && settings_.updateChecksEnabled && !inventatoryScanConfig_.token.empty()) {
-    scanFirmwareStartupCheckStarted_ = true;
-    beginScanFirmwareCheck();
-  }
 }
 
 void App::loadScanFirmwareFile() {
@@ -389,6 +384,7 @@ void App::finishBleProvisioning(BleProvisionResult result) {
     server_.setDeviceCredentials({}, inventatoryScanConfig_.token,
                                  inventatoryScanReplayStatePath(dataPath_));
     restartDeviceService();
+    if (settings_.updateChecksEnabled) beginScanFirmwareCheck();
   }
   wipeSecret(bleWifiPassword_);
   blePairingCode_.clear();

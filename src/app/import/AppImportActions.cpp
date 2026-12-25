@@ -272,6 +272,10 @@ void App::beginImportSync(bool retryFailed) {
     setMessage("DigiKey import sync is already running", 3);
     return;
   }
+  if (!settings_.digiKeyEnabled) {
+    setMessage("DigiKey is off; turn it on in Settings > Vendors", 4);
+    return;
+  }
 
   const auto itemIds = retryFailed ? import_.syncFailedItemIds : import_.acceptedItemIds;
   if (itemIds.empty()) {

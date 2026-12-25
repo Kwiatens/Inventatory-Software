@@ -163,6 +163,12 @@ BomPartPickerSearch searchMouserForPicker(const BomLine& line, const vector<stri
 void App::startBomPartPickerSearch(const BomLine& line, const string& typed) {
   const auto queries = bomPickerQueries(line, typed);
   if (queries.empty()) return;
+  if (!providerEnabled(settings_, projects_.picker.store)) {
+    projects_.picker.status = vendorDisplayName(projects_.picker.store) + " is off; turn it on in Settings > Vendors";
+    projects_.picker.statusWarns = true;
+    dirty_ = true;
+    return;
+  }
   // One search runs at a time. A search asked for meanwhile starts once the running one ends.
   if (bomPickerFuture_.valid()) {
     projects_.picker.pendingSearch = typed;

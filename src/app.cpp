@@ -163,7 +163,8 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
                    : "Scan R1 service is disabled until its pairing token is stored securely",
                6);
   }
-  beginUpdateCheckIfDue();
+  // Not during the first setup: the user has not seen yet that the check can be turned off.
+  if (page_ != Page::Onboarding) beginUpdateCheckIfDue();
 }
 
 }  // namespace inventatory

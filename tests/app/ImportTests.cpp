@@ -113,6 +113,20 @@ void testCancellingAnUnsavedImportTakesItBack() {
   assert(stockOnDisk(folder) == make_pair(8, 0));
 }
 
+// The import offers to read the new parts from DigiKey, but the user has turned DigiKey off.
+void testAnImportDoesNotAskAStoreThatIsOff() {
+  AppFolder folder("import-store-off");
+  folder.save(stockWithCapacitor());
+  folder.setUpStores(false);
+  AppDriver app(folder);
+  openOrderFile(app, folder);
+  app.press(KeyType::Enter, 2);
+  app.press("y");
+  assert(app.shows("DigiKey is off"));
+  for (int tick = 0; tick < 50; ++tick) app.tick();
+  assert(webRequests() == 0);
+}
+
 void testAScanDuringAnImportStays() {
   AppFolder folder("import-scan");
   folder.save(stockWithCapacitor());
@@ -168,6 +182,7 @@ void inventatory_test::registerAppImportTests(TestList& tests) {
   tests.add("app", "ASkippedImportRowChangesNothing", testASkippedImportRowChangesNothing);
   tests.add("app", "RetryingAnImportAddsItOnce", testRetryingAnImportAddsItOnce);
   tests.add("app", "CancellingAnUnsavedImportTakesItBack", testCancellingAnUnsavedImportTakesItBack);
+  tests.add("app", "AnImportDoesNotAskAStoreThatIsOff", testAnImportDoesNotAskAStoreThatIsOff);
   tests.add("app", "AScanDuringAnImportStays", testAScanDuringAnImportStays);
   tests.add("app", "AnImportLeavesThePartInItsPlace", testAnImportLeavesThePartInItsPlace);
 #ifndef _WIN32

@@ -16,6 +16,11 @@
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "label_printer/core/LabelPrinter.h"
 
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <thread>
+
 using namespace inventatory;
 using namespace inventatory_test;
 using namespace std;
@@ -259,6 +264,56 @@ void testTheLabelOfAScannedBagIsForThatPart() {
   assert(printedLabels().back().find(scanned.machineCode) != string::npos);
 }
 
+// The three stores are set up but turned off. A bag of each of them still becomes a part.
+void testABagOfAStoreThatIsOffIsNotLookedUp() {
+  AppFolder folder("store-off");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  folder.setUpStores(false);
+  AppDriver app(folder);
+  const string gs(1, '\x1d');
+  const string rs(1, '\x1e');
+  folder.scanBag("FUSE-1A-ND", "FUSE-1A", 50);
+  folder.scanCode("inventory.receive", "PN:ZL262-40SG MPN:DS1023", 5);
+  folder.scanCode("inventory.receive", "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P74279226101" + gs +
+                                           "Q3" + gs + "11K088863023" + gs + "4LTW" + gs + "1VWurth" + rs + "\x04", 3);
+  assert(app.waitUntil([&] { return folder.load().items().size() == 4; }));
+  for (int tick = 0; tick < 50; ++tick) app.tick();
+  assert(webRequests() == 0);
+}
+
+// Three bags wait for DigiKey's answers. The user turns DigiKey off during the first one.
+void testAStoreTurnedOffGetsNoMoreRequests() {
+  AppFolder folder("store-turned-off");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  folder.setUpStores(true);
+  // An answer may still be asked for after the test has ended, so it owns what it uses.
+  const auto released = make_shared<atomic<bool>>(false);
+  const auto first = make_shared<atomic<int>>(0);
+  const auto later = make_shared<atomic<int>>(0);
+  web().answer = [released, first, later](const string& url, const string& body) -> string {
+    if (url.find("oauth2/token") != string::npos) return R"({"access_token":"token","expires_in":600})";
+    ((url + body).find("A-1") != string::npos ? first : later)->fetch_add(1);
+    while (!released->load()) this_thread::sleep_for(chrono::milliseconds(1));
+    return R"({"Product":{"ManufacturerProductNumber":"A-1","ProductVariations":[]}})";
+  };
+  AppDriver app(folder);
+  for (const char* number : {"A-1-ND", "B-1-ND", "C-1-ND"}) folder.scanBag(number, number, 10);
+  assert(app.waitUntil([&] { return folder.load().items().size() == 4 && first->load() == 1; }));
+  app.press("6");
+  app.press(KeyType::Right, 6);  // Vendors, with the switch of DigiKey first
+  app.press(KeyType::Enter);
+  app.press("s");
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  assert(!settings.digiKeyEnabled);
+  released->store(true);
+  for (int tick = 0; tick < 200; ++tick) {
+    app.tick();
+    this_thread::sleep_for(chrono::milliseconds(1));
+  }
+  assert(later->load() == 0);
+}
+
 // Scans from before a new token or a restore. The user decides about each of them.
 vector<string> heldScans(const AppFolder& folder) {
   vector<string> held;
@@ -393,6 +448,8 @@ void inventatory_test::registerAppScanTests(TestList& tests) {
   tests.add("app", "TheLabelOfARackSlotIsForThePartInIt", testTheLabelOfARackSlotIsForThePartInIt);
   tests.add("app", "AFailedSettingsSavePutsTheOldKeysBack", testAFailedSettingsSavePutsTheOldKeysBack);
   tests.add("app", "TheLabelOfAScannedBagIsForThatPart", testTheLabelOfAScannedBagIsForThatPart);
+  tests.add("app", "ABagOfAStoreThatIsOffIsNotLookedUp", testABagOfAStoreThatIsOffIsNotLookedUp);
+  tests.add("app", "AStoreTurnedOffGetsNoMoreRequests", testAStoreTurnedOffGetsNoMoreRequests);
   tests.add("app", "AnOlderScanIsAppliedAlone", testAnOlderScanIsAppliedAlone);
   tests.add("app", "AnOlderScanIsDroppedAloneAndOnTheSecondPress", testAnOlderScanIsDroppedAloneAndOnTheSecondPress);
   tests.add("app", "TheCursorStaysOnItsOlderScan", testTheCursorStaysOnItsOlderScan);

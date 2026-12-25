@@ -705,3 +705,73 @@ old = '''
 new = '''
     for (size_t index = 0; index < tail.size() && index < 1; ++index) {'''
 run = "inventory,bom"
+
+[[break]]
+id = "store-off-mouser-scan"
+decision = "A scanned bag is not looked up at Mouser while Mouser is off"
+loss = "The app asks a store that the user has turned off"
+file = "src/app/mouser/AppMouserActions.cpp"
+old = '''
+const string& manufacturer) {
+  if (!settings_.mouserEnabled) return false;'''
+new = '''
+const string& manufacturer) {'''
+run = "app"
+
+[[break]]
+id = "store-off-part-form"
+decision = "The part form does not ask a store that is off"
+loss = "The app asks a store that the user has turned off"
+file = "src/app/inventory/AppVendorLookup.cpp"
+old = '''
+settings_.mouserEnabled ? loadMouserConfig() : MouserConfig{};'''
+new = '''
+loadMouserConfig();'''
+run = "app"
+
+[[break]]
+id = "store-off-import"
+decision = "An import does not ask DigiKey while DigiKey is off"
+loss = "The app asks a store that the user has turned off"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+  if (!settings_.digiKeyEnabled) {
+    setMessage("DigiKey is off; turn it on in Settings > Vendors", 4);
+    return;
+  }
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "store-off-part-search"
+decision = "A part to buy is not searched in a store that is off"
+loss = "The app asks a store that the user has turned off"
+file = "src/app/bom/AppBomPartPicker.cpp"
+old = '''
+  if (!providerEnabled(settings_, projects_.picker.store)) {'''
+new = '''
+  if (projects_.picker.store.empty()) {'''
+run = "app"
+
+[[break]]
+id = "store-turned-off-stops-waiting"
+decision = "Turning a store off also drops the requests that wait for it"
+loss = "The app keeps asking a store that the user has just turned off"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+    scanDigiKeyEnrichmentQueue_.clear();'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "first-start-stays-offline"
+decision = "The first start does not ask GitHub for updates"
+loss = "The app goes online before the user has seen that this can be turned off"
+file = "src/app.cpp"
+old = '''
+  if (page_ != Page::Onboarding) beginUpdateCheckIfDue();'''
+new = '''
+  beginUpdateCheckIfDue();'''
+run = "app"
