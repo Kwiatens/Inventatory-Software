@@ -49,7 +49,7 @@ void App::loadState(bool sameInventory) {
   inventorySaver_.reset();
   activitySavePending_ = false;
   scannerConfigSavePending_ = false;
-  // The token of the folder before this one. It must not end up in the entry of this folder.
+  // They belong to the folder before this one, and would keep the scanner of this folder switched off.
   scannerCredentialSavePending_ = false;
   scannerPairingUnsaved_ = false;
   scannerKeyringLocked_ = false;

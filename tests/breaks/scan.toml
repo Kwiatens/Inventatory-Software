@@ -764,8 +764,8 @@ run = "credentials"
 
 [[break]]
 id = "pairing-token-stays-with-its-folder"
-decision = "A token that waits to be saved is not saved for the next folder"
-loss = "R and quitting keep warning, and the token of one inventory opens another"
+decision = "A pairing that waits to be saved is forgotten with its folder"
+loss = "R and quitting keep warning, and the scanner of the next inventory stays switched off"
 file = "src/app/persistence/AppPersistence.cpp"
 old = '''
   scannerCredentialSavePending_ = false;

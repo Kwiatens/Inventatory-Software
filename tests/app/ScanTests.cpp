@@ -197,6 +197,8 @@ void testAPairingThatIsNotStoredStaysWithItsInventory() {
       assert(CredentialStore::readForWorkspace(folder.data(), app_actions::kInventatoryScanTokenCredential) ==
              bluetooth().received.deviceToken);
     }
+    app.press("q");
+    assert(app.closing());  // Nothing of the first inventory waits in the second one.
     assert(app.quit());
   }
 }
