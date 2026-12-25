@@ -663,3 +663,286 @@ file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''if ((stagingExists && !chooseUnusedSibling'''
 new = '''if ((!stagingExists && !chooseUnusedSibling'''
 run = "transfer"
+
+[[break]]
+id = "recovery-takes-back-half-a-save"
+decision = "A save that was cut off is taken back before the recovery checks the restored data"
+loss = "After a power cut good data counts as damaged, and the app locks or goes back to the old inventory"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+    takeBackInterruptedSave(journal.destination);
+'''
+new = '''
+'''
+run = "transfer"
+
+[[break]]
+id = "recovery-keeps-the-damaged-copy"
+decision = "A restored inventory that is damaged is set aside, not deleted"
+loss = "Work done after the restore is gone, also what somebody could still have saved from the file"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+  if (journal.state == "cleanup_pending" && filesystem::exists(journal.staging)) {'''
+new = '''
+  if (false) {'''
+run = "transfer"
+
+[[break]]
+id = "recovery-goes-back-only-to-whole-data"
+decision = "A finished restore is given up only if the old database is whole"
+loss = "Both copies of the inventory are gone"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+      if (old == DatabaseState::Damaged) {'''
+new = '''
+      if (false) {'''
+run = "transfer"
+
+[[break]]
+id = "recovery-keeps-a-good-database"
+decision = "A finished restore stays when only another file of it is broken"
+loss = "A broken printer setting throws away the inventory that was just restored"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+      if (restored == DatabaseState::Good) return true;
+'''
+new = '''
+'''
+run = "transfer"
+
+[[break]]
+id = "recovery-ends-without-old-data"
+decision = "With no whole copy left the restore ends, and both folders stay"
+loss = "No backup can be restored any more, because the old restore never ends"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+if (!ops.removeAll(journal.settingsBackup, leftoverError) || !ops.removeAll(journalPath, leftoverError)) {'''
+new = '''
+if (true) {'''
+run = "transfer"
+
+[[break]]
+id = "recovery-needs-a-database-to-open"
+decision = "A finished restore whose database is gone keeps the folder closed"
+loss = "The app starts with an empty inventory, as if there had never been one"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+        if (!restoredExists) return false;
+'''
+new = '''
+'''
+run = "transfer"
+
+[[break]]
+id = "recovery-locked-is-not-damaged"
+decision = "A restored database that cannot be checked is left alone"
+loss = "A backup program that reads the file at the wrong moment brings the old inventory back"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+    if (restored == DatabaseState::Unknown) return false;
+'''
+new = '''
+'''
+run = "transfer"
+
+[[break]]
+id = "recovery-newer-is-not-damaged"
+decision = "A database of a newer version does not count as damaged"
+loss = "Going back to an older version of the app brings an old inventory back"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+      sqliteApi().column_int(version.stmt, 0) > kInventoryDatabaseSchemaVersion) {
+'''
+new = '''
+      false) {
+'''
+run = "transfer"
+
+[[break]]
+id = "recovery-after-a-visit-elsewhere"
+decision = "A restore is finished also when the settings name another folder by now"
+loss = "The restored inventory is deleted when the user comes back to it"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+        loadAppSettings(journal.settings, settings)) {'''
+new = '''
+        validateWorkspaceSettings(journal.settings, journal.destination, validationError)) {'''
+run = "transfer"
+
+[[break]]
+id = "recovery-untouched-data-opens"
+decision = "Files of an interrupted restore that cannot be deleted do not lock the app"
+loss = "One file that another program holds open locks the app at every start"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+  error = "An interrupted restore left files that could not be deleted. " + error;
+  return true;'''
+new = '''
+  return false;'''
+run = "transfer"
+
+[[break]]
+id = "folder-change-tells-about-the-restore"
+decision = "After a folder change the user hears that its restore was taken back"
+loss = "An older inventory opens and nobody says so"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+  if (!restoreNotice.empty()) {'''
+new = '''
+  if (false) {'''
+run = "app"
+
+[[break]]
+id = "locked-app-tells-about-the-restore"
+decision = "The same when the folder is picked while the app is locked"
+loss = "An older inventory opens and nobody says so"
+file = "src/app/workspace/AppWorkspace.cpp"
+old = '''
+  if (!restoreNotice.empty()) setMessage('''
+new = '''
+  if (false) setMessage('''
+run = "app"
+
+[[break]]
+id = "recovery-leftovers-do-not-lock"
+decision = "Old data that cannot be deleted does not keep the user out of the restored inventory"
+loss = "One file that another program holds open locks the app at every start"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+        cleanupCommittedRestore(journal, ops, error);
+        return true;
+    } else if'''
+new = '''
+        return cleanupCommittedRestore(journal, ops, error);
+    } else if'''
+run = "transfer"
+
+[[break]]
+id = "recovery-leaves-another-folder-alone"
+decision = "An unfinished restore of another folder does not lock the app"
+loss = "After a failed restore no other inventory opens either"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+  if (!equivalentPath(journal.destination, destinationDirectory) &&
+'''
+new = '''
+  if (false &&
+'''
+run = "transfer"
+
+[[break]]
+id = "recovery-no-empty-start"
+decision = "An unfinished restore of another folder counts as such only if this folder has an inventory"
+loss = "The app starts with an empty inventory, as if there had never been one"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+      equivalentPath(journal.settings, appSettingsPath) &&
+      filesystem::exists(destinationDirectory / "inventory.db", filesystemError)) {'''
+new = '''
+      equivalentPath(journal.settings, appSettingsPath)) {'''
+run = "transfer"
+
+[[break]]
+id = "restore-from-read-only-backup"
+decision = "The files of a read-only backup are made writable before the restore uses them"
+loss = "A backup on a CD cannot be restored"
+file = "src/core/transfer/InventoryRestore.cpp"
+old = '''
+    filesystem::permissions(file.path(), filesystem::perms::owner_read | filesystem::perms::owner_write, filesystemError);
+'''
+new = '''
+'''
+run = "transfer"
+
+[[break]]
+id = "restore-settings-reloaded-after-rollback"
+decision = "After a rollback at the start the app uses the settings that came back"
+loss = "The settings of the backup stay, although its inventory was not restored"
+file = "src/app.cpp"
+old = '''
+    settings_ = settingsAfterRecovery;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "restore-notice-is-last"
+decision = "What happened to an interrupted restore is still on the screen after the start"
+loss = "Nobody hears that the restore was taken back"
+file = "src/app.cpp"
+old = '''
+    setMessage(restoreRecoveryNotice, 8, UiMessageSeverity::Warning);
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "folder-change-finishes-its-restore"
+decision = "A folder with an unfinished restore gets its data back before it opens from the settings"
+loss = "The old folder opens empty, and the next start mixes both"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+  if (!finishRestoreInto(settingsDraft_.dataDirectory, restoreNotice)) return false;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "locked-app-finishes-a-restore"
+decision = "The same for a folder that is picked while the app is locked"
+loss = "The old folder opens empty, and the next start mixes both"
+file = "src/app/workspace/AppWorkspace.cpp"
+old = '''
+  if (!finishRestoreInto(resolveInventoryDatabasePath(selectedPath).parent_path(), restoreNotice)) return false;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "folder-change-keeps-app-settings"
+decision = "An app that is open keeps its settings when a rollback brings older ones back"
+loss = "The next start opens another inventory with the settings of that day"
+file = "src/app/workspace/AppWorkspace.cpp"
+old = '''
+    appSettingsSavePending_ = !saveAppSettings(settingsPath_, settings_) || appSettingsSavePending_;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "recovery-empty-file-is-no-database"
+decision = "An empty database file counts as missing in a recovery"
+loss = "The app starts with an empty inventory, as if there had never been one"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+  return !notThere && size > 0;'''
+new = '''
+  return !notThere && size + 1 > 0;'''
+run = "transfer"
+
+[[break]]
+id = "restore-abandoned-note-set-aside"
+decision = "A restore whose folders are all gone does not block the next one"
+loss = "No backup can be restored any more, because the old restore never ends"
+file = "src/core/transfer/InventoryRestore.cpp"
+old = '''
+    if (holdsDatabase(pending.destination) || holdsDatabase(pending.staging) || holdsDatabase(pending.oldData)) {'''
+new = '''
+    if (true) {'''
+run = "transfer"
+
+[[break]]
+id = "restore-waiting-data-blocks-the-next"
+decision = "A restore that still has data somewhere blocks the next one"
+loss = "The note about where the old inventory is gets lost"
+file = "src/core/transfer/InventoryRestore.cpp"
+old = '''
+ || holdsDatabase(pending.oldData)) {'''
+new = '''
+) {'''
+run = "transfer"

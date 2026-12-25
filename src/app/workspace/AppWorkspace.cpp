@@ -6,6 +6,7 @@
 
 #include "import/csv/CsvFormat.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/transfer/InventoryTransfer.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/security/CredentialStore.h"
 #include "ui/shared/AppUiShared.h"
@@ -27,7 +28,27 @@ void App::chooseInventatoryFolder() {
                                     [this](const filesystem::path& path) { openInventatoryFolder(path); }, {}});
 }
 
+bool App::finishRestoreInto(const filesystem::path& folder, string& notice) {
+  // The folder that is open now was looked at when the app started, and is in use.
+  error_code notThere;
+  if (!inventoryRecoveryRequired_ && filesystem::equivalent(folder, dataPath_, notThere)) return true;
+  if (!inventatoryRestoreWaits(folder, settingsPath_)) return true;
+  const bool finished = recoverInventatoryRestore(folder, settingsPath_, notice);
+  // A rollback also puts the settings file back to that day. An app that is open keeps the ones it has.
+  AppSettings settingsOnDisk;
+  if (!inventoryRecoveryRequired_) {
+    appSettingsSavePending_ = !saveAppSettings(settingsPath_, settings_) || appSettingsSavePending_;
+  } else if (loadAppSettings(settingsPath_, settingsOnDisk)) {
+    settings_ = settingsOnDisk;
+  }
+  if (!finished) setMessage(notice, 8, UiMessageSeverity::Error);
+  return finished;
+}
+
 bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
+  // First: a folder with half a restore in it looks like a backup, or is not there at all.
+  string restoreNotice;
+  if (!finishRestoreInto(resolveInventoryDatabasePath(selectedPath).parent_path(), restoreNotice)) return false;
   // Use the error_code overloads: the throwing ones would terminate the UI on an unreadable folder.
   error_code manifestError;
   const bool selectedIsBackupBundle = filesystem::exists(selectedPath / "manifest.tsv", manifestError);
@@ -160,16 +181,15 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
   }
   if (scannerKeyringLocked_) {
     reportScannerServiceOff();
-    return true;
-  }
-  if (!inventatoryScanConfig_.setupComplete) {
+  } else if (!inventatoryScanConfig_.setupComplete) {
     setMessage("Loaded folder; its Scan R1 pairing was not carried over. Pair the scanner again", 7);
-    return true;
+  } else {
+    server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
+                                 inventatoryScanReplayStatePath(dataPath_));
+    if (serviceWasRunning) restartDeviceService();
+    setMessage("Loaded Inventatory folder: " + dataPath_.u8string(), 4);
   }
-  server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
-                               inventatoryScanReplayStatePath(dataPath_));
-  if (serviceWasRunning) restartDeviceService();
-  setMessage("Loaded Inventatory folder: " + dataPath_.u8string(), 4);
+  if (!restoreNotice.empty()) setMessage(restoreNotice, 8, UiMessageSeverity::Warning);
   return true;
 }
 

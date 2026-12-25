@@ -30,6 +30,8 @@ bool App::saveSettingsDraft() {
     setMessage("Choose a valid Inventatory data directory", 4);
     return false;
   }
+  string restoreNotice;
+  if (!finishRestoreInto(settingsDraft_.dataDirectory, restoreNotice)) return false;
   error_code error;
   createPrivateDirectories(settingsDraft_.dataDirectory, error);
   if (error) {
@@ -350,7 +352,9 @@ bool App::saveSettingsDraft() {
                UiMessageSeverity::Warning);
     return false;
   }
-  if (portChanged || dataChanged) {
+  if (!restoreNotice.empty()) {
+    setMessage(restoreNotice, 8, UiMessageSeverity::Warning);
+  } else if (portChanged || dataChanged) {
     const auto notice = settingsBridgeNotice(bridgeRestart);
     setMessage(notice.text, 4, notice.severity);
   } else {

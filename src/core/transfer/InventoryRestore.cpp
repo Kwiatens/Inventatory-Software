@@ -72,7 +72,21 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
   error_code journalError;
   if (filesystem::exists(journalPath, journalError)) {
     error = "Another restore is pending recovery";
-    return false;
+    RestoreJournal pending;
+    string ignored;
+    if (!readRestoreJournal(journalPath, pending, ignored)) return false;
+    if (holdsDatabase(pending.destination) || holdsDatabase(pending.staging) || holdsDatabase(pending.oldData)) {
+      if (!equivalentPath(pending.destination, destinationDirectory)) {
+        error = "The last restore into " + pending.destination.u8string() + " was cut off. Open that folder first";
+      }
+      return false;
+    }
+    // Somebody has deleted its folders, so there is nothing to finish. The note is only set aside: the
+    // folders may also be on a drive that is not plugged in.
+    filesystem::path aside;
+    if (!chooseUnusedSibling(journalPath, ".abandoned", aside, error) || !ops.rename(journalPath, aside, error)) {
+      return false;
+    }
   }
   if (journalError) {
     error = "Unable to inspect restore journal: " + journalError.message();
@@ -173,6 +187,10 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
   if (!ops.copy(backupDirectory / "manifest.tsv", staging / "manifest.tsv", error)) return discardStage(error);
   for (const auto& entry : entries) {
     if (!ops.copy(backupDirectory / entry.name, staging / entry.name, error)) return discardStage(error);
+  }
+  // A backup from a read-only disk gives read-only copies, and the app writes to them from here on.
+  for (const auto& file : filesystem::directory_iterator(staging)) {
+    filesystem::permissions(file.path(), filesystem::perms::owner_read | filesystem::perms::owner_write, filesystemError);
   }
   if (!validateInventatoryBackup(staging, error)) return discardStage(error);
   // The copy may not know scans the R1 already delivered. Held here, before the copy is in use, so no later

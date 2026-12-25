@@ -499,6 +499,9 @@ class App {
   // Saves what is not on disk yet, before the app quits, updates, or opens or restores an inventory. A change
   // that waits keeps its kind: an undo saved as an ordinary edit would be undone by the next Ctrl+Z.
   bool saveWhatWaits();
+  // Before another folder opens: ends a restore into it that was cut off. False when it cannot be opened. The
+  // notice is for the user, once the folder is open.
+  bool finishRestoreInto(const filesystem::path& folder, string& notice);
   void refreshHistoryDetail();
   void moveHistorySelection(int delta);
   void moveHistoryRecordSelection(int delta);

@@ -84,6 +84,11 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
                                    ? "An interrupted restore could not be recovered safely"
                                    : restoreRecoveryNotice;
   }
+  // A rollback puts the settings file back too. Saving the ones loaded above would undo that.
+  AppSettings settingsAfterRecovery;
+  if (!restoreRecoveryNotice.empty() && loadAppSettings(settingsPath_, settingsAfterRecovery)) {
+    settings_ = settingsAfterRecovery;
+  }
   closeFolderToOthers(appSettingsDirectory());
   // Only the folder that the app made itself. One that the user chose keeps the access they gave it.
   if (dataPath_ == documentsInventatoryPath()) closeFolderToOthers(dataPath_);
@@ -106,10 +111,7 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   refreshStoredCredentials();
   mouserKeyFromEnvironment_ = mouserKeyFromEnvironment();
   loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
-  if (!inventoryRecoveryRequired_) {
-    loadState();
-    if (!restoreRecoveryNotice.empty()) setMessage(restoreRecoveryNotice, 8);
-  }
+  if (!inventoryRecoveryRequired_) loadState();
   if (!loadedSettings) {
     settings_.printerQueue = printerService_.configuredPrinter();
     const auto environment = loadDigiKeyConfig();
@@ -163,6 +165,10 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
              (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty() ||
               scannerCredentialSavePending_)) {
     reportScannerServiceOff();
+  }
+  // Last, so that nothing about the scanner covers it.
+  if (!inventoryRecoveryRequired_ && !restoreRecoveryNotice.empty()) {
+    setMessage(restoreRecoveryNotice, 8, UiMessageSeverity::Warning);
   }
   // Not during the first setup: the user has not seen yet that the check can be turned off.
   if (page_ != Page::Onboarding) beginUpdateCheckIfDue();
