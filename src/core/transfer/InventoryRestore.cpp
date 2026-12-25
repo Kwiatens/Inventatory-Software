@@ -188,10 +188,6 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
   for (const auto& entry : entries) {
     if (!ops.copy(backupDirectory / entry.name, staging / entry.name, error)) return discardStage(error);
   }
-  // A backup from a read-only disk gives read-only copies, and the app writes to them from here on.
-  for (const auto& file : filesystem::directory_iterator(staging)) {
-    filesystem::permissions(file.path(), filesystem::perms::owner_read | filesystem::perms::owner_write, filesystemError);
-  }
   if (!validateInventatoryBackup(staging, error)) return discardStage(error);
   // The copy may not know scans the R1 already delivered. Held here, before the copy is in use, so no later
   // failure or crash can let them change stock.

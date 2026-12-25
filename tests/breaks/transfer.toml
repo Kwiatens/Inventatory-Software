@@ -846,9 +846,10 @@ run = "transfer"
 id = "restore-from-read-only-backup"
 decision = "The files of a read-only backup are made writable before the restore uses them"
 loss = "A backup on a CD cannot be restored"
-file = "src/core/transfer/InventoryRestore.cpp"
+file = "src/core/transfer/InventoryTransferOps.cpp"
 old = '''
-    filesystem::permissions(file.path(), filesystem::perms::owner_read | filesystem::perms::owner_write, filesystemError);
+    filesystem::permissions(destination, filesystem::perms::owner_read | filesystem::perms::owner_write,
+                            filesystem::perm_options::add, filesystemError);
 '''
 new = '''
 '''

@@ -65,6 +65,10 @@ bool transientWindowsMoveError(const error_code& error) {
       error = "Unable to copy " + source.filename().u8string() + ": " + filesystemError.message();
       return false;
     }
+    // A backup from a read-only disk gives read-only copies. The app writes to them later, and Windows does not
+    // even flush a file that is read-only.
+    filesystem::permissions(destination, filesystem::perms::owner_read | filesystem::perms::owner_write,
+                            filesystem::perm_options::add, filesystemError);
     // A staged copy is published by a later rename, so its content must already be on disk.
     string syncError;
     if (!syncFile(destination, &syncError)) {
