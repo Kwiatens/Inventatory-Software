@@ -23,6 +23,28 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+The Windows version uses [C++/WinRT](https://github.com/microsoft/cppwinrt) under the MIT License:
+
+Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
 Inventatory statically links SQLite 3.53.4 from the official SQLite amalgamation. SQLite is in the public domain; its source and release information are available at [sqlite.org](https://www.sqlite.org/).
 
 The rack label electrical symbols are rendered from [electronic-symbols](https://github.com/chris-pikul/electronic-symbols) by Chris Pikul under the MIT License. The artwork is used as published, except the transistor, whose three leads are shortened so its circle can be drawn larger:
@@ -76,7 +98,28 @@ Digital Equipment Corporation make no representations about the
 suitability of this software for any purpose.  It is provided "as
 is" without express or implied warranty.
 
-The monospaced glyphs come from ProFont (ProFont Distribution 2.2, as converted by U8g2).
+The monospaced glyphs come from [ProFont](https://tobiasjung.name/profont/) (ProFont Distribution 2.2, as converted
+by U8g2) under the MIT License:
+
+Copyright (c) 2014 Carl Osterwald, Stephen C. Gilardi, Andrew Welch
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 The test fixtures `tests/fixtures/altium-real-*.csv` are Altium Designer BOM exports copied from public
 projects, used only to test the importer:
@@ -84,5 +127,3 @@ projects, used only to test the importer:
 - `altium-real-gbpp.csv`: [marshallh/gbpp](https://github.com/marshallh/gbpp), MIT License, Copyright (c) 2021 marshallh.
 - `altium-real-ledsp.csv`: [pms67/LeDSP-Audio-SoM](https://github.com/pms67/LeDSP-Audio-SoM), MIT License,
   Copyright (c) 2022 Philip Salmony.
-- `altium-real-dsi-shield.csv`: [twlostow/dsi-shield](https://github.com/twlostow/dsi-shield), LGPL-3.0.
-- `altium-real-battman.csv`: [raphaelchang/battman-hardware](https://github.com/raphaelchang/battman-hardware), LGPL-3.0.

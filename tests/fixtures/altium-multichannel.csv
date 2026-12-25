@@ -1,0 +1,13 @@
+# SYNTHETIC: written by hand in the layout of an Altium Designer export with a Value column and a multi-channel sheet. Every part and designator is invented.
+Comment,Description,Designator,Footprint,LibRef,Quantity,Value
+,,,,,,
+"1uF","CAP 1uF 10V ±10% 0603 (1608 Metric) SMD","C1, C2, C5","CAPC0603(1608)90_N","SYN-0001","3","1uF"
+"100nF","CAP 100nF 16V ±5% 0603 (1608 Metric) SMD","C3_S1, C3_S2, C3_S3, C3_S4, C3_S5, C3_S6","CAPC0603(1608)90_M","SYN-0002","6","100nF"
+"","CAP 22uF 10V ±20% 1206 (3216 Metric) SMD","C4, C6","CAPC1206(3216)180_N","SYN-0003","2","22uF, 47uF"
+"","Zener diode, 500 mW, 2-pin SOD-123","D1_S1, D1_S2, D1_S3, D1_S4, D1_S5, D1_S6","SYN-SOD-123","SYN-0004","6",""
+"4K7","4K7 0.1W 1% 0603 (1608 Metric)  SMD","R1_S1, R1_S2, R1_S3, R1_S4, R1_S5, R1_S6","RESC0603(1608)_N","SYN-0005","6","4700.00 Ohm"
+"DEBUG","Header, 10-pin, dual row","CN1","CONN_2x5_1.27mm","Header 5X2","1",""
+"Display flex","","CN2","FPC_24p_0.5mm","CONN_FPC_24_05MM","1","SYN-24S-05"
+"BOOT","Switch, push button SMD","SW1","SWITCH","SYN-0006","1",""
+"","","JP1","SYN-3-PTH-VERT","SYN_XH_3","1",""
+"SYNMCU32","32-bit MCU, 48-pin LQFP, -40 to 105 °C, Tray","U1","SYN-LQFP48_L","SYN-0007","1",""
