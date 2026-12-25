@@ -78,8 +78,12 @@ std::filesystem::path discoverInventatoryDataPath();
 
 enum class UiMessageSeverity { Info, Success, Warning, Error };
 
-// DisabledUntilPaired is expected, not a failure.
-enum class DeviceServiceRestart { Restarted, DisabledUntilPaired, Failed };
+// DisabledUntilPaired is expected, not a failure. With KeyringLocked there may be a pairing, but the app
+// cannot read it.
+enum class DeviceServiceRestart { Restarted, DisabledUntilPaired, KeyringLocked, Failed };
+inline constexpr const char* kScannerKeyringLocked =
+    "The system keyring is locked or unavailable, so the Scan R1 pairing cannot be read; unlock it and restart "
+    "Inventatory";
 
 enum class UiMessageColorRole { Info, Success, Warning, Error };
 
@@ -495,7 +499,7 @@ class App {
   bool saveInventoryState(const InventoryCommitDraft& draft);
   // Saves what is not on disk yet, before the app quits, updates, or opens or restores an inventory. A change
   // that waits keeps its kind: an undo saved as an ordinary edit would be undone by the next Ctrl+Z.
-  bool saveWhatWaits() { return saveInventoryState(inventorySaver_.retryDraft()); }
+  bool saveWhatWaits();
   void refreshHistoryDetail();
   void moveHistorySelection(int delta);
   void moveHistoryRecordSelection(int delta);
@@ -621,6 +625,8 @@ class App {
   bool workspaceBlockedByTerminalSize() const;
   bool startScannerServer();
   DeviceServiceRestart restartDeviceService();
+  // Tells why the service does not run, for a workspace whose token is missing or not saved.
+  DeviceServiceRestart reportScannerServiceOff();
   void processPrinterWork();
   void processScanDigiKeyEnrichment();
   void beginDigiKeyRefresh();
@@ -963,7 +969,8 @@ class App {
   void restoreData();
   void stageRestore(const std::filesystem::path& selectedBackup);
   bool restoreDataFrom(const std::filesystem::path& selectedBackup);
-  void retrySaveState();
+  // The app itself retries only what needs no answer: the keyring may ask for its password.
+  void retrySaveState(bool byItself = false);
   BomPickPlan bomPickPlan() const;
   // Pieces taken for one pick; defaults to the full committed amount.
   int bomPickTaken(const BomPick& pick) const;
@@ -1077,6 +1084,7 @@ class App {
   bool scannerConfigSavePending_ = false;
   // An R1 has been given the token in inventatoryScanConfig_, but saveScannerPairing() has not finished.
   bool scannerPairingUnsaved_ = false;
+  bool scannerKeyringLocked_ = false;
   bool appSettingsSavePending_ = false;
   bool activityPersistenceBlocked_ = false;
   bool exitSavePending_ = false;

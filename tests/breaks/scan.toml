@@ -359,7 +359,7 @@ decision = "A locked keyring is not treated as an empty one"
 loss = "A new token replaces the real pairing token"
 file = "src/platform/security/CredentialStoreLinux.cpp"
 old = '''
-return {failed || mayBeLocked(key) ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
+return {failed || mayHold(key) ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
 new = '''
 return {key.empty() ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
 run = "credentials"
@@ -370,7 +370,7 @@ decision = "A cancelled question for the keyring password is not treated as an e
 loss = "One click on Cancel and the scanner has to be paired again"
 file = "src/platform/security/CredentialStoreLinux.cpp"
 old = '''
-return {failed || mayBeLocked(key) ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
+return {failed || mayHold(key) ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
 new = '''
 return {failed ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
 run = "credentials"
@@ -416,7 +416,7 @@ decision = "A secret that could not be stored is reported as not stored"
 loss = "The user believes it is saved and it is gone after a restart"
 file = "src/platform/security/CredentialStoreLinux.cpp"
 old = '''
-  return stored != FALSE;
+  return stored != FALSE && holds(key, secret);
 '''
 new = '''
   return stored != FALSE || !attribute.empty();
@@ -433,7 +433,7 @@ if (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty(
 new = '''
 if (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty()) {'''
 run = "app"
-accepted = "Only a real scanner gets the app here: it has to be paired over Bluetooth while the keyring refuses its token. Making a new token turns the pairing off as well, which TheScannerServiceNeedsAStoredToken checks."
+accepted = "The second of two checks. Pairing and a new token both leave setupComplete off until the token is stored, which APairingThatCouldNotBeStoredIsFinishedLater and TheScannerServiceNeedsAStoredToken check."
 
 [[break]]
 id = "cred-new-token-holds-scans"
@@ -743,3 +743,55 @@ new = '''
   if (settingsCategory_ == SettingsCategory::InventatoryScan) {
     change();'''
 run = "app,ui"
+
+[[break]]
+id = "cred-locked-entry-is-not-erased"
+decision = "A key that the keyring did not remove is not reported as removed"
+loss = "A store key the user has deleted works again later"
+file = "src/platform/security/CredentialStoreLinux.cpp"
+old = '''return succeeded && !mayHold(key);'''
+new = '''return succeeded;'''
+run = "credentials"
+
+[[break]]
+id = "cred-cancelled-write-is-not-saved"
+decision = "A key counts as saved when it can be read back"
+loss = "The pairing looks saved and is gone after a restart"
+file = "src/platform/security/CredentialStoreLinux.cpp"
+old = '''stored != FALSE && holds(key, secret)'''
+new = '''stored != FALSE'''
+run = "credentials"
+
+[[break]]
+id = "pairing-token-stays-with-its-folder"
+decision = "A token that waits to be saved is not saved for the next folder"
+loss = "R and quitting keep warning, and the token of one inventory opens another"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  scannerCredentialSavePending_ = false;
+  scannerPairingUnsaved_ = false;
+  scannerKeyringLocked_ = false;'''
+new = '''
+  scannerKeyringLocked_ = false;'''
+run = "app"
+
+[[break]]
+id = "pairing-tried-again-before-leaving"
+decision = "A pairing that waits is saved before another inventory opens"
+loss = "The scanner has a token that the app has forgotten"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  if (scannerPairingUnsaved_ && !inventoryRecoveryRequired_) saveScannerPairing();'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "locked-keyring-is-named"
+decision = "With a locked keyring the app says so and does not ask to pair again"
+loss = "The user replaces a pairing that still works"
+file = "src/app/shell/AppRuntime.cpp"
+old = '''
+  if (scannerKeyringLocked_) {'''
+new = '''
+  if (scannerKeyringLocked_ && server_.running()) {'''
+run = "app"

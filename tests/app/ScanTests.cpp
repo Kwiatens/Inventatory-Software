@@ -12,9 +12,11 @@
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
+#include "app/common/AppActionSupport.h"
 #include "app/settings/AppSettings.h"
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "label_printer/core/LabelPrinter.h"
+#include "platform/security/CredentialStore.h"
 
 #include <atomic>
 #include <chrono>
@@ -141,7 +143,85 @@ void testAPairingThatCouldNotBeStoredIsFinishedLater() {
   assert(deviceSyncEventHeld(onlyScan(folder)));
 }
 
+// A save that failed is tried again by the app itself. The keyring would ask for its password each time,
+// and the app would wait for the answer.
+void testTheAppDoesNotAskForThePasswordByItself() {
+  AppFolder folder("retry-without-keyring");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  keyring().locked = true;
+  pairNearbyScanner(app, "Could not save the scanner pairing token");
+  const int refused = keyring().refusedWrites;
+  app.press(KeyType::Escape);
+  app.press("1");
+  {
+    // The first write, not the new file before it: only then does SQLite say that the disk is full.
+    const DiskFaults faults(DiskFaults::Kind::DiskFull, 2, DiskFaults::Then::Works);
+    app.press("+");
+    assert(faults.firstFailure().rfind("write", 0) == 0);
+  }
+  assert(folder.count("led") == 5);
+  assert(app.waitUntil([&] { return folder.count("led") == 6; }));
+  assert(keyring().refusedWrites == refused);
+  app.press("R");
+  assert(keyring().refusedWrites > refused);
+}
+
+// The computer could not store the token, and then the user opens another inventory. The token belongs to
+// the first one.
+void testAPairingThatIsNotStoredStaysWithItsInventory() {
+  for (const bool unlockedAgain : {false, true}) {
+    AppFolder folder(string("pairing-switch-") + (unlockedAgain ? "stored" : "dropped"));
+    folder.save({mergeTestItem("led", "Red LED", 5)});
+    const auto other = folder.root() / "other";
+    filesystem::create_directories(other);
+    assert(folder.load().save(other / "inventory.db"));
+    keyring().secrets.clear();
+    AppDriver app(folder);
+    keyring().locked = true;
+    pairNearbyScanner(app, "Could not save the scanner pairing token");
+    keyring().locked = !unlockedAgain;
+    app.press(KeyType::Escape);
+    desktop().pick = other;
+    app.press("6");
+    app.press(KeyType::Left, 6);
+    app.press("bs");
+    AppSettings settings;
+    assert(loadAppSettings(appSettingsPath(), settings));
+    assert(settings.dataDirectory == other);
+    keyring().locked = false;
+    app.press("R");
+    assert(keyring().secrets.size() == (unlockedAgain ? 1 : 0));
+    assert(scannerConfig(folder).setupComplete == unlockedAgain);
+    if (unlockedAgain) {
+      assert(CredentialStore::readForWorkspace(folder.data(), app_actions::kInventatoryScanTokenCredential) ==
+             bluetooth().received.deviceToken);
+    }
+    assert(app.quit());
+  }
+}
+
 // The token
+
+// The user cancels the question for the password of the keyring. Pairing again would replace a pairing
+// that still works, so the app must not send them there.
+void testALockedKeyringIsNotAMissingPairing() {
+  AppFolder folder("token-locked");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  keyring().locked = true;
+  AppDriver app(folder);
+  assert(app.shows("keyring is locked"));
+  app.press("6");
+  app.press(KeyType::Right, 5);  // Scan R1
+  assert(app.shows("keyring is locked"));
+  assert(!app.shows("not set up yet"));
+  assert(scannerConfig(folder).setupComplete);
+  assert(scannerConfig(folder).deviceId == "device-a");
+}
 
 void testTheScannerServiceNeedsAStoredToken() {
   AppFolder folder("token-not-stored");
@@ -449,6 +529,9 @@ void inventatory_test::registerAppScanTests(TestList& tests) {
   tests.add("app", "AFailedSettingsSavePutsTheOldKeysBack", testAFailedSettingsSavePutsTheOldKeysBack);
   tests.add("app", "TheLabelOfAScannedBagIsForThatPart", testTheLabelOfAScannedBagIsForThatPart);
   tests.add("app", "ABagOfAStoreThatIsOffIsNotLookedUp", testABagOfAStoreThatIsOffIsNotLookedUp);
+  tests.add("app", "TheAppDoesNotAskForThePasswordByItself", testTheAppDoesNotAskForThePasswordByItself);
+  tests.add("app", "APairingThatIsNotStoredStaysWithItsInventory", testAPairingThatIsNotStoredStaysWithItsInventory);
+  tests.add("app", "ALockedKeyringIsNotAMissingPairing", testALockedKeyringIsNotAMissingPairing);
   tests.add("app", "AStoreTurnedOffGetsNoMoreRequests", testAStoreTurnedOffGetsNoMoreRequests);
   tests.add("app", "AnOlderScanIsAppliedAlone", testAnOlderScanIsAppliedAlone);
   tests.add("app", "AnOlderScanIsDroppedAloneAndOnTheSecondPress", testAnOlderScanIsDroppedAloneAndOnTheSecondPress);

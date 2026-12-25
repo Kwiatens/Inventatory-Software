@@ -162,10 +162,7 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   } else if (!inventoryRecoveryRequired_ &&
              (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty() ||
               scannerCredentialSavePending_)) {
-    setMessage(!inventatoryScanConfig_.setupComplete
-                   ? "Scan R1 service is disabled until this workspace is paired"
-                   : "Scan R1 service is disabled until its pairing token is stored securely",
-               6);
+    reportScannerServiceOff();
   }
   // Not during the first setup: the user has not seen yet that the check can be turned off.
   if (page_ != Page::Onboarding) beginUpdateCheckIfDue();

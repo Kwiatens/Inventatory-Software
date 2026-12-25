@@ -49,6 +49,10 @@ void App::loadState(bool sameInventory) {
   inventorySaver_.reset();
   activitySavePending_ = false;
   scannerConfigSavePending_ = false;
+  // The token of the folder before this one. It must not end up in the entry of this folder.
+  scannerCredentialSavePending_ = false;
+  scannerPairingUnsaved_ = false;
+  scannerKeyringLocked_ = false;
   appSettingsSavePending_ = false;
   deviceQueueDepth_ = 0;
   error_code inventoryError;
@@ -99,7 +103,6 @@ void App::loadState(bool sameInventory) {
     return;
   }
   if (scanConfigFileExists) inventatoryScanConfig_ = move(loadedScanConfig);
-  scannerPairingUnsaved_ = false;
   vector<ActivityEntry> loadedActivities;
   error_code activityError;
   const bool activityFileExists = filesystem::exists(activityPath_, activityError);
@@ -137,7 +140,6 @@ void App::loadState(bool sameInventory) {
     activities_.push_back(makeActivity("system", "Inventory loaded"));
     activities_.push_back(makeActivity("system", "Terminal initialized"));
   }
-  bool scannerCredentialStoreUnavailable = false;
   if (trim(inventatoryScanConfig_.token).empty()) {
     const auto resolution = resolveWorkspaceScannerCredential(dataPath_, inventatoryScanConfig_);
     switch (resolution.status) {
@@ -153,10 +155,8 @@ void App::loadState(bool sameInventory) {
         inventatoryScanConfig_.setupComplete = false;
         if (resolution.credentialStoreUnavailable) {
           // Pairing on disk is untouched: it works again after the keyring unlocks and restart.
-          scannerCredentialStoreUnavailable = true;
-          setMessage("The system keyring is locked or unavailable, so the Scan R1 pairing cannot be read; "
-                     "unlock it and restart Inventatory",
-                     8, UiMessageSeverity::Warning);
+          scannerKeyringLocked_ = true;
+          setMessage(kScannerKeyringLocked, 8, UiMessageSeverity::Warning);
         } else {
           setMessage("This workspace does not carry its Scan R1 credential; pair the scanner again", 7);
         }
@@ -176,11 +176,8 @@ void App::loadState(bool sameInventory) {
     }
   }
   if (!printerService_.saveConfig(printerPath_)) saveFailures.push_back("printer settings");
-  if (!scannerCredentialStoreUnavailable && !saveScannerConfigChecked(false)) {
+  if (!scannerKeyringLocked_ && !saveScannerConfigChecked(false)) {
     saveFailures.push_back("scanner settings");
-  }
-  if (scannerCredentialSavePending_ && !saveScannerCredentialChecked(false)) {
-    saveFailures.push_back("scanner pairing token");
   }
   if (activityLoadFailed) {
     activitySavePending_ = true;
@@ -388,13 +385,23 @@ bool App::saveState(const string& movementSource, const string& movementReferenc
   return saveInventoryState(draft);
 }
 
-void App::retrySaveState() {
+bool App::saveWhatWaits() {
+  if (!saveInventoryState(inventorySaver_.retryDraft())) return false;
+  // One more try, because the next folder drops it. After the stock, because the keyring may ask for its
+  // password and wait. No reason to stay if it fails: the R1 can be paired again.
+  if (scannerPairingUnsaved_ && !inventoryRecoveryRequired_) saveScannerPairing();
+  return true;
+}
+
+void App::retrySaveState(bool byItself) {
   const bool stateSaved = saveInventoryState(inventorySaver_.retryDraft());
   const bool projectsSaved = unsavedBomProjects_.empty();
   const bool appSettingsSaved = savePendingAppSettings();
   const bool scannerSaved = !scannerConfigSavePending_ || saveScannerConfigChecked(false);
-  const bool scannerCredentialSaved = scannerPairingUnsaved_ ? saveScannerPairing()
-                                                             : !scannerCredentialSavePending_ || saveScannerCredentialChecked(false);
+  bool scannerCredentialSaved = !scannerPairingUnsaved_ && !scannerCredentialSavePending_;
+  if (!scannerCredentialSaved && !byItself) {
+    scannerCredentialSaved = scannerPairingUnsaved_ ? saveScannerPairing() : saveScannerCredentialChecked(false);
+  }
   if (stateSaved && projectsSaved && appSettingsSaved && scannerSaved && scannerCredentialSaved) {
     if (scannerCredentialSaved && !server_.running() && !inventatoryScanConfig_.token.empty()) {
       restartDeviceService();

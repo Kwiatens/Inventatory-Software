@@ -505,7 +505,8 @@ App::SettingsPageModel App::settingsPageModel() const {
       };
       const bool setupComplete = inventatoryScanConfig_.setupComplete || !inventatoryScanConfig_.deviceId.empty();
       if (!setupComplete) {
-        model.status = {{"The R1 is not set up yet."}};
+        model.status = {scannerKeyringLocked_ ? VoiceSpan{kScannerKeyringLocked, VoiceTone::Warning}
+                                              : VoiceSpan{"The R1 is not set up yet."}};
         // A restore clears the pairing, and its held scans must stay in sight.
         addHeldStatus();
         SettingsRow setup;

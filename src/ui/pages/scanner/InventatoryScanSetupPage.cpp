@@ -90,6 +90,7 @@ bool App::rotateInventatoryScanPairing(const string& tokenNotStoredMessage, cons
     if (serviceWasRunning) restartDeviceService();
     return false;
   }
+  scannerKeyringLocked_ = false;
   if (!holdDeviceScansForReview(inventoryPath_) || !saveScannerCredentialChecked(true)) {
     scannerCredentialSavePending_ = true;
     setMessage(tokenNotStoredMessage, 7);
@@ -348,6 +349,7 @@ bool App::provisionSelectedBleSetupDevice() {
 // paired, also after a restart. R tries again.
 bool App::saveScannerPairing() {
   scannerPairingUnsaved_ = true;
+  scannerKeyringLocked_ = false;
   inventatoryScanConfig_.setupComplete = false;
   if (!saveScannerConfigChecked(false)) return false;
   if (!holdDeviceScansForReview(inventoryPath_)) {
@@ -385,7 +387,8 @@ void App::finishBleProvisioning(BleProvisionResult result) {
     server_.setDeviceCredentials({}, inventatoryScanConfig_.token,
                                  inventatoryScanReplayStatePath(dataPath_));
     restartDeviceService();
-    if (settings_.updateChecksEnabled) beginScanFirmwareCheck();
+    // Not from the first setup, where the user has not seen yet that this can be turned off.
+    if (settings_.updateChecksEnabled && !returnToOnboardingAfterScan_) beginScanFirmwareCheck();
   }
   wipeSecret(bleWifiPassword_);
   blePairingCode_.clear();

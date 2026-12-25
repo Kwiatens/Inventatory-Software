@@ -158,6 +158,10 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
                7);
     return false;
   }
+  if (scannerKeyringLocked_) {
+    reportScannerServiceOff();
+    return true;
+  }
   if (!inventatoryScanConfig_.setupComplete) {
     setMessage("Loaded folder; its Scan R1 pairing was not carried over. Pair the scanner again", 7);
     return true;

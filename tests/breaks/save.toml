@@ -646,12 +646,12 @@ run = "app"
 id = "save-quit-keeps-undo"
 decision = "What still waits when the app quits is saved as what it was"
 loss = "An undo saved while quitting is an ordinary edit, and the next Ctrl+Z puts the change back"
-file = "src/App.h"
+file = "src/app/persistence/AppPersistence.cpp"
 old = '''
-  bool saveWhatWaits() { return saveInventoryState(inventorySaver_.retryDraft()); }
+  if (!saveInventoryState(inventorySaver_.retryDraft())) return false;
 '''
 new = '''
-  bool saveWhatWaits() { return saveInventoryState({}); }
+  if (!saveInventoryState({})) return false;
 '''
 run = "app"
 
@@ -790,6 +790,28 @@ new = '''
 run = "app"
 
 [[break]]
+id = "runtime-folder-is-no-link"
+decision = "The folder of the locks must not be a link"
+loss = "Another user of the computer decides where the locks go"
+file = "src/platform/system/BackgroundControllerLinux.cpp"
+old = '''
+    return lstat(path.c_str(), &status) == 0 &&'''
+new = '''
+    return stat(path.c_str(), &status) == 0 &&'''
+run = "platform"
+
+[[break]]
+id = "printer-name-is-no-option"
+decision = "A printer name that starts with a dash is refused"
+loss = "A name from a restored backup becomes an option of lpstat"
+file = "src/label_printer/platform/LabelPrinterLinux.cpp"
+old = '''
+ || name.front() == '-') return false;'''
+new = '''
+) return false;'''
+run = "label"
+
+[[break]]
 id = "restore-keeps-access-list"
 decision = "A restore copies the list of users who may get in"
 loss = "The whole group gets into a folder that was shared with one user"
@@ -808,23 +830,10 @@ new = '''(from.st_mode & 07777) | (owner & 0)'''
 run = "transfer"
 
 [[break]]
-id = "printer-name-is-no-option"
-decision = "A printer name that starts with a dash is refused"
-loss = "A name from a restored backup becomes an option of lpstat"
-file = "src/label_printer/platform/LabelPrinterLinux.cpp"
-old = '''
- || name.front() == '-') return false;'''
-new = '''
-) return false;'''
-run = "label"
-
-[[break]]
-id = "runtime-folder-is-no-link"
-decision = "The folder of the locks must not be a link"
-loss = "Another user of the computer decides where the locks go"
-file = "src/platform/system/BackgroundControllerLinux.cpp"
-old = '''
-    return lstat(path.c_str(), &status) == 0 &&'''
-new = '''
-    return stat(path.c_str(), &status) == 0 &&'''
-run = "platform"
+id = "save-retry-by-itself-asks-nothing"
+decision = "The app does not ask for the keyring password by itself"
+loss = "A save that failed asks for the password again every few seconds, and the app waits"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''if (!scannerCredentialSaved && !byItself) {'''
+new = '''if (!scannerCredentialSaved) {'''
+run = "app"

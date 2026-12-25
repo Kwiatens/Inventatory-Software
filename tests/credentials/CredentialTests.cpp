@@ -158,6 +158,14 @@ void testACancelledKeyringPromptIsNotAnEmptyKeyring() {
   startLockedKeyring("Inventatory/stored");
   assert(CredentialStore::lookup("stored").status == CredentialReadStatus::Unavailable);
   assert(CredentialStore::lookup("never-stored").status == CredentialReadStatus::NotFound);
+  // The entry is still there, and works again when the keyring is open.
+  assert(!CredentialStore::erase("stored"));
+  assert(CredentialStore::erase("never-stored"));
+  assert(!CredentialStore::write("new", "value"));
+  // Checking what was stored must not ask a second time.
+  const int before = keyringQuestions();
+  assert(!CredentialStore::write("stored", "value"));
+  assert(keyringQuestions() == before + 1);
 #endif
 }
 

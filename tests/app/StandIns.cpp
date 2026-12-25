@@ -111,7 +111,10 @@ std::optional<std::string> CredentialStore::read(const std::string& key) { retur
 bool CredentialStore::write(const std::string& key, const std::string& secret) {
   if (secret.empty()) return erase(key);
   const std::lock_guard<std::mutex> lock(standInMutex());
-  if (keyring().locked) return false;
+  if (keyring().locked) {
+    ++keyring().refusedWrites;
+    return false;
+  }
   keyring().secrets[key] = secret;
   return true;
 }

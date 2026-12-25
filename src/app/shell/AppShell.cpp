@@ -170,7 +170,7 @@ void App::processBackgroundWork() {
   }
   processDeviceRequests();
   if (!discardOnExit_ && inventorySaver_.retryDue(chrono::steady_clock::now())) {
-    retrySaveState();
+    retrySaveState(true);
     if (exitSavePending_ && !hasPendingPersistence()) {
       exitSavePending_ = false;
       inputMode_ = InputMode::None;

@@ -9,6 +9,7 @@
 
 #include <gio/gio.h>
 
+#include <atomic>
 #include <cstring>
 #include <future>
 #include <thread>
@@ -20,6 +21,7 @@ namespace inventatory_test {
 namespace {
 
 constexpr const char* kService = "/org/freedesktop/secrets";
+constexpr const char* kDefaultCollection = "/org/freedesktop/secrets/aliases/default";
 constexpr const char* kEntry = "/org/freedesktop/secrets/collection/login/1";
 constexpr const char* kQuestion = "/org/freedesktop/secrets/prompt/1";
 constexpr const char* kInterfaces =
@@ -35,9 +37,14 @@ constexpr const char* kInterfaces =
     "<property name='Attributes' type='a{ss}' access='read'/><property name='Label' type='s' access='read'/>"
     "<property name='Created' type='t' access='read'/><property name='Modified' type='t' access='read'/></interface>"
     "<interface name='org.freedesktop.Secret.Prompt'><method name='Prompt'><arg type='s' direction='in'/></method>"
-    "<method name='Dismiss'/><signal name='Completed'><arg type='b'/><arg type='v'/></signal></interface></node>";
+    "<method name='Dismiss'/><signal name='Completed'><arg type='b'/><arg type='v'/></signal></interface>"
+    "<interface name='org.freedesktop.Secret.Collection'><method name='CreateItem'><arg type='a{sv}' direction='in'/>"
+    "<arg type='(oayays)' direction='in'/><arg type='b' direction='in'/><arg type='o' direction='out'/>"
+    "<arg type='o' direction='out'/></method></interface></node>";
 
 string lockedAttribute;
+atomic<int> questions{0};
+bool creating = false;  // The answer to that question has another type. libsecret waits forever for the right one.
 
 GVariant* objectPaths(const char* path) {
   GVariantBuilder builder;
@@ -65,12 +72,18 @@ void answer(GDBusConnection* connection, const gchar*, const gchar*, const gchar
         call, g_variant_new("(@ao@ao)", objectPaths(nullptr), objectPaths(match ? kEntry : nullptr)));
     g_variant_unref(attributes);
   } else if (strcmp(method, "Unlock") == 0) {
+    creating = false;
     g_dbus_method_invocation_return_value(call, g_variant_new("(@aoo)", objectPaths(nullptr), kQuestion));
+  } else if (strcmp(method, "CreateItem") == 0) {
+    g_dbus_method_invocation_return_value(call, g_variant_new("(oo)", "/", kQuestion));
+    creating = true;
   } else if (strcmp(method, "Prompt") == 0) {
     g_dbus_method_invocation_return_value(call, nullptr);
+    ++questions;
     // The user presses Cancel: dismissed, and nothing is unlocked.
     g_dbus_connection_emit_signal(connection, nullptr, kQuestion, "org.freedesktop.Secret.Prompt", "Completed",
-                                  g_variant_new("(bv)", TRUE, objectPaths(nullptr)), nullptr);
+                                  g_variant_new("(bv)", TRUE, creating ? g_variant_new_object_path("/") : objectPaths(nullptr)),
+                                  nullptr);
   } else {
     g_dbus_method_invocation_return_value(call, nullptr);
   }
@@ -85,6 +98,8 @@ GVariant* property(GDBusConnection*, const gchar*, const gchar*, const gchar*, c
 }
 
 }  // namespace
+
+int keyringQuestions() { return questions; }
 
 void startLockedKeyring(const string& attribute) {
   lockedAttribute = attribute;
@@ -104,8 +119,8 @@ void startLockedKeyring(const string& attribute) {
     auto* node = g_dbus_node_info_new_for_xml(kInterfaces, nullptr);
     assert(node != nullptr);
     static const GDBusInterfaceVTable vtable = {answer, property, nullptr, {nullptr}};
-    const char* objects[] = {kService, kEntry, kQuestion};
-    for (int index = 0; index < 3; ++index) {
+    const char* objects[] = {kService, kEntry, kQuestion, kDefaultCollection};
+    for (int index = 0; index < 4; ++index) {
       assert(g_dbus_connection_register_object(connection, objects[index], node->interfaces[index], &vtable, nullptr,
                                                nullptr, nullptr) != 0);
     }
