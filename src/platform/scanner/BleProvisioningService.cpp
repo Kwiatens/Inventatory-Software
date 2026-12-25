@@ -165,27 +165,31 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
       return BleProvisioningOutcome::Failed;
     }
     auto info = DeviceInformation::CreateFromIdAsync(device.DeviceId()).get();
+    // An old bond would skip the code on the screen, and whoever holds its key would get the Wi-Fi password.
+    // The R1 forgets its own bonds when its setup starts, so an old one is of no use anyway.
+    if (info && info.Pairing().IsPaired()) {
+      const auto unpaired = info.Pairing().UnpairAsync().get().Status();
+      this_thread::sleep_for(chrono::milliseconds(500));
+      device = nullptr;
+      info = nullptr;
+      if (unpaired == DeviceUnpairingResultStatus::Unpaired || unpaired == DeviceUnpairingResultStatus::AlreadyUnpaired) {
+        device = BluetoothLEDevice::FromBluetoothAddressAsync(request.address).get();
+        if (device) info = DeviceInformation::CreateFromIdAsync(device.DeviceId()).get();
+      }
+    }
     if (!info) {
       publicError = "Windows could not open the scanner";
       return BleProvisioningOutcome::Failed;
     }
-    const auto pairDevice = [&](DeviceInformation& pairingInfo) {
-      if (pairingInfo.Pairing().IsPaired()) {
-        return pairingInfo.Pairing().ProtectionLevel() == DevicePairingProtectionLevel::EncryptionAndAuthentication;
-      }
+    const auto pairDevice = [&](const DeviceInformation& pairingInfo) {
       const auto pairing = pairingInfo.Pairing().Custom();
       const auto handler = pairing.PairingRequested([pin = request.pairingCode](const auto&, const DevicePairingRequestedEventArgs& args) {
-        if (args.PairingKind() == DevicePairingKinds::ProvidePin) {
-          args.Accept(winrt::to_hstring(pin));
-        }
-        // ConfirmOnly is not auto-accepted: Windows must show its confirmation prompt.
+        if (args.PairingKind() == DevicePairingKinds::ProvidePin) args.Accept(winrt::to_hstring(pin));
       });
-      const auto kinds = static_cast<DevicePairingKinds>(static_cast<unsigned>(DevicePairingKinds::ProvidePin) |
-                                                         static_cast<unsigned>(DevicePairingKinds::ConfirmOnly));
-      const auto result = pairing.PairAsync(kinds, DevicePairingProtectionLevel::EncryptionAndAuthentication).get();
+      const auto result = pairing.PairAsync(DevicePairingKinds::ProvidePin,
+                                            DevicePairingProtectionLevel::EncryptionAndAuthentication).get();
       pairing.PairingRequested(handler);
-      return result.Status() == DevicePairingResultStatus::Paired ||
-             result.Status() == DevicePairingResultStatus::AlreadyPaired;
+      return result.Status() == DevicePairingResultStatus::Paired;
     };
     if (!pairDevice(info)) {
       publicError = "Secure Bluetooth pairing was not completed";
@@ -197,6 +201,13 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     device = BluetoothLEDevice::FromBluetoothAddressAsync(request.address).get();
     if (!device) {
       publicError = "Windows could not reopen the paired scanner";
+      return BleProvisioningOutcome::Failed;
+    }
+    // The R1 pairs only with LE Secure Connections. The older way lets a device in between pass as the
+    // scanner without the code, so a pairing that fell back to it was not with an R1.
+    if (!device.WasSecureConnectionUsedForPairing()) {
+      info.Pairing().UnpairAsync().get();
+      publicError = "Secure Bluetooth pairing was not completed";
       return BleProvisioningOutcome::Failed;
     }
 
@@ -220,23 +231,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
       }
       return discovered;
     };
-    auto services = discoverServices();
-    if (!services && info.Pairing().IsPaired()) {
-      // A firmware erase drops the scanner's bond but not Windows' bond, so re-pair once.
-      try {
-        info.Pairing().UnpairAsync().get();
-        this_thread::sleep_for(chrono::milliseconds(500));
-        device = BluetoothLEDevice::FromBluetoothAddressAsync(request.address).get();
-        DeviceInformation refreshedInfo{nullptr};
-        if (device) refreshedInfo = DeviceInformation::CreateFromIdAsync(device.DeviceId()).get();
-        if (refreshedInfo && pairDevice(refreshedInfo)) {
-          device = BluetoothLEDevice::FromBluetoothAddressAsync(request.address).get();
-          if (device) services = discoverServices();
-        }
-      } catch (...) {
-        // If re-pairing fails, keep the original discovery error.
-      }
-    }
+    const auto services = discoverServices();
     if (!services) {
       publicError = "Scanner setup service is unavailable";
       return BleProvisioningOutcome::Failed;
@@ -255,6 +250,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
 
     const auto statusCharacteristic = statuses.Characteristics().GetAt(0);
     const auto requestCharacteristic = characteristics.Characteristics().GetAt(0);
+    requestCharacteristic.ProtectionLevel(GattProtectionLevel::EncryptionAndAuthenticationRequired);
     const auto notificationStatus = statusCharacteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
         GattClientCharacteristicConfigurationDescriptorValue::Notify).get();
     if (notificationStatus != GattCommunicationStatus::Success) {

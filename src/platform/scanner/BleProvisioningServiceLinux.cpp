@@ -322,7 +322,7 @@ class BluezAgent final {
   }
 
   // Only the unique name owning org.bluez may drive the agent; any other bus client could call
-  // Cancel() or RequestPinCode().
+  // Cancel() or RequestPasskey().
   bool senderIsBluez(GDBusMethodInvocation* invocation) const {
     const gchar* sender = g_dbus_method_invocation_get_sender(invocation);
     if (sender == nullptr) return false;
@@ -491,21 +491,8 @@ class BluezAgent final {
       g_dbus_method_invocation_return_value(invocation, nullptr);
       return;
     }
-    if (std::strcmp(methodName, "RequestPinCode") == 0) {
-      const gchar* devicePath = nullptr;
-      g_variant_get(parameters, "(&o)", &devicePath);
-      if (!agent->isExpectedDevice(devicePath)) {
-        g_dbus_method_invocation_return_dbus_error(invocation, "org.bluez.Error.Rejected",
-                                                   "Only the selected Inventatory scanner can be paired");
-        return;
-      }
-      {
-        std::lock_guard<std::mutex> lock(agent->mutex_);
-        agent->verified_ = true;
-      }
-      g_dbus_method_invocation_return_value(invocation, g_variant_new("(s)", agent->pairingCode_.c_str()));
-      return;
-    }
+    // RequestPinCode and DisplayPinCode belong to old Classic pairing, which the R1 does not have. A device
+    // that asks for them is not one, so they end below with every other unknown request.
     if (std::strcmp(methodName, "RequestPasskey") == 0) {
       const gchar* devicePath = nullptr;
       g_variant_get(parameters, "(&o)", &devicePath);
@@ -520,21 +507,6 @@ class BluezAgent final {
         agent->verified_ = true;
       }
       g_dbus_method_invocation_return_value(invocation, g_variant_new("(u)", passkey));
-      return;
-    }
-    if (std::strcmp(methodName, "DisplayPinCode") == 0) {
-      const gchar* devicePath = nullptr;
-      const gchar* code = nullptr;
-      g_variant_get(parameters, "(&o&s)", &devicePath, &code);
-      if (agent->isExpectedDevice(devicePath) && code != nullptr && agent->pairingCode_ == code) {
-        std::lock_guard<std::mutex> lock(agent->mutex_);
-        agent->verified_ = true;
-      } else {
-        g_dbus_method_invocation_return_dbus_error(invocation, "org.bluez.Error.Rejected",
-                                                   "The displayed scanner code does not match");
-        return;
-      }
-      g_dbus_method_invocation_return_value(invocation, nullptr);
       return;
     }
     if (std::strcmp(methodName, "DisplayPasskey") == 0) {
