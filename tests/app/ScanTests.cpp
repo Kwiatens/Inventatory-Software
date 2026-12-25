@@ -203,8 +203,6 @@ void testAPairingThatIsNotStoredStaysWithItsInventory() {
   }
 }
 
-// The token
-
 // The user cancels the question for the password of the keyring. Pairing again would replace a pairing
 // that still works, so the app must not send them there.
 void testALockedKeyringIsNotAMissingPairing() {

@@ -82,8 +82,7 @@ enum class UiMessageSeverity { Info, Success, Warning, Error };
 // cannot read it.
 enum class DeviceServiceRestart { Restarted, DisabledUntilPaired, KeyringLocked, Failed };
 inline constexpr const char* kScannerKeyringLocked =
-    "The system keyring is locked or unavailable, so the Scan R1 pairing cannot be read; unlock it and restart "
-    "Inventatory";
+    "The keyring is locked or missing. Unlock it and restart Inventatory to use the Scan R1";
 
 enum class UiMessageColorRole { Info, Success, Warning, Error };
 

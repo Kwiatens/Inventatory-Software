@@ -776,6 +776,17 @@ new = '''
 run = "app"
 
 [[break]]
+id = "failed-update-check-hides-no-warning"
+decision = "The daily update check does not replace a warning on the screen"
+loss = "Without internet nobody sees that the keyring is locked and the scanner is off"
+file = "src/app/AppUpdate.cpp"
+old = '''
+  } else if (!warningShown) {'''
+new = '''
+  } else {'''
+run = "app"
+
+[[break]]
 id = "pairing-tried-again-before-leaving"
 decision = "A pairing that waits is saved before another inventory opens"
 loss = "The scanner has a token that the app has forgotten"

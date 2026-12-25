@@ -6,12 +6,14 @@
 // TestSupport.h comes first: it keeps assert() active in Release builds.
 #include "support/TestSupport.h"
 #include "app/AppDriver.h"
+#include "app/StandIns.h"
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
 #include "app/labels/QuickLabelPrint.h"
 #include "app/shell/AppBootstrap.h"
 #include "app/workspace/WorkspaceContext.h"
+#include "core/scanner/InventatoryScanProtocol.h"
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -109,6 +111,26 @@ void testTheFirstStartStaysOffline() {
   app.press(KeyType::Right, 2);
   assert(app.waitUntil([&] { return app.shows("update check failed"); }));
 }
+
+// Without internet the update check fails a moment after the start. The warning about the keyring is the
+// only hint why the scanner does not connect.
+void testAFailedUpdateCheckHidesNoWarning() {
+  AppFolder folder("warning-stays");
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.updateChecksEnabled = true;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  keyring().locked = true;
+  AppDriver app(folder);
+  app.press("6");
+  app.press(KeyType::Right, 2);  // Updates
+  assert(app.waitUntil([&] { return app.shows("update check failed"); }));
+  assert(app.shows("keyring is locked"));
+}
 #endif
 
 }  // namespace
@@ -118,6 +140,7 @@ void inventatory_test::registerStartTests(TestList& tests) {
   tests.add("app", "OnboardingRequired", testOnboardingRequired);
 #ifndef _WIN32
   tests.add("app", "TheFirstStartStaysOffline", testTheFirstStartStaysOffline);
+  tests.add("app", "AFailedUpdateCheckHidesNoWarning", testAFailedUpdateCheckHidesNoWarning);
   tests.add("app", "TheAppClosesItsOwnFolders", testTheAppClosesItsOwnFolders);
 #endif
   tests.add("app", "StartShowsTheInventory", testStartShowsTheInventory);
