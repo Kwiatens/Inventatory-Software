@@ -780,9 +780,9 @@ decision = "A very long value of a parts list is not read as a number"
 loss = "A parts list with one very long value crashes the app"
 file = "src/core/bom/BomMatch.cpp"
 old = '''
-  if (compact.empty() || compact.size() > kMaximumValueLength) {'''
+  constexpr size_t kMaximumValueLength = 64;'''
 new = '''
-  if (compact.empty() || kMaximumValueLength == 0) {'''
+  constexpr size_t kMaximumValueLength = 64U << 20U;'''
 run = "bom"
 
 [[break]]

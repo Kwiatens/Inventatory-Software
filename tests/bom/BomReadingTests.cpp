@@ -19,6 +19,8 @@
 #include "import/kicad/KicadBom.h"
 #include "ui/shared/ConfirmGuard.h"
 
+#include <chrono>
+
 using namespace inventatory;
 using namespace inventatory_test;
 using namespace std;
@@ -946,6 +948,12 @@ void testAVeryLongValueIsNoValue() {
     assert(!parseElectricalValue(text, kind).has_value());
     assert(kind == ValueKind::None);
   }
+  // Putting "u" in place of each of these signs took a minute.
+  string signs;
+  for (int sign = 0; sign < 2000000; ++sign) signs += "\xC2\xB5";
+  const auto start = chrono::steady_clock::now();
+  assert(!parseElectricalValue(signs, kind).has_value());
+  assert(chrono::steady_clock::now() - start < chrono::seconds(10));
 }
 
 void testDecimalCommaValues() {

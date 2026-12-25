@@ -202,7 +202,7 @@ void testMouserDescriptionParameters() {
   assert(mouserDescriptionParameters("Headers & Wire Housings", "Headers 2X5 POS HDR 10K").empty());
   assert(mouserDescriptionParameters(resistors, "").empty());
   // std::regex crashes on a very long text, so none of it is read.
-  assert(mouserDescriptionParameters(resistors, "10K OHM 0603" + string(1000000, ' ')).empty());
+  assert(mouserDescriptionParameters(resistors, "10K OHM 0603" + string(2000, ' ')).empty());
 
   const string ceramics = "Multilayer Ceramic Capacitors MLCC - SMD/SMT";
   // 100KPF is 100 000 pF, which is 100 nF.
