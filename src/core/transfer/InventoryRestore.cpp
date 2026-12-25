@@ -7,6 +7,7 @@
 #include "core/bom/BomProjectStore.h"
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/storage/PrivateFiles.h"
 #include "label_printer/core/LabelPrinter.h"
 
 #include <algorithm>
@@ -115,23 +116,23 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
       !checkUnmanagedEntriesPreservable(destinationDirectory, WorkspaceEntrySource::OldWorkspace, error)) {
     return false;
   }
-  filesystem::path staging;
-  if (!createUniqueDirectory(destinationDirectory, ".restore-staging", staging, error)) return false;
-  RestoreJournal journal;
-  journal.destination = destinationDirectory;
-  journal.staging = staging;
-  journal.settings = appSettingsPath;
-  if (!chooseUnusedSibling(destinationDirectory, ".restore-old-data", journal.oldData, error) ||
-      !chooseUnusedSibling(appSettingsPath, ".restore-old", journal.settingsBackup, error)) {
-    string cleanupError;
-    ops.removeAll(staging, cleanupError);
+  createPrivateDirectories(destinationDirectory.parent_path(), filesystemError);
+  if (filesystemError) {
+    error = "Unable to create staging parent: " + filesystemError.message();
     return false;
   }
+  RestoreJournal journal;
+  journal.destination = destinationDirectory;
+  journal.settings = appSettingsPath;
+  if (!chooseUnusedSibling(destinationDirectory, ".restore-staging", journal.staging, error) ||
+      !chooseUnusedSibling(destinationDirectory, ".restore-old-data", journal.oldData, error) ||
+      !chooseUnusedSibling(appSettingsPath, ".restore-old", journal.settingsBackup, error)) {
+    return false;
+  }
+  const auto& staging = journal.staging;
   journal.destinationExisted = destinationExists;
   journal.settingsExisted = filesystem::exists(appSettingsPath, filesystemError);
   if (filesystemError) {
-    string cleanupError;
-    ops.removeAll(staging, cleanupError);
     error = "Unable to inspect application settings: " + filesystemError.message();
     return false;
   }
@@ -159,7 +160,16 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     if (!cleanupOk) error += "; restore cleanup pending: " + firstCleanupError;
     return false;
   };
+  // The journal names the folder before it exists: a crash in between would leave a copy of the inventory
+  // that nothing ever removes.
   if (!writeRestoreJournal(journalPath, journal, ops, error)) return discardStage(error);
+  if (!createPrivateDirectory(staging, filesystemError)) {
+    // If somebody else made a folder with this name just now, it is not ours to remove.
+    string cleanupError;
+    ops.removeAll(journalPath, cleanupError);
+    error = "Unable to allocate a unique staging directory";
+    return false;
+  }
   if (!ops.copy(backupDirectory / "manifest.tsv", staging / "manifest.tsv", error)) return discardStage(error);
   for (const auto& entry : entries) {
     if (!ops.copy(backupDirectory / entry.name, staging / entry.name, error)) return discardStage(error);
@@ -173,11 +183,18 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     return discardStage("Unable to set aside the scans waiting in the backup");
   }
   if (journal.settingsExisted && !ops.copy(appSettingsPath, journal.settingsBackup, error)) return discardStage(error);
+  // The restored folder takes the place of the old one, also for those the old one was shared with.
+  if (journal.destinationExisted) {
+    for (const auto& entry : entries) copyAccess(destinationDirectory / entry.name, staging / entry.name);
+    copyAccess(destinationDirectory, staging);
+  }
 
   string primaryError;
   journal.state = "protecting";
   if (!writeRestoreJournal(journalPath, journal, ops, primaryError)) return discardStage(primaryError);
-  if (journal.destinationExisted && !ops.rename(destinationDirectory, journal.oldData, primaryError)) {
+  // Also false when the folder has moved and only the flush after it failed. Then it has to come back.
+  if (journal.destinationExisted && !ops.rename(destinationDirectory, journal.oldData, primaryError) &&
+      !filesystem::exists(journal.oldData)) {
     return discardStage(primaryError);
   }
   // Past this point a failure can leave the workspace indeterminate until rollback completes,
@@ -190,6 +207,7 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     error = primary + (rollbackError.empty() ? string() : "; rollback failed: " + rollbackError);
     return false;
   };
+  if (!primaryError.empty()) return failWithRollback(primaryError);
   journal.state = "protected";
   if (!writeRestoreJournal(journalPath, journal, ops, primaryError)) return failWithRollback(primaryError);
   // Rename, not copy, so the activation rename publishes these entries with the restored files.
@@ -218,6 +236,14 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     restoredSettings.backgroundServiceEnabled = localSettings.backgroundServiceEnabled;
     restoredSettings.backgroundConsentAsked = localSettings.backgroundConsentAsked;
     restoredSettings.deviceServicePort = localSettings.deviceServicePort;
+    // A backup never turns a connection on that is off here.
+    const auto keepOff = [&](bool AppSettings::*connection) {
+      restoredSettings.*connection = restoredSettings.*connection && localSettings.*connection;
+    };
+    keepOff(&AppSettings::updateChecksEnabled);
+    keepOff(&AppSettings::digiKeyEnabled);
+    keepOff(&AppSettings::tmeEnabled);
+    keepOff(&AppSettings::mouserEnabled);
     journal.state = "writing_settings";
     if (!writeRestoreJournal(journalPath, journal, ops, primaryError) ||
         !saveRestoreSettings(appSettingsPath, restoredSettings, ops, primaryError)) {

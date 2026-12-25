@@ -3,10 +3,8 @@ id = "restore-old-data-kept-until-commit"
 decision = "A restore keeps the old data folder until the new one is in place and checked"
 loss = "A restore that fails half way leaves no old inventory to go back to"
 file = "src/core/transfer/InventoryRestore.cpp"
-old = '''  if (journal.destinationExisted && !ops.rename(destinationDirectory, journal.oldData, primaryError)) {
-'''
-new = '''  if (journal.destinationExisted && !ops.removeAll(destinationDirectory, primaryError)) {
-'''
+old = '''  if (journal.destinationExisted && !ops.rename(destinationDirectory, journal.oldData, primaryError) &&'''
+new = '''  if (journal.destinationExisted && !ops.removeAll(destinationDirectory, primaryError) &&'''
 run = "transfer"
 
 [[break]]
@@ -37,9 +35,9 @@ id = "recovery-never-rolls-back-committed"
 decision = "A restore that reached cleanup is finished, not rolled back"
 loss = "A crash during cleanup leaves the app locked or with partly deleted old data"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
-old = '''  if (journal.state == "settings_activated" || journal.state == "cleanup_pending") {
+old = '''  if ((journal.state == "settings_activated" || journal.state == "cleanup_pending") &&
 '''
-new = '''  if (journal.state == "settings_activated") {
+new = '''  if (journal.state == "settings_activated" &&
 '''
 run = "transfer"
 
@@ -580,3 +578,88 @@ old = '''
 new = '''
 '''
 run = "transfer,app"
+
+[[break]]
+id = "restore-journal-before-copy"
+decision = "A restore writes its journal before it makes its copy"
+loss = "After a crash a full copy of the inventory stays on the disk for good"
+file = "src/core/transfer/InventoryRestore.cpp"
+old = '''
+  if (!writeRestoreJournal(journalPath, journal, ops, error)) return discardStage(error);
+  if (!createPrivateDirectory(staging, filesystemError)) {'''
+new = '''
+  createPrivateDirectory(staging, filesystemError);
+  if (!writeRestoreJournal(journalPath, journal, ops, error)) return discardStage(error);
+  if (!filesystem::is_directory(staging)) {'''
+run = "transfer"
+
+[[break]]
+id = "restore-turns-no-connection-on"
+decision = "A restore does not turn a connection on that is off here"
+loss = "The app goes online although the user has turned that off"
+file = "src/core/transfer/InventoryRestore.cpp"
+old = '''
+restoredSettings.*connection && localSettings.*connection;'''
+new = '''
+restoredSettings.*connection || localSettings.*connection;'''
+run = "transfer"
+
+[[break]]
+id = "restore-keeps-folder-access"
+decision = "The restored folder is as open or closed as the old one"
+loss = "A shared folder stops working for the others, or a private one opens up"
+file = "src/core/transfer/InventoryRestore.cpp"
+old = '''
+    copyAccess(destinationDirectory, staging);'''
+new = ''''''
+run = "transfer"
+
+[[break]]
+id = "restore-keeps-file-access"
+decision = "The restored files are as open or closed as the old ones"
+loss = "Another user of a shared folder cannot open the inventory any more"
+file = "src/core/transfer/InventoryRestore.cpp"
+old = '''
+copyAccess(destinationDirectory / entry.name, staging / entry.name);'''
+new = '''
+static_cast<void>(entry);'''
+run = "transfer"
+
+[[break]]
+id = "restore-moved-but-not-flushed"
+decision = "The old folder comes back when it was moved but the flush after it failed"
+loss = "The app says that nothing changed and opens an empty inventory"
+file = "src/core/transfer/InventoryRestore.cpp"
+old = '''
+      !filesystem::exists(journal.oldData)) {'''
+new = '''
+      !journal.oldData.empty()) {'''
+run = "transfer"
+
+[[break]]
+id = "restore-rollback-can-be-repeated"
+decision = "A rollback that was interrupted at its end is finished at the next start"
+loss = "The app refuses to open the inventory, although it is whole"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''return journal.destinationExisted && !oldDataExists && filesystem'''
+new = '''return !journal.destinationExisted && !oldDataExists && filesystem'''
+run = "transfer"
+
+[[break]]
+id = "restore-rollback-notes-its-end"
+decision = "The journal says when a rollback only has to tidy up"
+loss = "The app refuses to open the inventory, although it is whole"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''
+  journal.state = "rolled_back";'''
+new = ''''''
+run = "transfer"
+
+[[break]]
+id = "restore-rollback-uses-the-known-name"
+decision = "A failed activation goes back to the folder that the journal names"
+loss = "The user's own files stay in a folder that nothing looks at again"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
+old = '''if ((stagingExists && !chooseUnusedSibling'''
+new = '''if ((!stagingExists && !chooseUnusedSibling'''
+run = "transfer"

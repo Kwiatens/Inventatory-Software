@@ -797,3 +797,12 @@ file = "src/core/storage/PrivateFiles.cpp"
 old = '''!copyAccessLists(source, target)'''
 new = '''false'''
 run = "storage"
+
+[[break]]
+id = "restore-owner-can-write"
+decision = "The owner can always write to what a restore puts back"
+loss = "After restoring over a read-only copy nothing can be saved"
+file = "src/core/storage/PrivateFiles.cpp"
+old = '''(from.st_mode & 07777) | owner'''
+new = '''(from.st_mode & 07777) | (owner & 0)'''
+run = "transfer"

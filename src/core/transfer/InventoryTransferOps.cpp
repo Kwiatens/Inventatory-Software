@@ -413,7 +413,7 @@ bool readRestoreJournal(const filesystem::path& path, RestoreJournal& journal, s
   journal.settingsExisted = values["settings_existed"] == "1";
   journal.state = values["state"];
   const set<string> states = {"prepared", "protecting", "protected", "activating", "activated",
-                              "writing_settings", "settings_activated", "cleanup_pending"};
+                              "writing_settings", "settings_activated", "cleanup_pending", "rolled_back"};
   if (states.find(journal.state) == states.end()) {
     error = "Restore journal has an invalid state";
     return false;

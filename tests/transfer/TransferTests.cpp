@@ -1558,7 +1558,168 @@ void testARestoreNeedsRoomForBothCopies() {
   assert(both.required == old.required + bundle.required);
 }
 
+// The journal is what a later start cleans up with. A folder made before it is written stays for good when
+// the app stops in between, with a full copy of the inventory in it.
+void testTheJournalIsWrittenBeforeTheCopyIsMade() {
+  RestoreCase restore("restore-journal-first");
+  InventoryTransferTestHooks hooks;
+  int journals = 0;
+  hooks.replaceFile = [&](const filesystem::path&, const filesystem::path&, string& error) {
+    ++journals;
+    for (const auto& entry : filesystem::directory_iterator(restore.root)) {
+      assert(entry.path().filename().u8string().find(".restore-staging") == string::npos);
+    }
+    error = "stopped here";
+    return false;
+  };
+  string error;
+  assert(!restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error, &hooks));
+  assert(journals == 1);
+  assert(restore.pieces() == 7);
+}
+
+// Every step of a restore fails once, before or after it did its work, and then the app stops at every step of
+// taking the restore back. The next start has to find either inventory whole, with the user's own file in it.
+class StepsOfARestore {
+ public:
+  enum class Failure { InsteadOfTheStep, AfterTheStep };
+  StepsOfARestore(int failAt, Failure failure, int stopAt) : failAt_(failAt), failure_(failure), stopAt_(stopAt) {
+    hooks.copyFile = [this](const filesystem::path& from, const filesystem::path& to, string& error) {
+      return step(error, [&] { filesystem::copy_file(from, to, filesystem::copy_options::overwrite_existing); });
+    };
+    hooks.renamePath = [this](const filesystem::path& from, const filesystem::path& to, string& error) {
+      return step(error, [&] { filesystem::rename(from, to); });
+    };
+    hooks.replaceFile = hooks.renamePath;
+    hooks.removeAll = [this](const filesystem::path& path, string& error) {
+      return step(error, [&] { filesystem::remove_all(path); });
+    };
+    hooks.saveSettings = [this](const filesystem::path& path, const AppSettings& settings, string& error) {
+      return step(error, [&] { assert(saveAppSettings(path, settings)); });
+    };
+  }
+  int count() const { return steps_; }
+  InventoryTransferTestHooks hooks;
+
+ private:
+  bool step(string& error, const function<void()>& work) {
+    const int now = ++steps_;
+    if (now >= stopAt_) throw runtime_error("the app stops");
+    if (now == failAt_ && failure_ == Failure::InsteadOfTheStep) {
+      error = "failed";
+      return false;
+    }
+    work();
+    if (now == failAt_) error = "failed";
+    return now != failAt_;
+  }
+  int failAt_;
+  Failure failure_;
+  int stopAt_;
+  int steps_ = 0;
+};
+
+void testAnInterruptedRollbackIsFinishedAtTheNextStart() {
+  const RestoreCase original("restore-steps");
+  ofstream(original.workspace / "notes.txt") << "my own notes";
+  const auto root = original.root.parent_path() / "restore-step";
+  int restored = 0;
+  int takenBack = 0;
+  // Gives the number of steps that were made.
+  const auto run = [&](int failAt, StepsOfARestore::Failure failure, int stopAt) {
+    setTestNote("fail at " + to_string(failAt) + (failure == StepsOfARestore::Failure::AfterTheStep ? " after it" : "") +
+                ", stop at " + to_string(stopAt));
+    filesystem::remove_all(root);
+    filesystem::copy(original.root, root, filesystem::copy_options::recursive);
+    const auto workspace = root / "workspace";
+    const auto settingsFile = root / "home" / "settings.conf";
+    RestoreCase::saveSettings(settingsFile, workspace);
+    StepsOfARestore steps(failAt, failure, stopAt);
+    string error;
+    restoreInventatoryBackup(root / "bundle", workspace, settingsFile, error, &steps.hooks);
+    // The first start may say that something was wrong. The second one is a normal start.
+    if (!recoverInventatoryRestore(workspace, settingsFile, error)) {
+      assert(recoverInventatoryRestore(workspace, settingsFile, error));
+    }
+    InventoryStore store;
+    assert(store.load(workspace / "inventory.db"));
+    const int pieces = store.items().front().quantity;
+    assert(pieces == 7 || pieces == 3);
+    ++(pieces == 3 ? restored : takenBack);
+    assert(readTextFile(workspace / "notes.txt") == "my own notes");
+    AppSettings settings;
+    assert(loadAppSettings(settingsFile, settings));
+    assert(settings.dataDirectory == workspace);
+    for (const auto& folder : {root, root / "home"}) {
+      for (const auto& entry : filesystem::directory_iterator(folder)) {
+        const auto name = entry.path().filename().u8string();
+        // A small file that was not finished yet: the journal or the settings, and no inventory.
+        if (name.find("restore-journal.tmp-") != string::npos || name.find("restore-copy-") != string::npos) continue;
+        setTestNote("left behind: " + name + ", fail at " + to_string(failAt) + ", stop at " + to_string(stopAt));
+        assert(name.find("restore-") == string::npos);
+      }
+    }
+    return steps.count();
+  };
+  constexpr int kNever = 1000;
+  using Failure = StepsOfARestore::Failure;
+  const int all = run(kNever, Failure::InsteadOfTheStep, kNever);
+  assert(all > 15);
+  for (int step = 1; step <= all; ++step) {
+    run(kNever, Failure::InsteadOfTheStep, step);
+    for (const auto failure : {Failure::InsteadOfTheStep, Failure::AfterTheStep}) {
+      const int steps = run(step, failure, kNever);
+      for (int stop = step + 1; stop <= steps; ++stop) run(step, failure, stop);
+    }
+  }
+  assert(restored > 0 && takenBack > 0);
+  setTestNote("");
+}
+
+void testARestoreDoesNotTurnAConnectionOn() {
+  RestoreCase restore("restore-connections");
+  const auto afterRestoreWith = [&](bool on) {
+    AppSettings settings;
+    assert(loadAppSettings(restore.settings, settings));
+    settings.updateChecksEnabled = settings.digiKeyEnabled = settings.tmeEnabled = settings.mouserEnabled = on;
+    assert(saveAppSettings(restore.settings, settings));
+    string error;
+    assert(restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
+    assert(loadAppSettings(restore.settings, settings));
+    assert(settings.digiKeyEnabled == settings.updateChecksEnabled && settings.tmeEnabled == settings.updateChecksEnabled &&
+           settings.mouserEnabled == settings.updateChecksEnabled);
+    return settings.updateChecksEnabled;
+  };
+  assert(afterRestoreWith(true));
+  assert(!afterRestoreWith(false));
+}
+
 #ifndef _WIN32
+filesystem::perms accessOf(const filesystem::path& path) { return filesystem::status(path).permissions(); }
+
+// The user shares the folder with a group. The restored one is as open as the old one was, and no more.
+void testARestoredFolderKeepsItsAccess() {
+  using perms = filesystem::perms;
+  RestoreCase restore("restore-access");
+  string error;
+  const auto database = restore.workspace / "inventory.db";
+  for (const auto& [folder, file] : {pair{perms(0770), perms(0660)}, pair{perms(0700), perms(0600)}}) {
+    filesystem::permissions(restore.workspace, folder);
+    filesystem::permissions(database, file);
+    assert(restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
+    assert(accessOf(restore.workspace) == folder);
+    assert(accessOf(database) == file);
+  }
+  // Copied from a read-only disk. The app has to be able to save again.
+  filesystem::permissions(database, perms(0444));
+  assert(restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
+  assert(accessOf(database) == perms(0644));
+  const auto fresh = restore.root / "fresh";
+  assert(restoreInventatoryBackup(restore.bundle, fresh, restore.root / "fresh.conf", error));
+  assert(accessOf(fresh) == perms::owner_all);
+  assert(accessOf(restore.bundle) == perms::owner_all);
+}
+
 // The data folder is a link to another disk. The app stopped just after it had moved the old data aside, so
 // the link leads to nothing. The next start finds the old data and puts it back.
 void testRecoveryFindsTheOldDataBehindALink() {
@@ -1595,6 +1756,12 @@ void inventatory_test::registerTransferTests(TestList& tests) {
   tests.add("transfer", "RestoreHoldsWaitingScans", testRestoreHoldsWaitingScans);
 #ifndef _WIN32
   tests.add("transfer", "RestoreKeepsMachineSpecificSettings", testRestoreKeepsMachineSpecificSettings);
+#endif
+  tests.add("transfer", "TheJournalIsWrittenBeforeTheCopyIsMade", testTheJournalIsWrittenBeforeTheCopyIsMade);
+  tests.add("transfer", "ARestoreDoesNotTurnAConnectionOn", testARestoreDoesNotTurnAConnectionOn);
+  tests.add("transfer", "AnInterruptedRollbackIsFinishedAtTheNextStart", testAnInterruptedRollbackIsFinishedAtTheNextStart);
+#ifndef _WIN32
+  tests.add("transfer", "ARestoredFolderKeepsItsAccess", testARestoredFolderKeepsItsAccess);
 #endif
   tests.add("transfer", "PathComparisonHelpers", testPathComparisonHelpers);
   tests.add("transfer", "BackupExportAndRestoreWorkflow", testBackupExportAndRestoreWorkflow);

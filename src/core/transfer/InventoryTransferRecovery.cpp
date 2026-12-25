@@ -21,57 +21,84 @@ namespace inventatory {
 using namespace std;
 namespace inventory_transfer_detail {
 
+namespace {
+
+// What a rollback leaves for the end: the settings and the data of the user are back.
+bool finishRollback(RestoreJournal journal, const TransferOps& ops, string& error) {
+  string ignored;
+  journal.state = "rolled_back";
+  const auto journalPath = restoreJournalPath(journal.settings);
+  // On a full disk this fails, and the folders alone still tell how far the rollback got.
+  writeRestoreJournal(journalPath, journal, ops, ignored);
+  // The staging folder goes after the settings backup: while it is there, oldDataIsBack() is true.
+  return ops.removeAll(journal.settingsBackup, error) && ops.removeAll(journal.staging, error) &&
+         ops.removeAll(journalPath, error);
+}
+
+// A rollback was interrupted after it had put the old folder back. On the way forward these three never
+// come together after "protecting": the staging folder becomes the destination while the old data is kept.
+bool oldDataIsBack(const RestoreJournal& journal, bool oldDataExists) {
+  return journal.destinationExisted && !oldDataExists && filesystem::exists(journal.destination) &&
+         filesystem::exists(journal.staging);
+}
+
+}  // namespace
+
 bool rollbackRestore(const RestoreJournal& journal, const TransferOps& ops, string& error) {
   string stepError;
   bool oldDataExists = false;
-  if (journal.destinationExisted) {
+  if (!inspectOwnedArtifact(journal.oldData, journal.destination, ".restore-old-data", true, false, oldDataExists,
+                            stepError)) {
+    error = stepError;
+    return false;
+  }
+  bool stagingExists = false;
+  if (!inspectOwnedArtifact(journal.staging, journal.destination, ".restore-staging", true, false, stagingExists,
+                            stepError)) {
+    error = stepError;
+    return false;
+  }
+  const bool dataIsBack = oldDataIsBack(journal, oldDataExists);
+  if (journal.destinationExisted && !oldDataExists && !dataIsBack) {
     // Never remove the active destination unless the owned protected copy exists to put back.
-    if (!inspectOwnedArtifact(journal.oldData, journal.destination, ".restore-old-data", true, true, oldDataExists,
-                              stepError)) {
-      error = stepError;
-      return false;
-    }
-  } else if (!inspectOwnedArtifact(journal.oldData, journal.destination, ".restore-old-data", true, false,
-                                   oldDataExists, stepError) || oldDataExists) {
+    error = "Required restore artifact is missing";
+    return false;
+  }
+  if (!journal.destinationExisted && oldDataExists) {
     // Never remove an unexpected old-data artifact: it may be user data or a journal mismatch.
-    error = oldDataExists ? "Unexpected protected old-data artifact is present" : stepError;
+    error = "Unexpected protected old-data artifact is present";
     return false;
   }
   bool settingsBackupExists = false;
-  if (journal.settingsExisted) {
-    if (!inspectOwnedArtifact(journal.settingsBackup, journal.settings, ".restore-old", false, true,
-                              settingsBackupExists, stepError)) {
-      error = stepError;
-      return false;
-    }
-  } else if (!inspectOwnedArtifact(journal.settingsBackup, journal.settings, ".restore-old", false, false,
-                                   settingsBackupExists, stepError) || settingsBackupExists) {
-    error = settingsBackupExists ? "Unexpected settings backup is present" : stepError;
+  // The backup of the settings goes after they are back, so an interrupted rollback may have removed it.
+  if (!inspectOwnedArtifact(journal.settingsBackup, journal.settings, ".restore-old", false,
+                            journal.settingsExisted && !dataIsBack, settingsBackupExists, stepError)) {
+    error = stepError;
     return false;
   }
-  if (journal.destinationExisted) {
-    // Return unmanaged entries from staging before it is discarded below.
-    bool stagingExists = false;
-    if (!inspectOwnedArtifact(journal.staging, journal.destination, ".restore-staging", true, false, stagingExists,
-                              stepError)) {
-      error = stepError;
-      return false;
-    }
-    if (stagingExists &&
-        !moveUnmanagedEntries(journal.staging, journal.oldData, WorkspaceEntrySource::RestoredCopy, ops,
-                              stepError)) {
-      error = "Unable to return preserved files to the protected data: " + stepError;
-      return false;
-    }
+  if (!journal.settingsExisted && settingsBackupExists) {
+    error = "Unexpected settings backup is present";
+    return false;
+  }
+  if (journal.destinationExisted && !dataIsBack) {
     error_code filesystemError;
     const bool destinationExists = filesystem::exists(journal.destination, filesystemError);
     if (filesystemError) {
       error = "Unable to inspect restored data during rollback: " + filesystemError.message();
       return false;
     }
-    filesystem::path newData;
+    // Return unmanaged entries from staging before it is discarded below.
+    if (stagingExists &&
+        !moveUnmanagedEntries(journal.staging, journal.oldData, WorkspaceEntrySource::RestoredCopy, ops,
+                              stepError)) {
+      error = "Unable to return preserved files to the protected data: " + stepError;
+      return false;
+    }
+    // The restored copy goes back to the name that the journal knows. If this is interrupted, the next
+    // start still finds it, with the user's own files that are in it.
+    auto newData = journal.staging;
     if (destinationExists) {
-      if (!chooseUnusedSibling(journal.destination, ".restore-rollback-new", newData, stepError) ||
+      if ((stagingExists && !chooseUnusedSibling(journal.destination, ".restore-rollback-new", newData, stepError)) ||
           !ops.rename(journal.destination, newData, stepError)) {
         error = stepError;
         return false;
@@ -88,7 +115,8 @@ bool rollbackRestore(const RestoreJournal& journal, const TransferOps& ops, stri
       }
     }
     if (!ops.rename(journal.oldData, journal.destination, stepError)) {
-      if (destinationExists) {
+      // Also false when the folder has moved and only the flush after it failed. Then it stays where it is.
+      if (destinationExists && !filesystem::exists(journal.destination, filesystemError)) {
         string restoreError;
         if (!ops.rename(newData, journal.destination, restoreError) && !restoreError.empty()) {
           stepError += "; failed to restore the active destination: " + restoreError;
@@ -97,27 +125,20 @@ bool rollbackRestore(const RestoreJournal& journal, const TransferOps& ops, stri
       error = stepError;
       return false;
     }
-    if (destinationExists && !ops.removeAll(newData, stepError)) {
+    if (newData != journal.staging && !ops.removeAll(newData, stepError)) {
       error = "Restored data was rolled back, but the failed activation could not be removed: " + stepError;
       return false;
     }
-  } else if (filesystem::exists(journal.destination) && !ops.removeAll(journal.destination, stepError)) {
+  } else if (!journal.destinationExisted && filesystem::exists(journal.destination) &&
+             !ops.removeAll(journal.destination, stepError)) {
     error = stepError;
     return false;
   }
-  if (!restoreSettingsFromJournal(journal, ops, stepError)) {
+  if ((!journal.settingsExisted || settingsBackupExists) && !restoreSettingsFromJournal(journal, ops, stepError)) {
     error = stepError;
     return false;
   }
-  if (filesystem::exists(journal.staging) && !ops.removeAll(journal.staging, stepError)) {
-    error = stepError;
-    return false;
-  }
-  if (settingsBackupExists && !ops.removeAll(journal.settingsBackup, stepError)) {
-    error = stepError;
-    return false;
-  }
-  if (!ops.removeAll(restoreJournalPath(journal.settings), stepError)) {
+  if (!finishRollback(journal, ops, stepError)) {
     error = stepError;
     return false;
   }
@@ -268,7 +289,13 @@ bool recoverInventatoryRestore(const filesystem::path& dataDirectory, const file
     }
     return true;
   }
-  if (journal.state == "settings_activated" || journal.state == "cleanup_pending") {
+  if (journal.state == "rolled_back") {
+    if (!finishRollback(journal, ops, error)) return false;
+    error = "Interrupted restore was rolled back";
+    return true;
+  }
+  if ((journal.state == "settings_activated" || journal.state == "cleanup_pending") &&
+      !oldDataIsBack(journal, oldDataExists)) {
     if (journal.state == "settings_activated" && journal.settingsExisted && !settingsBackupExists) {
       error = "Restored data is active, but the settings backup is missing";
       return false;
