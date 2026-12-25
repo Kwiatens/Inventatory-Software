@@ -89,10 +89,12 @@ bool App::backupDataTo(const filesystem::path& parent, bool confirmed) {
     destination = parent / ("Inventatory Backup " + stamp + "-" + to_string(suffix));
   }
 
+  const bool pairingWaited = scannerPairingUnsaved_;
   if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
     setMessage("Unable to save current data before backup", 5);
     return false;
   }
+  if (pairingWaited && !scannerPairingUnsaved_ && !server_.running()) restartDeviceService();
   string error;
   if (!createInventatoryBackup(dataPath_, settingsPath_, destination, softwareVersion(), error)) {
     setMessage("Backup failed: " + error, 5);

@@ -123,6 +123,19 @@ void testWithoutAScannerNothingGoesIntoTheKeyring() {
   assert(!app.shows("pairing token"));
 }
 
+// Many computers have no keyring at all. Somebody without a scanner does not need to know.
+void testWithoutAScannerTheKeyringIsNotMentioned() {
+  AppFolder folder("no-scanner-no-keyring");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  keyring().secrets.clear();
+  keyring().locked = true;
+  AppDriver app(folder);
+  assert(!app.shows("keyring"));
+  app.press("6");
+  app.press(KeyType::Right, 5);  // Scan R1
+  assert(app.shows("not set up yet"));
+}
+
 // The scanner has the token, the computer could not store it. R finishes the pairing.
 void testAPairingThatCouldNotBeStoredIsFinishedLater() {
   AppFolder folder("pairing-not-stored");
@@ -558,6 +571,7 @@ void inventatory_test::registerAppScanTests(TestList& tests) {
   tests.add("app", "AScanWaitsForAnUnsavedChange", testAScanWaitsForAnUnsavedChange);
   tests.add("app", "AScanAfterPairingIsHeld", testAScanAfterPairingIsHeld);
   tests.add("app", "WithoutAScannerNothingGoesIntoTheKeyring", testWithoutAScannerNothingGoesIntoTheKeyring);
+  tests.add("app", "WithoutAScannerTheKeyringIsNotMentioned", testWithoutAScannerTheKeyringIsNotMentioned);
   tests.add("app", "APairingThatCouldNotBeStoredIsFinishedLater", testAPairingThatCouldNotBeStoredIsFinishedLater);
   tests.add("app", "TheScannerServiceNeedsAStoredToken", testTheScannerServiceNeedsAStoredToken);
   tests.add("app", "AForgottenScannerIsNotPairedByItsLastReport", testAForgottenScannerIsNotPairedByItsLastReport);

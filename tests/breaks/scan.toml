@@ -806,3 +806,28 @@ old = '''
 new = '''
   if (scannerKeyringLocked_ && server_.running()) {'''
 run = "app"
+
+[[break]]
+id = "no-scanner-no-keyring-warning"
+decision = "The app speaks about a locked keyring only if a scanner was paired"
+loss = "A warning at every start for people who have no scanner, and then nobody reads warnings"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+          if (!wasPaired) break;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "backup-starts-the-scanner-service"
+decision = "A pairing that is saved by a backup starts the scanner service"
+loss = "The scanner stays offline until the next start"
+file = "src/app/persistence/AppBackupRestore.cpp"
+old = '''
+  if (pairingWaited && !scannerPairingUnsaved_ && !server_.running()) restartDeviceService();
+'''
+new = '''
+'''
+run = "app"
+accepted = "A test cannot see if the service runs: the message of the backup replaces the one of the service. Nothing is lost, the next start opens the service."

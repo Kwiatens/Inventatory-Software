@@ -149,11 +149,14 @@ void App::loadState(bool sameInventory) {
       case WorkspaceScannerCredentialStatus::NotPaired:
         inventatoryScanConfig_.token.clear();
         break;
-      case WorkspaceScannerCredentialStatus::RequiresPairing:
+      case WorkspaceScannerCredentialStatus::RequiresPairing: {
+        const bool wasPaired = inventatoryScanConfig_.setupComplete || !inventatoryScanConfig_.deviceId.empty();
         inventatoryScanConfig_.token.clear();
         inventatoryScanConfig_.deviceId.clear();
         inventatoryScanConfig_.setupComplete = false;
         if (resolution.credentialStoreUnavailable) {
+          // Without a scanner nobody needs to hear about the keyring at every start.
+          if (!wasPaired) break;
           // Pairing on disk is untouched: it works again after the keyring unlocks and restart.
           scannerKeyringLocked_ = true;
           setMessage(kScannerKeyringLocked, 8, UiMessageSeverity::Warning);
@@ -161,6 +164,7 @@ void App::loadState(bool sameInventory) {
           setMessage("This workspace does not carry its Scan R1 credential; pair the scanner again", 7);
         }
         break;
+      }
     }
   }
 
