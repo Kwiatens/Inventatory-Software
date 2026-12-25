@@ -9,6 +9,12 @@
 
 using namespace inventatory_test;
 
+// For the leak check of the sanitizer build. GLib tidies up after a keyring search in the main loop of the
+// caller, but libsecret's blocking calls end theirs before that, so each search loses 8 bytes. See
+// g_dbus_connection_signal_unsubscribe() in the GLib documentation.
+extern "C" const char* __lsan_default_suppressions();
+extern "C" const char* __lsan_default_suppressions() { return "leak:secret_item_new_for_dbus_path"; }
+
 namespace {
 
 std::string testLabel(const TestCase& test) { return test.area + "/" + test.name; }

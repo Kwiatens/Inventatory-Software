@@ -171,12 +171,16 @@ optional<string> readDecimalComma(const string& body) {
 optional<double> parseElectricalValue(const string& text, ValueKind& kind) {
   kind = ValueKind::None;
 
+  // No value is this long. The steps below take too long on a cell of a megabyte, and std::regex needs stack
+  // for every character and would crash. A sign can be longer than the unit that takes its place.
+  constexpr size_t kMaximumValueLength = 64;
   string compact;
   for (const char ch : trim(text)) {
     if (!isspace(static_cast<unsigned char>(ch))) {
       compact.push_back(ch);
     }
   }
+  if (compact.size() > 2 * kMaximumValueLength) return nullopt;
   // Map the UTF-8 micro and ohm signs to the ASCII units "u" and "ohm".
   for (const auto& [sign, ascii] : {pair<const char*, const char*>{"\xC2\xB5", "u"},
                                     {"\xCE\xBC", "u"},
@@ -187,7 +191,7 @@ optional<double> parseElectricalValue(const string& text, ValueKind& kind) {
       compact.replace(at, length, ascii);
     }
   }
-  if (compact.empty()) {
+  if (compact.empty() || compact.size() > kMaximumValueLength) {
     return nullopt;
   }
 

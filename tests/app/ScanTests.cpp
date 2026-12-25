@@ -12,9 +12,16 @@
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
+#include "app/common/AppActionSupport.h"
 #include "app/settings/AppSettings.h"
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "label_printer/core/LabelPrinter.h"
+#include "platform/security/CredentialStore.h"
+
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <thread>
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -66,20 +73,168 @@ void testAScanWaitsForAnUnsavedChange() {
   assert(app.waitUntil([&] { return folder.count("led") == 23; }));
 }
 
-// The keyring has no token for this inventory, so a new one is made. A scan that comes in afterwards
-// may be an old one from before: the user decides about it.
-void testAScanAfterANewTokenIsHeld() {
+InventatoryScanConfig scannerConfig(const AppFolder& folder) {
+  InventatoryScanConfig stored;
+  assert(loadInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", stored));
+  return stored;
+}
+
+// Sets up the scanner nearby and waits until the app says this about the result.
+void pairNearbyScanner(AppDriver& app, const string& result) {
+  bluetooth().nearby = {{0x123456789abcU, "Inventatory Scanner R1", -40}};
+  app.press("6");
+  app.press(KeyType::Right, 5);  // Scan R1
+  app.press("b");                // Begin setup
+  app.press(KeyType::Enter);
+  app.press("Home Wi-Fi");
+  app.press(KeyType::Enter);
+  app.press("a password");
+  app.press(KeyType::Enter);
+  app.press("123456");
+  app.press(KeyType::Enter, 3);  // the code, the scanner in the list, send
+  assert(app.waitUntil([&] { return app.shows(result); }));
+  assert(bluetooth().received.pairingCode == "123456");
+}
+
+// The scanner may still hold scans it made for another inventory: the user decides about them.
+void testAScanAfterPairingIsHeld() {
   AppFolder folder("scan-held");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   keyring().secrets.clear();
   AppDriver app(folder);
+  pairNearbyScanner(app, "confirmed securely");
+  assert(scannerConfig(folder).setupComplete);
+  assert(keyring().secrets.size() == 1);
+  assert(keyring().secrets.begin()->second == bluetooth().received.deviceToken);
   folder.scan("led", 3);
   app.tick();
   assert(folder.count("led") == 5);
   assert(deviceSyncEventHeld(onlyScan(folder)));
 }
 
-// The token
+// Without a scanner there is no token to keep, so a keyring that refuses everything stays out of the way.
+void testWithoutAScannerNothingGoesIntoTheKeyring() {
+  AppFolder folder("no-scanner");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  keyring().secrets.clear();
+  AppDriver app(folder);
+  app.tick();
+  assert(keyring().secrets.empty());
+  assert(!app.shows("pairing token"));
+}
+
+// Many computers have no keyring at all. Somebody without a scanner does not need to know.
+void testWithoutAScannerTheKeyringIsNotMentioned() {
+  AppFolder folder("no-scanner-no-keyring");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  keyring().secrets.clear();
+  keyring().locked = true;
+  AppDriver app(folder);
+  assert(!app.shows("keyring"));
+  app.press("6");
+  app.press(KeyType::Right, 5);  // Scan R1
+  assert(app.shows("not set up yet"));
+}
+
+// The scanner has the token, the computer could not store it. R finishes the pairing.
+void testAPairingThatCouldNotBeStoredIsFinishedLater() {
+  AppFolder folder("pairing-not-stored");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  keyring().secrets.clear();
+  AppDriver app(folder);
+  keyring().locked = true;
+  pairNearbyScanner(app, "Could not save the scanner pairing token");
+  assert(!scannerConfig(folder).setupComplete);
+  app.press("R");
+  assert(!scannerConfig(folder).setupComplete);
+  keyring().locked = false;
+  app.press("R");
+  assert(scannerConfig(folder).setupComplete);
+  assert(keyring().secrets.begin()->second == bluetooth().received.deviceToken);
+  folder.scan("led", 3);
+  app.tick();
+  assert(deviceSyncEventHeld(onlyScan(folder)));
+}
+
+// A save that failed is tried again by the app itself. The keyring would ask for its password each time,
+// and the app would wait for the answer.
+void testTheAppDoesNotAskForThePasswordByItself() {
+  AppFolder folder("retry-without-keyring");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  keyring().locked = true;
+  pairNearbyScanner(app, "Could not save the scanner pairing token");
+  const int refused = keyring().refusedWrites;
+  app.press(KeyType::Escape);
+  app.press("1");
+  {
+    // The first write, not the new file before it: only then does SQLite say that the disk is full.
+    const DiskFaults faults(DiskFaults::Kind::DiskFull, 2, DiskFaults::Then::Works);
+    app.press("+");
+    assert(faults.firstFailure().rfind("write", 0) == 0);
+  }
+  assert(folder.count("led") == 5);
+  assert(app.waitUntil([&] { return folder.count("led") == 6; }));
+  assert(keyring().refusedWrites == refused);
+  app.press("R");
+  assert(keyring().refusedWrites > refused);
+}
+
+// The computer could not store the token, and then the user opens another inventory. The token belongs to
+// the first one.
+void testAPairingThatIsNotStoredStaysWithItsInventory() {
+  for (const bool unlockedAgain : {false, true}) {
+    AppFolder folder(string("pairing-switch-") + (unlockedAgain ? "stored" : "dropped"));
+    folder.save({mergeTestItem("led", "Red LED", 5)});
+    const auto other = folder.root() / "other";
+    filesystem::create_directories(other);
+    assert(folder.load().save(other / "inventory.db"));
+    keyring().secrets.clear();
+    AppDriver app(folder);
+    keyring().locked = true;
+    pairNearbyScanner(app, "Could not save the scanner pairing token");
+    keyring().locked = !unlockedAgain;
+    app.press(KeyType::Escape);
+    desktop().pick = other;
+    app.press("6");
+    app.press(KeyType::Left, 6);
+    app.press("bs");
+    AppSettings settings;
+    assert(loadAppSettings(appSettingsPath(), settings));
+    assert(settings.dataDirectory == other);
+    keyring().locked = false;
+    app.press("R");
+    assert(keyring().secrets.size() == (unlockedAgain ? 1 : 0));
+    assert(scannerConfig(folder).setupComplete == unlockedAgain);
+    if (unlockedAgain) {
+      assert(CredentialStore::readForWorkspace(folder.data(), app_actions::kInventatoryScanTokenCredential) ==
+             bluetooth().received.deviceToken);
+    }
+    app.press("q");
+    assert(app.closing());  // Nothing of the first inventory waits in the second one.
+    assert(app.quit());
+  }
+}
+
+// The user cancels the question for the password of the keyring. Pairing again would replace a pairing
+// that still works, so the app must not send them there.
+void testALockedKeyringIsNotAMissingPairing() {
+  AppFolder folder("token-locked");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  keyring().locked = true;
+  AppDriver app(folder);
+  assert(app.shows("keyring is locked"));
+  app.press("6");
+  app.press(KeyType::Right, 5);  // Scan R1
+  assert(app.shows("keyring is locked"));
+  assert(!app.shows("not set up yet"));
+  assert(scannerConfig(folder).setupComplete);
+  assert(scannerConfig(folder).deviceId == "device-a");
+}
 
 void testTheScannerServiceNeedsAStoredToken() {
   AppFolder folder("token-not-stored");
@@ -95,6 +250,24 @@ void testTheScannerServiceNeedsAStoredToken() {
   app.press("rr");  // A new token, which cannot be stored.
   app.press("h");   // Restart the service.
   assert(app.shows("disabled"));
+}
+
+// The scanner has reported once more, and the app has not looked at it yet.
+void testAForgottenScannerIsNotPairedByItsLastReport() {
+  AppFolder folder("forget-scanner");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  app.scannerReports(0);
+  app.tick();
+  assert(scannerConfig(folder).deviceId == "device-a");
+  app.press("6");
+  app.press(KeyType::Right, 5);  // Scan R1
+  app.press("c");
+  app.scannerReports(0);
+  app.press("c");
+  app.tick();
+  assert(scannerConfig(folder).deviceId.empty());
+  assert(!scannerConfig(folder).setupComplete);
 }
 
 // Labels
@@ -184,6 +357,92 @@ void testTheLabelOfAScannedBagIsForThatPart() {
   assert(printedLabels().back().find(scanned.machineCode) != string::npos);
 }
 
+// The three stores are set up but turned off. A bag of each of them still becomes a part.
+void testABagOfAStoreThatIsOffIsNotLookedUp() {
+  AppFolder folder("store-off");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  folder.setUpStores(false);
+  AppDriver app(folder);
+  const string gs(1, '\x1d');
+  const string rs(1, '\x1e');
+  folder.scanBag("FUSE-1A-ND", "FUSE-1A", 50);
+  folder.scanCode("inventory.receive", "PN:ZL262-40SG MPN:DS1023", 5);
+  folder.scanCode("inventory.receive", "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P74279226101" + gs +
+                                           "Q3" + gs + "11K088863023" + gs + "4LTW" + gs + "1VWurth" + rs + "\x04", 3);
+  assert(app.waitUntil([&] { return folder.load().items().size() == 4; }));
+  for (int tick = 0; tick < 50; ++tick) app.tick();
+  assert(webRequests() == 0);
+}
+
+// Three bags wait for the answers of a store, and their labels too. The user turns the store off during the
+// first answer.
+struct WaitingStore {
+  const char* name;
+  int rowsDown;  // from the switch of DigiKey to the one of this store
+  bool AppSettings::*enabled;
+  vector<string> bags;
+  const char* first;  // names the first bag in a request
+};
+
+void testAStoreTurnedOffGetsNoMoreRequests() {
+  const string gs(1, '\x1d');
+  const string rs(1, '\x1e');
+  const auto mouserBag = [&](const string& number) {
+    return "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P" + number + gs + "Q3" + gs + "11K088863023" + gs +
+           "4LTW" + gs + "1VWurth" + rs + "\x04";
+  };
+  const WaitingStore stores[] = {
+      {"digikey", 0, &AppSettings::digiKeyEnabled,
+       {digiKeyBagCode("A-1-ND", "A-1-ND"), digiKeyBagCode("B-1-ND", "B-1-ND"), digiKeyBagCode("C-1-ND", "C-1-ND")}, "A-1"},
+      {"tme", 2, &AppSettings::tmeEnabled, {"PN:A-1 MPN:MA1", "PN:B-1 MPN:MB1", "PN:C-1 MPN:MC1"}, "A-1"},
+      {"mouser", 4, &AppSettings::mouserEnabled, {mouserBag("74279226101"), mouserBag("74279226102"), mouserBag("74279226103")}, "74279226101"},
+  };
+  for (const auto& store : stores) {
+    setTestNote(store.name);
+    AppFolder folder(string("store-turned-off-") + store.name);
+    folder.save({mergeTestItem("led", "Red LED", 5)});
+    folder.setUpStores(true);
+    AppSettings settings;
+    assert(loadAppSettings(appSettingsPath(), settings));
+    settings.autoPrintScannedLabels = true;
+    assert(saveAppSettings(appSettingsPath(), settings));
+    // An answer may still be asked for after the test has ended, so it owns what it uses.
+    const auto released = make_shared<atomic<bool>>(false);
+    const auto first = make_shared<atomic<int>>(0);
+    const auto later = make_shared<atomic<int>>(0);
+    web().answer = [released, first, later, name = string(store.first)](const string& url, const string& body) -> string {
+      if (url.find("/token") != string::npos) return R"({"access_token":"token","expires_in":600})";
+      ((url + body).find(name) != string::npos ? first : later)->fetch_add(1);
+      while (!released->load()) this_thread::sleep_for(chrono::milliseconds(1));
+      return {};
+    };
+    AppDriver app(folder);
+    for (const auto& bag : store.bags) folder.scanCode("inventory.receive", bag, 10);
+    assert(app.waitUntil([&] { return folder.load().items().size() == 4 && first->load() == 1; }));
+    app.press("6");
+    app.press(KeyType::Right, 6);  // Vendors
+    app.press(KeyType::Down, store.rowsDown);
+    app.press(KeyType::Enter);
+    app.press("s");
+    assert(loadAppSettings(appSettingsPath(), settings));
+    assert(!(settings.*store.enabled));
+    const auto skippedLabels = [&] {
+      vector<ActivityEntry> entries;
+      assert(loadActivities(folder.data() / "activity.tsv", entries));
+      return count_if(entries.begin(), entries.end(),
+                      [](const ActivityEntry& entry) { return entry.message.find("Auto label skipped") != string::npos; });
+    };
+    assert(skippedLabels() == 2);
+    released->store(true);
+    for (int tick = 0; tick < 200; ++tick) {
+      app.tick();
+      this_thread::sleep_for(chrono::milliseconds(1));
+    }
+    assert(later->load() == 0);
+  }
+  setTestNote("");
+}
+
 // Scans from before a new token or a restore. The user decides about each of them.
 vector<string> heldScans(const AppFolder& folder) {
   vector<string> held;
@@ -198,7 +457,7 @@ vector<string> heldScans(const AppFolder& folder) {
 struct HeldScansCase {
   explicit HeldScansCase(const string& name) : folder(name) {
     folder.save({mergeTestItem("a", "A part", 5), mergeTestItem("b", "B part", 5), mergeTestItem("c", "C part", 5)});
-    keyring().secrets.clear();
+    assert(holdDeviceScansForReview(folder.database()));
     app.emplace(folder);
     for (const char* part : {"a", "b", "c"}) folder.scan(part, 1);
     app->press("6");
@@ -295,6 +554,7 @@ void testScansOnTheScannerWarnBeforeAFolderChange() {
   filesystem::copy_file(folder.database(), other / "inventory.db");
   AppDriver app(folder);
   app.scannerReports(2);
+  app.tick();
   desktop().pick = other;
   app.press("6b");
   app.press("s");
@@ -309,11 +569,20 @@ void testScansOnTheScannerWarnBeforeAFolderChange() {
 void inventatory_test::registerAppScanTests(TestList& tests) {
   tests.add("app", "AScanAndAKeyBothCount", testAScanAndAKeyBothCount);
   tests.add("app", "AScanWaitsForAnUnsavedChange", testAScanWaitsForAnUnsavedChange);
-  tests.add("app", "AScanAfterANewTokenIsHeld", testAScanAfterANewTokenIsHeld);
+  tests.add("app", "AScanAfterPairingIsHeld", testAScanAfterPairingIsHeld);
+  tests.add("app", "WithoutAScannerNothingGoesIntoTheKeyring", testWithoutAScannerNothingGoesIntoTheKeyring);
+  tests.add("app", "WithoutAScannerTheKeyringIsNotMentioned", testWithoutAScannerTheKeyringIsNotMentioned);
+  tests.add("app", "APairingThatCouldNotBeStoredIsFinishedLater", testAPairingThatCouldNotBeStoredIsFinishedLater);
   tests.add("app", "TheScannerServiceNeedsAStoredToken", testTheScannerServiceNeedsAStoredToken);
+  tests.add("app", "AForgottenScannerIsNotPairedByItsLastReport", testAForgottenScannerIsNotPairedByItsLastReport);
   tests.add("app", "TheLabelOfARackSlotIsForThePartInIt", testTheLabelOfARackSlotIsForThePartInIt);
   tests.add("app", "AFailedSettingsSavePutsTheOldKeysBack", testAFailedSettingsSavePutsTheOldKeysBack);
   tests.add("app", "TheLabelOfAScannedBagIsForThatPart", testTheLabelOfAScannedBagIsForThatPart);
+  tests.add("app", "ABagOfAStoreThatIsOffIsNotLookedUp", testABagOfAStoreThatIsOffIsNotLookedUp);
+  tests.add("app", "TheAppDoesNotAskForThePasswordByItself", testTheAppDoesNotAskForThePasswordByItself);
+  tests.add("app", "APairingThatIsNotStoredStaysWithItsInventory", testAPairingThatIsNotStoredStaysWithItsInventory);
+  tests.add("app", "ALockedKeyringIsNotAMissingPairing", testALockedKeyringIsNotAMissingPairing);
+  tests.add("app", "AStoreTurnedOffGetsNoMoreRequests", testAStoreTurnedOffGetsNoMoreRequests);
   tests.add("app", "AnOlderScanIsAppliedAlone", testAnOlderScanIsAppliedAlone);
   tests.add("app", "AnOlderScanIsDroppedAloneAndOnTheSecondPress", testAnOlderScanIsDroppedAloneAndOnTheSecondPress);
   tests.add("app", "TheCursorStaysOnItsOlderScan", testTheCursorStaysOnItsOlderScan);

@@ -56,9 +56,13 @@ class AppFolder {
   // The same for the code of a bag from DigiKey, with this many pieces in it.
   void scanBag(const std::string& digiKeyNumber, const std::string& manufacturerNumber, int pieces);
 
- private:
+  // The same for any code.
   void scanCode(const std::string& type, const std::string& code, int value);
 
+  // The keys of all three stores are there, and the stores are on or off.
+  void setUpStores(bool enabled);
+
+ private:
   std::filesystem::path root_;
   int scans_ = 0;
   std::vector<std::pair<std::string, std::optional<std::string>>> environment_;  // to put back
@@ -75,7 +79,7 @@ class AppDriver {
   void click(const std::string& text);
   // Drops a file on the terminal.
   void drop(const std::filesystem::path& file) { app_->importDroppedText(file.string()); }
-  // The scanner reports in, with this many scans still on it.
+  // The scanner reports in, with this many scans still on it. The app sees it at its next tick().
   void scannerReports(int scansLeft);
   // The work that the app does ten times a second.
   void tick();

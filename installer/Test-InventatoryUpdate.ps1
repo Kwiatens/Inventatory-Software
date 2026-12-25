@@ -27,7 +27,7 @@ function Assert-DirectInstallCommand {
 
   $launcher = Get-Content -Raw (Join-Path $PSScriptRoot 'Install-Inventatory.cmd')
   if ($launcher -notmatch 'curl\.exe' -or
-      $launcher -notmatch 'powershell\.exe .*ExecutionPolicy Bypass .*INSTALLER_PATH' -or
+      $launcher -notmatch 'powershell\.exe"? .*ExecutionPolicy Bypass .*INSTALLER_PATH' -or
       $launcher -notmatch 'Install-Inventatory\.ps1' -or
       $launcher -match 'tar\.exe|Inventatory-win-x64\.zip' -or
       $launcher -match '__INVENTATORY_RELEASE_') {

@@ -116,6 +116,141 @@ void testRestoreAsksAgainAfterAnotherQuestion() {
   assert(folder.count("led") == 6);
 }
 
+// The app stops in the middle of a restore into its folder. `at` is what the restore was about to write into
+// its journal.
+void cutARestoreOff(const AppFolder& folder, const filesystem::path& backup, const string& at) {
+  InventoryTransferTestHooks hooks;
+  hooks.replaceFile = [&](const filesystem::path& from, const filesystem::path& to, string&) {
+    if (to.filename().u8string().find("restore-journal") != string::npos &&
+        readTextFile(from).find(at) != string::npos) {
+      throw runtime_error("the app stops");
+    }
+    filesystem::rename(from, to);
+    return true;
+  };
+  string error;
+  assert(!restoreInventatoryBackup(backup, folder.data(), appSettingsPath(), error, &hooks));
+}
+
+// The restore is taken back at the next start, and with it the settings that came with the backup.
+void testATakenBackRestoreLeavesNoSettingsBehind() {
+  AppFolder folder("restore-settings-back");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.lowStockThreshold = 41;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  filesystem::path backup;
+  {
+    AppDriver app(folder);
+    backup = makeBackup(app, folder);
+    assert(app.quit());
+  }
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.lowStockThreshold = 7;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  cutARestoreOff(folder, backup, "settings_activated");
+  assert(loadAppSettings(appSettingsPath(), settings));
+  assert(settings.lowStockThreshold == 41);
+
+  const auto other = makeOtherInventory(folder);
+  AppDriver app(folder);
+  assert(app.shows("was rolled back"));
+  switchFolder(app, other);  // Saves all settings.
+  assert(savedDataFolder() == other);
+  assert(loadAppSettings(appSettingsPath(), settings));
+  assert(settings.lowStockThreshold == 7);
+}
+
+// The restore is cut off while the data folder is moved aside. The user opens another inventory, works there,
+// and comes back.
+void testAnUnfinishedRestoreIsFinishedWhenItsFolderOpens() {
+  AppFolder folder("restore-comes-back");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto other = makeOtherInventory(folder);
+  filesystem::path backup;
+  {
+    AppDriver app(folder);
+    backup = makeBackup(app, folder);
+    app.press("1+");
+    assert(app.quit());
+  }
+  cutARestoreOff(folder, backup, "activating");
+  assert(!filesystem::exists(folder.data()));
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.dataDirectory = other;
+  settings.lowStockThreshold = 41;
+  assert(saveAppSettings(appSettingsPath(), settings));
+
+  AppDriver app(folder);
+  assert(app.shows("Fuse"));
+  app.press("+");
+  assert(countIn(other, "fuse") == 101);
+  switchFolder(app, folder.data());
+  assert(app.shows("was rolled back"));
+  assert(savedDataFolder() == folder.data());
+  assert(folder.count("led") == 6);
+  app.press("1");
+  assert(app.shows("Red LED"));
+  assert(loadAppSettings(appSettingsPath(), settings));
+  assert(settings.lowStockThreshold == 41);
+}
+
+// The folder with the unfinished restore cannot be opened after all, so the app stays where it is. The next
+// start must not follow the settings that came back with the restore.
+void testAFolderThatStaysClosedChangesNoSettings() {
+  AppFolder folder("restore-stays-closed");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto other = makeOtherInventory(folder);
+  filesystem::path backup;
+  {
+    AppDriver app(folder);
+    backup = makeBackup(app, folder);
+    assert(app.quit());
+  }
+  writeFile(folder.data() / "quick_labels.conf", "no labels");
+  cutARestoreOff(folder, backup, "activating");
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.dataDirectory = other;
+  assert(saveAppSettings(appSettingsPath(), settings));
+
+  AppDriver app(folder);
+  switchFolder(app, folder.data());
+  assert(folder.count("led") == 5);
+  assert(savedDataFolder() == other);
+}
+
+// The app is locked because of another folder, and the one that the user picks waits for its restore.
+void testALockedAppOpensAFolderWithAnUnfinishedRestore() {
+  AppFolder folder("restore-from-locked");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto other = makeOtherInventory(folder);
+  filesystem::path backup;
+  {
+    AppDriver app(folder);
+    backup = makeBackup(app, folder);
+    app.press("1+");
+    assert(app.quit());
+  }
+  cutARestoreOff(folder, backup, "activating");
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.dataDirectory = other;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  writeFile(other / "inventory.db", "damaged");
+
+  AppDriver app(folder);
+  assert(app.shows("recovery required"));
+  desktop().pick = folder.data();
+  app.press("d");
+  assert(app.shows("was rolled back"));
+  assert(folder.count("led") == 6);
+  assert(app.shows("Red LED"));
+  assert(savedDataFolder() == folder.data());
+}
+
 void testRestoreNeedsABackupOfTheCurrentData() {
   AppFolder folder("restore-no-safety");
   folder.save({mergeTestItem("led", "Red LED", 5)});
@@ -133,16 +268,15 @@ void testRestoreNeedsABackupOfTheCurrentData() {
   assert(folder.count("led") == 6);
 }
 
-void testRestoreGivesTheScannerANewToken() {
+void testARestoreEndsThePairingOfTheScanner() {
   AppFolder folder("restore-token");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
   const auto backup = makeBackup(app, folder);
-  const auto before = keyring().secrets;
+  assert(keyring().secrets.size() == 1);
   desktop().pick = backup;
   app.press("6rr");
-  assert(keyring().secrets.size() == before.size());
-  assert(keyring().secrets != before);
+  assert(keyring().secrets.empty());
 }
 
 // The settings page still holds a draft from before the restore. Saving it keeps the restored labels.
@@ -499,7 +633,11 @@ void inventatory_test::registerAppFolderTests(TestList& tests) {
   tests.add("app", "RestoreBringsBackTheBackup", testRestoreBringsBackTheBackup);
   tests.add("app", "RestoreAsksAgainAfterAnotherQuestion", testRestoreAsksAgainAfterAnotherQuestion);
   tests.add("app", "RestoreNeedsABackupOfTheCurrentData", testRestoreNeedsABackupOfTheCurrentData);
-  tests.add("app", "RestoreGivesTheScannerANewToken", testRestoreGivesTheScannerANewToken);
+  tests.add("app", "ATakenBackRestoreLeavesNoSettingsBehind", testATakenBackRestoreLeavesNoSettingsBehind);
+  tests.add("app", "AnUnfinishedRestoreIsFinishedWhenItsFolderOpens", testAnUnfinishedRestoreIsFinishedWhenItsFolderOpens);
+  tests.add("app", "AFolderThatStaysClosedChangesNoSettings", testAFolderThatStaysClosedChangesNoSettings);
+  tests.add("app", "ALockedAppOpensAFolderWithAnUnfinishedRestore", testALockedAppOpensAFolderWithAnUnfinishedRestore);
+  tests.add("app", "ARestoreEndsThePairingOfTheScanner", testARestoreEndsThePairingOfTheScanner);
   tests.add("app", "SettingsSavedAfterARestoreKeepTheRestoredLabels", testSettingsSavedAfterARestoreKeepTheRestoredLabels);
   tests.add("app", "ChangingTheFolderOpensTheOtherInventory", testChangingTheFolderOpensTheOtherInventory);
   tests.add("app", "AnUnsavedChangeStopsAFolderChange", testAnUnsavedChangeStopsAFolderChange);

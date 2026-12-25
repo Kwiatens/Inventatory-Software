@@ -89,10 +89,12 @@ bool App::backupDataTo(const filesystem::path& parent, bool confirmed) {
     destination = parent / ("Inventatory Backup " + stamp + "-" + to_string(suffix));
   }
 
+  const bool pairingWaited = scannerPairingUnsaved_;
   if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
     setMessage("Unable to save current data before backup", 5);
     return false;
   }
+  if (pairingWaited && !scannerPairingUnsaved_ && !server_.running()) restartDeviceService();
   string error;
   if (!createInventatoryBackup(dataPath_, settingsPath_, destination, softwareVersion(), error)) {
     setMessage("Backup failed: " + error, 5);
@@ -194,7 +196,7 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
       setMessage(inventoryRecoveryDetail_, 7);
     } else {
       if (serviceWasRunning) restartDeviceService();
-      setMessage("Restore failed; current data was left unchanged: " + error, 7);
+      setMessage("Nothing was restored: " + error, 7);
     }
     return false;
   }
@@ -236,17 +238,14 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   settingsDraft_.quickLabelPresets = settings_.quickLabelPresets;
   settingsDraft_.quickLabelRevision = settings_.quickLabelRevision;
   inventatoryScanConfig_ = {};
-  inventatoryScanConfig_.token = generateInventatoryScanToken();
-  // restoreInventatoryBackup already holds the scans the restored copy may not know.
-  const bool scannerTokenStored =
-      CredentialStore::writeForWorkspace(dataPath_, kInventatoryScanTokenCredential, inventatoryScanConfig_.token);
-  if (!scannerTokenStored) {
-    // Do not leave the old credential valid after restoring another workspace.
-    CredentialStore::eraseForWorkspace(dataPath_, kInventatoryScanTokenCredential);
-    inventatoryScanConfig_.token.clear();
+  // The R1 is paired again after a restore. restoreInventatoryBackup already holds its scans that the
+  // restored copy may not know.
+  const bool oldTokenErased = CredentialStore::eraseForWorkspace(dataPath_, kInventatoryScanTokenCredential);
+  if (oldTokenErased) {
+    // Kept while the old token may still work: without it, an old message of the R1 counts as new.
+    error_code cleanupError;
+    filesystem::remove(inventatoryScanReplayStatePath(dataPath_), cleanupError);
   }
-  error_code cleanupError;
-  filesystem::remove(inventatoryScanReplayStatePath(dataPath_), cleanupError);
   loadState();
   if (inventoryRecoveryRequired_) {
     server_.stop();
@@ -261,7 +260,7 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   settingsDirty_ = false;
   restartDeviceService();
   string restoreMessage = "Backup restored. Scan R1 pairing was cleared; pair it again";
-  if (!scannerTokenStored) restoreMessage += ". Scanner token storage needs attention";
+  if (!oldTokenErased) restoreMessage += ". Scanner token storage needs attention";
   if (!hasStoredDigiKeySecret_) restoreMessage += ". DigiKey credentials need testing/re-entry";
   if (!hasStoredTmeToken_ || !hasStoredTmeSecret_) restoreMessage += ". TME credentials need re-entry";
   if (!hasStoredMouserKey_ && !mouserKeyFromEnvironment_) restoreMessage += ". Mouser API key needs re-entry";

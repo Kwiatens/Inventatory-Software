@@ -62,8 +62,13 @@ bool restoreInventatoryBackup(const std::filesystem::path& backupDirectory,
                              // the outcome is unclear. Keep services stopped until reload.
                              bool* replacementWorkspaceActiveOnFailure = nullptr);
 
+// True when a restore into this folder was cut off and recoverInventatoryRestore() has not finished it yet.
+bool inventatoryRestoreWaits(const std::filesystem::path& dataDirectory,
+                             const std::filesystem::path& appSettingsPath);
+
 // Run at startup before loading the workspace: completes a committed restore or rolls back
-// an interrupted one. The journal next to appSettingsPath holds no secrets.
+// an interrupted one. The journal next to appSettingsPath holds no secrets. False means that the folder must
+// not be opened. `error` may also hold a notice when it is true.
 bool recoverInventatoryRestore(const std::filesystem::path& destinationDirectory,
                                const std::filesystem::path& appSettingsPath, std::string& error);
 

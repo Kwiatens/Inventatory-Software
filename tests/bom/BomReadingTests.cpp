@@ -19,6 +19,8 @@
 #include "import/kicad/KicadBom.h"
 #include "ui/shared/ConfirmGuard.h"
 
+#include <chrono>
+
 using namespace inventatory;
 using namespace inventatory_test;
 using namespace std;
@@ -513,7 +515,7 @@ string readAltiumFixture(const string& name) {
   string line;
   const bool notice = static_cast<bool>(getline(input, line));
   assert(notice);
-  assert(line.rfind("# SYNTHETIC", 0) == 0);
+  assert(line.rfind("# REAL", 0) == 0 || line.rfind("# SYNTHETIC", 0) == 0);
   string text;
   while (getline(input, line)) text += line + "\n";
   return text;
@@ -525,26 +527,11 @@ bool altiumWarningContains(const vector<string>& warnings, const string& text) {
   });
 }
 
-// Reads a fixture copied from a public Altium Designer project; its REAL notice line is dropped.
-string readRealAltiumFixture(const string& name) {
-  const auto path = filesystem::path(Inventatory_TEST_SOURCE_DIR) / "tests" / "fixtures" / name;
-  ifstream input(path);
-  assert(input.good());
-  string line;
-  const bool notice = static_cast<bool>(getline(input, line));
-  assert(notice);
-  assert(line.rfind("# REAL", 0) == 0);
-  string text;
-  while (getline(input, line)) text += line + "\n";
-  return text;
-}
-
-void testAltiumRealExportsParse() {
-  // Public Altium Designer projects: the default layout, a Value column, a comma-only row after the
-  // header, UTF-8 text, multi-channel designators and an LCSC part number column.
-  for (const char* name : {"altium-real-gbpp.csv", "altium-real-ledsp.csv", "altium-real-dsi-shield.csv",
-                           "altium-real-battman.csv"}) {
-    const auto bom = parseBomText(readRealAltiumFixture(name), name);
+void testAltiumExportsParse() {
+  // The default layout, a Value column, a comma-only row after the header, UTF-8 text, multi-channel
+  // designators and an LCSC part number column.
+  for (const char* name : {"altium-real-gbpp.csv", "altium-real-ledsp.csv", "altium-multichannel.csv"}) {
+    const auto bom = parseBomText(readAltiumFixture(name), name);
     assert(bom.ok);
     assert(!bom.lines.empty());
     for (const auto& line : bom.lines) {
@@ -553,16 +540,17 @@ void testAltiumRealExportsParse() {
       assert(!line.footprint.empty());
     }
   }
-  const auto ledsp = parseBomText(readRealAltiumFixture("altium-real-ledsp.csv"), "ledsp");
+  const auto ledsp = parseBomText(readAltiumFixture("altium-real-ledsp.csv"), "ledsp");
   assert(ledsp.ok);
   assert(ledsp.lines.front().designation == "2u2");
   assert(ledsp.lines.front().quantityPerBoard == 10);
   assert(ledsp.lines.front().supplier == "LCSC");
   assert(ledsp.lines.front().supplierPartNumber == "C23630");
-  const auto battman = parseBomText(readRealAltiumFixture("altium-real-battman.csv"), "battman");
-  assert(battman.ok);
-  assert(battman.lines[1].designators.size() == 12);
-  assert(battman.lines[1].designators.front() == "C1_S1");
+  const auto channels = parseBomText(readAltiumFixture("altium-multichannel.csv"), "channels");
+  assert(channels.ok);
+  assert(channels.lines.size() == 10);
+  assert(channels.lines[1].designators.size() == 6);
+  assert(channels.lines[1].designators.front() == "C3_S1");
 }
 
 void testAltiumReadsPartNumberParameters() {
@@ -937,6 +925,23 @@ void testBomFootprintHugeCountsDoNotThrow() {
   }
 }
 
+// std::regex crashed on a value with a million digit groups.
+void testAVeryLongValueIsNoValue() {
+  ValueKind kind = ValueKind::None;
+  for (const size_t groups : {30U, 200000U}) {
+    string text = "1";
+    for (size_t group = 0; group < groups; ++group) text += ",000";
+    assert(!parseElectricalValue(text, kind).has_value());
+    assert(kind == ValueKind::None);
+  }
+  // Putting "u" in place of each of these signs took a minute.
+  string signs;
+  for (int sign = 0; sign < 2000000; ++sign) signs += "\xC2\xB5";
+  const auto start = chrono::steady_clock::now();
+  assert(!parseElectricalValue(signs, kind).has_value());
+  assert(chrono::steady_clock::now() - start < chrono::seconds(10));
+}
+
 void testDecimalCommaValues() {
   ValueKind kind = ValueKind::None;
   const auto parsed = [&kind](const char* text) { return parseElectricalValue(text, kind); };
@@ -1020,7 +1025,7 @@ void inventatory_test::registerBomReadingTests(TestList& tests) {
   tests.add("bom", "BomDialectDetection", testBomDialectDetection);
   tests.add("bom", "BomLineKeysSeparateEasyEdaParts", testBomLineKeysSeparateEasyEdaParts);
   tests.add("bom", "AltiumDefaultFixtureParses", testAltiumDefaultFixtureParses);
-  tests.add("bom", "AltiumRealExportsParse", testAltiumRealExportsParse);
+  tests.add("bom", "AltiumExportsParse", testAltiumExportsParse);
   tests.add("bom", "AltiumReadsPartNumberParameters", testAltiumReadsPartNumberParameters);
   tests.add("bom", "AltiumSkipsHeadingRows", testAltiumSkipsHeadingRows);
   tests.add("bom", "ExcelWorkbookIsNamedNotMisread", testExcelWorkbookIsNamedNotMisread);
@@ -1036,6 +1041,7 @@ void inventatory_test::registerBomReadingTests(TestList& tests) {
   tests.add("bom", "Altium365ExportReachesAltiumParser", testAltium365ExportReachesAltiumParser);
   tests.add("bom", "AltiumBackslashQuotes", testAltiumBackslashQuotes);
   tests.add("bom", "BomFootprintHugeCountsDoNotThrow", testBomFootprintHugeCountsDoNotThrow);
+  tests.add("bom", "AVeryLongValueIsNoValue", testAVeryLongValueIsNoValue);
   tests.add("bom", "DecimalCommaValues", testDecimalCommaValues);
   tests.add("bom", "BomFootprintLibraryPrefix", testBomFootprintLibraryPrefix);
   tests.add("bom", "ARowWithATestPointKeepsItsResistor", testARowWithATestPointKeepsItsResistor);

@@ -701,7 +701,7 @@ void App::beginUpdateCheckIfDue() {
   }
   updateCheckFailed_ = false;
   updateCheckFuture_ = async(launch::async, [version = softwareVersion()] { return checkLatestRelease(version); });
-  beginScanFirmwareCheck();
+  if (inventatoryScanConfig_.setupComplete) beginScanFirmwareCheck();
 }
 
 void App::beginUpdateChecks() {
@@ -722,6 +722,8 @@ void App::processUpdateCheck() {
   if (!updateCheckFuture_.valid() || updateCheckFuture_.wait_for(chrono::seconds(0)) != future_status::ready) return;
   const auto result = updateCheckFuture_.get();
   updateCheckFailed_ = !result.completed;
+  // The daily check ends a moment after the start and must not cover a warning from it.
+  const bool warningShown = messageVisible() && messageSeverity_ >= UiMessageSeverity::Warning;
   if (result.completed) {
     settings_.lastUpdateCheckUnixSeconds = static_cast<int64_t>(time(nullptr));
     settings_.latestAvailableVersion = result.updateAvailable ? result.latestVersion : string();
@@ -737,8 +739,10 @@ void App::processUpdateCheck() {
     } else {
       appSettingsSavePending_ = false;
     }
-    if (result.updateAvailable) setMessage("Inventatory " + result.latestVersion + " is available in Updates", 6);
-  } else {
+    if (result.updateAvailable && !warningShown) {
+      setMessage("Inventatory " + result.latestVersion + " is available in Updates", 6);
+    }
+  } else if (!warningShown) {
     setMessage("Could not reach the software release channel", 5);
   }
   dirty_ = true;

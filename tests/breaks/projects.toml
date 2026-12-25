@@ -114,7 +114,7 @@ decision = "After receiving everything the project is saved with the stock"
 loss = "The orders come back after a restart and are booked again"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
-  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
   openBomOverview();
 '''
@@ -564,10 +564,10 @@ decision = "Saving writes only the projects that changed"
 loss = "A project changed by another program is overwritten"
 file = "src/core/bom/BomProjectStore.cpp"
 old = '''
-  for (const auto& id : changedIds) {
+  for (const auto& id : changes.changedIds) {
 '''
 new = '''
-  set<string> everyId = changedIds;
+  set<string> everyId = changes.changedIds;
   for (const auto& item : projects) everyId.insert(item.id);
   for (const auto& id : everyId) {
 '''
@@ -579,11 +579,21 @@ decision = "All project changes are saved together or not at all"
 loss = "Only some of the changes survive a failed save"
 file = "src/core/bom/BomProjectStore.cpp"
 old = '''
-    if (!ok) break;
-'''
+    execSql(connection, "ROLLBACK");
+    return false;
+  }
+  return true;
+}
+
+bool saveBomProjectOpened('''
 new = '''
-    if (!ok) { execSql(connection, "COMMIT"); return false; }
-'''
+    execSql(connection, "COMMIT");
+    return false;
+  }
+  return true;
+}
+
+bool saveBomProjectOpened('''
 run = "bom"
 
 [[break]]
@@ -611,22 +621,6 @@ new = '''
         false) {
 '''
 run = "bom,transfer,storage"
-
-[[break]]
-id = "bom-project-saved-before-history"
-decision = "The project of a receipt is saved before the history is read back"
-loss = "A failed read locks the app with the order still open, and it is received a second time"
-file = "src/app/persistence/AppPersistence.cpp"
-old = '''
-      saveUnsavedBomProjects();
-      refreshInventoryMovements();
-'''
-new = '''
-      refreshInventoryMovements();
-'''
-run = "app"
-# Only one single failure in the whole receipt shows it.
-env = { INVENTATORY_DISK_FAULT_STEP = "1" }
 
 [[break]]
 id = "rack-delete-asks-only-when-empty"
@@ -768,3 +762,47 @@ new = '''
 const auto& entry = projects_.picker.entries.front();
   const auto part'''
 run = "app"
+
+[[break]]
+id = "projects-open-writes-only-the-time"
+decision = "Opening a project writes only the time it was opened"
+loss = "A change that another program made to the project is overwritten"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+  if (!inventoryRecoveryRequired_) saveBomProjectOpened(inventoryPath_, project.id, project.lastOpened);'''
+new = '''
+  saveBomProject(project.id);'''
+run = "app"
+
+[[break]]
+id = "bom-long-value-is-no-value"
+decision = "A very long value of a parts list is not read as a number"
+loss = "A parts list with one very long value crashes the app"
+file = "src/core/bom/BomMatch.cpp"
+old = '''
+  constexpr size_t kMaximumValueLength = 64;'''
+new = '''
+  constexpr size_t kMaximumValueLength = 64U << 20U;'''
+run = "bom"
+
+[[break]]
+id = "bom-long-text-is-not-searched"
+decision = "A very long text of a file or a store is not searched for patterns"
+loss = "One such text crashes the app"
+file = "src/core/bom/BomVendorMatch.cpp"
+old = '''
+  return text.size() > kMaximumPatternText ? string() : move(text);'''
+new = '''
+  return kMaximumPatternText == 0 ? string() : move(text);'''
+run = "bom"
+
+[[break]]
+id = "mouser-long-text-is-not-searched"
+decision = "A very long description from Mouser is not searched for patterns"
+loss = "One such description crashes the app"
+file = "src/platform/mouser/MouserDescription.cpp"
+old = '''
+  if (trim(description).empty() || description.size() > kMaximumText || category.size() > kMaximumText) return out;'''
+new = '''
+  if (trim(description).empty() || category.size() > kMaximumText) return out;'''
+run = "mouser"

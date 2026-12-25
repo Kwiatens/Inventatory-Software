@@ -47,6 +47,8 @@ AppFolder::AppFolder(const string& name) : root_(testTempRoot() / ("app-" + name
       {"XDG_CONFIG_HOME", (root_ / "config").u8string()}, {"XDG_DATA_HOME", (root_ / "share").u8string()},
       {"LOCALAPPDATA", (root_ / "config").u8string()},    {"DISPLAY", nullopt},
       {"WAYLAND_DISPLAY", nullopt},
+      // Nothing listens there, so an update check that a test starts ends on this computer.
+      {"https_proxy", string("http://127.0.0.1:1")},
   };
   for (const auto& [variable, value] : variables) {
     const char* before = getenv(variable.c_str());
@@ -57,6 +59,7 @@ AppFolder::AppFolder(const string& name) : root_(testTempRoot() / ("app-" + name
   AppSettings settings;
   settings.dataDirectory = data();
   settings.completedOnboardingVersion = 1;
+  settings.updateChecksEnabled = false;
   filesystem::create_directories(appSettingsDirectory());
   assert(saveAppSettings(appSettingsPath(), settings));
   resetStandIns();
@@ -98,6 +101,17 @@ void AppFolder::scan(const string& itemId, int delta) {
 
 void AppFolder::scanBag(const string& digiKeyNumber, const string& manufacturerNumber, int pieces) {
   scanCode("inventory.receive", digiKeyBagCode(digiKeyNumber, manufacturerNumber), pieces);
+}
+
+void AppFolder::setUpStores(bool enabled) {
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.digiKeyClientId = "my-id";
+  settings.digiKeyEnabled = settings.tmeEnabled = settings.mouserEnabled = enabled;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  for (const char* key : {"digikey-client-secret", "tme-app-token", "tme-app-secret", "mouser-api-key"}) {
+    keyring().secrets[key] = "my-secret";
+  }
 }
 
 void AppFolder::scanCode(const string& type, const string& code, int value) {
@@ -149,7 +163,6 @@ void AppDriver::scannerReports(int scansLeft) {
   DeviceSyncResponse response;
   string error;
   assert(app_->scannerLink().handleSync(request, response, error));
-  tick();
 }
 
 void AppDriver::tick() { app_->processBackgroundWork(); }

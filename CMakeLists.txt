@@ -161,8 +161,6 @@ add_library(inventatory_app OBJECT
   src/app/bom/AppBomSteps.cpp
   src/app/bom/AppBomProjectActions.cpp
   src/app/bom/AppBomBuildActions.cpp
-  src/platform/scanner/MdnsService.cpp
-  ${INVENTATORY_BLE_SOURCE}
   src/ui/ActionRegistry.cpp
   src/ui/pages/stock/StockPage.cpp
   src/ui/pages/stock/StockPageList.cpp
@@ -298,6 +296,7 @@ add_library(inventatory_shared OBJECT
   src/core/storage/AtomicFile.cpp
   src/core/storage/InventoryStorage.cpp
   src/core/storage/InventoryStorageSqlite.cpp
+  src/core/storage/PrivateFiles.cpp
   src/core/transfer/InventoryTransfer.cpp
   src/core/transfer/InventoryBackup.cpp
   src/core/transfer/InventoryRestore.cpp
@@ -343,7 +342,8 @@ target_link_libraries(inventatory_shared PUBLIC sqlite3_amalgamation ftxui::scre
 
 # What reaches the rest of the computer: the keyring, the printer queues, the startup entry, file
 # dialogs, the clipboard, the browser and the stores' web services. The tests of App link
-# tests/app/StandIns.cpp instead, so they never touch the real ones.
+# tests/app/StandIns.cpp instead, so they never touch the real ones. The same goes for Bluetooth and the
+# announcement on the network, which are sources of the program itself below.
 add_library(inventatory_machine OBJECT
   ${INVENTATORY_CONSOLE_SOURCE}
   ${INVENTATORY_CREDENTIAL_SOURCE}
@@ -354,16 +354,17 @@ add_library(inventatory_machine OBJECT
 target_link_libraries(inventatory_machine PUBLIC inventatory_shared)
 
 target_link_libraries(inventatory_app PUBLIC inventatory_shared)
-target_compile_definitions(inventatory_app PRIVATE
-  # GitHub's current MSVC toolset still needs WinRT's legacy coroutine header.
-  _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
-)
 if(WIN32)
   target_link_libraries(inventatory_app PUBLIC comdlg32 dnsapi runtimeobject windowsapp)
 endif()
 
 # Objects of an object library are linked only where it is named, so every program names all of them.
 target_link_libraries(inventatory PRIVATE inventatory_app inventatory_machine inventatory_shared)
+target_sources(inventatory PRIVATE src/platform/scanner/MdnsService.cpp ${INVENTATORY_BLE_SOURCE})
+target_compile_definitions(inventatory PRIVATE
+  # GitHub's current MSVC toolset still needs WinRT's legacy coroutine header.
+  _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+)
 target_compile_definitions(inventatory PRIVATE Inventatory_VERSION_STRING="${INVENTATORY_VERSION}")
 set_source_files_properties(src/app/AppUpdate.cpp PROPERTIES COMPILE_DEFINITIONS
   "Inventatory_VERSION_STRING=\"${INVENTATORY_VERSION}\"")
@@ -388,6 +389,7 @@ add_executable(inventatory_tests
   tests/bom/BomProjectTests.cpp
   tests/bom/BomReadingTests.cpp
   tests/credentials/CredentialTests.cpp
+  tests/credentials/LockedKeyring.cpp
   tests/digikey/DigiKeyTests.cpp
   tests/history/CommitTests.cpp
   tests/history/HistoryRowsTests.cpp

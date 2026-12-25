@@ -81,6 +81,11 @@ void testBackgroundRuntimeDirectory() {
   filesystem::permissions(userRun / to_string(geteuid()), filesystem::perms::owner_all | filesystem::perms::group_read |
                                                               filesystem::perms::group_exec,
                           filesystem::perm_options::replace);
+  // In a folder like /tmp another user can put a link with our name on it.
+  const auto fallbackPath = fallbackRoot / ("inventatory-" + to_string(geteuid()));
+  filesystem::create_directory_symlink(xdg, fallbackPath);
+  assert(backgroundRuntimeDirectory(nullopt, userRun, fallbackRoot).empty());
+  filesystem::remove(fallbackPath);
   const auto fallback = backgroundRuntimeDirectory(nullopt, userRun, fallbackRoot);
   assert(fallback == fallbackRoot / ("inventatory-" + to_string(geteuid())));
   assert(filesystem::is_directory(fallback));

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "core/storage/InventorySqlite.h"
+#include "core/storage/PrivateFiles.h"
 #include "core/history/InventoryVersionInternal.h"
 
 #include <limits>
@@ -79,13 +80,14 @@ bool openDatabase(const filesystem::path& path, SqliteConnection& connection, bo
 
   if (create && !path.parent_path().empty()) {
     error_code directoryError;
-    filesystem::create_directories(path.parent_path(), directoryError);
+    createPrivateDirectories(path.parent_path(), directoryError);
     if (directoryError) {
       connection.db = nullptr;
       return false;
     }
   }
 
+  if (create) createPrivateFile(path);
   const auto utf8Path = sqlitePath(path);
   if (api.open_v2(utf8Path.c_str(), &connection.db, SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0), nullptr) !=
           SQLITE_OK ||

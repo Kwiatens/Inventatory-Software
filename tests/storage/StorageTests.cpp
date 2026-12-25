@@ -15,14 +15,18 @@
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "core/storage/AtomicFile.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/storage/PrivateFiles.h"
 
 #ifndef _WIN32
 #include <csignal>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <sys/resource.h>
 #endif
 #ifdef __linux__
 #include <cerrno>
 #include <sys/syscall.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 namespace {
@@ -977,6 +981,132 @@ void testAFileThatIsNotFlushedDoesNotReplaceTheGoodOne() {
 }
 #endif
 
+#ifndef _WIN32
+int accessOf(const filesystem::path& path) {
+  struct stat status {};
+  assert(lstat(path.c_str(), &status) == 0);
+  return static_cast<int>(status.st_mode & 07777);
+}
+
+// On many systems every user of the computer may read a new file, unless the program that makes it says
+// something else.
+void testOtherUsersCannotReadNewFiles() {
+  const auto root = testTempRoot() / "private-files";
+  filesystem::create_directories(root);
+  const mode_t before = umask(0);
+  const TestCleanup putBack([before] { umask(before); });
+  const auto database = root / "new" / "data" / "inventory.db";
+  {
+    InventoryStore store;
+    store.items().push_back(mergeTestItem("led", "Red LED", 5));
+    ensureInventoryIdentifiers(store.items());
+    assert(store.save(database));
+    // Held open in the middle of a change, so the journal of SQLite is there too.
+    SqliteConnection connection;
+    assert(openDatabase(database, connection));
+    assert(execSql(connection, "BEGIN IMMEDIATE; CREATE TABLE later (id INTEGER); INSERT INTO later VALUES (1)"));
+    int files = 0;
+    for (const auto& entry : filesystem::directory_iterator(database.parent_path())) {
+      setTestNote(entry.path().filename().u8string());
+      assert(accessOf(entry.path()) == 0600);
+      ++files;
+    }
+    assert(files >= 2);
+    setTestNote("");
+  }
+  assert(writeFileAtomically(root / "new" / "settings" / "settings.conf", "text"));
+  assert(accessOf(root / "new" / "settings" / "settings.conf") == 0600);
+  for (const char* folder : {"new", "new/data", "new/settings"}) assert(accessOf(root / folder) == 0700);
+
+  // A file that is shared already stays shared, and SQLite's journal follows it.
+  filesystem::permissions(database, filesystem::perms(0660));
+  SqliteConnection connection;
+  assert(openDatabase(database, connection));
+  assert(accessOf(database) == 0660);
+}
+
+#ifdef __linux__
+// Lets user 12345 read and write, as `setfacl -m u:12345:rwx` does. False where the disk has no such lists.
+bool shareWithOneUser(const filesystem::path& path) {
+  struct Entry {
+    uint16_t tag;
+    uint16_t access;
+    uint32_t id;
+  };
+  const uint32_t nobody = 0xffffffffU;
+  const uint32_t version = 2;
+  const Entry entries[] = {{0x01, 7, nobody}, {0x02, 7, 12345}, {0x04, 0, nobody}, {0x10, 7, nobody}, {0x20, 0, nobody}};
+  string list(reinterpret_cast<const char*>(&version), sizeof(version));
+  list.append(reinterpret_cast<const char*>(entries), sizeof(entries));
+  return setxattr(path.c_str(), "system.posix_acl_access", list.data(), list.size(), 0) == 0;
+}
+
+string accessListOf(const filesystem::path& path) {
+  char list[256];
+  const ssize_t size = getxattr(path.c_str(), "system.posix_acl_access", list, sizeof(list));
+  return size > 0 ? string(list, static_cast<size_t>(size)) : string();
+}
+
+// The group's bits of the mode mean something else here: with them alone, the whole group would get in.
+void testAFolderSharedWithOneUserStaysSharedWithThatUser() {
+  const auto root = testTempRoot() / "shared-with-one";
+  const auto old = root / "old";
+  const auto restored = root / "restored";
+  filesystem::create_directories(old);
+  filesystem::create_directories(restored);
+  assert(chmod(restored.c_str(), 0700) == 0);
+  if (!shareWithOneUser(old)) return;
+  closeFolderToOthers(old);
+  assert(accessOf(old) == 0770);
+  copyAccess(old, restored);
+  assert(!accessListOf(old).empty());
+  assert(accessListOf(restored) == accessListOf(old));
+}
+#endif
+
+void testAnOldFolderIsClosedToOthers() {
+  const auto root = testTempRoot() / "old-folders";
+  filesystem::create_directories(root);
+  const auto closed = [&](int access) {
+    const auto folder = root / to_string(access);
+    filesystem::create_directory(folder);
+    assert(chmod(folder.c_str(), static_cast<mode_t>(access)) == 0);
+    closeFolderToOthers(folder);
+    return accessOf(folder);
+  };
+  assert(closed(0755) == 0700);
+  assert(closed(0700) == 0700);
+  // Its group may write there, so somebody shares it.
+  assert(closed(0775) == 0770);
+  assert(closed(02770) == 02770);
+  // The user put a link here and decides about the folder behind it.
+  const auto elsewhere = root / "elsewhere";
+  filesystem::create_directory(elsewhere);
+  assert(chmod(elsewhere.c_str(), 0755) == 0);
+  filesystem::create_directory_symlink(elsewhere, root / "link");
+  closeFolderToOthers(root / "link");
+  assert(accessOf(elsewhere) == 0755);
+}
+
+void testCreatingFoldersReportsWhatIsInTheWay() {
+  const auto root = testTempRoot() / "create-folders";
+  filesystem::create_directories(root);
+  error_code error;
+  assert(createPrivateDirectories(root / "a" / "b", error));
+  assert(!error);
+  assert(!createPrivateDirectories(root / "a" / "b", error));
+  assert(!error);
+  createPrivateDirectories(root / "c" / "", error);
+  assert(!error);
+  assert(filesystem::is_directory(root / "c"));
+  ofstream(root / "file") << "text";
+  assert(!createPrivateDirectories(root / "file" / "b", error));
+  assert(error);
+  assert(!createPrivateDirectories(root / "file", error));
+  assert(error);
+}
+#endif
+
 }  // namespace
 
 void inventatory_test::registerStorageTests(TestList& tests) {
@@ -999,6 +1129,12 @@ void inventatory_test::registerStorageTests(TestList& tests) {
   tests.add("storage", "ASaveDoesNotReplaceWhatAnotherProgramWrote", testASaveDoesNotReplaceWhatAnotherProgramWrote);
   tests.add("storage", "ACountIsNotSavedWithoutItsMovement", testACountIsNotSavedWithoutItsMovement);
 #ifndef _WIN32
+  tests.add("storage", "OtherUsersCannotReadNewFiles", testOtherUsersCannotReadNewFiles);
+  tests.add("storage", "AnOldFolderIsClosedToOthers", testAnOldFolderIsClosedToOthers);
+#ifdef __linux__
+  tests.add("storage", "AFolderSharedWithOneUserStaysSharedWithThatUser", testAFolderSharedWithOneUserStaysSharedWithThatUser);
+#endif
+  tests.add("storage", "CreatingFoldersReportsWhatIsInTheWay", testCreatingFoldersReportsWhatIsInTheWay);
   tests.add("storage", "AFileThatIsCutShortDoesNotReplaceTheGoodOne", testAFileThatIsCutShortDoesNotReplaceTheGoodOne);
 #endif
 #ifdef __linux__

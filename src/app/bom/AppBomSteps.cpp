@@ -516,7 +516,10 @@ void App::saveBomCartFiles() {
       const auto number = trim(row->offer->sku).empty() ? row->part : trim(row->offer->sku);
       const auto quantity = to_string(row->cost->orderQuantity);
       if (provider == kVendorProviderTme) {
-        text += number + ";" + quantity + "\n";
+        // TME expects the plain symbol. Only one that would change the line or run as a formula gets quotes.
+        const auto cell = csvTextCell(number);
+        const bool plain = cell.size() == number.size() + 2U && number.find_first_of(";\r\n") == string::npos;
+        text += (plain ? number : cell) + ";" + quantity + "\n";
       } else if (provider == kVendorProviderDigiKey) {
         const auto& line = projects_.analysis.lines[projects_.analysis.matches[row->matchIndex].lineIndex];
         text += quantity + "," + csvTextCell(number) + "," + csvTextCell(joinedDesignators(line)) + "\n";
@@ -727,7 +730,7 @@ void App::handleBomReceiveKey(const KeyEvent& key) {
   const auto* item = store_.findById(itemId);
   const auto name = item == nullptr ? purchase.part : item->partName;
   logActivity("receipt", name + " received " + to_string(received) + " for " + project->name);
-  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
   refreshBomAnalysis();
   if (saved) {
@@ -756,7 +759,7 @@ void App::receiveAllBomOrders() {
     logActivity("receipt", name + " received " + to_string(quantity) + " for " + project->name);
     if (!place.empty()) places += (places.empty() ? "" : ", ") + name + " in " + place;
   }
-  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
   openBomOverview();
   if (saved) {

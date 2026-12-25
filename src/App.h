@@ -78,8 +78,11 @@ std::filesystem::path discoverInventatoryDataPath();
 
 enum class UiMessageSeverity { Info, Success, Warning, Error };
 
-// DisabledUntilPaired is expected, not a failure.
-enum class DeviceServiceRestart { Restarted, DisabledUntilPaired, Failed };
+// DisabledUntilPaired is expected, not a failure. With KeyringLocked there may be a pairing, but the app
+// cannot read it.
+enum class DeviceServiceRestart { Restarted, DisabledUntilPaired, KeyringLocked, Failed };
+inline constexpr const char* kScannerKeyringLocked =
+    "The keyring is locked or missing. Unlock it and restart Inventatory to use the Scan R1";
 
 enum class UiMessageColorRole { Info, Success, Warning, Error };
 
@@ -495,7 +498,10 @@ class App {
   bool saveInventoryState(const InventoryCommitDraft& draft);
   // Saves what is not on disk yet, before the app quits, updates, or opens or restores an inventory. A change
   // that waits keeps its kind: an undo saved as an ordinary edit would be undone by the next Ctrl+Z.
-  bool saveWhatWaits() { return saveInventoryState(inventorySaver_.retryDraft()); }
+  bool saveWhatWaits();
+  // Before another folder opens: ends a restore into it that was cut off. False when it cannot be opened. The
+  // notice is for the user, once the folder is open.
+  bool finishRestoreInto(const filesystem::path& folder, string& notice);
   void refreshHistoryDetail();
   void moveHistorySelection(int delta);
   void moveHistoryRecordSelection(int delta);
@@ -621,6 +627,8 @@ class App {
   bool workspaceBlockedByTerminalSize() const;
   bool startScannerServer();
   DeviceServiceRestart restartDeviceService();
+  // Tells why the service does not run, for a workspace whose token is missing or not saved.
+  DeviceServiceRestart reportScannerServiceOff();
   void processPrinterWork();
   void processScanDigiKeyEnrichment();
   void beginDigiKeyRefresh();
@@ -758,6 +766,7 @@ class App {
   bool regenerateInventatoryScanToken();
   bool clearInventatoryScanPairing();
   bool rotateInventatoryScanPairing(const std::string& tokenNotStoredMessage, const std::string& doneMessage);
+  bool saveScannerPairing();
   bool copyInventatoryScanToken();
   void refreshBleSetupDiscovery();
   bool provisionSelectedBleSetupDevice();
@@ -962,7 +971,8 @@ class App {
   void restoreData();
   void stageRestore(const std::filesystem::path& selectedBackup);
   bool restoreDataFrom(const std::filesystem::path& selectedBackup);
-  void retrySaveState();
+  // The app itself retries only what needs no answer: the keyring may ask for its password.
+  void retrySaveState(bool byItself = false);
   BomPickPlan bomPickPlan() const;
   // Pieces taken for one pick; defaults to the full committed amount.
   int bomPickTaken(const BomPick& pick) const;
@@ -1074,6 +1084,9 @@ class App {
   bool activitySavePending_ = false;
   bool scannerCredentialSavePending_ = false;
   bool scannerConfigSavePending_ = false;
+  // An R1 has been given the token in inventatoryScanConfig_, but saveScannerPairing() has not finished.
+  bool scannerPairingUnsaved_ = false;
+  bool scannerKeyringLocked_ = false;
   bool appSettingsSavePending_ = false;
   bool activityPersistenceBlocked_ = false;
   bool exitSavePending_ = false;
@@ -1258,7 +1271,6 @@ class App {
   bool updateInstallerLaunched_ = false;
   std::string scanFirmwareLatestVersion_;
   bool scanFirmwareChecked_ = false;
-  bool scanFirmwareStartupCheckStarted_ = false;
   bool scanFirmwareCheckFailed_ = false;
   mutable std::deque<UiTarget> uiTargets_;  // deque: element addresses must stay stable
   mutable std::string hoveredTargetId_;

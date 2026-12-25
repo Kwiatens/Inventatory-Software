@@ -359,9 +359,20 @@ decision = "A locked keyring is not treated as an empty one"
 loss = "A new token replaces the real pairing token"
 file = "src/platform/security/CredentialStoreLinux.cpp"
 old = '''
-return {failed ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound, std::nullopt};'''
+return {failed || mayHold(key) ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
 new = '''
-return {failed && key.empty() ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound, std::nullopt};'''
+return {key.empty() ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
+run = "credentials"
+
+[[break]]
+id = "cred-cancelled-prompt-is-not-missing"
+decision = "A cancelled question for the keyring password is not treated as an empty keyring"
+loss = "One click on Cancel and the scanner has to be paired again"
+file = "src/platform/security/CredentialStoreLinux.cpp"
+old = '''
+return {failed || mayHold(key) ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
+new = '''
+return {failed ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
 run = "credentials"
 
 [[break]]
@@ -405,7 +416,7 @@ decision = "A secret that could not be stored is reported as not stored"
 loss = "The user believes it is saved and it is gone after a restart"
 file = "src/platform/security/CredentialStoreLinux.cpp"
 old = '''
-  return stored != FALSE;
+  return stored != FALSE && holds(key, secret);
 '''
 new = '''
   return stored != FALSE || !attribute.empty();
@@ -422,17 +433,43 @@ if (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty(
 new = '''
 if (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty()) {'''
 run = "app"
-accepted = "Only a real scanner gets the app here: it has to be paired over Bluetooth while the keyring refuses its token. Making a new token turns the pairing off as well, which TheScannerServiceNeedsAStoredToken checks."
+accepted = "The second of two checks. Pairing and a new token both leave setupComplete off until the token is stored, which APairingThatCouldNotBeStoredIsFinishedLater and TheScannerServiceNeedsAStoredToken check."
 
 [[break]]
 id = "cred-new-token-holds-scans"
-decision = "A new token on an existing inventory holds incoming scans for review"
+decision = "The scans of a newly paired scanner are held for review"
 loss = "Old scans waiting on the scanner go into stock unchecked"
+file = "src/ui/pages/scanner/InventatoryScanSetupPage.cpp"
+old = '''
+  if (!holdDeviceScansForReview(inventoryPath_)) {
+    persistenceError_'''
+new = '''
+  if (inventoryPath_.empty()) {
+    persistenceError_'''
+run = "app"
+
+[[break]]
+id = "cred-token-stored-before-paired"
+decision = "The scanner counts as paired only when its token is stored"
+loss = "After a restart the scanner is refused, although the app said it was set up"
+file = "src/ui/pages/scanner/InventatoryScanSetupPage.cpp"
+old = '''
+  if (!saveScannerCredentialChecked(false)) return false;
+  inventatoryScanConfig_.setupComplete = true;'''
+new = '''
+  saveScannerCredentialChecked(false);
+  inventatoryScanConfig_.setupComplete = true;'''
+run = "app"
+
+[[break]]
+id = "cred-retry-finishes-pairing"
+decision = "Trying again finishes a pairing that could not be stored"
+loss = "The scanner has its token, but the app never listens to it"
 file = "src/app/persistence/AppPersistence.cpp"
 old = '''
-if (inventoryFileExists && !holdDeviceScansForReview(inventoryPath_)) inventatoryScanConfig_.token.clear();'''
+scannerPairingUnsaved_ ? saveScannerPairing()'''
 new = '''
-if (!inventoryFileExists && !holdDeviceScansForReview(inventoryPath_)) inventatoryScanConfig_.token.clear();'''
+scannerPairingUnsaved_ ? saveScannerCredentialChecked(false)'''
 run = "app"
 
 [[break]]
@@ -490,7 +527,7 @@ old = '''
 if (known != quickLabelResults_.end() && !quickLabelPrintCacheIdentityMatches(known->second.identity, identity)) {
     return;'''
 new = '''
-if (known != quickLabelResults_.end() && known->second.identity.workspaceGeneration != identity.workspaceGeneration) {
+if (known != quickLabelResults_.end() && known->second.identity.deviceId != identity.deviceId) {
     return;'''
 run = "scanner"
 
@@ -500,10 +537,9 @@ decision = "The same request id from another scanner is a new request"
 loss = "The second scanner gets no label"
 file = "src/app/labels/QuickLabelPrint.h"
 old = '''
-         cached.deviceId == requested.deviceId &&
-'''
+return cached.deviceId == requested.deviceId &&'''
 new = '''
-'''
+return'''
 run = "scanner"
 
 [[break]]
@@ -552,6 +588,34 @@ new = '''
   job.workspaceGeneration = 1;
 '''
 run = "scanner"
+
+[[break]]
+id = "label-same-press-after-folder-change"
+decision = "The same press stays one label when the folder or the pairing changes"
+loss = "The label prints a second time, or another one from the new folder"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+  workspace_ = move(workspace);
+'''
+new = '''
+  workspace_ = move(workspace);
+  quickLabelResults_.clear();
+'''
+run = "scanner"
+
+[[break]]
+id = "pairing-forget-drops-late-contacts"
+decision = "Forgetting the scanner also forgets what it sent just before"
+loss = "The forgotten scanner is paired again by its own last message, and the next one is refused"
+file = "src/ui/pages/scanner/InventatoryScanSetupPage.cpp"
+old = '''
+  scannerLink_.dropContacts();
+  inventatoryScanConfig_.token = rotatedToken;
+'''
+new = '''
+  inventatoryScanConfig_.token = rotatedToken;
+'''
+run = "app"
 
 [[break]]
 id = "print-old-workspace-jobs-dropped"
@@ -679,3 +743,91 @@ new = '''
   if (settingsCategory_ == SettingsCategory::InventatoryScan) {
     change();'''
 run = "app,ui"
+
+[[break]]
+id = "cred-locked-entry-is-not-erased"
+decision = "A key that the keyring did not remove is not reported as removed"
+loss = "A store key the user has deleted works again later"
+file = "src/platform/security/CredentialStoreLinux.cpp"
+old = '''return succeeded && !mayHold(key);'''
+new = '''return succeeded;'''
+run = "credentials"
+
+[[break]]
+id = "cred-cancelled-write-is-not-saved"
+decision = "A key counts as saved when it can be read back"
+loss = "The pairing looks saved and is gone after a restart"
+file = "src/platform/security/CredentialStoreLinux.cpp"
+old = '''stored != FALSE && holds(key, secret)'''
+new = '''stored != FALSE'''
+run = "credentials"
+
+[[break]]
+id = "pairing-token-stays-with-its-folder"
+decision = "A pairing that waits to be saved is forgotten with its folder"
+loss = "R and quitting keep warning, and the scanner of the next inventory stays switched off"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  scannerCredentialSavePending_ = false;
+  scannerPairingUnsaved_ = false;
+  scannerKeyringLocked_ = false;'''
+new = '''
+  scannerKeyringLocked_ = false;'''
+run = "app"
+
+[[break]]
+id = "failed-update-check-hides-no-warning"
+decision = "The daily update check does not replace a warning on the screen"
+loss = "Without internet nobody sees that the keyring is locked and the scanner is off"
+file = "src/app/AppUpdate.cpp"
+old = '''
+  } else if (!warningShown) {'''
+new = '''
+  } else {'''
+run = "app"
+
+[[break]]
+id = "pairing-tried-again-before-leaving"
+decision = "A pairing that waits is saved before another inventory opens"
+loss = "The scanner has a token that the app has forgotten"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  if (scannerPairingUnsaved_ && !inventoryRecoveryRequired_) saveScannerPairing();'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "locked-keyring-is-named"
+decision = "With a locked keyring the app says so and does not ask to pair again"
+loss = "The user replaces a pairing that still works"
+file = "src/app/shell/AppRuntime.cpp"
+old = '''
+  if (scannerKeyringLocked_) {'''
+new = '''
+  if (scannerKeyringLocked_ && server_.running()) {'''
+run = "app"
+
+[[break]]
+id = "no-scanner-no-keyring-warning"
+decision = "The app speaks about a locked keyring only if a scanner was paired"
+loss = "A warning at every start for people who have no scanner, and then nobody reads warnings"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+          if (!wasPaired) break;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "backup-starts-the-scanner-service"
+decision = "A pairing that is saved by a backup starts the scanner service"
+loss = "The scanner stays offline until the next start"
+file = "src/app/persistence/AppBackupRestore.cpp"
+old = '''
+  if (pairingWaited && !scannerPairingUnsaved_ && !server_.running()) restartDeviceService();
+'''
+new = '''
+'''
+run = "app"
+accepted = "A test cannot see if the service runs: the message of the backup replaces the one of the service. Nothing is lost, the next start opens the service."

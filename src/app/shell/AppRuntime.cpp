@@ -175,15 +175,23 @@ bool App::startScannerServer() {
                                               string& error) { return link->handleSync(request, response, error); });
 }
 
+DeviceServiceRestart App::reportScannerServiceOff() {
+  if (scannerKeyringLocked_) {
+    setMessage(kScannerKeyringLocked, 8, UiMessageSeverity::Warning);
+    return DeviceServiceRestart::KeyringLocked;
+  }
+  setMessage(!inventatoryScanConfig_.setupComplete
+                 ? "Scan R1 service is disabled until this workspace is paired"
+                 : "Scan R1 service is disabled until its pairing token is stored securely",
+             6);
+  return DeviceServiceRestart::DisabledUntilPaired;
+}
+
 DeviceServiceRestart App::restartDeviceService() {
   mdnsService_.stop();
   server_.stop();
   if (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty() || scannerCredentialSavePending_) {
-    setMessage(!inventatoryScanConfig_.setupComplete
-                   ? "Scan R1 service is disabled until this workspace is paired"
-                   : "Scan R1 service is disabled until its pairing token is stored securely",
-               6);
-    return DeviceServiceRestart::DisabledUntilPaired;
+    return reportScannerServiceOff();
   }
   if (!startScannerServer()) {
     setMessage("Inventatory Scanner R1 service failed to restart; terminal still works", 6);

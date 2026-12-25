@@ -75,6 +75,8 @@ inline SettingsBridgeNotice settingsBridgeNotice(DeviceServiceRestart restart) {
     case DeviceServiceRestart::DisabledUntilPaired:
       return {"Settings saved; the Scan R1 service stays disabled until this workspace is paired",
               UiMessageSeverity::Info};
+    case DeviceServiceRestart::KeyringLocked:
+      return {kScannerKeyringLocked, UiMessageSeverity::Warning};
     case DeviceServiceRestart::Failed:
       break;
   }

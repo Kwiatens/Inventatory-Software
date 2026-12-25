@@ -3,6 +3,7 @@
 
 #include "App.h"
 
+#include "core/storage/PrivateFiles.h"
 #include "core/vendor/VendorRateLimits.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/mouser/MouserApi.h"
@@ -83,6 +84,14 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
                                    ? "An interrupted restore could not be recovered safely"
                                    : restoreRecoveryNotice;
   }
+  // A rollback puts the settings file back too. Saving the ones loaded above would undo that.
+  AppSettings settingsAfterRecovery;
+  if (!restoreRecoveryNotice.empty() && loadAppSettings(settingsPath_, settingsAfterRecovery)) {
+    settings_ = settingsAfterRecovery;
+  }
+  closeFolderToOthers(appSettingsDirectory());
+  // Only the folder that the app made itself. One that the user chose keeps the access they gave it.
+  if (dataPath_ == documentsInventatoryPath()) closeFolderToOthers(dataPath_);
   activateWorkspaceContext(makeInventatoryDataPaths(dataPath_));
   // Vendor request counts live beside the app settings, not in the data directory: they describe
   // this computer's use of the vendors' API keys, not the inventory.
@@ -102,10 +111,7 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   refreshStoredCredentials();
   mouserKeyFromEnvironment_ = mouserKeyFromEnvironment();
   loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
-  if (!inventoryRecoveryRequired_) {
-    loadState();
-    if (!restoreRecoveryNotice.empty()) setMessage(restoreRecoveryNotice, 8);
-  }
+  if (!inventoryRecoveryRequired_) loadState();
   if (!loadedSettings) {
     settings_.printerQueue = printerService_.configuredPrinter();
     const auto environment = loadDigiKeyConfig();
@@ -158,12 +164,14 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   } else if (!inventoryRecoveryRequired_ &&
              (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty() ||
               scannerCredentialSavePending_)) {
-    setMessage(!inventatoryScanConfig_.setupComplete
-                   ? "Scan R1 service is disabled until this workspace is paired"
-                   : "Scan R1 service is disabled until its pairing token is stored securely",
-               6);
+    reportScannerServiceOff();
   }
-  beginUpdateCheckIfDue();
+  // Last, so that nothing about the scanner covers it.
+  if (!inventoryRecoveryRequired_ && !restoreRecoveryNotice.empty()) {
+    setMessage(restoreRecoveryNotice, 8, UiMessageSeverity::Warning);
+  }
+  // Not during the first setup: the user has not seen yet that the check can be turned off.
+  if (page_ != Page::Onboarding) beginUpdateCheckIfDue();
 }
 
 }  // namespace inventatory

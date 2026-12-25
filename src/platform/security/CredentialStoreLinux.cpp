@@ -42,6 +42,35 @@ std::optional<std::string> workspaceDigest(const filesystem::path& workspaceDire
   return hexText(digest.data(), digestSize);
 }
 
+// Whether there is an entry, readable or not. Looks without unlocking, so it never asks the user. True too
+// if the service fails to answer.
+bool mayHold(const std::string& key) {
+  GError* error = nullptr;
+  GList* found = secret_password_search_sync(&kCredentialSchema, SECRET_SEARCH_NONE, nullptr, &error,
+                                             "key", credentialAttribute(key).c_str(), nullptr);
+  const bool result = found != nullptr || error != nullptr;
+  g_list_free_full(found, g_object_unref);
+  if (error != nullptr) g_error_free(error);
+  return result;
+}
+
+// Whether this secret is stored and readable now. Never asks the user.
+bool holds(const std::string& key, const std::string& secret) {
+  GList* found = secret_password_search_sync(
+      &kCredentialSchema, static_cast<SecretSearchFlags>(SECRET_SEARCH_ALL | SECRET_SEARCH_LOAD_SECRETS), nullptr,
+      nullptr, "key", credentialAttribute(key).c_str(), nullptr);
+  bool result = false;
+  for (const GList* entry = found; entry != nullptr && !result; entry = entry->next) {
+    SecretValue* value = secret_retrievable_retrieve_secret_sync(SECRET_RETRIEVABLE(entry->data), nullptr, nullptr);
+    if (value == nullptr) continue;
+    const gchar* text = secret_value_get_text(value);
+    result = text != nullptr && secret == text;
+    secret_value_unref(value);
+  }
+  g_list_free_full(found, g_object_unref);
+  return result;
+}
+
 }  // namespace
 
 CredentialLookup CredentialStore::lookup(const std::string& key) {
@@ -49,11 +78,13 @@ CredentialLookup CredentialStore::lookup(const std::string& key) {
   GError* error = nullptr;
   gchar* secret = secret_password_lookup_sync(&kCredentialSchema, nullptr, &error,
                                               "key", credentialAttribute(key).c_str(), nullptr);
-  // No match is a null result without an error; a locked or absent Secret Service sets one.
+  // No match is a null result without an error, and an absent Secret Service sets one. But if the user
+  // cancels the question for the keyring password, the result is null without an error as well.
   const bool failed = error != nullptr;
   if (error != nullptr) g_error_free(error);
   if (secret == nullptr) {
-    return {failed ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound, std::nullopt};
+    return {failed || mayHold(key) ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,
+            std::nullopt};
   }
   std::string value(secret);
   secret_password_free(secret);
@@ -73,7 +104,8 @@ bool CredentialStore::write(const std::string& key, const std::string& secret) {
                                                       "Inventatory credential", secret.c_str(), nullptr,
                                                       &error, "key", attribute.c_str(), nullptr);
   if (error != nullptr) g_error_free(error);
-  return stored != FALSE;
+  // Success is also reported when the user cancels the question of the keyring, and then nothing is stored.
+  return stored != FALSE && holds(key, secret);
 }
 
 bool CredentialStore::erase(const std::string& key) {
@@ -84,8 +116,8 @@ bool CredentialStore::erase(const std::string& key) {
                              "key", attribute.c_str(), nullptr);
   const bool succeeded = error == nullptr;
   if (error != nullptr) g_error_free(error);
-  // A successful no-match counts as an erase, like the Windows store.
-  return succeeded;
+  // Nothing to erase counts as success, as on Windows. A locked entry is left out without an error.
+  return succeeded && !mayHold(key);
 }
 
 std::string CredentialStore::workspaceScopedKey(const filesystem::path& workspaceDirectory,

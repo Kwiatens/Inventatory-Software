@@ -246,7 +246,9 @@ bool isLed(const string& category) {
 
 vector<Parameter> mouserDescriptionParameters(const string& category, const string& description) {
   vector<Parameter> out;
-  if (trim(description).empty()) return out;
+  // std::regex needs stack for every character. Mouser's descriptions are one line.
+  constexpr size_t kMaximumText = 512;
+  if (trim(description).empty() || description.size() > kMaximumText || category.size() > kMaximumText) return out;
   if (isResistor(category)) {
     addIf(out, "Resistance", resistance(description));
     addIf(out, "Tolerance", tolerance(description));

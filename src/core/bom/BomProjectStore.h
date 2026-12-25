@@ -50,6 +50,17 @@ bool loadBomProjects(const filesystem::path& databasePath, vector<BomProject>& p
 // database is gone. A new one is never made here, since it would hold these projects and nothing else.
 bool saveBomProjects(const filesystem::path& databasePath, const vector<BomProject>& projects,
                      const std::set<string>& changedIds);
+// Only the time. Another program may have changed the rest of the project since it was loaded.
+bool saveBomProjectOpened(const filesystem::path& databasePath, const string& id, time_t openedAt);
+
+// The same projects, for a save that belongs to a stock change. A received order is taken off its project
+// and its parts are added to the stock in one transaction, so no crash can leave it to be received again.
+struct BomProjectChanges {
+  const vector<BomProject>& projects;
+  const std::set<string>& changedIds;
+};
+// Inside the caller's transaction, which it leaves open. After false the caller rolls back.
+bool writeBomProjectChanges(SqliteConnection& connection, const BomProjectChanges& changes);
 // Read-only check of persisted BOM rows, used to validate a backup before activation.
 bool validateBomProjects(SqliteConnection& connection, string* error = nullptr);
 

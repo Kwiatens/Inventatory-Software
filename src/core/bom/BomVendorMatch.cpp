@@ -55,6 +55,13 @@ bool containsInsensitive(const string& text, const string& needle) {
   return !needle.empty() && toLower(text).find(toLower(needle)) != string::npos;
 }
 
+// std::regex needs stack for every character, so a long text from a file or a store would crash the app.
+// Nothing the patterns here look for is this long: such a text counts as empty.
+string patternText(string text) {
+  constexpr size_t kMaximumPatternText = 256;
+  return text.size() > kMaximumPatternText ? string() : move(text);
+}
+
 bool startsWith(const string& text, const string& prefix) { return text.rfind(prefix, 0) == 0; }
 
 bool closeTo(optional<double> a, double b, double tolerance) {
@@ -132,8 +139,8 @@ vector<string> pinFamilyWords(const string& family) {
 // True or false when the candidate's package can be judged against the footprint, nullopt when it cannot.
 optional<bool> icPackageFits(const BomPartSpec& spec, const VendorCandidate& candidate) {
   if (spec.icFamily.empty()) return nullopt;
-  const auto text = toUpper(vendorParameter(candidate, "Package / Case") + " | " +
-                            vendorParameter(candidate, "Supplier Device Package"));
+  const auto text = toUpper(patternText(vendorParameter(candidate, "Package / Case")) + " | " +
+                            patternText(vendorParameter(candidate, "Supplier Device Package")));
   if (trim(text) == "|") return nullopt;
   if (spec.icFamily == "SOT-23") {
     // Plain SOT-23 is the three-pin body: SOT-23-5 and -6 are other footprints.
@@ -273,7 +280,7 @@ bool buyableNow(const VendorCandidate& candidate, uint64_t quantity) {
 
 optional<double> toleranceOf(const VendorCandidate& candidate) {
   static const regex percent(R"((\d+(?:\.\d+)?)%)");
-  const auto text = vendorParameter(candidate, "Tolerance");
+  const auto text = patternText(vendorParameter(candidate, "Tolerance"));
   smatch m;
   if (!regex_search(text, m, percent)) return nullopt;
   return decimalOf(m[1]);
@@ -293,7 +300,8 @@ RankKey passivePreference(const BomPartSpec& spec, const VendorCandidate& candid
   }
   if (spec.kind == BomPartKind::Capacitor) {
     static const regex stable(R"(X7R|X5R|C0G|NP0|X7S|X6S|X8R)");
-    const double dielectric = regex_search(vendorParameter(candidate, "Temperature Coefficient"), stable) ? 0 : 1;
+    const auto coefficient = patternText(vendorParameter(candidate, "Temperature Coefficient"));
+    const double dielectric = regex_search(coefficient, stable) ? 0 : 1;
     const auto rated = parseVendorQuantity(vendorParameter(candidate, "Voltage - Rated"), "V").value_or(0);
     return {dielectric + (rated >= spec.voltage.value_or(16) ? 0 : 1)};
   }
@@ -531,8 +539,8 @@ bool candidateEndOfLife(const VendorCandidate& candidate) { return lifecycleIsOb
 
 BomPartSpec bomPartSpec(const BomLine& line) {
   BomPartSpec spec;
-  const auto fp = footprintName(line.footprint);
-  const auto designation = trim(line.designation);
+  const auto fp = patternText(footprintName(line.footprint));
+  const auto designation = patternText(trim(line.designation));
   const auto package = packageFromFootprint(fp);
   for (const auto* code : kChipCodes) {
     if (package == code) spec.chipCode = code;

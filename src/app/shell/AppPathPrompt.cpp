@@ -4,6 +4,7 @@
 // Choosing a file or folder: the desktop's dialog, or a typed path when there is none.
 
 #include "App.h"
+#include "core/storage/PrivateFiles.h"
 
 #include "import/csv/CsvFormat.h"
 #include "platform/system/Environment.h"
@@ -102,7 +103,7 @@ void App::handlePathEntryKey(const KeyEvent& key) {
         setMessage("That folder does not exist. Press Enter again to create it", 8);
         return;
       }
-      if (!filesystem::create_directories(*path, error) && error) {
+      if (!createPrivateDirectories(*path, error) && error) {
         setMessage("Unable to create the folder: " + error.message(), 6);
         return;
       }

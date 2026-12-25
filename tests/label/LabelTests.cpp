@@ -770,6 +770,17 @@ void testLabelSpecificParameterNamesWin() {
   assert(shortParameterLabel("Frequency") == "F");
 }
 
+#ifndef _WIN32
+// lpstat reads a name that starts with a dash as an option, for example to ask another computer.
+void testAPrinterNameIsNotAnOption() {
+  const auto backend = createPlatformPrinterBackend();
+  assert(backend->probePrinter("-h").message == "No printer configured");
+  string error;
+  assert(!backend->sendRawJob("-h", "label", "^XA^XZ", &error));
+  assert(error == "Printer job details are invalid");
+}
+#endif
+
 }  // namespace
 
 void inventatory_test::registerLabelTests(TestList& tests) {
@@ -789,4 +800,7 @@ void inventatory_test::registerLabelTests(TestList& tests) {
   tests.add("label", "ParameterNamesStayApart", testParameterNamesStayApart);
   tests.add("label", "PackageLineIsNeverClipped", testPackageLineIsNeverClipped);
   tests.add("label", "LabelCaptionsFitWhole", testLabelCaptionsFitWhole);
+#ifndef _WIN32
+  tests.add("label", "APrinterNameIsNotAnOption", testAPrinterNameIsNotAnOption);
+#endif
 }

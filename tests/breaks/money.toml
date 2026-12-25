@@ -298,7 +298,7 @@ decision = "Receiving one order saves the project together with the stock"
 loss = "After a restart the order waits again and is counted twice"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
-  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
   refreshBomAnalysis();
 '''
@@ -578,10 +578,10 @@ decision = "The installer is downloaded only from the release address on GitHub"
 loss = "A program from another place is run"
 file = "src/platform/system/UpdateService.cpp"
 old = '''
-  if (assetName.find('/') != std::string::npos || buildReleaseAssetUrl(repository, tag, assetName) != url) {
+  return buildReleaseAssetUrl(repository, tag, assetName) == url ? assetName : std::string();
 '''
 new = '''
-  if (assetName.find('/') != std::string::npos) {
+  return assetName;
 '''
 run = "update"
 
@@ -705,3 +705,103 @@ old = '''
 new = '''
     for (size_t index = 0; index < tail.size() && index < 1; ++index) {'''
 run = "inventory,bom"
+
+[[break]]
+id = "store-off-mouser-scan"
+decision = "A scanned bag is not looked up at Mouser while Mouser is off"
+loss = "The app asks a store that the user has turned off"
+file = "src/app/mouser/AppMouserActions.cpp"
+old = '''
+const string& manufacturer) {
+  if (!settings_.mouserEnabled) return false;'''
+new = '''
+const string& manufacturer) {'''
+run = "app"
+
+[[break]]
+id = "store-off-part-form"
+decision = "The part form does not ask a store that is off"
+loss = "The app asks a store that the user has turned off"
+file = "src/app/inventory/AppVendorLookup.cpp"
+old = '''
+settings_.mouserEnabled ? loadMouserConfig() : MouserConfig{};'''
+new = '''
+loadMouserConfig();'''
+run = "app"
+
+[[break]]
+id = "store-off-import"
+decision = "An import does not ask DigiKey while DigiKey is off"
+loss = "The app asks a store that the user has turned off"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+  if (!settings_.digiKeyEnabled) {
+    setMessage("DigiKey is off; turn it on in Settings > Vendors", 4);
+    return;
+  }
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "store-off-part-search"
+decision = "A part to buy is not searched in a store that is off"
+loss = "The app asks a store that the user has turned off"
+file = "src/app/bom/AppBomPartPicker.cpp"
+old = '''
+  if (!providerEnabled(settings_, projects_.picker.store)) {'''
+new = '''
+  if (projects_.picker.store.empty()) {'''
+run = "app"
+
+[[break]]
+id = "store-turned-off-stops-waiting"
+decision = "Turning a store off also drops the requests that wait for it"
+loss = "The app keeps asking a store that the user has just turned off"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+    stopAsking(scanDigiKeyEnrichmentQueue_);'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "first-start-stays-offline"
+decision = "The first start does not ask GitHub for updates"
+loss = "The app goes online before the user has seen that this can be turned off"
+file = "src/app.cpp"
+old = '''
+  if (page_ != Page::Onboarding) beginUpdateCheckIfDue();'''
+new = '''
+  beginUpdateCheckIfDue();'''
+run = "app"
+
+[[break]]
+id = "store-turned-off-names-skipped-labels"
+decision = "Turning a store off tells which labels are not printed"
+loss = "A scanned part has no label, and nothing says so"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+    for (const auto& waiting : queue) finishScanAutoPrint(waiting.first, false);'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "store-turned-off-stops-tme"
+decision = "Turning TME off drops the requests that wait for it"
+loss = "The app keeps asking a store that the user has just turned off"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+  if (!settings_.tmeEnabled) stopAsking(tmeRefresh_.queue);'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "store-turned-off-stops-mouser"
+decision = "Turning Mouser off drops the requests that wait for it"
+loss = "The app keeps asking a store that the user has just turned off"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+  if (!settings_.mouserEnabled) stopAsking(mouserRefresh_.queue);'''
+new = ''''''
+run = "app"

@@ -6,6 +6,7 @@
 // TestSupport.h comes first: it keeps assert() active in Release builds.
 #include "support/TestSupport.h"
 #include "app/AppDriver.h"
+#include "app/StandIns.h"
 #include "support/DatabaseCheck.h"
 #include "support/DiskFaults.h"
 #include "support/InventoryFixtures.h"
@@ -480,9 +481,26 @@ void testTheAskedPartIsDeletedAlsoAfterItLeftTheList() {
   assert(!folder.count("a").has_value());
 }
 
+// The user has turned the stores off, and asks for the vendor of a part added by hand.
+void testThePartFormDoesNotAskAStoreThatIsOff() {
+  AppFolder folder("form-store-off");
+  auto part = mergeTestItem("led", "Red LED", 5);
+  part.sku = "LED-1";
+  folder.save({part});
+  folder.setUpStores(false);
+  AppDriver app(folder);
+  app.press("e");
+  app.click("More details");
+  app.click("Vendor");
+  assert(app.shows("No vendor is set up"));
+  for (int tick = 0; tick < 50; ++tick) app.tick();
+  assert(webRequests() == 0);
+}
+
 }  // namespace
 
 void inventatory_test::registerAppStockTests(TestList& tests) {
+  tests.add("app", "ThePartFormDoesNotAskAStoreThatIsOff", testThePartFormDoesNotAskAStoreThatIsOff);
   tests.add("app", "StockCountIsSavedAtOnce", testStockCountIsSavedAtOnce);
   tests.add("app", "StockCountNeverGoesBelowZero", testStockCountNeverGoesBelowZero);
   tests.add("app", "StockCountSurvivesAFullDisk", testStockCountSurvivesAFullDisk);

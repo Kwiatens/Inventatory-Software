@@ -4,6 +4,7 @@
 #include "App.h"
 #include "core/text/AsciiText.h"
 
+#include "core/storage/PrivateFiles.h"
 #include "core/text/SecretText.h"
 #include "platform/security/CredentialStore.h"
 #include "platform/system/UpdateService.h"
@@ -75,9 +76,12 @@ bool App::rotateInventatoryScanPairing(const string& tokenNotStoredMessage, cons
   const bool serviceWasRunning = server_.running();
   mdnsService_.stop();
   server_.stop();
+  // What the old scanner sent just before is not from the next one: a contact without a paired device pairs.
+  scannerLink_.dropContacts();
   inventatoryScanConfig_.token = rotatedToken;
   inventatoryScanConfig_.deviceId.clear();
   inventatoryScanConfig_.setupComplete = false;
+  scannerPairingUnsaved_ = false;
   if (!saveScannerConfigChecked(true)) {
     inventatoryScanConfig_ = previousConfig;
     scannerCredentialSavePending_ = previousCredentialPending;
@@ -86,6 +90,7 @@ bool App::rotateInventatoryScanPairing(const string& tokenNotStoredMessage, cons
     if (serviceWasRunning) restartDeviceService();
     return false;
   }
+  scannerKeyringLocked_ = false;
   if (!holdDeviceScansForReview(inventoryPath_) || !saveScannerCredentialChecked(true)) {
     scannerCredentialSavePending_ = true;
     setMessage(tokenNotStoredMessage, 7);
@@ -95,7 +100,6 @@ bool App::rotateInventatoryScanPairing(const string& tokenNotStoredMessage, cons
   deviceFirmwareVersion_.clear();
   deviceRssi_ = 0;
   deviceQueueDepth_ = 0;
-  scannerLink_.forgetQuickLabels();
   error_code replayError;
   filesystem::remove(inventatoryScanReplayStatePath(dataPath_), replayError);
   server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
@@ -164,7 +168,7 @@ void App::beginScanFirmwareDownload(const string& tag) {
     ScanFirmwareDownloadResult result;
     const auto partial = package.parent_path() / "firmware.ota.part";
     error_code folderError;
-    filesystem::create_directories(package.parent_path(), folderError);
+    createPrivateDirectories(package.parent_path(), folderError);
     const auto report = [progress](const string&, uint64_t downloaded, uint64_t total) {
       progress->downloaded.store(downloaded);
       progress->total.store(total);
@@ -231,11 +235,6 @@ void App::prepareScanFirmwareCourier() {
     }
   }
   server_.setFirmwareCourier(&scanFirmware_);
-  // Check for a new Scan R1 release once per start, when a scanner is paired and daily checks are on.
-  if (!scanFirmwareStartupCheckStarted_ && settings_.updateChecksEnabled && !inventatoryScanConfig_.token.empty()) {
-    scanFirmwareStartupCheckStarted_ = true;
-    beginScanFirmwareCheck();
-  }
 }
 
 void App::loadScanFirmwareFile() {
@@ -255,7 +254,7 @@ void App::loadScanFirmwareFrom(const filesystem::path& selectedPath) {
   }
   const auto kept = scanFirmwarePackagePath(dataPath_);
   error_code keepError;
-  filesystem::create_directories(kept.parent_path(), keepError);
+  createPrivateDirectories(kept.parent_path(), keepError);
   if (!keepError) filesystem::copy_file(selectedPath, kept, filesystem::copy_options::overwrite_existing, keepError);
   if (keepError) {
     setMessage("Firmware file could not be kept", 6);
@@ -346,6 +345,27 @@ bool App::provisionSelectedBleSetupDevice() {
   return true;
 }
 
+// Saves the token that an R1 has just been given. Until all of it is stored the workspace counts as not
+// paired, also after a restart. R tries again.
+bool App::saveScannerPairing() {
+  scannerPairingUnsaved_ = true;
+  scannerKeyringLocked_ = false;
+  inventatoryScanConfig_.setupComplete = false;
+  if (!saveScannerConfigChecked(false)) return false;
+  if (!holdDeviceScansForReview(inventoryPath_)) {
+    persistenceError_ = "Could not save the inventory; changes remain in memory.";
+    return false;
+  }
+  if (!saveScannerCredentialChecked(false)) return false;
+  inventatoryScanConfig_.setupComplete = true;
+  if (!saveScannerConfigChecked(false)) {
+    inventatoryScanConfig_.setupComplete = false;
+    return false;
+  }
+  scannerPairingUnsaved_ = false;
+  return true;
+}
+
 void App::finishBleProvisioning(BleProvisionResult result) {
   if (result.outcome == BleProvisioningOutcome::Failed) {
     setMessage(result.error.empty() ? "Bluetooth setup failed" : result.error, 5);
@@ -353,37 +373,22 @@ void App::finishBleProvisioning(BleProvisionResult result) {
     wipeSecret(result.candidateToken);
     return;
   }
+  // The old scanner may still be talking to the service with the old token.
+  mdnsService_.stop();
+  server_.stop();
+  scannerLink_.dropContacts();
   inventatoryScanConfig_.token = result.candidateToken;
   inventatoryScanConfig_.deviceId.clear();
-  // Persist the unpaired state first: if the final paired write fails, a restart
-  // stays fail-closed even when the credential store already took the new token.
-  inventatoryScanConfig_.setupComplete = false;
-  const bool unpairedConfigSaved = saveScannerConfigChecked(false);
-  const bool tokenSaved = unpairedConfigSaved && holdDeviceScansForReview(inventoryPath_) &&
-                          saveScannerCredentialChecked(false);
   deviceQueueDepth_ = 0;
-  bool configSaved = false;
-  if (tokenSaved) {
-    inventatoryScanConfig_.setupComplete = true;
-    configSaved = saveScannerConfigChecked(false);
-  }
   error_code replayError;
   filesystem::remove(inventatoryScanReplayStatePath(dataPath_), replayError);
-  if (tokenSaved && !configSaved) {
-    CredentialStore::eraseForWorkspace(dataPath_, kInventatoryScanTokenCredential);
-    inventatoryScanConfig_.token.clear();
-    inventatoryScanConfig_.deviceId.clear();
-    inventatoryScanConfig_.setupComplete = false;
-    scannerCredentialSavePending_ = false;
-    saveScannerConfigChecked(false);
-  }
-  if (tokenSaved && configSaved) {
+  const bool pairingSaved = saveScannerPairing();
+  if (pairingSaved) {
     server_.setDeviceCredentials({}, inventatoryScanConfig_.token,
                                  inventatoryScanReplayStatePath(dataPath_));
     restartDeviceService();
-  } else {
-    mdnsService_.stop();
-    server_.stop();
+    // Not from the first setup, where the user has not seen yet that this can be turned off.
+    if (settings_.updateChecksEnabled && !returnToOnboardingAfterScan_) beginScanFirmwareCheck();
   }
   wipeSecret(bleWifiPassword_);
   blePairingCode_.clear();
@@ -391,7 +396,7 @@ void App::finishBleProvisioning(BleProvisionResult result) {
   bleSetupMessage_ = bleSetupOutcomeUncertain_
                          ? "Setup result was not confirmed; the token was retained so the R1 can recover if it accepted it"
                          : "Wi-Fi setup confirmed securely; waiting for the R1 to join the PC service";
-  if (!tokenSaved || !configSaved) {
+  if (!pairingSaved) {
     bleSetupMessage_ = "Scanner setup was sent, but pairing data is not fully saved; press R to retry saving";
     setMessage(bleSetupMessage_, 7);
     dirty_ = true;
@@ -445,9 +450,10 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
   // R retries saving, as the setup result message promises; only on steps without typed text.
   if (key.type == KeyType::Character && key.ch == 'R' &&
       (scanSetupStep_ == ScanSetupStep::Confirm || scanSetupStep_ == ScanSetupStep::Complete) &&
-      (scannerConfigSavePending_ || scannerCredentialSavePending_)) {
+      (scannerPairingUnsaved_ || scannerConfigSavePending_ || scannerCredentialSavePending_)) {
+    const bool provisioned = scannerPairingUnsaved_;
     retrySaveState();
-    if (scanSetupStep_ == ScanSetupStep::Confirm && !scannerConfigSavePending_ && !scannerCredentialSavePending_) {
+    if (scanSetupStep_ == ScanSetupStep::Confirm && provisioned && !scannerPairingUnsaved_) {
       // Pairing data is saved and the R1 is already provisioned; finish instead of re-sending.
       if (returnToOnboardingAfterScan_) {
         beginWizardTransition(Page::ScanSetup, onboardingStep_, ScanSetupStep::Complete, true);

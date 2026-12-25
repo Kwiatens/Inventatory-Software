@@ -188,6 +188,21 @@ void testAFailedProjectSaveIsTriedAgain() {
   assert(projectsOnDisk(folder).front().boards == 2);
 }
 
+void testOpeningAProjectKeepsWhatAnotherProgramChanged() {
+  AppFolder folder("project-opened");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("4");
+  project.saved.boards = 7;
+  project.save(folder);
+  app.press(KeyType::Enter);
+  const auto stored = projectsOnDisk(folder).front();
+  assert(stored.boards == 7);
+  assert(stored.lastOpened != 0);
+}
+
 void testImportingTheSameFileAgainKeepsTheOrders() {
   AppFolder folder("project-again");
   folder.save({mergeTestItem("led", "Red LED", 5)});
@@ -382,6 +397,19 @@ void testALateAnswerOfTheLastStoreIsNotShown() {
   assert(app.waitUntil([&] { return app.shows("LATE-PART"); }));
 }
 
+void testAPartIsNotSearchedInAStoreThatIsOff() {
+  AppFolder folder("picker-off");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project().save(folder);
+  folder.setUpStores(false);
+  AppDriver app(folder);
+  openStep(app, Step::Choose);
+  assert(app.shows("is off"));
+  app.press("vv");
+  for (int tick = 0; tick < 50; ++tick) app.tick();
+  assert(webRequests() == 0);
+}
+
 // DigiKey has two capacitors for the line. The user moves down this often and takes the one there.
 string chosenPart(const string& name, int down) {
   AppFolder folder(name);
@@ -522,6 +550,7 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "ReceivingZeroKeepsTheOrderOpen", testReceivingZeroKeepsTheOrderOpen);
   tests.add("app", "AnUnsavedDeliveryLeavesTheOrderOpen", testAnUnsavedDeliveryLeavesTheOrderOpen);
   tests.add("app", "AFailedProjectSaveIsTriedAgain", testAFailedProjectSaveIsTriedAgain);
+  tests.add("app", "OpeningAProjectKeepsWhatAnotherProgramChanged", testOpeningAProjectKeepsWhatAnotherProgramChanged);
   tests.add("app", "ImportingTheSameFileAgainKeepsTheOrders", testImportingTheSameFileAgainKeepsTheOrders);
   tests.add("app", "AnotherFileWithTheSameNameIsAnotherProject", testAnotherFileWithTheSameNameIsAnotherProject);
   tests.add("app", "ForgettingAProjectNeedsTwoPressesOnIt", testForgettingAProjectNeedsTwoPressesOnIt);
@@ -536,6 +565,7 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "ImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts", testImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts);
   tests.add("app", "ABuildThatLacksPartsIsNotMarkedAsBuilt", testABuildThatLacksPartsIsNotMarkedAsBuilt);
   tests.add("app", "TheConfirmedPartIsTheOneUnderTheCursor", testTheConfirmedPartIsTheOneUnderTheCursor);
+  tests.add("app", "APartIsNotSearchedInAStoreThatIsOff", testAPartIsNotSearchedInAStoreThatIsOff);
   tests.add("app", "TheChosenPartIsTheOneUnderTheCursor", testTheChosenPartIsTheOneUnderTheCursor);
   tests.add("app", "RetryDoesNotSaySavedWhileTheDiskIsFull", testRetryDoesNotSaySavedWhileTheDiskIsFull);
 }

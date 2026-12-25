@@ -7,6 +7,7 @@
 #include "core/bom/BomProjectStore.h"
 #include "core/storage/AtomicFile.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/storage/PrivateFiles.h"
 #include "core/text/HexText.h"
 #include "label_printer/core/LabelPrinter.h"
 
@@ -64,6 +65,10 @@ bool transientWindowsMoveError(const error_code& error) {
       error = "Unable to copy " + source.filename().u8string() + ": " + filesystemError.message();
       return false;
     }
+    // A backup from a read-only disk gives read-only copies. The app writes to them later, and Windows does not
+    // even flush a file that is read-only.
+    filesystem::permissions(destination, filesystem::perms::owner_read | filesystem::perms::owner_write,
+                            filesystem::perm_options::add, filesystemError);
     // A staged copy is published by a later rename, so its content must already be on disk.
     string syncError;
     if (!syncFile(destination, &syncError)) {
@@ -262,14 +267,14 @@ bool createUniqueDirectory(const filesystem::path& base, const string& suffix, f
                            string& error) {
   error_code filesystemError;
   const auto parent = base.parent_path().empty() ? filesystem::path(".") : base.parent_path();
-  filesystem::create_directories(parent, filesystemError);
+  createPrivateDirectories(parent, filesystemError);
   if (filesystemError) {
     error = "Unable to create staging parent: " + filesystemError.message();
     return false;
   }
   for (size_t attempt = 0; attempt < 100; ++attempt) {
     const auto candidate = uniqueSibling(base, suffix, attempt);
-    if (filesystem::create_directory(candidate, filesystemError)) {
+    if (createPrivateDirectory(candidate, filesystemError)) {
       result = candidate;
       return true;
     }
@@ -283,6 +288,7 @@ bool atomicWriteText(const filesystem::path& target, const string& text, const T
   filesystem::path temporary;
   if (!chooseUnusedSibling(target, ".tmp", temporary, error)) return false;
   error_code filesystemError;
+  createPrivateFile(temporary);
   ofstream output(temporary, ios::binary | ios::trunc);
   if (!output) {
     error = "Unable to create " + target.u8string();
@@ -411,7 +417,7 @@ bool readRestoreJournal(const filesystem::path& path, RestoreJournal& journal, s
   journal.settingsExisted = values["settings_existed"] == "1";
   journal.state = values["state"];
   const set<string> states = {"prepared", "protecting", "protected", "activating", "activated",
-                              "writing_settings", "settings_activated", "cleanup_pending"};
+                              "writing_settings", "settings_activated", "cleanup_pending", "rolled_back"};
   if (states.find(journal.state) == states.end()) {
     error = "Restore journal has an invalid state";
     return false;

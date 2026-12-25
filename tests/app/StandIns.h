@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // Stand-ins for the parts of the computer that App reaches: the keyring, the printer, file dialogs,
-// the browser, the clipboard, the stores' web services and the entry that starts the background
-// service. The tests of App are linked with these instead of the real ones, so they never read a real
+// the browser, the clipboard, the stores' web services, Bluetooth, the announcement on the network and
+// the entry that starts the background service. The tests of App are linked with these instead of the real ones, so they never read a real
 // password, print a real label, open a window, go online or change the desktop.
 #pragma once
+
+#include "platform/scanner/BleProvisioningService.h"
 
 #include <filesystem>
 #include <functional>
@@ -18,6 +20,7 @@ namespace inventatory_test {
 struct Keyring {
   std::map<std::string, std::string> secrets;
   bool locked = false;
+  int refusedWrites = 0;  // A real keyring asks for its password each time.
 };
 Keyring& keyring();
 
@@ -39,8 +42,18 @@ struct Web {
   std::function<std::string(const std::string& url, const std::string& body)> answer;
 };
 Web& web();
+// How many requests went to a store.
+int webRequests();
 
-// Empty keyring, working printer, no dialogs, no network. AppDriver calls it, so no test sees what another one left.
+struct Bluetooth {
+  std::vector<inventatory::BleSetupDevice> nearby;  // scanners that wait for their setup
+  inventatory::BleProvisioningOutcome outcome = inventatory::BleProvisioningOutcome::Succeeded;
+  // What the scanner was given last. Read it when the setup is over: it runs on a thread of its own.
+  inventatory::BleProvisioningRequest received;
+};
+Bluetooth& bluetooth();
+
+// Empty keyring, working printer, no dialogs, no network, no scanner nearby. AppDriver calls it, so no test sees what another one left.
 void resetStandIns();
 
 }  // namespace inventatory_test

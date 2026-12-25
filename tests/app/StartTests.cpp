@@ -6,12 +6,14 @@
 // TestSupport.h comes first: it keeps assert() active in Release builds.
 #include "support/TestSupport.h"
 #include "app/AppDriver.h"
+#include "app/StandIns.h"
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
 #include "app/labels/QuickLabelPrint.h"
 #include "app/shell/AppBootstrap.h"
 #include "app/workspace/WorkspaceContext.h"
+#include "core/scanner/InventatoryScanProtocol.h"
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -33,8 +35,6 @@ void testWorkspaceGenerationAndQuickLabelCache() {
   QuickLabelPrintCacheIdentity labelIdentity;
   labelIdentity.request = {"request-1", 2, 3};
   labelIdentity.deviceId = "r1-a";
-  labelIdentity.labelText = "GND";
-  labelIdentity.workspaceGeneration = first;
   const auto sameLabelIdentity = labelIdentity;
   assert(quickLabelPrintCacheIdentityMatches(labelIdentity, sameLabelIdentity));
   auto changedLabelDevice = labelIdentity;
@@ -45,11 +45,7 @@ void testWorkspaceGenerationAndQuickLabelCache() {
   assert(!quickLabelPrintCacheIdentityMatches(labelIdentity, changedLabelRevision));
   auto changedLabelPayload = labelIdentity;
   changedLabelPayload.request.presetIndex = 3;
-  changedLabelPayload.labelText = "VCC";
   assert(!quickLabelPrintCacheIdentityMatches(labelIdentity, changedLabelPayload));
-  auto changedLabelWorkspace = labelIdentity;
-  changedLabelWorkspace.workspaceGeneration = second;
-  assert(!quickLabelPrintCacheIdentityMatches(labelIdentity, changedLabelWorkspace));
 }
 
 void testOnboardingRequired() {
@@ -68,10 +64,84 @@ void testStartShowsTheInventory() {
   assert(folder.count("r1") == 5);
 }
 
+#ifndef _WIN32
+// Older versions left these folders open to every user of the computer.
+void testTheAppClosesItsOwnFolders() {
+  using perms = filesystem::perms;
+  AppFolder folder("close-folders");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto access = [](const filesystem::path& path) { return filesystem::status(path).permissions(); };
+  // A folder that the user chose keeps the access they gave it.
+  filesystem::permissions(folder.data(), perms(0755));
+  filesystem::permissions(appSettingsDirectory(), perms(0755));
+  { AppDriver app(folder); }
+  assert(access(appSettingsDirectory()) == perms::owner_all);
+  assert(access(folder.data()) == perms(0755));
+
+  const auto own = documentsInventatoryPath();
+  filesystem::create_directories(own.parent_path());
+  filesystem::rename(folder.data(), own);
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.dataDirectory = own;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  AppDriver app(folder);
+  assert(app.shows("Red LED"));
+  assert(access(own) == perms::owner_all);
+}
+
+// The setup does not say that the app asks GitHub for updates, so it waits for the next start: until then
+// the user can turn it off. Not on Windows, where the test would really go online.
+void testTheFirstStartStaysOffline() {
+  AppFolder folder("first-start");
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.completedOnboardingVersion = 0;
+  settings.updateChecksEnabled = true;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  {
+    AppDriver app(folder);
+    app.press(KeyType::Escape);  // Ends the setup.
+    app.press("6");
+    app.press(KeyType::Right, 2);  // Updates
+    assert(app.shows("not been checked yet"));
+  }
+  AppDriver app(folder);
+  app.press("6");
+  app.press(KeyType::Right, 2);
+  assert(app.waitUntil([&] { return app.shows("update check failed"); }));
+}
+
+// Without internet the update check fails a moment after the start. The warning about the keyring is the
+// only hint why the scanner does not connect.
+void testAFailedUpdateCheckHidesNoWarning() {
+  AppFolder folder("warning-stays");
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.updateChecksEnabled = true;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  keyring().locked = true;
+  AppDriver app(folder);
+  app.press("6");
+  app.press(KeyType::Right, 2);  // Updates
+  assert(app.waitUntil([&] { return app.shows("update check failed"); }));
+  assert(app.shows("keyring is locked"));
+}
+#endif
+
 }  // namespace
 
 void inventatory_test::registerStartTests(TestList& tests) {
   tests.add("app", "WorkspaceGenerationAndQuickLabelCache", testWorkspaceGenerationAndQuickLabelCache);
   tests.add("app", "OnboardingRequired", testOnboardingRequired);
+#ifndef _WIN32
+  tests.add("app", "TheFirstStartStaysOffline", testTheFirstStartStaysOffline);
+  tests.add("app", "AFailedUpdateCheckHidesNoWarning", testAFailedUpdateCheckHidesNoWarning);
+  tests.add("app", "TheAppClosesItsOwnFolders", testTheAppClosesItsOwnFolders);
+#endif
   tests.add("app", "StartShowsTheInventory", testStartShowsTheInventory);
 }

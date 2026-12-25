@@ -19,6 +19,10 @@
 #include "core/transfer/InventoryTransferPrivate.h"
 #include "ui/shared/UiFocus.h"
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 using namespace inventatory;
 using namespace inventatory_test;
 using namespace std;
@@ -871,7 +875,7 @@ void testBackupExportAndRestoreWorkflow() {
     assert(loadItemId() == "transfer-item");
     assert(restoreArtifacts().empty());
     crashAtCleanupCommit("notes.txt");
-    assert(!recoverInventatoryRestore(keepTarget, keepSettings, error));
+    assert(recoverInventatoryRestore(keepTarget, keepSettings, error));  // Good data: no reason to stay closed.
     assert(error.find("notes.txt") != string::npos);
     assert(filesystem::exists(keepJournal));
     expectUnmanagedIntact();
@@ -1447,28 +1451,334 @@ void testARestoreThatEndsWithWrongSettingsIsTakenBack() {
   assert(after.dataDirectory == restore.workspace);
 }
 
-// The computer stops before the old data is deleted, and the restored database is damaged when it
-// starts again. The old data is the only good copy left.
-void testRecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged() {
-  RestoreCase restore("restore-damaged");
+// The folder next to the workspace whose name has this in it. Empty if there is none.
+filesystem::path folderBeside(const RestoreCase& restore, const string& marker) {
+  for (const auto& entry : filesystem::directory_iterator(restore.root)) {
+    if (entry.path().filename().u8string().find(marker) != string::npos) return entry.path();
+  }
+  return {};
+}
+
+enum class OldData { Whole, HalfDeleted, Deleted };
+
+// The restore is finished, and the computer stops while the old data is being deleted.
+void stopWhileDeletingTheOldData(const RestoreCase& restore, OldData left) {
   InventoryTransferTestHooks hooks;
-  hooks.removeAll = [](const filesystem::path& path, string& error) {
-    if (path.filename().string().find(".restore-old-data") != string::npos) {
-      error = "stopped here";
-      return false;
-    }
+  hooks.removeAll = [&](const filesystem::path& path, string& error) {
     error_code ignored;
-    filesystem::remove_all(path, ignored);
-    return true;
+    if (path.filename().u8string().find(".restore-old-data") == string::npos) {
+      filesystem::remove_all(path, ignored);
+      return true;
+    }
+    if (left == OldData::HalfDeleted) filesystem::remove(path / "inventory.db", ignored);
+    if (left == OldData::Deleted) filesystem::remove_all(path, ignored);
+    error = "stopped here";
+    return false;
   };
   string error;
   assert(!restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error, &hooks));
   assert(restore.pieces() == 3);
-  ofstream(restore.workspace / "inventory.db", ios::binary | ios::trunc) << "damaged";
+}
 
+// The restored database is damaged when the app starts again. The old data is the only good copy left. The
+// damaged one stays too: the user may have worked in it since.
+void testRecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged() {
+  RestoreCase restore("restore-damaged");
+  stopWhileDeletingTheOldData(restore, OldData::Whole);
+  ofstream(restore.workspace / "inventory.db", ios::binary | ios::trunc) << "damaged";
+  ofstream(restore.workspace / "notes.txt") << "written after the restore";
+
+  string error;
   assert(!recoverInventatoryRestore(restore.workspace, restore.settings, error));
-  assert(!error.empty());
   assert(restore.pieces() == 7);
+  assert(readTextFile(restore.workspace / "notes.txt") == "written after the restore");
+  const auto damaged = folderBeside(restore, ".restore-damaged");
+  assert(readTextFile(damaged / "inventory.db") == "damaged");
+  // The user has to hear that this is the inventory of another day, and where the other one is.
+  assert(error.find(damaged.u8string()) != string::npos);
+  assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  assert(restore.pieces() == 7);
+}
+
+// The old data is half deleted, so there is nothing to go back to. Both folders stay as they are, the app
+// finds the damage itself, and another folder can take a backup.
+void testRecoveryDeletesNothingWhenNoCopyIsWhole() {
+  RestoreCase restore("restore-no-whole-copy");
+  stopWhileDeletingTheOldData(restore, OldData::HalfDeleted);
+  ofstream(restore.workspace / "inventory.db", ios::binary | ios::trunc) << "damaged";
+  string error;
+  for (int start = 0; start < 2; ++start) {
+    assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+    assert(readTextFile(restore.workspace / "inventory.db") == "damaged");
+    assert(!folderBeside(restore, ".restore-old-data").empty());
+  }
+  assert(restoreInventatoryBackup(restore.bundle, restore.root / "fresh", restore.settings, error));
+}
+
+// The restored database is gone altogether. Opened like this, the app would start with an empty inventory.
+void testRecoveryDoesNotOpenAFolderWithoutItsDatabase() {
+  RestoreCase restore("restore-database-gone");
+  stopWhileDeletingTheOldData(restore, OldData::HalfDeleted);
+  // Empty, as some disks leave a file after a power cut. SQLite takes that for a new database.
+  ofstream(restore.workspace / "inventory.db", ios::binary | ios::trunc).flush();
+  string error;
+  assert(!recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  filesystem::remove(restore.workspace / "inventory.db");
+  assert(!recoverInventatoryRestore(restore.workspace, restore.settings, error));
+}
+
+// The restore was cut off, and its folders were on a drive that is not plugged in now. To the app that looks as
+// if somebody had deleted them, so only the user can end that restore.
+void testAnUnfinishedRestoreIsNeverForgotten() {
+  RestoreCase restore("restore-unplugged");
+  InventoryTransferTestHooks hooks;
+  hooks.renamePath = [&](const filesystem::path& from, const filesystem::path& to, string&) {
+    if (to == restore.workspace) throw runtime_error("the app stops");
+    filesystem::rename(from, to);
+    return true;
+  };
+  string error;
+  assert(!restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error, &hooks));
+  const auto elsewhere = restore.root / "elsewhere";
+  assert(!restoreInventatoryBackup(restore.bundle, elsewhere, restore.settings, error));
+  assert(error.find(restore.workspace.u8string()) != string::npos);  // It says which folder to open.
+
+  const auto journal = inventory_transfer_detail::restoreJournalPath(restore.settings);
+  const auto staging = folderBeside(restore, ".restore-staging");
+  const auto oldData = folderBeside(restore, ".restore-old-data");
+  const auto drive = restore.root / "unplugged";
+  filesystem::create_directories(drive);
+  filesystem::rename(staging, drive / "staging");
+  filesystem::rename(oldData, drive / "old");
+  assert(!restoreInventatoryBackup(restore.bundle, elsewhere, restore.settings, error));
+  assert(error.find("Plug in its drive") != string::npos);
+  assert(error.find("settings.conf") == string::npos);  // Cut off at the edge, that would be the wrong file.
+  assert(filesystem::exists(journal));
+
+  filesystem::rename(drive / "staging", staging);
+  filesystem::rename(drive / "old", oldData);
+  assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  assert(restore.pieces() == 7);
+  assert(restoreInventatoryBackup(restore.bundle, elsewhere, restore.settings, error));
+}
+
+// Nothing is wrong with the restored inventory: another program has it open, or a newer version of the app
+// has worked with it.
+void testADatabaseThatCannotBeCheckedIsNotDamaged() {
+  RestoreCase restore("restore-not-checked");
+  stopWhileDeletingTheOldData(restore, OldData::Whole);
+  string error;
+  {
+    SqliteConnection other;
+    assert(openDatabase(restore.workspace / "inventory.db", other));
+    assert(execSql(other, "BEGIN EXCLUSIVE"));
+    assert(!recoverInventatoryRestore(restore.workspace, restore.settings, error));
+    assert(execSql(other, "ROLLBACK"));
+    assert(execSql(other, "PRAGMA user_version = 99"));
+  }
+  assert(folderBeside(restore, ".restore-damaged").empty());
+  assert(!recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  assert(folderBeside(restore, ".restore-damaged").empty());
+  {
+    SqliteConnection connection;
+    assert(openDatabase(restore.workspace / "inventory.db", connection));
+    assert(execSql(connection, "PRAGMA user_version = " + to_string(kInventoryDatabaseSchemaVersion)));
+  }
+  assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  assert(restore.pieces() == 3);
+  assert(folderBeside(restore, ".restore-").empty());
+}
+
+// The last note of the restore could not be written. The user went to another folder, which the settings name
+// now, and comes back.
+void testARestoreIsFinishedAlsoAfterAVisitElsewhere() {
+  RestoreCase restore("restore-visit");
+  InventoryTransferTestHooks hooks;
+  hooks.replaceFile = [](const filesystem::path& from, const filesystem::path& to, string& error) {
+    if (readTextFile(from).find("cleanup_pending") != string::npos) {
+      error = "the disk is full";
+      return false;
+    }
+    filesystem::rename(from, to);
+    return true;
+  };
+  string error;
+  assert(!restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error, &hooks));
+  RestoreCase::saveSettings(restore.settings, restore.root / "other");
+  assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  assert(restore.pieces() == 3);
+}
+
+#ifndef _WIN32
+// The app may not look into one of the two folders right now. That says nothing about the data in it.
+void testAFolderThatCannotBeReadIsNotDamaged() {
+  if (geteuid() == 0) return;  // root can read everything
+  const auto recoverWithout = [](const RestoreCase& restore, const filesystem::path& folder) {
+    filesystem::permissions(folder, filesystem::perms::none);
+    string error;
+    const bool recovered = recoverInventatoryRestore(restore.workspace, restore.settings, error);
+    filesystem::permissions(folder, filesystem::perms::owner_all);
+    return recovered;
+  };
+  string error;
+  {
+    RestoreCase restore("restore-not-readable");
+    stopWhileDeletingTheOldData(restore, OldData::Whole);
+    assert(!recoverWithout(restore, restore.workspace));
+    assert(folderBeside(restore, ".restore-damaged").empty());
+    assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+    assert(restore.pieces() == 3);
+  }
+  // The restored database is damaged, so the old one is all there is. The restore must not end without it.
+  RestoreCase restore("restore-old-not-readable");
+  stopWhileDeletingTheOldData(restore, OldData::Whole);
+  ofstream(restore.workspace / "inventory.db", ios::binary | ios::trunc) << "damaged";
+  assert(!recoverWithout(restore, folderBeside(restore, ".restore-old-data")));
+  assert(filesystem::exists(inventory_transfer_detail::restoreJournalPath(restore.settings)));
+  recoverInventatoryRestore(restore.workspace, restore.settings, error);
+  assert(restore.pieces() == 7);
+}
+
+// Something that the restore left behind cannot be deleted. The data is good, so the app opens it.
+void testFilesThatCannotBeDeletedDoNotLockTheApp() {
+  if (geteuid() == 0) return;  // root can delete everything
+  for (const string state : {"prepared", "protecting", "rolled_back"}) {
+    setTestNote(state);
+    RestoreCase restore("restore-leftovers-" + state);
+    inventory_transfer_detail::RestoreJournal journal;
+    journal.destination = restore.workspace;
+    journal.settings = restore.settings;
+    journal.staging = restore.root / "workspace.restore-staging-1";
+    journal.oldData = restore.root / "workspace.restore-old-data-1";
+    journal.settingsBackup = restore.settings.parent_path() / "settings.conf.restore-old-1";
+    journal.destinationExisted = journal.settingsExisted = true;
+    journal.state = state;
+    const auto locked = journal.staging / "locked";
+    filesystem::create_directories(locked);
+    ofstream(locked / "file") << "x";
+    filesystem::permissions(locked, filesystem::perms::owner_read | filesystem::perms::owner_exec);
+    const auto journalPath = inventory_transfer_detail::restoreJournalPath(restore.settings);
+    string error;
+    assert(inventory_transfer_detail::writeRestoreJournal(journalPath, journal, {}, error));
+
+    assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+    assert(error.find("could not be deleted") != string::npos);
+    assert(restore.pieces() == 7);
+    assert(filesystem::exists(journalPath));
+    filesystem::permissions(locked, filesystem::perms::owner_all);
+    assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+    assert(!filesystem::exists(journalPath));
+    assert(!filesystem::exists(journal.staging));
+    assert(restore.pieces() == 7);
+  }
+  setTestNote("");
+}
+#endif
+
+// With the old data gone the restore has nothing left to say. The app itself finds the damage.
+void testADamagedDatabaseAfterARestoreBlocksNoOtherRestore() {
+  RestoreCase restore("restore-damaged-alone");
+  stopWhileDeletingTheOldData(restore, OldData::Deleted);
+  ofstream(restore.workspace / "inventory.db", ios::binary | ios::trunc) << "damaged";
+  string error;
+  assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  assert(readTextFile(restore.workspace / "inventory.db") == "damaged");
+  assert(!filesystem::exists(inventory_transfer_detail::restoreJournalPath(restore.settings)));
+}
+
+// The user works in the restored inventory while the old data still waits to be deleted, and the power goes
+// in the middle of a save. The database is not damaged: SQLite only has to take the half save back.
+void testAPowerCutAfterARestoreKeepsTheRestoredData() {
+  for (const auto left : {OldData::HalfDeleted, OldData::Whole}) {
+    RestoreCase restore(left == OldData::Whole ? "restore-cut-whole" : "restore-cut-half");
+    stopWhileDeletingTheOldData(restore, left);
+    const auto database = restore.workspace / "inventory.db";
+    const auto journal = restore.workspace / "inventory.db-journal";
+    const auto copy = restore.root / "copy";
+    filesystem::create_directories(copy);
+    {
+      SqliteConnection connection;
+      assert(openDatabase(database, connection));
+      assert(execSql(connection, "PRAGMA cache_size=1"));  // So that SQLite writes before the commit.
+      assert(execSql(connection, "BEGIN IMMEDIATE"));
+      assert(execSql(connection, "UPDATE inventatory_items SET quantity = 99"));
+      assert(execSql(connection, "CREATE TABLE filler (a)"));
+      assert(execSql(connection, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000) "
+                                 "INSERT INTO filler SELECT randomblob(900) FROM n"));
+      filesystem::copy_file(database, copy / "inventory.db");
+      filesystem::copy_file(journal, copy / "inventory.db-journal");
+      assert(execSql(connection, "ROLLBACK"));
+    }
+    filesystem::copy_file(copy / "inventory.db", database, filesystem::copy_options::overwrite_existing);
+    filesystem::copy_file(copy / "inventory.db-journal", journal, filesystem::copy_options::overwrite_existing);
+
+    for (int start = 0; start < 2; ++start) {
+      string error;
+      assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+      assert(restore.pieces() == 3);
+    }
+    assert(folderBeside(restore, ".restore-").empty());
+  }
+}
+
+// Something else than the database does not pass the check. No reason to give up the restored inventory.
+void testABrokenSettingsFileDoesNotUndoARestore() {
+  for (const auto left : {OldData::HalfDeleted, OldData::Whole}) {
+    RestoreCase restore(left == OldData::Whole ? "restore-printer-whole" : "restore-printer-half");
+    stopWhileDeletingTheOldData(restore, left);
+    ofstream(restore.workspace / "printer.conf", ios::binary) << string("\0\1 no settings", 14);
+    string error;
+    assert(!inventory_transfer_detail::validateWorkspaceData(restore.workspace, error));
+    assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+    assert(!error.empty());
+    assert(restore.pieces() == 3);
+    assert(!folderBeside(restore, ".restore-old-data").empty());
+  }
+}
+
+// The restore was cut off, and then the user opened another folder. That one opens as usual, and the old data
+// waits for the day somebody comes back.
+void testAnUnfinishedRestoreWaitsForItsFolder() {
+  RestoreCase restore("restore-elsewhere");
+  InventoryTransferTestHooks hooks;
+  hooks.renamePath = [&](const filesystem::path& from, const filesystem::path& to, string&) {
+    if (to == restore.workspace) throw runtime_error("the app stops");
+    filesystem::rename(from, to);
+    return true;
+  };
+  string error;
+  assert(!restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error, &hooks));
+  assert(!filesystem::exists(restore.workspace));
+
+  assert(!inventatoryRestoreWaits(restore.root / "other", restore.settings));
+  assert(recoverInventatoryRestore(restore.root / "other", restore.settings, error));
+  assert(!filesystem::exists(restore.workspace));
+  // A folder without an inventory would open empty, as if there had never been one.
+  assert(!recoverInventatoryRestore(restore.root / "nothing", restore.settings, error));
+
+  assert(inventatoryRestoreWaits(restore.workspace, restore.settings));
+  assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  assert(restore.pieces() == 7);
+  assert(!inventatoryRestoreWaits(restore.workspace, restore.settings));
+}
+
+// A backup on a CD, or one that somebody protected.
+void testAReadOnlyBackupCanBeRestored() {
+  RestoreCase restore("restore-read-only");
+  for (const auto& entry : filesystem::directory_iterator(restore.bundle)) {
+    filesystem::permissions(entry.path(), filesystem::perms::owner_read);
+  }
+  string error;
+  assert(restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
+  assert(restore.pieces() == 3);
+  const auto fresh = restore.root / "fresh";
+  assert(restoreInventatoryBackup(restore.bundle, fresh, restore.root / "fresh.conf", error));
+  InventoryStore store;
+  assert(store.load(fresh / "inventory.db"));
+  assert(store.save(fresh / "inventory.db"));
+  for (const auto& entry : filesystem::directory_iterator(restore.bundle)) {
+    filesystem::permissions(entry.path(), filesystem::perms::owner_all);  // Windows cannot delete them otherwise.
+  }
 }
 
 void testABackupHoldsEveryFileOfTheWorkspace() {
@@ -1558,7 +1868,168 @@ void testARestoreNeedsRoomForBothCopies() {
   assert(both.required == old.required + bundle.required);
 }
 
+// The journal is what a later start cleans up with. A folder made before it is written stays for good when
+// the app stops in between, with a full copy of the inventory in it.
+void testTheJournalIsWrittenBeforeTheCopyIsMade() {
+  RestoreCase restore("restore-journal-first");
+  InventoryTransferTestHooks hooks;
+  int journals = 0;
+  hooks.replaceFile = [&](const filesystem::path&, const filesystem::path&, string& error) {
+    ++journals;
+    for (const auto& entry : filesystem::directory_iterator(restore.root)) {
+      assert(entry.path().filename().u8string().find(".restore-staging") == string::npos);
+    }
+    error = "stopped here";
+    return false;
+  };
+  string error;
+  assert(!restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error, &hooks));
+  assert(journals == 1);
+  assert(restore.pieces() == 7);
+}
+
+// Every step of a restore fails once, before or after it did its work, and then the app stops at every step of
+// taking the restore back. The next start has to find either inventory whole, with the user's own file in it.
+class StepsOfARestore {
+ public:
+  enum class Failure { InsteadOfTheStep, AfterTheStep };
+  StepsOfARestore(int failAt, Failure failure, int stopAt) : failAt_(failAt), failure_(failure), stopAt_(stopAt) {
+    hooks.copyFile = [this](const filesystem::path& from, const filesystem::path& to, string& error) {
+      return step(error, [&] { filesystem::copy_file(from, to, filesystem::copy_options::overwrite_existing); });
+    };
+    hooks.renamePath = [this](const filesystem::path& from, const filesystem::path& to, string& error) {
+      return step(error, [&] { filesystem::rename(from, to); });
+    };
+    hooks.replaceFile = hooks.renamePath;
+    hooks.removeAll = [this](const filesystem::path& path, string& error) {
+      return step(error, [&] { filesystem::remove_all(path); });
+    };
+    hooks.saveSettings = [this](const filesystem::path& path, const AppSettings& settings, string& error) {
+      return step(error, [&] { assert(saveAppSettings(path, settings)); });
+    };
+  }
+  int count() const { return steps_; }
+  InventoryTransferTestHooks hooks;
+
+ private:
+  bool step(string& error, const function<void()>& work) {
+    const int now = ++steps_;
+    if (now >= stopAt_) throw runtime_error("the app stops");
+    if (now == failAt_ && failure_ == Failure::InsteadOfTheStep) {
+      error = "failed";
+      return false;
+    }
+    work();
+    if (now == failAt_) error = "failed";
+    return now != failAt_;
+  }
+  int failAt_;
+  Failure failure_;
+  int stopAt_;
+  int steps_ = 0;
+};
+
+void testAnInterruptedRollbackIsFinishedAtTheNextStart() {
+  const RestoreCase original("restore-steps");
+  ofstream(original.workspace / "notes.txt") << "my own notes";
+  const auto root = original.root.parent_path() / "restore-step";
+  int restored = 0;
+  int takenBack = 0;
+  // Gives the number of steps that were made.
+  const auto run = [&](int failAt, StepsOfARestore::Failure failure, int stopAt) {
+    setTestNote("fail at " + to_string(failAt) + (failure == StepsOfARestore::Failure::AfterTheStep ? " after it" : "") +
+                ", stop at " + to_string(stopAt));
+    filesystem::remove_all(root);
+    filesystem::copy(original.root, root, filesystem::copy_options::recursive);
+    const auto workspace = root / "workspace";
+    const auto settingsFile = root / "home" / "settings.conf";
+    RestoreCase::saveSettings(settingsFile, workspace);
+    StepsOfARestore steps(failAt, failure, stopAt);
+    string error;
+    restoreInventatoryBackup(root / "bundle", workspace, settingsFile, error, &steps.hooks);
+    // The first start may say that something was wrong. The second one is a normal start.
+    if (!recoverInventatoryRestore(workspace, settingsFile, error)) {
+      assert(recoverInventatoryRestore(workspace, settingsFile, error));
+    }
+    InventoryStore store;
+    assert(store.load(workspace / "inventory.db"));
+    const int pieces = store.items().front().quantity;
+    assert(pieces == 7 || pieces == 3);
+    ++(pieces == 3 ? restored : takenBack);
+    assert(readTextFile(workspace / "notes.txt") == "my own notes");
+    AppSettings settings;
+    assert(loadAppSettings(settingsFile, settings));
+    assert(settings.dataDirectory == workspace);
+    for (const auto& folder : {root, root / "home"}) {
+      for (const auto& entry : filesystem::directory_iterator(folder)) {
+        const auto name = entry.path().filename().u8string();
+        // A small file that was not finished yet: the journal or the settings, and no inventory.
+        if (name.find("restore-journal.tmp-") != string::npos || name.find("restore-copy-") != string::npos) continue;
+        setTestNote("left behind: " + name + ", fail at " + to_string(failAt) + ", stop at " + to_string(stopAt));
+        assert(name.find("restore-") == string::npos);
+      }
+    }
+    return steps.count();
+  };
+  constexpr int kNever = 1000;
+  using Failure = StepsOfARestore::Failure;
+  const int all = run(kNever, Failure::InsteadOfTheStep, kNever);
+  assert(all > 15);
+  for (int step = 1; step <= all; ++step) {
+    run(kNever, Failure::InsteadOfTheStep, step);
+    for (const auto failure : {Failure::InsteadOfTheStep, Failure::AfterTheStep}) {
+      const int steps = run(step, failure, kNever);
+      for (int stop = step + 1; stop <= steps; ++stop) run(step, failure, stop);
+    }
+  }
+  assert(restored > 0 && takenBack > 0);
+  setTestNote("");
+}
+
+void testARestoreDoesNotTurnAConnectionOn() {
+  RestoreCase restore("restore-connections");
+  const auto afterRestoreWith = [&](bool on) {
+    AppSettings settings;
+    assert(loadAppSettings(restore.settings, settings));
+    settings.updateChecksEnabled = settings.digiKeyEnabled = settings.tmeEnabled = settings.mouserEnabled = on;
+    assert(saveAppSettings(restore.settings, settings));
+    string error;
+    assert(restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
+    assert(loadAppSettings(restore.settings, settings));
+    assert(settings.digiKeyEnabled == settings.updateChecksEnabled && settings.tmeEnabled == settings.updateChecksEnabled &&
+           settings.mouserEnabled == settings.updateChecksEnabled);
+    return settings.updateChecksEnabled;
+  };
+  assert(afterRestoreWith(true));
+  assert(!afterRestoreWith(false));
+}
+
 #ifndef _WIN32
+filesystem::perms accessOf(const filesystem::path& path) { return filesystem::status(path).permissions(); }
+
+// The user shares the folder with a group. The restored one is as open as the old one was, and no more.
+void testARestoredFolderKeepsItsAccess() {
+  using perms = filesystem::perms;
+  RestoreCase restore("restore-access");
+  string error;
+  const auto database = restore.workspace / "inventory.db";
+  for (const auto& [folder, file] : {pair{perms(0770), perms(0660)}, pair{perms(0700), perms(0600)}}) {
+    filesystem::permissions(restore.workspace, folder);
+    filesystem::permissions(database, file);
+    assert(restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
+    assert(accessOf(restore.workspace) == folder);
+    assert(accessOf(database) == file);
+  }
+  // Copied from a read-only disk. The app has to be able to save again.
+  filesystem::permissions(database, perms(0444));
+  assert(restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
+  assert(accessOf(database) == perms(0644));
+  const auto fresh = restore.root / "fresh";
+  assert(restoreInventatoryBackup(restore.bundle, fresh, restore.root / "fresh.conf", error));
+  assert(accessOf(fresh) == perms::owner_all);
+  assert(accessOf(restore.bundle) == perms::owner_all);
+}
+
 // The data folder is a link to another disk. The app stopped just after it had moved the old data aside, so
 // the link leads to nothing. The next start finds the old data and puts it back.
 void testRecoveryFindsTheOldDataBehindALink() {
@@ -1596,6 +2067,12 @@ void inventatory_test::registerTransferTests(TestList& tests) {
 #ifndef _WIN32
   tests.add("transfer", "RestoreKeepsMachineSpecificSettings", testRestoreKeepsMachineSpecificSettings);
 #endif
+  tests.add("transfer", "TheJournalIsWrittenBeforeTheCopyIsMade", testTheJournalIsWrittenBeforeTheCopyIsMade);
+  tests.add("transfer", "ARestoreDoesNotTurnAConnectionOn", testARestoreDoesNotTurnAConnectionOn);
+  tests.add("transfer", "AnInterruptedRollbackIsFinishedAtTheNextStart", testAnInterruptedRollbackIsFinishedAtTheNextStart);
+#ifndef _WIN32
+  tests.add("transfer", "ARestoredFolderKeepsItsAccess", testARestoredFolderKeepsItsAccess);
+#endif
   tests.add("transfer", "PathComparisonHelpers", testPathComparisonHelpers);
   tests.add("transfer", "BackupExportAndRestoreWorkflow", testBackupExportAndRestoreWorkflow);
   tests.add("transfer", "BackupEmptyWorkspaceAndInvalidSources", testBackupEmptyWorkspaceAndInvalidSources);
@@ -1607,6 +2084,20 @@ void inventatory_test::registerTransferTests(TestList& tests) {
   tests.add("transfer", "ARestoreDoesNotStartWhileAnotherOneIsUnfinished", testARestoreDoesNotStartWhileAnotherOneIsUnfinished);
   tests.add("transfer", "ARestoreThatEndsWithWrongSettingsIsTakenBack", testARestoreThatEndsWithWrongSettingsIsTakenBack);
   tests.add("transfer", "RecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged", testRecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged);
+  tests.add("transfer", "RecoveryDeletesNothingWhenNoCopyIsWhole", testRecoveryDeletesNothingWhenNoCopyIsWhole);
+  tests.add("transfer", "RecoveryDoesNotOpenAFolderWithoutItsDatabase", testRecoveryDoesNotOpenAFolderWithoutItsDatabase);
+  tests.add("transfer", "AnUnfinishedRestoreIsNeverForgotten", testAnUnfinishedRestoreIsNeverForgotten);
+  tests.add("transfer", "ADatabaseThatCannotBeCheckedIsNotDamaged", testADatabaseThatCannotBeCheckedIsNotDamaged);
+  tests.add("transfer", "ARestoreIsFinishedAlsoAfterAVisitElsewhere", testARestoreIsFinishedAlsoAfterAVisitElsewhere);
+#ifndef _WIN32
+  tests.add("transfer", "AFolderThatCannotBeReadIsNotDamaged", testAFolderThatCannotBeReadIsNotDamaged);
+  tests.add("transfer", "FilesThatCannotBeDeletedDoNotLockTheApp", testFilesThatCannotBeDeletedDoNotLockTheApp);
+#endif
+  tests.add("transfer", "ADamagedDatabaseAfterARestoreBlocksNoOtherRestore", testADamagedDatabaseAfterARestoreBlocksNoOtherRestore);
+  tests.add("transfer", "APowerCutAfterARestoreKeepsTheRestoredData", testAPowerCutAfterARestoreKeepsTheRestoredData);
+  tests.add("transfer", "ABrokenSettingsFileDoesNotUndoARestore", testABrokenSettingsFileDoesNotUndoARestore);
+  tests.add("transfer", "AnUnfinishedRestoreWaitsForItsFolder", testAnUnfinishedRestoreWaitsForItsFolder);
+  tests.add("transfer", "AReadOnlyBackupCanBeRestored", testAReadOnlyBackupCanBeRestored);
   tests.add("transfer", "ABackupHoldsEveryFileOfTheWorkspace", testABackupHoldsEveryFileOfTheWorkspace);
   tests.add("transfer", "ABackupThatCannotBeRestoredIsNotReportedAsSaved", testABackupThatCannotBeRestoredIsNotReportedAsSaved);
   tests.add("transfer", "ABackupWithoutTheInventoryIsRefused", testABackupWithoutTheInventoryIsRefused);

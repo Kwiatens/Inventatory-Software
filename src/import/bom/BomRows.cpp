@@ -188,16 +188,21 @@ bool inferBomLayout(const vector<vector<string>>& rows, BomLayout& layout) {
 
   if (layout.quantity < 0) {
     double best = 0.0;
+    // Counted once, not for every column: a file may have 512 of them.
+    vector<size_t> designatorCounts(rows.size(), 0);
+    for (size_t r = 1; r < rows.size(); ++r) {
+      vector<string> refs;
+      if (splitBomDesignators(csvCell(rows[r], layout.designator), refs)) designatorCounts[r] = refs.size();
+    }
     for (int column = 0; column < columns; ++column) {
       if (taken(column)) continue;
       size_t filled = 0;
       size_t equal = 0;
       for (size_t r = 1; r < rows.size(); ++r) {
-        vector<string> refs;
-        if (!splitBomDesignators(csvCell(rows[r], layout.designator), refs) || refs.empty()) continue;
+        if (designatorCounts[r] == 0) continue;
         ++filled;
         const auto count = parseBomCount(csvCell(rows[r], column));
-        if (count && static_cast<size_t>(*count) == refs.size()) ++equal;
+        if (count && static_cast<size_t>(*count) == designatorCounts[r]) ++equal;
       }
       const double score = filled == 0 ? 0.0 : static_cast<double>(equal) / static_cast<double>(filled);
       if (score >= 0.8 && score > best) {

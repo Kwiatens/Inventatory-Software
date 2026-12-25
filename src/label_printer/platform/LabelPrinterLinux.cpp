@@ -30,7 +30,8 @@ bool runCommand(const std::vector<std::string>& arguments, std::string& output) 
 }
 
 bool validQueueName(const std::string& name) {
-  if (name.empty() || name.size() > 1024U) return false;
+  // lp and lpstat would read a name with a dash in front as an option.
+  if (name.empty() || name.size() > 1024U || name.front() == '-') return false;
   return std::none_of(name.begin(), name.end(), [](unsigned char value) {
     return value == 0 || value == '\r' || value == '\n';
   });

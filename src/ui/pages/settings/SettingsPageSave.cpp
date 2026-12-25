@@ -10,6 +10,7 @@
 #include "platform/mouser/MouserApi.h"
 #include "platform/system/StartupRegistration.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/storage/PrivateFiles.h"
 #include "ui/shared/AppUiShared.h"
 
 #include <ftxui/component/screen_interactive.hpp>
@@ -29,8 +30,10 @@ bool App::saveSettingsDraft() {
     setMessage("Choose a valid Inventatory data directory", 4);
     return false;
   }
+  string restoreNotice;
+  if (!finishRestoreInto(settingsDraft_.dataDirectory, restoreNotice)) return false;
   error_code error;
-  filesystem::create_directories(settingsDraft_.dataDirectory, error);
+  createPrivateDirectories(settingsDraft_.dataDirectory, error);
   if (error) {
     setMessage("Unable to create data directory: " + error.message(), 5);
     return false;
@@ -273,6 +276,21 @@ bool App::saveSettingsDraft() {
   }
 
   settings_ = settingsDraft_;
+  // A store that was turned off gets no more requests, also not for what already waits.
+  const auto stopAsking = [this](auto& queue) {
+    for (const auto& waiting : queue) finishScanAutoPrint(waiting.first, false);
+    queue.clear();
+  };
+  if (!settings_.digiKeyEnabled) {
+    stopAsking(digiKeyRefresh_.queue);
+    stopAsking(scanDigiKeyEnrichmentQueue_);
+    if (importSyncCancelFlag_ != nullptr) {
+      importSyncCancelFlag_->store(true);
+      importSyncCancelRequested_ = true;
+    }
+  }
+  if (!settings_.tmeEnabled) stopAsking(tmeRefresh_.queue);
+  if (!settings_.mouserEnabled) stopAsking(mouserRefresh_.queue);
   // The server keeps running when only labels changed, so it is told here.
   scannerLink_.setQuickLabels(settings_.quickLabelPresets, settings_.quickLabelRevision);
   applyUiAppearance(settings_.appearance);
@@ -334,7 +352,9 @@ bool App::saveSettingsDraft() {
                UiMessageSeverity::Warning);
     return false;
   }
-  if (portChanged || dataChanged) {
+  if (!restoreNotice.empty()) {
+    setMessage(restoreNotice, 8, UiMessageSeverity::Warning);
+  } else if (portChanged || dataChanged) {
     const auto notice = settingsBridgeNotice(bridgeRestart);
     setMessage(notice.text, 4, notice.severity);
   } else {
