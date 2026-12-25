@@ -761,7 +761,7 @@ decision = "Turning a store off also drops the requests that wait for it"
 loss = "The app keeps asking a store that the user has just turned off"
 file = "src/ui/pages/settings/SettingsPageSave.cpp"
 old = '''
-    scanDigiKeyEnrichmentQueue_.clear();'''
+    stopAsking(scanDigiKeyEnrichmentQueue_);'''
 new = ''''''
 run = "app"
 
@@ -774,4 +774,34 @@ old = '''
   if (page_ != Page::Onboarding) beginUpdateCheckIfDue();'''
 new = '''
   beginUpdateCheckIfDue();'''
+run = "app"
+
+[[break]]
+id = "store-turned-off-names-skipped-labels"
+decision = "Turning a store off tells which labels are not printed"
+loss = "A scanned part has no label, and nothing says so"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+    for (const auto& waiting : queue) finishScanAutoPrint(waiting.first, false);'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "store-turned-off-stops-tme"
+decision = "Turning TME off drops the requests that wait for it"
+loss = "The app keeps asking a store that the user has just turned off"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+  if (!settings_.tmeEnabled) stopAsking(tmeRefresh_.queue);'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "store-turned-off-stops-mouser"
+decision = "Turning Mouser off drops the requests that wait for it"
+loss = "The app keeps asking a store that the user has just turned off"
+file = "src/ui/pages/settings/SettingsPageSave.cpp"
+old = '''
+  if (!settings_.mouserEnabled) stopAsking(mouserRefresh_.queue);'''
+new = ''''''
 run = "app"

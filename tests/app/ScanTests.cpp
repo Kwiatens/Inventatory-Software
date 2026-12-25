@@ -361,37 +361,73 @@ void testABagOfAStoreThatIsOffIsNotLookedUp() {
   assert(webRequests() == 0);
 }
 
-// Three bags wait for DigiKey's answers. The user turns DigiKey off during the first one.
+// Three bags wait for the answers of a store, and their labels too. The user turns the store off during the
+// first answer.
+struct WaitingStore {
+  const char* name;
+  int rowsDown;  // from the switch of DigiKey to the one of this store
+  bool AppSettings::*enabled;
+  vector<string> bags;
+  const char* first;  // names the first bag in a request
+};
+
 void testAStoreTurnedOffGetsNoMoreRequests() {
-  AppFolder folder("store-turned-off");
-  folder.save({mergeTestItem("led", "Red LED", 5)});
-  folder.setUpStores(true);
-  // An answer may still be asked for after the test has ended, so it owns what it uses.
-  const auto released = make_shared<atomic<bool>>(false);
-  const auto first = make_shared<atomic<int>>(0);
-  const auto later = make_shared<atomic<int>>(0);
-  web().answer = [released, first, later](const string& url, const string& body) -> string {
-    if (url.find("oauth2/token") != string::npos) return R"({"access_token":"token","expires_in":600})";
-    ((url + body).find("A-1") != string::npos ? first : later)->fetch_add(1);
-    while (!released->load()) this_thread::sleep_for(chrono::milliseconds(1));
-    return R"({"Product":{"ManufacturerProductNumber":"A-1","ProductVariations":[]}})";
+  const string gs(1, '\x1d');
+  const string rs(1, '\x1e');
+  const auto mouserBag = [&](const string& number) {
+    return "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P" + number + gs + "Q3" + gs + "11K088863023" + gs +
+           "4LTW" + gs + "1VWurth" + rs + "\x04";
   };
-  AppDriver app(folder);
-  for (const char* number : {"A-1-ND", "B-1-ND", "C-1-ND"}) folder.scanBag(number, number, 10);
-  assert(app.waitUntil([&] { return folder.load().items().size() == 4 && first->load() == 1; }));
-  app.press("6");
-  app.press(KeyType::Right, 6);  // Vendors, with the switch of DigiKey first
-  app.press(KeyType::Enter);
-  app.press("s");
-  AppSettings settings;
-  assert(loadAppSettings(appSettingsPath(), settings));
-  assert(!settings.digiKeyEnabled);
-  released->store(true);
-  for (int tick = 0; tick < 200; ++tick) {
-    app.tick();
-    this_thread::sleep_for(chrono::milliseconds(1));
+  const WaitingStore stores[] = {
+      {"digikey", 0, &AppSettings::digiKeyEnabled,
+       {digiKeyBagCode("A-1-ND", "A-1-ND"), digiKeyBagCode("B-1-ND", "B-1-ND"), digiKeyBagCode("C-1-ND", "C-1-ND")}, "A-1"},
+      {"tme", 2, &AppSettings::tmeEnabled, {"PN:A-1 MPN:MA1", "PN:B-1 MPN:MB1", "PN:C-1 MPN:MC1"}, "A-1"},
+      {"mouser", 4, &AppSettings::mouserEnabled, {mouserBag("74279226101"), mouserBag("74279226102"), mouserBag("74279226103")}, "74279226101"},
+  };
+  for (const auto& store : stores) {
+    setTestNote(store.name);
+    AppFolder folder(string("store-turned-off-") + store.name);
+    folder.save({mergeTestItem("led", "Red LED", 5)});
+    folder.setUpStores(true);
+    AppSettings settings;
+    assert(loadAppSettings(appSettingsPath(), settings));
+    settings.autoPrintScannedLabels = true;
+    assert(saveAppSettings(appSettingsPath(), settings));
+    // An answer may still be asked for after the test has ended, so it owns what it uses.
+    const auto released = make_shared<atomic<bool>>(false);
+    const auto first = make_shared<atomic<int>>(0);
+    const auto later = make_shared<atomic<int>>(0);
+    web().answer = [released, first, later, name = string(store.first)](const string& url, const string& body) -> string {
+      if (url.find("/token") != string::npos) return R"({"access_token":"token","expires_in":600})";
+      ((url + body).find(name) != string::npos ? first : later)->fetch_add(1);
+      while (!released->load()) this_thread::sleep_for(chrono::milliseconds(1));
+      return {};
+    };
+    AppDriver app(folder);
+    for (const auto& bag : store.bags) folder.scanCode("inventory.receive", bag, 10);
+    assert(app.waitUntil([&] { return folder.load().items().size() == 4 && first->load() == 1; }));
+    app.press("6");
+    app.press(KeyType::Right, 6);  // Vendors
+    app.press(KeyType::Down, store.rowsDown);
+    app.press(KeyType::Enter);
+    app.press("s");
+    assert(loadAppSettings(appSettingsPath(), settings));
+    assert(!(settings.*store.enabled));
+    const auto skippedLabels = [&] {
+      vector<ActivityEntry> entries;
+      assert(loadActivities(folder.data() / "activity.tsv", entries));
+      return count_if(entries.begin(), entries.end(),
+                      [](const ActivityEntry& entry) { return entry.message.find("Auto label skipped") != string::npos; });
+    };
+    assert(skippedLabels() == 2);
+    released->store(true);
+    for (int tick = 0; tick < 200; ++tick) {
+      app.tick();
+      this_thread::sleep_for(chrono::milliseconds(1));
+    }
+    assert(later->load() == 0);
   }
-  assert(later->load() == 0);
+  setTestNote("");
 }
 
 // Scans from before a new token or a restore. The user decides about each of them.
