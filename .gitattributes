@@ -2,3 +2,5 @@
 # checkout with core.autocrlf=true: a CR after a shebang or in a desktop entry breaks them.
 *.sh text eol=lf
 *.desktop text eol=lf
+# The exact bytes are the test.
+tests/fuzz/*/* -text

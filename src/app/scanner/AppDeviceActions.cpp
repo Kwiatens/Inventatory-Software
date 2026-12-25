@@ -164,7 +164,7 @@ void App::processDeviceSyncEvents() {
   if (created && (!followUp.digiKeyProductNumber.empty() || tmeLookupQueued || mouserLookupQueued)) {
     queueScanAutoPrint(affectedItemId);
   }
-  store_ = move(step.committed);
+  keepStockSelection([&] { store_ = move(step.committed); });
   inventorySaver_.markSaved(store_);
   refreshInventoryMovements();
   // Skip the full history check: validating it per scanned event would grow with each scan.

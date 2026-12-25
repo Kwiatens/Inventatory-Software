@@ -7,6 +7,35 @@
 
 namespace inventatory_test {
 
+namespace {
+
+std::mutex& testNoteMutex() {
+  static std::mutex instance;
+  return instance;
+}
+std::string& testNote() {
+  static std::string instance;
+  return instance;
+}
+
+}  // namespace
+
+void setTestNote(const std::string& note) {
+  const std::lock_guard<std::mutex> lock(testNoteMutex());
+  testNote() = note;
+}
+
+void testAssertionFailed(const char* expression, const std::string& values, const char* file, int line) {
+  std::cerr << "Assertion failed: " << expression << " at " << file << ":" << line << " (in test "
+            << currentTestLabel().load() << ")" << values << '\n';
+  {
+    const std::lock_guard<std::mutex> lock(testNoteMutex());
+    if (!testNote().empty()) std::cerr << "  case:  " << testNote() << '\n';
+  }
+  TestCleanup::runAllPending();
+  std::exit(1);
+}
+
 bool credentialStoreAvailable() {
   static const bool available = [] {
     const std::string key =

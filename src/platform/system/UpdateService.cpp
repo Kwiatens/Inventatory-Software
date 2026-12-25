@@ -867,6 +867,27 @@ bool verifyReleaseFileSha256(const std::filesystem::path& path, const std::strin
   return true;
 }
 
+bool verifyReleaseFiles(const std::filesystem::path& checksumsFile, const std::filesystem::path& archive,
+                        const std::filesystem::path& installer, std::string& error) {
+  std::string checksums(kMaximumReleaseMetadataBytes + 1U, '\0');
+  std::ifstream input(checksumsFile, std::ios::binary);
+  if (input) input.read(checksums.data(), static_cast<std::streamsize>(checksums.size()));
+  checksums.resize(static_cast<size_t>(input.gcount()));
+  if (!input.is_open() || checksums.size() > kMaximumReleaseMetadataBytes) {
+    error = "The checksum manifest is missing or too large.";
+    return false;
+  }
+  std::string archiveHash;
+  std::string installerHash;
+  if (!parseSha256Checksum(checksums, kUpdateArchiveAsset, archiveHash) ||
+      !parseSha256Checksum(checksums, kUpdateInstallerAsset, installerHash)) {
+    error = "The release checksum manifest does not contain the update assets.";
+    return false;
+  }
+  return verifyReleaseFileSha256(archive, archiveHash, error) &&
+         verifyReleaseFileSha256(installer, installerHash, error);
+}
+
 std::filesystem::path createUpdateDownloadDirectory(const std::filesystem::path& parent) {
   std::error_code filesystemError;
   const auto base = parent.empty() ? std::filesystem::temp_directory_path(filesystemError) : parent;

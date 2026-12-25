@@ -343,10 +343,12 @@ bool loadInventoryCommit(const filesystem::path& path, const string& id, Invento
 
 const InventoryCommit* latestUndoableInventoryCommit(const vector<InventoryCommit>& commits) {
   // Newest first. An undo is never undone, as that would re-apply its change. The commit each undo
-  // names is skipped, so repeated Ctrl+Z steps further back.
+  // names is skipped, so repeated Ctrl+Z steps further back. Reversing or restoring in the History
+  // page names a commit too, but it is a change like any other: skipping it would pair the inventory
+  // with a commit it does not come from, and bring back what the user has just reversed.
   unordered_set<string> undone;
   for (const auto& commit : commits) {
-    if (!commit.revertedCommitId.empty()) {
+    if (commit.source == "undo") {
       undone.insert(commit.revertedCommitId);
       continue;
     }

@@ -79,10 +79,20 @@ void App::adjustQuantity(int delta) {
   dirty_ = true;
 }
 
-void App::setSelectedQuantityFromInput(const string& value) {
-  auto* item = selectedItem();
+void App::beginQuantityPrompt() {
+  const auto* item = selectedItem();
+  if (item == nullptr) return;
+  countPrompt_ = {item->id, item->quantity};
+  inputBuffer_ = to_string(item->quantity);
+  inputReplaceOnType_ = true;
+  inputMode_ = InputMode::QuantityAdjust;
+  setMessage("Enter the total quantity on hand", 3);
+}
+
+void App::setQuantityFromInput(const string& value) {
+  auto* item = store_.findById(countPrompt_.itemId);
   if (item == nullptr) {
-    setMessage("No item selected", 2, UiMessageSeverity::Warning);
+    setMessage("Item no longer available", 2, UiMessageSeverity::Warning);
     return;
   }
   if (value.empty()) {
@@ -102,12 +112,14 @@ void App::setSelectedQuantityFromInput(const string& value) {
     setMessage("Quantity must be a whole number from 0 to 2147483647", 4, UiMessageSeverity::Warning);
     return;
   }
-  if (item->quantity == parsed) {
+  const auto previous = item->quantity;
+  // The user has counted what was there. What a scan has added or taken since then is not in that number.
+  parsed = clamp<long long>(parsed + previous - countPrompt_.inStock, 0, numeric_limits<int>::max());
+  if (previous == parsed) {
     setMessage("Quantity unchanged", 2);
     return;
   }
 
-  const auto previous = item->quantity;
   item->quantity = static_cast<int>(parsed);
   item->lastUpdated = time(nullptr);
   logActivity(parsed > previous ? "stock" : "usage",

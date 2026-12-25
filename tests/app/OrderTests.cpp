@@ -1,0 +1,541 @@
+// SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
+// SPDX-License-Identifier: GPL-3.0-only
+
+// A project from its parts list to the build: choose, order, receive, take from stock.
+
+// TestSupport.h comes first: it keeps assert() active in Release builds.
+#include "support/TestSupport.h"
+#include "app/AppDriver.h"
+#include "app/StandIns.h"
+#include "app/ProjectFixtures.h"
+#include "support/DatabaseCheck.h"
+#include "support/DiskFaults.h"
+#include "support/FileFixtures.h"
+#include "support/InventoryFixtures.h"
+#include "support/TestRegistry.h"
+
+#include "core/bom/BomMatch.h"
+#include "core/bom/BomProjectProgress.h"
+#include "core/bom/BomProjectStore.h"
+#include "core/vendor/VendorOfferStore.h"
+#include "core/inventory/VendorProvider.h"
+#include "import/bom/BomImport.h"
+
+#include <atomic>
+#include <fstream>
+#include <memory>
+
+using namespace inventatory;
+using namespace inventatory_test;
+using namespace std;
+
+namespace {
+
+// Ordering
+
+// Three resistors are needed, but the store sells no fewer than ten.
+void testCartFileHoldsWhatTheStoreWillSell() {
+  AppFolder folder("cart");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.choose(folder, "10K", "RES-10K", 10);
+  project.choose(folder, "100nF", "CAP-100N");
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Order);
+  desktop().pick = folder.root() / "cart.csv";
+  app.press("c");
+
+  const auto cart = readTextFile(folder.root() / "cart.csv");
+  assert(cart.find("10,\"RES-10K-ND\"") != string::npos || cart.find("10,RES-10K-ND") != string::npos);
+  assert(cart.find("2,\"CAP-100N-ND\"") != string::npos || cart.find("2,CAP-100N-ND") != string::npos);
+}
+
+void testMarkingAnOrderKeepsTheOrderedQuantity() {
+  AppFolder folder("mark-ordered");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.choose(folder, "10K", "RES-10K", 10);
+  project.choose(folder, "100nF", "CAP-100N");
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Order);
+  app.press("m");
+  assert(!orderOnDisk(folder, "10K").has_value());  // It asks first.
+  app.press("y");
+  assert(orderOnDisk(folder, "10K") == 10);
+  assert(orderOnDisk(folder, "100nF") == 2);
+}
+
+// The store has sold out of the capacitor, so the cart file leaves it out. It was not ordered.
+void testAPartThatCannotBeBoughtIsNotMarkedAsOrdered() {
+  AppFolder folder("mark-sold-out");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.choose(folder, "10K", "RES-10K");
+  project.choose(folder, "100nF", "CAP-100N", 1, 0);
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Order);
+  app.press("my");
+  assert(orderOnDisk(folder, "10K") == 3);
+  assert(!orderOnDisk(folder, "100nF").has_value());
+}
+
+// Receiving
+
+void testReceivingAnOrderAddsThePiecesAndClosesIt() {
+  AppFolder folder("receive");
+  folder.save({mergeTestItem("led", "Red LED", 5), stockPart("res", "Resistor 10k", 2, "RES-10K")});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.confirm(folder, "10K", "res");
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press(KeyType::Enter);
+  app.press("90");  // Ten are missing from the bag.
+  app.press(KeyType::Enter);
+  assert(folder.count("res") == 92);
+  assert(folder.count("led") == 5);
+  assert(folder.load().items().size() == 2);
+  assert(!orderOnDisk(folder, "10K").has_value());
+}
+
+void testReceivingFindsThePartByItsNumber() {
+  AppFolder folder("receive-by-number");
+  folder.save({mergeTestItem("led", "Red LED", 5), stockPart("res", "Precision part", 2, "RES-10K")});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.count("res") == 102);
+  assert(folder.load().items().size() == 2);
+  assert(!orderOnDisk(folder, "10K").has_value());
+}
+
+// No offer is saved for the ordered part, so its store number is empty, as it is for the LED.
+void testADeliveryWithoutAStoreNumberIsANewPart() {
+  AppFolder folder("receive-no-number");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.count("led") == 5);
+  assert(folder.load().items().size() == 2);
+}
+
+void testReceivingZeroKeepsTheOrderOpen() {
+  AppFolder folder("receive-zero");
+  folder.save({stockPart("res", "Resistor 10k", 2, "RES-10K")});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.confirm(folder, "10K", "res");
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press(KeyType::Enter);
+  app.press("0");
+  app.press(KeyType::Enter);
+  assert(folder.count("res") == 2);
+  assert(orderOnDisk(folder, "10K") == 100);
+}
+
+// The parts are only in memory, so the order must still be open on disk.
+void testAnUnsavedDeliveryLeavesTheOrderOpen() {
+  AppFolder folder("receive-full-disk");
+  folder.save({stockPart("res", "Resistor 10k", 2, "RES-10K")});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.confirm(folder, "10K", "res");
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  {
+    const DiskFaults faults(DiskFaults::Kind::DiskFull);
+    app.press("a");
+  }
+  app.press("q");
+  assert(!app.closing());  // It asks what to do with the unsaved delivery.
+  app.press(KeyType::Escape);
+  assert(folder.count("res") == 2);
+  assert(orderOnDisk(folder, "10K") == 100);
+  app.press("R");
+  assert(folder.count("res") == 102);
+  assert(!orderOnDisk(folder, "10K").has_value());
+}
+
+// Projects
+
+void testAFailedProjectSaveIsTriedAgain() {
+  AppFolder folder("project-full-disk");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project().save(folder);
+  AppDriver app(folder);
+  app.press("4");
+  app.press(KeyType::Enter);
+  {
+    const DiskFaults faults(DiskFaults::Kind::DiskFull);
+    app.press("+");
+  }
+  assert(projectsOnDisk(folder).front().boards == 1);
+  app.press("R");
+  assert(projectsOnDisk(folder).front().boards == 2);
+}
+
+void testImportingTheSameFileAgainKeepsTheOrders() {
+  AppFolder folder("project-again");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto file = folder.root() / "psu.csv";
+  ofstream(file, ios::binary) << kPartsList;
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.saved.sourcePath = file.u8string();
+  project.save(folder);
+  AppDriver app(folder);
+  desktop().pick = file;
+  app.press("4i");
+  assert(projectsOnDisk(folder).size() == 1);
+  assert(orderOnDisk(folder, "10K") == 100);
+}
+
+void testAnotherFileWithTheSameNameIsAnotherProject() {
+  AppFolder folder("project-same-name");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.saved.sourcePath = (folder.root() / "old" / "psu.csv").u8string();
+  project.save(folder);
+  const auto file = folder.root() / "psu.csv";
+  ofstream(file, ios::binary) << kPartsList;
+  AppDriver app(folder);
+  desktop().pick = file;
+  app.press("4i");
+  assert(projectsOnDisk(folder).size() == 2);
+}
+
+void testForgettingAProjectNeedsTwoPressesOnIt() {
+  AppFolder folder("project-forget");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project first;
+  first.save(folder);
+  Project second;
+  second.saved.id = second.saved.name = "amp";
+  second.save(folder);
+  AppDriver app(folder);
+  app.press("4");
+  app.press("d");
+  app.press(KeyType::Down);
+  app.press("d");  // The first press was for the other project.
+  assert(projectsOnDisk(folder).size() == 2);
+  app.press("d");
+  assert(projectsOnDisk(folder).size() == 1);
+}
+
+void testAProjectKeepsItsOwnChoice() {
+  AppFolder folder("project-choice");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project first;
+  first.choose(folder, "10K", "RES-MINE");
+  first.save(folder);
+  Project second;
+  second.saved.id = second.saved.name = "amp";
+  second.choose(folder, "10K", "RES-OTHER");
+  second.save(folder);
+  AppDriver app(folder);
+  app.press("4");
+  app.press(KeyType::Enter);
+  app.press(KeyType::Escape);
+  app.press(KeyType::Down);
+  app.press(KeyType::Enter);
+  for (const auto& project : projectsOnDisk(folder)) {
+    assert(bomEnrichmentPart(project.enrichment.at(lineKey("10K"))) == (project.id == "psu" ? "RES-MINE" : "RES-OTHER"));
+  }
+}
+
+// Building
+
+// 20 resistors and 20 capacitors in a drawer, both confirmed for the project: it needs 3 and 2.
+void saveBuildableProject(const AppFolder& folder, int resistors = 20) {
+  auto resistor = stockPart("res", "Resistor 10k", resistors, "RES-10K");
+  auto capacitor = stockPart("cap", "Capacitor 100nF", 20, "CAP-100N");
+  capacitor.category = "Capacitors";
+  folder.save({resistor, capacitor});
+  Project project;
+  project.confirm(folder, "10K", "res");
+  project.confirm(folder, "100nF", "cap");
+  project.save(folder);
+}
+
+void testABuildTakesTheConfirmedAmounts() {
+  AppFolder folder("build");
+  saveBuildableProject(folder);
+  AppDriver app(folder);
+  walkToTheEndOfTheBuild(app);
+  app.press(KeyType::Enter, 3);  // Enter was the key for the racks, so a repeat changes nothing.
+  assert(folder.count("res") == 20);
+  app.press("-");   // One less of the first part...
+  app.press(KeyType::Down);
+  app.press("++");  // ...and never more than planned of the second.
+  app.press("y");
+  const auto taken = make_pair(20 - *folder.count("res"), 20 - *folder.count("cap"));
+  assert(taken == make_pair(2, 2) || taken == make_pair(3, 1));
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("res") == 20);
+  assert(folder.count("cap") == 20);
+}
+
+void testABuildCanLeaveTheStockAlone() {
+  AppFolder folder("build-keep");
+  saveBuildableProject(folder);
+  AppDriver app(folder);
+  walkToTheEndOfTheBuild(app);
+  app.press("n");
+  assert(folder.count("res") == 20);
+  assert(folder.count("cap") == 20);
+  assert(projectsOnDisk(folder).front().lastBuilt != 0);
+}
+
+// Someone takes 19 resistors with the scanner while the app shows the racks.
+void testABuildStopsWhenTheStockHasChanged() {
+  AppFolder folder("build-changed");
+  saveBuildableProject(folder);
+  AppDriver app(folder);
+  walkToTheEndOfTheBuild(app);
+  folder.scan("res", -19);
+  assert(app.waitUntil([&] { return folder.count("res") == 1; }));
+  app.press("y");
+  assert(folder.count("res") == 1);
+  assert(folder.count("cap") == 20);
+}
+
+// Two of the three resistors are there. More arrive while the app shows the racks: the plan to take two
+// is now short, and the board would count as built without its third.
+void testABuildStopsWhenMorePartsHaveArrived() {
+  AppFolder folder("build-arrived");
+  saveBuildableProject(folder, 2);
+  AppDriver app(folder);
+  walkToTheEndOfTheBuild(app);
+  folder.scan("res", 10);
+  assert(app.waitUntil([&] { return folder.count("res") == 12; }));
+  app.press("y");
+  assert(folder.count("res") == 12);
+  assert(folder.count("cap") == 20);
+  assert(projectsOnDisk(folder).front().lastBuilt == 0);
+}
+
+// Choosing
+
+// DigiKey's answer to a search for a 100 nF capacitor: these parts.
+string capacitorsAtDigiKey(const vector<string>& numbers) {
+  string products;
+  for (const auto& number : numbers) {
+    products += (products.empty() ? "" : ",") +
+                string(R"j({"Description":{"ProductDescription":"CAP 0.1UF 0603"},"Manufacturer":{"Name":"Maker"},
+      "ManufacturerProductNumber":")j") + number + R"j(","ProductStatus":{"Status":"Active"},"QuantityAvailable":500,
+      "Parameters":[{"ParameterText":"Capacitance","ValueText":"0.1 uF"},
+      {"ParameterText":"Package / Case","ValueText":"0603 (1608 Metric)"}],"ProductVariations":[
+      {"DigiKeyProductNumber":")j" + number + R"j(-ND","PackageType":{"Name":"Cut Tape (CT)"},"MinimumOrderQuantity":1,
+      "QuantityAvailableforPackageType":500,"StandardPricing":[{"BreakQuantity":1,"UnitPrice":0.09}],"MarketPlace":false}]})j";
+  }
+  return R"({"SearchLocaleUsed":{"Currency":"EUR"},"ExactMatches":[],"Products":[)" + products + "]}";
+}
+
+void setUpDigiKey() {
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.digiKeyClientId = "my-id";
+  assert(saveAppSettings(appSettingsPath(), settings));
+  keyring().secrets["digikey-client-secret"] = "my-secret";
+}
+
+constexpr const char* kDigiKeyToken = R"({"access_token":"token","expires_in":600})";
+
+// DigiKey is slow. The user changes to TME, and only then the answer of DigiKey arrives: its part would
+// be ordered from the wrong store.
+void testALateAnswerOfTheLastStoreIsNotShown() {
+  AppFolder folder("picker-late");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project().save(folder);
+  setUpDigiKey();
+  // The answer may be asked for after the test has ended, so it owns what it uses.
+  const auto asked = make_shared<atomic<bool>>(false);
+  const auto released = make_shared<atomic<bool>>(false);
+  web().answer = [asked, released](const string& url, const string&) -> string {
+    if (url.find("oauth2/token") != string::npos) return kDigiKeyToken;
+    asked->store(true);
+    waitFor([&] { return released->load(); });
+    return capacitorsAtDigiKey({"LATE-PART"});
+  };
+  AppDriver app(folder);
+  openStep(app, Step::Choose);
+  assert(app.waitUntil([&] { return asked->load(); }));
+  app.press("v");
+  released->store(true);
+  assert(app.waitUntil([&] { return app.shows("TME is not set up"); }));
+  assert(!app.shows("LATE-PART"));
+  app.press("vv");  // and back, by Mouser
+  assert(app.waitUntil([&] { return app.shows("LATE-PART"); }));
+}
+
+// DigiKey has two capacitors for the line. The user moves down this often and takes the one there.
+string chosenPart(const string& name, int down) {
+  AppFolder folder(name);
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project().save(folder);
+  setUpDigiKey();
+  web().answer = [](const string& url, const string&) -> string {
+    return url.find("oauth2/token") != string::npos ? kDigiKeyToken : capacitorsAtDigiKey({"CAP-A", "CAP-B"});
+  };
+  AppDriver app(folder);
+  openStep(app, Step::Choose);
+  assert(app.waitUntil([&] { return app.shows("CAP-A") && app.shows("CAP-B"); }));
+  app.press(KeyType::Down, down);
+  app.press(KeyType::Enter);
+  return projectsOnDisk(folder).front().enrichment.at(lineKey("100nF"));
+}
+
+void testTheChosenPartIsTheOneUnderTheCursor() {
+  assert(chosenPart("choose-first", 0) != chosenPart("choose-second", 1));
+}
+
+// The line uses the resistors of another maker, as the user has said. The ordered ones go to the same part.
+void testADeliveryGoesToThePartConfirmedForTheLine() {
+  AppFolder folder("receive-confirmed");
+  folder.save({stockPart("res", "Resistor 10k", 1, "OTHER-10K")});
+  Project project;
+  project.confirm(folder, "10K", "res");
+  project.order("10K", "RES-10K", 100);
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.count("res") == 101);
+  assert(folder.load().items().size() == 1);
+}
+
+// Two deliveries are on their way: 100 resistors and 50 capacitors. The project needs 3 and 2.
+void saveTwoOrders(const AppFolder& folder) {
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.order("100nF", "CAP-100N", 50);
+  project.save(folder);
+}
+
+void testReceivingTakesTheOrderUnderTheCursor() {
+  AppFolder folder("receive-second");
+  saveTwoOrders(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press(KeyType::Down);
+  app.press(KeyType::Enter);
+  app.press(KeyType::Enter);
+  const auto store = folder.load();
+  assert(store.items().size() == 2);
+  const auto& arrived = store.items()[store.items().front().id == "led" ? 1 : 0];
+  assert(arrived.quantity == 100);  // all that were ordered, not the 3 that are needed
+  assert(orderOnDisk(folder, "100nF") == 50);
+  assert(!orderOnDisk(folder, "10K").has_value());
+}
+
+void testImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts() {
+  AppFolder folder("project-again-boards");
+  auto resistor = stockPart("res", "Resistor 10k", 100, "OTHER-10K");
+  folder.save({resistor});
+  const auto file = folder.root() / "psu.csv";
+  ofstream(file, ios::binary) << kPartsList;
+  Project project;
+  project.confirm(folder, "10K", "res");
+  project.saved.boards = 10;
+  project.saved.sourcePath = file.u8string();
+  project.save(folder);
+  AppDriver app(folder);
+  desktop().pick = file;
+  app.press("4i");
+  const auto after = projectsOnDisk(folder).front();
+  assert(after.boards == 10);
+  assert(after.overrides == project.saved.overrides);
+}
+
+// There are no capacitors, so the board is not finished. The resistors on it are gone all the same.
+void testABuildThatLacksPartsIsNotMarkedAsBuilt() {
+  AppFolder folder("build-partial");
+  folder.save({stockPart("res", "Resistor 10k", 20, "RES-10K")});
+  Project project;
+  project.confirm(folder, "10K", "res");
+  project.save(folder);
+  AppDriver app(folder);
+  walkToTheEndOfTheBuild(app);
+  app.press("y");
+  assert(folder.count("res") == 17);
+  assert(projectsOnDisk(folder).front().lastBuilt == 0);
+}
+
+// Two resistors in stock could be the one for the line. The user moves down this often and uses the part there.
+string confirmedPart(const string& name, int down) {
+  AppFolder folder(name);
+  vector<InventoryItem> resistors = {stockPart("first", "Resistor 10k 0603", 20, "MAKER-A"),
+                                     stockPart("second", "Resistor 10k 0603", 20, "MAKER-B")};
+  for (auto& item : resistors) {
+    item.category = "Resistors";
+    item.parameters = {{"Resistance", "10 kOhms"}, {"Package", "0603"}};
+  }
+  folder.save(resistors);
+  Project().save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Confirm);
+  app.press(KeyType::Down, down);
+  app.press(KeyType::Enter);
+  return decodeBomConfirmation(projectsOnDisk(folder).front().overrides.at(lineKey("10K")))->itemId;
+}
+
+void testTheConfirmedPartIsTheOneUnderTheCursor() {
+  assert(confirmedPart("confirm-first", 0) != confirmedPart("confirm-second", 1));
+}
+
+void testRetryDoesNotSaySavedWhileTheDiskIsFull() {
+  AppFolder folder("retry-full-disk");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project().save(folder);
+  AppDriver app(folder);
+  app.press("4");
+  app.press(KeyType::Enter);
+  const DiskFaults faults(DiskFaults::Kind::DiskFull);
+  app.press("+R");
+  assert(!app.shows("changes are saved"));
+}
+
+}  // namespace
+
+void inventatory_test::registerAppOrderTests(TestList& tests) {
+  tests.add("app", "CartFileHoldsWhatTheStoreWillSell", testCartFileHoldsWhatTheStoreWillSell);
+  tests.add("app", "MarkingAnOrderKeepsTheOrderedQuantity", testMarkingAnOrderKeepsTheOrderedQuantity);
+  tests.add("app", "APartThatCannotBeBoughtIsNotMarkedAsOrdered", testAPartThatCannotBeBoughtIsNotMarkedAsOrdered);
+  tests.add("app", "ReceivingAnOrderAddsThePiecesAndClosesIt", testReceivingAnOrderAddsThePiecesAndClosesIt);
+  tests.add("app", "ReceivingFindsThePartByItsNumber", testReceivingFindsThePartByItsNumber);
+  tests.add("app", "ADeliveryWithoutAStoreNumberIsANewPart", testADeliveryWithoutAStoreNumberIsANewPart);
+  tests.add("app", "ReceivingZeroKeepsTheOrderOpen", testReceivingZeroKeepsTheOrderOpen);
+  tests.add("app", "AnUnsavedDeliveryLeavesTheOrderOpen", testAnUnsavedDeliveryLeavesTheOrderOpen);
+  tests.add("app", "AFailedProjectSaveIsTriedAgain", testAFailedProjectSaveIsTriedAgain);
+  tests.add("app", "ImportingTheSameFileAgainKeepsTheOrders", testImportingTheSameFileAgainKeepsTheOrders);
+  tests.add("app", "AnotherFileWithTheSameNameIsAnotherProject", testAnotherFileWithTheSameNameIsAnotherProject);
+  tests.add("app", "ForgettingAProjectNeedsTwoPressesOnIt", testForgettingAProjectNeedsTwoPressesOnIt);
+  tests.add("app", "AProjectKeepsItsOwnChoice", testAProjectKeepsItsOwnChoice);
+  tests.add("app", "ABuildTakesTheConfirmedAmounts", testABuildTakesTheConfirmedAmounts);
+  tests.add("app", "ABuildCanLeaveTheStockAlone", testABuildCanLeaveTheStockAlone);
+  tests.add("app", "ABuildStopsWhenTheStockHasChanged", testABuildStopsWhenTheStockHasChanged);
+  tests.add("app", "ABuildStopsWhenMorePartsHaveArrived", testABuildStopsWhenMorePartsHaveArrived);
+  tests.add("app", "ALateAnswerOfTheLastStoreIsNotShown", testALateAnswerOfTheLastStoreIsNotShown);
+  tests.add("app", "ADeliveryGoesToThePartConfirmedForTheLine", testADeliveryGoesToThePartConfirmedForTheLine);
+  tests.add("app", "ReceivingTakesTheOrderUnderTheCursor", testReceivingTakesTheOrderUnderTheCursor);
+  tests.add("app", "ImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts", testImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts);
+  tests.add("app", "ABuildThatLacksPartsIsNotMarkedAsBuilt", testABuildThatLacksPartsIsNotMarkedAsBuilt);
+  tests.add("app", "TheConfirmedPartIsTheOneUnderTheCursor", testTheConfirmedPartIsTheOneUnderTheCursor);
+  tests.add("app", "TheChosenPartIsTheOneUnderTheCursor", testTheChosenPartIsTheOneUnderTheCursor);
+  tests.add("app", "RetryDoesNotSaySavedWhileTheDiskIsFull", testRetryDoesNotSaySavedWhileTheDiskIsFull);
+}

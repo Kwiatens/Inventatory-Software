@@ -1,0 +1,770 @@
+[[break]]
+id = "bom-enter-never-deducts"
+decision = "Only the y key takes parts out of stock, a repeated Enter does not"
+loss = "Stock is deducted by a key repeat"
+file = "src/ui/pages/bom/BomProjectPage.cpp"
+old = '''
+      setMessage("Press y to take these parts out of stock, or n to leave stock as it is", 4);
+      return;
+'''
+new = '''
+      finishBomBuild(true);
+      return;
+'''
+run = "app"
+
+[[break]]
+id = "bom-keep-stock-keeps-stock"
+decision = "Choosing to keep stock changes no count"
+loss = "Parts are removed although the user said no"
+file = "src/app/bom/AppBomBuildActions.cpp"
+old = '''
+  if (subtractFromStock) {
+    // Deduct nothing unless every pick still matches: same item, unchanged, enough units.
+'''
+new = '''
+  if (!projects_.commits.empty()) {
+    // Deduct nothing unless every pick still matches: same item, unchanged, enough units.
+'''
+run = "app"
+
+[[break]]
+id = "bom-build-deducts-taken"
+decision = "A build deducts the amount the user confirmed as taken"
+loss = "Stock is wrong by the pieces not taken"
+file = "src/app/bom/AppBomBuildActions.cpp"
+old = '''
+      const int taken = projects_.commitTaken[index];
+'''
+new = '''
+      const int taken = projects_.commits[index].quantity;
+'''
+run = "app"
+
+[[break]]
+id = "bom-build-refuses-changed-plan"
+decision = "A build is refused when the pick plan changed during the walkthrough"
+loss = "Parts are taken from the wrong stock or with wrong amounts"
+file = "src/app/bom/AppBomBuildActions.cpp"
+old = '''
+    if (!sameBomPickCommits(bomPickCommits(plan, projects_.analysis, store_), projects_.commits)) {
+'''
+new = '''
+    if (plan.empty()) {
+'''
+run = "app"
+
+[[break]]
+id = "bom-taken-not-above-planned"
+decision = "The taken amount stays between zero and the planned amount"
+loss = "More parts are removed than the build needs, or stock grows"
+file = "src/app/bom/AppBomBuildActions.cpp"
+old = '''
+  projects_.commitTaken[pick.commitIndex] = clamp(bomPickTaken(pick) + delta, 0, pick.quantity);
+'''
+new = '''
+  projects_.commitTaken[pick.commitIndex] = bomPickTaken(pick) + delta;
+'''
+run = "app"
+
+[[break]]
+id = "bom-stock-before-projects"
+decision = "Projects are saved only after the stock they depend on is saved"
+loss = "A received order is gone from disk while its parts are lost"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+  if (inventorySaver_.waiting()) return false;
+'''
+new = '''
+  if (false) return false;
+'''
+run = "app"
+
+[[break]]
+id = "bom-failed-project-save-retries"
+decision = "A project that failed to save stays marked as unsaved"
+loss = "An order or choice is lost without a retry"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+    persistenceError_ = "Could not save BOM projects; changes remain in memory.";
+'''
+new = '''
+    persistenceError_ = "Could not save BOM projects; changes remain in memory.";
+    unsavedBomProjects_.clear();
+'''
+run = "app"
+
+[[break]]
+id = "bom-receipt-clears-order"
+decision = "A received order stops waiting so it cannot be received again"
+loss = "The same delivery is booked twice"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+  project->enrichment.erase(bomOrderKey(purchase.lineKey));
+  const auto* item = store_.findById(itemId);
+'''
+new = '''
+  const auto* item = store_.findById(itemId);
+'''
+run = "app"
+
+[[break]]
+id = "bom-receive-all-saves-project"
+decision = "After receiving everything the project is saved with the stock"
+loss = "The orders come back after a restart and are booked again"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
+  openBomOverview();
+'''
+new = '''
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
+  openBomOverview();
+'''
+run = "app"
+
+[[break]]
+id = "bom-receipt-adds"
+decision = "A receipt adds to the count already in stock"
+loss = "The stock that was there is lost"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+ : item->quantity + quantity;
+'''
+new = '''
+ : quantity;
+'''
+run = "app"
+
+[[break]]
+id = "bom-receipt-finds-part"
+decision = "A delivery of a part already in stock goes to that part"
+loss = "The same part is split into two records"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+  InventoryItem* item = match.confirmed ? store.findById(match.chosenItemId()) : nullptr;
+'''
+new = '''
+  InventoryItem* item = nullptr;
+'''
+run = "app"
+
+[[break]]
+id = "bom-receipt-confirmed-only"
+decision = "A delivery goes to the line's stock part only when the user confirmed it"
+loss = "The delivery is booked to a similar but wrong part"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+  InventoryItem* item = match.confirmed ? store.findById(match.chosenItemId()) : nullptr;
+'''
+new = '''
+  InventoryItem* item = store.findById(match.chosenItemId());
+'''
+run = "app"
+accepted = "A line with an unconfirmed candidate is waiting to be confirmed and cannot be received, so both forms do the same. The check guards against a change of that rule."
+
+[[break]]
+id = "bom-receipt-amount-entered"
+decision = "A receipt books the amount the user typed"
+loss = "Stock shows the ordered amount and not what arrived"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+  const auto place = applyBomReceipt(store_, project->overrides, purchase, received, &itemId);
+'''
+new = '''
+  const auto place = applyBomReceipt(store_, project->overrides, purchase, static_cast<int>(purchase.order->quantity), &itemId);
+'''
+run = "app"
+
+[[break]]
+id = "bom-cart-order-quantity"
+decision = "The cart file asks for the amount the store will sell"
+loss = "Too few parts are ordered"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+      const auto quantity = to_string(row->cost->orderQuantity);
+'''
+new = '''
+      const auto quantity = to_string(row->toBuy);
+'''
+run = "app"
+
+[[break]]
+id = "bom-reimport-keeps-orders"
+decision = "Importing the same file again keeps the project's choices and orders"
+loss = "Waiting orders are forgotten"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+    project.enrichment = existing->enrichment;
+'''
+new = '''
+
+'''
+run = "app"
+
+[[break]]
+id = "bom-reimport-only-same-file"
+decision = "An import replaces a project only when it comes from the same file"
+loss = "Another project is overwritten"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+    return !candidate.sourcePath.empty() && candidate.sourcePath == project.sourcePath;
+'''
+new = '''
+    return candidate.sourcePath == project.sourcePath || candidate.name == project.name;
+'''
+run = "app"
+
+[[break]]
+id = "bom-delete-needs-second-press"
+decision = "Forgetting a project needs a second press on the same project"
+loss = "A project is deleted by one key"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+  if (projects_.deleteConfirmationProjectId != selectedId || now > projects_.deleteConfirmationUntil) {
+'''
+new = '''
+  if (now > projects_.deleteConfirmationUntil) {
+'''
+run = "app"
+
+[[break]]
+id = "bom-other-project-keeps-own-choice"
+decision = "A part chosen in another project never replaces this project's own choice"
+loss = "The wrong part is ordered"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+    if (current != project->enrichment.end() && bomEnrichmentChosen(current->second)) continue;
+'''
+new = '''
+
+'''
+run = "app"
+
+[[break]]
+id = "stock-delete-selected-only"
+decision = "Deleting removes the part the user armed, not the one now selected"
+loss = "Another part is deleted"
+file = "src/app/inventory/AppInventorySelection.cpp"
+old = '''
+    return item.id == deleteConfirmationItemId_;
+'''
+new = '''
+    return selectedItem() != nullptr && item.id == selectedItem()->id;
+'''
+run = "app"
+
+[[break]]
+id = "stock-delete-cancel"
+decision = "Any other key cancels a waiting delete"
+loss = "A part is deleted by a later Enter"
+file = "src/ui/pages/stock/StockPageInput.cpp"
+old = '''
+      cancelDeleteConfirmation();
+      return;
+    }
+
+    cancelDeleteConfirmation();
+    return;
+'''
+new = '''
+      cancelDeleteConfirmation();
+      return;
+    }
+
+    return;
+'''
+run = "app"
+
+[[break]]
+id = "stock-undo-needs-saved"
+decision = "Undo is refused while edits are not saved"
+loss = "Unsaved edits are thrown away"
+file = "src/app/inventory/AppInventorySelection.cpp"
+old = '''
+  if (inventorySaver_.hasUnsavedEdits(store_)) {
+'''
+new = '''
+  if (false) {
+'''
+run = "app"
+
+[[break]]
+id = "stock-quantity-not-negative"
+decision = "A count changed by key never goes below zero"
+loss = "Stock becomes negative"
+file = "src/app/inventory/AppInventoryEdit.cpp"
+old = '''
+  item->quantity = static_cast<int>(clamp<long long>(candidate, 0, numeric_limits<int>::max()));
+'''
+new = '''
+  item->quantity = static_cast<int>(candidate);
+'''
+run = "app"
+
+[[break]]
+id = "rack-delete-only-empty"
+decision = "A rack that holds parts is not deleted when the delete is confirmed"
+loss = "Parts lose their place"
+file = "src/app/racks/AppRackActions.cpp"
+old = '''
+  if (rackOccupiedSlotCount(store_, *it) != 0) {
+'''
+new = '''
+  if (false) {
+'''
+run = "app"
+accepted = "The question is only asked for an empty rack, which rack-delete-asks-only-when-empty covers. A part that the app places into the rack in the seconds before the answer is placed into another one by the save."
+
+[[break]]
+id = "rack-move-empty-slot-only"
+decision = "Moving a part onto an occupied slot is refused"
+loss = "Two parts share one slot"
+file = "src/core/racks/RackAllocation.cpp"
+old = '''
+  if (slotOccupied(store, rack.id, slot, &item)) {
+'''
+new = '''
+  if (false) {
+'''
+run = "inventory"
+
+[[break]]
+id = "rack-storage-field-taken"
+decision = "A typed slot that holds another part is refused"
+loss = "Two parts share one slot"
+file = "src/core/racks/StorageLocation.cpp"
+old = '''
+    } else if (slotTaken(store, rack.id, slot, &item)) {
+'''
+new = '''
+    } else if (false) {
+'''
+run = "inventory"
+
+[[break]]
+id = "rack-auto-skips-used-slot"
+decision = "Automatic placement takes only a free slot"
+loss = "Two parts share one slot"
+file = "src/core/racks/RackAllocation.cpp"
+old = '''
+    if (!index.occupied(rack.id, slot, nullptr)) {
+'''
+new = '''
+    if (!slot.empty()) {
+'''
+run = "inventory,import"
+
+[[break]]
+id = "rack-auto-duplicate-slot-moved"
+decision = "An automatic part whose saved slot is also held by another is moved"
+loss = "Two parts stay in one slot"
+file = "src/core/racks/RackAllocation.cpp"
+old = '''
+      rackSupportsSlot(*currentRack, item.rackSlot) && !slots.occupied(item.rackId, item.rackSlot, &item)) {
+'''
+new = '''
+      rackSupportsSlot(*currentRack, item.rackSlot)) {
+'''
+run = "inventory"
+
+[[break]]
+id = "rack-auto-respects-manual"
+decision = "Automatic placement never moves a part the user placed or removed"
+loss = "The place where the user put a part is lost"
+file = "src/core/racks/RackAllocation.cpp"
+old = '''
+  if (item.rackAssignment != RackAssignmentMode::Automatic) return false;
+  const auto componentType = componentTypeFor(item);
+'''
+new = '''
+  if (item.rackAssignment == RackAssignmentMode::Unassigned) return false;
+  const auto componentType = componentTypeFor(item);
+'''
+run = "inventory"
+
+[[break]]
+id = "bom-shared-stock-demand"
+decision = "Lines that use one part are covered only if the stock covers their sum"
+loss = "A build shows ready and parts are missing"
+file = "src/core/bom/BomMatch.cpp"
+old = '''
+      stock->second -= min(max(0, stock->second), match.needed);
+'''
+new = '''
+'''
+run = "bom"
+
+[[break]]
+id = "bom-boards-multiply"
+decision = "The needed amount is the amount per board times the boards"
+loss = "Only one board's parts are deducted"
+file = "src/core/bom/BomMatch.cpp"
+old = '''
+    match.needed = saturatingMultiplyNonNegative(analysis.lines[index].quantityPerBoard, max(1, analysis.boards));
+'''
+new = '''
+    match.needed = analysis.lines[index].quantityPerBoard;
+'''
+run = "bom"
+
+[[break]]
+id = "bom-unconfirmed-never-picked"
+decision = "A line the user has not confirmed is never picked"
+loss = "The wrong part is taken from stock"
+file = "src/core/bom/BomPickPlan.cpp"
+old = '''
+      plan.unconfirmedMatches.push_back(index);
+      continue;
+'''
+new = '''
+      plan.unconfirmedMatches.push_back(index);
+'''
+run = "bom"
+
+[[break]]
+id = "bom-pick-shares-stock"
+decision = "Two lines on one part never pick more than is on hand"
+loss = "The count goes below zero"
+file = "src/core/bom/BomPickPlan.cpp"
+old = '''
+    if (item != nullptr) remaining[item->id] -= max(0, quantity);
+'''
+new = '''
+
+'''
+run = "bom"
+
+[[break]]
+id = "bom-problems-sum-draws"
+decision = "The check before deducting adds up all picks of one part"
+loss = "A count goes below zero"
+file = "src/core/bom/BomPickPlan.cpp"
+old = '''
+    if (units > 0) drawn[commits[index].itemId] += units;
+'''
+new = '''
+    if (units > 0) drawn[commits[index].itemId] = units;
+'''
+run = "bom"
+
+[[break]]
+id = "bom-commits-compare-part"
+decision = "A plan that now points at another or changed part is not the same plan"
+loss = "Parts are deducted from the wrong record"
+file = "src/core/bom/BomPickPlan.cpp"
+old = '''
+    if (left.lineKey != right.lineKey || left.itemId != right.itemId || left.quantity != right.quantity ||
+        left.fingerprint != right.fingerprint) {
+'''
+new = '''
+    if (left.lineKey != right.lineKey || left.quantity != right.quantity) {
+'''
+run = "bom"
+
+[[break]]
+id = "bom-near-value-asks"
+decision = "A near value is never used without asking"
+loss = "A wrong value part is taken and soldered"
+file = "src/core/bom/BomMatch.cpp"
+old = '''
+    if (sameValue == 0) return BomCheckReason::NearValue;
+'''
+new = '''
+    if (sameValue == 0) return BomCheckReason::None;
+'''
+run = "bom"
+
+[[break]]
+id = "bom-ambiguous-value-asks"
+decision = "When several parts have the right value the user picks"
+loss = "The wrong one of two similar parts is used"
+file = "src/core/bom/BomMatch.cpp"
+old = '''
+    if (sameValue != 1) return BomCheckReason::Ambiguous;
+'''
+new = '''
+
+'''
+run = "bom"
+
+[[break]]
+id = "bom-two-identity-matches-ask"
+decision = "When several parts carry the line's part number the user picks"
+loss = "The stock of the wrong record is used"
+file = "src/core/bom/BomMatch.cpp"
+old = '''
+  if (identityCount == 1 && match.candidates.front().identity) return BomCheckReason::None;
+'''
+new = '''
+  if (match.candidates.front().identity) return BomCheckReason::None;
+'''
+run = "bom"
+
+[[break]]
+id = "bom-unknown-package-asks"
+decision = "A value match with an unknown package needs confirming"
+loss = "A part of the wrong size is used"
+file = "src/core/bom/BomMatch.cpp"
+old = '''
+    return match.candidates.front().score >= 90 ? BomCheckReason::None : BomCheckReason::Unverified;
+'''
+new = '''
+    return match.candidates.front().score >= 70 ? BomCheckReason::None : BomCheckReason::Unverified;
+'''
+run = "bom"
+
+[[break]]
+id = "bom-changed-part-loses-confirmation"
+decision = "A confirmation is dropped when the part's details change"
+loss = "A different part is used under the old confirmation"
+file = "src/core/bom/BomMatch.cpp"
+old = '''
+  for (const auto& parameter : item.parameters) {
+    add(parameter.name);
+    add(parameter.value);
+  }
+'''
+new = '''
+
+'''
+run = "bom"
+
+[[break]]
+id = "bom-confirmed-part-not-swapped"
+decision = "A lost confirmation is never replaced by another part silently"
+loss = "A part the user did not accept is used"
+file = "src/core/bom/BomMatch.cpp"
+old = '''
+        reason = BomCheckReason::OverrideLost;
+'''
+new = '''
+        reason = BomCheckReason::None;
+        confirmed = !match.candidates.empty();
+'''
+run = "bom"
+
+[[break]]
+id = "bom-buy-counts-unconfirmed-as-none"
+decision = "The amount to buy ignores stock the user has not confirmed"
+loss = "Too few parts are ordered"
+file = "src/core/bom/BomProjectProgress.cpp"
+old = '''
+  const int covered = match.confirmed ? match.available : 0;
+'''
+new = '''
+  const int covered = match.available;
+'''
+run = "bom"
+
+[[break]]
+id = "bom-store-only-changed"
+decision = "Saving writes only the projects that changed"
+loss = "A project changed by another program is overwritten"
+file = "src/core/bom/BomProjectStore.cpp"
+old = '''
+  for (const auto& id : changedIds) {
+'''
+new = '''
+  set<string> everyId = changedIds;
+  for (const auto& item : projects) everyId.insert(item.id);
+  for (const auto& id : everyId) {
+'''
+run = "bom"
+
+[[break]]
+id = "bom-store-rollback"
+decision = "All project changes are saved together or not at all"
+loss = "Only some of the changes survive a failed save"
+file = "src/core/bom/BomProjectStore.cpp"
+old = '''
+    if (!ok) break;
+'''
+new = '''
+    if (!ok) { execSql(connection, "COMMIT"); return false; }
+'''
+run = "bom"
+
+[[break]]
+id = "bom-load-refuses-bad-rows"
+decision = "Unreadable project data stops the load instead of loading as empty"
+loss = "Orders and confirmations are overwritten with nothing"
+file = "src/core/bom/BomProjectStore.cpp"
+old = '''
+        !deserializeBomMapChecked(sqliteText(statement.stmt, 9), project.enrichment)) return false;
+'''
+new = '''
+        !deserializeBomMapChecked(sqliteText(statement.stmt, 9), project.enrichment)) project.enrichment.clear();
+'''
+run = "bom"
+
+[[break]]
+id = "bom-restore-checks-projects"
+decision = "A database with damaged project data is not accepted"
+loss = "A broken backup replaces good data"
+file = "src/core/bom/BomProjectStore.cpp"
+old = '''
+        !deserializeBomMapChecked(sqliteText(statement.stmt, 9), ignored)) {
+'''
+new = '''
+        false) {
+'''
+run = "bom,transfer,storage"
+
+[[break]]
+id = "bom-project-saved-before-history"
+decision = "The project of a receipt is saved before the history is read back"
+loss = "A failed read locks the app with the order still open, and it is received a second time"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+      saveUnsavedBomProjects();
+      refreshInventoryMovements();
+'''
+new = '''
+      refreshInventoryMovements();
+'''
+run = "app"
+# Only one single failure in the whole receipt shows it.
+env = { INVENTATORY_DISK_FAULT_STEP = "1" }
+
+[[break]]
+id = "rack-delete-asks-only-when-empty"
+decision = "A rack that holds parts cannot be deleted"
+loss = "The user no longer finds where the parts are"
+file = "src/app/racks/AppRackActions.cpp"
+old = '''
+  if (rackOccupiedSlotCount(store_, rack) != 0) {
+'''
+new = '''
+  if (false) {
+'''
+run = "app"
+
+[[break]]
+id = "bom-picker-drops-the-late-answer"
+decision = "The answer of a store that the user has left is not shown"
+loss = "A part is ordered from a store that does not sell it"
+file = "src/app/bom/AppBomPartPicker.cpp"
+old = '''
+  if (projects_.picker.pendingSearch.has_value()) {
+'''
+new = '''
+  if (false) {
+'''
+run = "app"
+
+[[break]]
+id = "receive-prefill-ordered"
+decision = "The receive prompt offers the ordered amount"
+loss = "Enter books fewer pieces than arrived"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+to_string(row.order.has_value() ? row.order->quantity : row.toBuy)'''
+new = '''
+to_string(row.toBuy)'''
+run = "app"
+
+[[break]]
+id = "receive-selected-order"
+decision = "Receiving books the order under the cursor"
+loss = "Pieces go to another part and the wrong order closes"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+const auto& row = *rows[min(projects_.receiveSelection, rows.size() - 1)];'''
+new = '''
+const auto& row = *rows.front();'''
+run = "app"
+
+[[break]]
+id = "reimport-keeps-boards"
+decision = "Importing the same file again keeps the board count"
+loss = "A build takes and orders parts for one board instead of ten"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+    project.boards = existing->boards;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "reimport-keeps-confirmations"
+decision = "Importing the same file again keeps the confirmed parts"
+loss = "The user has to confirm every line again, orders wait behind it"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+    project.overrides = existing->overrides;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "partial-build-not-built"
+decision = "A build that lacks parts is not marked as built"
+loss = "A half built project shows as done"
+file = "src/app/bom/AppBomBuildActions.cpp"
+old = '''
+if (project != nullptr && complete && pieces > 0) {'''
+new = '''
+if (project != nullptr && pieces > 0) {'''
+run = "app"
+
+[[break]]
+id = "fit-resistor-package"
+decision = "A resistor in another package does not fit"
+loss = "The wrong size is ordered"
+file = "src/core/bom/BomVendorMatch.cpp"
+old = '''
+"Resistance"), "Ohm"), target, 1e-6) &&
+             chipFits(spec, candidate);'''
+new = '''
+"Resistance"), "Ohm"), target, 1e-6);'''
+run = "bom,vendor"
+
+[[break]]
+id = "fit-sot23-pins"
+decision = "SOT-23-5 does not fit a three-pin SOT-23"
+loss = "A part with other pins is ordered"
+file = "src/core/bom/BomVendorMatch.cpp"
+old = '''
+return regex_search(text, threePin) && !regex_search(text, morePins);'''
+new = '''
+return regex_search(text, threePin);'''
+run = "bom,vendor"
+
+[[break]]
+id = "kicad-one-orderable-designator"
+decision = "A row is left out only if none of its parts can be ordered"
+loss = "Parts are missing from the order and the build"
+file = "src/import/kicad/KicadBom.cpp"
+old = '''
+const bool excluded = all_of('''
+new = '''
+const bool excluded = any_of('''
+run = "bom,import"
+
+[[break]]
+id = "confirm-part-under-cursor"
+decision = "Confirming a line uses the stock part under the cursor"
+loss = "A build takes another part out of stock"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''
+match.candidates[projects_.confirmSelection].itemId'''
+new = '''
+match.candidates[match.chosen].itemId'''
+run = "app"
+
+[[break]]
+id = "picker-part-under-cursor"
+decision = "Choosing a part to buy takes the one under the cursor"
+loss = "Another part is ordered"
+file = "src/app/bom/AppBomPartPicker.cpp"
+old = '''
+const auto& entry = projects_.picker.entries[projects_.picker.selection];
+  const auto part'''
+new = '''
+const auto& entry = projects_.picker.entries.front();
+  const auto part'''
+run = "app"

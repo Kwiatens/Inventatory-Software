@@ -1,0 +1,6 @@
+POST /api/v1/device/sync HTTP/1.1
+Host: 192.168.1.5
+Content-Type: application/json
+Content-Length: 12
+X-Inventatory-Counter: 18446744073709551615
+

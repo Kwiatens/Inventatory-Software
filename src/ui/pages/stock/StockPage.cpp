@@ -180,15 +180,7 @@ ftxui::Element App::renderStockUi() const {
          target(uiWideButton("Subtract", "-", normal, hasItem), "stock.decrement", UiTargetKind::Button,
                 [self] { self->adjustQuantity(-1); }, hasItem),
          target(uiWideButton("Set qty", "a", normal, hasItem), "stock.set_quantity", UiTargetKind::Button,
-                [self] {
-                  if (const auto* item = self->selectedItem()) {
-                    self->inputBuffer_ = to_string(item->quantity);
-                    self->inputReplaceOnType_ = true;
-                    self->inputMode_ = App::InputMode::QuantityAdjust;
-                    self->setMessage("Enter the total quantity on hand", 3);
-                  }
-                },
-                hasItem),
+                [self] { self->beginQuantityPrompt(); }, hasItem),
          target(uiWideButton("Print", "p", normal, hasItem), "stock.print", UiTargetKind::Button,
                 [self] { self->printSelectedLabel(); }, hasItem),
          // Arms the same confirmation modal as the Del key.

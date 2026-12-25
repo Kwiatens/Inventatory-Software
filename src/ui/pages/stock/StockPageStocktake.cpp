@@ -54,6 +54,7 @@ void App::beginStocktakeCount() {
     setMessage("No part selected for counting", 2);
     return;
   }
+  countPrompt_ = {item->id, item->quantity};
   inputBuffer_.clear();
   inputReplaceOnType_ = false;
   inputMode_ = InputMode::StocktakeCount;
@@ -96,14 +97,14 @@ void App::handleStocktakeCountKey(const KeyEvent& key) {
     return;
   }
 
-  auto* item = selectedItem();
+  const auto* item = store_.findById(countPrompt_.itemId);
   if (item == nullptr) {
     inputBuffer_.clear();
     inputMode_ = InputMode::None;
     setMessage("The selected part is no longer available", 3);
     return;
   }
-  stocktake_.counts[item->id] = static_cast<int>(parsed);
+  stocktake_.counts[item->id] = {static_cast<int>(parsed), countPrompt_.inStock};
   inputBuffer_.clear();
   inputMode_ = InputMode::None;
   const auto itemName = item->partName;
@@ -169,7 +170,7 @@ void App::finishStocktake() {
 
 int App::stocktakeCountFor(const InventoryItem& item) const {
   const auto it = stocktake_.counts.find(item.id);
-  return it == stocktake_.counts.end() ? item.quantity : it->second;
+  return it == stocktake_.counts.end() ? item.quantity : it->second.result(item.quantity);
 }
 
 size_t App::stocktakeCountedItems() const {

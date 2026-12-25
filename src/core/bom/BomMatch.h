@@ -76,10 +76,10 @@ struct BomMatch {
   vector<BomMatchCandidate> candidates;  // ranked, best first; empty means no stock
   size_t chosen = 0;
   int needed = 0;     // quantityPerBoard * boards
-  int available = 0;  // chosen item's on-hand quantity
+  int available = 0;  // what the chosen part has for this line, after the confirmed lines before it
   // Authorised by the user or an automatic match. Only these are picked or deducted.
   bool confirmed = false;
-  bool sufficient = false;  // confirmed, and on hand for total confirmed demand
+  bool sufficient = false;  // confirmed, and enough available
   BomCheckReason check = BomCheckReason::None;  // why the line needs the user, when it does
 
   const BomMatchCandidate* chosenCandidate() const {

@@ -91,6 +91,16 @@ else()
   set(INVENTATORY_WINDOWS_TEXT_SOURCE)
 endif()
 
+# Finds inputs that break the readers, see docs/testing.md. Everything is built to be watched by it.
+option(INVENTATORY_BUILD_FUZZERS "Build the fuzz targets (clang only)" OFF)
+if(INVENTATORY_BUILD_FUZZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "The fuzz targets need clang: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++")
+  endif()
+  add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 # Compiled in so releases never need an ambient sqlite3.dll. The hash pins the source.
 FetchContent_Declare(sqlite3_amalgamation
   URL https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip
@@ -105,6 +115,9 @@ add_library(sqlite3_amalgamation STATIC
 target_include_directories(sqlite3_amalgamation PUBLIC ${sqlite3_amalgamation_SOURCE_DIR})
 # Fortify makes GCC report a known false positive in SQLite's column code.
 target_compile_options(sqlite3_amalgamation PRIVATE $<$<C_COMPILER_ID:GNU>:-Wno-stringop-overread>)
+# The tests run SQLite thousands of times with a failing disk, which takes minutes without this.
+target_compile_options(sqlite3_amalgamation PRIVATE
+  $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:GNU,Clang>>:-O2>)
 
 FetchContent_Declare(ftxui
   GIT_REPOSITORY https://github.com/ArthurSonzogni/FTXUI.git
@@ -114,8 +127,8 @@ FetchContent_Declare(ftxui
 set(FTXUI_ENABLE_INSTALL OFF CACHE BOOL "Do not package FTXUI separately" FORCE)
 FetchContent_MakeAvailable(ftxui)
 
-add_executable(inventatory
-  src/main.cpp
+# App and its pages, compiled once for the application and for the tests of App.
+add_library(inventatory_app OBJECT
   src/app.cpp
   src/app/AppUpdate.cpp
   src/app/shell/AppInput.cpp
@@ -176,6 +189,8 @@ add_executable(inventatory
   src/ui/pages/settings/SettingsPageSave.cpp
 )
 
+add_executable(inventatory src/main.cpp)
+
 if(WIN32)
   target_sources(inventatory PRIVATE src/platform/system/Inventatory.rc)
   add_executable(inventatory_background WIN32
@@ -215,7 +230,6 @@ add_library(inventatory_shared OBJECT
   src/app/shell/AppBootstrap.cpp
   src/core/settings/AppSettings.cpp
   src/core/settings/AppSettingsAppearance.cpp
-  ${INVENTATORY_STARTUP_SOURCE}
   src/platform/system/UpdateService.cpp
   src/platform/scanner/HttpServer.cpp
   src/platform/scanner/HttpServerConnection.cpp
@@ -223,12 +237,10 @@ add_library(inventatory_shared OBJECT
   src/platform/scanner/HttpServerLifecycle.cpp
   src/platform/scanner/HttpServerFirmware.cpp
   src/platform/scanner/ScanFirmwareCourier.cpp
-  ${INVENTATORY_CONSOLE_SOURCE}
   src/platform/system/Environment.cpp
   ${INVENTATORY_CHILD_PROCESS_SOURCE}
   ${INVENTATORY_WINDOWS_TEXT_SOURCE}
   ${INVENTATORY_BACKGROUND_SOURCE}
-  ${INVENTATORY_CREDENTIAL_SOURCE}
   src/platform/tme/TmeApi.cpp
   src/platform/tme/TmeEncoding.cpp
   src/platform/tme/TmeVocabulary.cpp
@@ -244,7 +256,6 @@ add_library(inventatory_shared OBJECT
   src/platform/digikey/DigiKeyProduct.cpp
   src/platform/digikey/DigiKeyProductDetails.cpp
   src/platform/digikey/DigiKeyTransportCommon.cpp
-  ${INVENTATORY_DIGIKEY_TRANSPORT_SOURCE}
   src/import/csv/CsvReader.cpp
   src/import/csv/CsvFormat.cpp
   src/import/kicad/KicadBom.cpp
@@ -312,7 +323,6 @@ add_library(inventatory_shared OBJECT
   src/label_printer/core/LabelPrinterContext.cpp
   src/label_printer/core/LabelPrinterDetails.cpp
   src/label_printer/platform/LabelPrinterPlatform.cpp
-  ${INVENTATORY_PRINTER_SOURCE}
   src/label_printer/platform/LabelPrinterRack.cpp
   src/label_printer/symbols/RackSymbols.cpp
   src/label_printer/symbols/RackSymbolsData.generated.cpp
@@ -331,43 +341,128 @@ else()
 endif()
 target_link_libraries(inventatory_shared PUBLIC sqlite3_amalgamation ftxui::screen ftxui::dom ftxui::component)
 
-target_include_directories(inventatory PRIVATE src "${INVENTATORY_GENERATED_DIR}")
-target_link_libraries(inventatory PRIVATE inventatory_shared)
-target_compile_definitions(inventatory PRIVATE
-  Inventatory_VERSION_STRING="${INVENTATORY_VERSION}"
+# What reaches the rest of the computer: the keyring, the printer queues, the startup entry, file
+# dialogs, the clipboard, the browser and the stores' web services. The tests of App link
+# tests/app/StandIns.cpp instead, so they never touch the real ones.
+add_library(inventatory_machine OBJECT
+  ${INVENTATORY_CONSOLE_SOURCE}
+  ${INVENTATORY_CREDENTIAL_SOURCE}
+  ${INVENTATORY_DIGIKEY_TRANSPORT_SOURCE}
+  ${INVENTATORY_PRINTER_SOURCE}
+  ${INVENTATORY_STARTUP_SOURCE}
+)
+target_link_libraries(inventatory_machine PUBLIC inventatory_shared)
+
+target_link_libraries(inventatory_app PUBLIC inventatory_shared)
+target_compile_definitions(inventatory_app PRIVATE
   # GitHub's current MSVC toolset still needs WinRT's legacy coroutine header.
   _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
 )
 if(WIN32)
-  target_link_libraries(inventatory PRIVATE ws2_32 shell32 ole32 propsys winhttp comdlg32 winspool bcrypt dnsapi advapi32 runtimeobject windowsapp)
-else()
-  target_link_libraries(inventatory PRIVATE OpenSSL::Crypto PkgConfig::LIBSECRET PkgConfig::CURL PkgConfig::GIO Threads::Threads)
+  target_link_libraries(inventatory_app PUBLIC comdlg32 dnsapi runtimeobject windowsapp)
 endif()
 
-target_link_libraries(inventatory PRIVATE sqlite3_amalgamation ftxui::screen ftxui::dom ftxui::component)
+# Objects of an object library are linked only where it is named, so every program names all of them.
+target_link_libraries(inventatory PRIVATE inventatory_app inventatory_machine inventatory_shared)
+target_compile_definitions(inventatory PRIVATE Inventatory_VERSION_STRING="${INVENTATORY_VERSION}")
+set_source_files_properties(src/app/AppUpdate.cpp PROPERTIES COMPILE_DEFINITIONS
+  "Inventatory_VERSION_STRING=\"${INVENTATORY_VERSION}\"")
 
 # The core test program. tests/TestMain.cpp is the runner; each other file holds the tests of one
-# or more areas and registers them (see tests/support/TestRegistry.h).
+# area and registers them (see tests/support/TestRegistry.h).
 add_executable(inventatory_tests
   tests/TestMain.cpp
+  tests/CoreTestFiles.cpp
+  tests/fuzz/FuzzReplayTests.cpp
+  tests/fuzz/FuzzTargets.cpp
+  tests/support/BomFixtures.cpp
+  tests/support/DatabaseCheck.cpp
+  tests/support/DiskFaults.cpp
+  tests/support/FileFixtures.cpp
+  tests/support/InventoryFixtures.cpp
+  tests/support/LabelFixtures.cpp
   tests/support/TestSupport.cpp
-  tests/inventatory_tests.cpp
+  tests/support/VendorParityFixture.cpp
+  tests/bom/BomMatchingTests.cpp
+  tests/bom/BomPickerTests.cpp
+  tests/bom/BomProjectTests.cpp
+  tests/bom/BomReadingTests.cpp
+  tests/credentials/CredentialTests.cpp
+  tests/digikey/DigiKeyTests.cpp
+  tests/history/CommitTests.cpp
   tests/history/HistoryRowsTests.cpp
+  tests/import/CsvReaderTests.cpp
+  tests/import/DigiKeyImportTests.cpp
+  tests/inventory/InventorySearchTests.cpp
+  tests/inventory/InventoryTests.cpp
+  tests/inventory/PhysicalValueTests.cpp
+  tests/inventory/StorageLocationTests.cpp
+  tests/label/LabelTests.cpp
+  tests/label/PartDescriptorTests.cpp
+  tests/mouser/MouserTests.cpp
+  tests/platform/PlatformTests.cpp
   tests/printer/PrinterJobsTests.cpp
+  tests/printer/PrinterTests.cpp
+  tests/scan/ScanTests.cpp
   tests/scanner/ScannerLinkTests.cpp
   tests/scanner/ScannerTests.cpp
+  tests/settings/SettingsTests.cpp
+  tests/storage/DiskFaultTests.cpp
+  tests/storage/KillTests.cpp
+  tests/storage/StorageTests.cpp
+  tests/tme/TmeTests.cpp
+  tests/transfer/TransferTests.cpp
+  tests/ui/UiTests.cpp
+  tests/update/UpdateTests.cpp
+  tests/vendor/VendorTests.cpp
 )
 target_include_directories(inventatory_tests PRIVATE tests)
-target_link_libraries(inventatory_tests PRIVATE inventatory_shared)
+target_link_libraries(inventatory_tests PRIVATE inventatory_machine inventatory_shared)
 
 if(NOT WIN32)
   # Linux publishes through avahi-daemon over D-Bus (GIO).
   target_sources(inventatory_tests PRIVATE src/platform/scanner/MdnsService.cpp)
 endif()
 
-target_compile_definitions(inventatory_tests PRIVATE
-  Inventatory_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+# The tests of App: they press keys, read the screen and look at the database afterwards. A program of
+# their own, because they need stand-ins for the keyring, the printer, file dialogs and the like.
+add_executable(inventatory_app_tests
+  tests/TestMain.cpp
+  tests/support/BomFixtures.cpp
+  tests/support/DatabaseCheck.cpp
+  tests/support/DiskFaults.cpp
+  tests/support/FileFixtures.cpp
+  tests/support/InventoryFixtures.cpp
+  tests/support/TestSupport.cpp
+  tests/app/AppDriver.cpp
+  tests/app/AppTestFiles.cpp
+  tests/app/DiskFaultTests.cpp
+  tests/app/FolderTests.cpp
+  tests/app/ImportTests.cpp
+  tests/app/OrderTests.cpp
+  tests/app/ProjectFixtures.cpp
+  tests/app/RandomWorkTests.cpp
+  tests/app/ScanTests.cpp
+  tests/app/StandIns.cpp
+  tests/app/StockTests.cpp
+  tests/app/StartTests.cpp
 )
+target_include_directories(inventatory_app_tests PRIVATE tests)
+target_link_libraries(inventatory_app_tests PRIVATE inventatory_app inventatory_shared)
+# Whoever builds the core tests needs these too: CTest runs both.
+add_dependencies(inventatory_tests inventatory_app_tests)
+
+foreach(test_program IN ITEMS inventatory_tests inventatory_app_tests)
+  if(NOT MSVC)
+    # A test function that is not registered is an unused function. It would never run.
+    target_compile_options(${test_program} PRIVATE -Werror=unused-function)
+    # GCC takes the `<=` at the start of every assert (tests/support/TestAssert.h) for a mistake.
+    target_compile_options(${test_program} PRIVATE -Wno-parentheses)
+  endif()
+  target_compile_definitions(${test_program} PRIVATE
+    Inventatory_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+  )
+endforeach()
 
 add_executable(inventatory_input_tests
   tests/terminal_input_parser_tests.cpp
@@ -377,12 +472,33 @@ target_include_directories(inventatory_input_tests PRIVATE ${ftxui_SOURCE_DIR}/s
 target_link_libraries(inventatory_input_tests PRIVATE ftxui::screen ftxui::dom ftxui::component)
 target_link_libraries(inventatory_input_tests PRIVATE Threads::Threads)
 
+set_source_files_properties(tests/fuzz/FuzzReplayTests.cpp PROPERTIES COMPILE_DEFINITIONS
+  "INVENTATORY_FUZZ_FOLDER=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz\"")
+if(INVENTATORY_BUILD_FUZZERS)
+  # One program per target: fuzz_csv, fuzz_bom and so on. docs/testing.md tells how to run them.
+  foreach(fuzz_target IN ITEMS csv bom scanner update)
+    add_executable(fuzz_${fuzz_target}
+      tests/fuzz/FuzzMain.cpp
+      tests/fuzz/FuzzTargets.cpp
+      tests/support/InventoryFixtures.cpp
+      tests/support/TestSupport.cpp
+    )
+    target_include_directories(fuzz_${fuzz_target} PRIVATE tests)
+    target_compile_definitions(fuzz_${fuzz_target} PRIVATE INVENTATORY_FUZZ_TARGET="${fuzz_target}")
+    target_link_libraries(fuzz_${fuzz_target} PRIVATE inventatory_machine inventatory_shared)
+    target_link_options(fuzz_${fuzz_target} PRIVATE -fsanitize=fuzzer)
+    if(NOT WIN32)
+      target_sources(fuzz_${fuzz_target} PRIVATE src/platform/scanner/MdnsService.cpp)
+    endif()
+  endforeach()
+endif()
+
 # Storage benchmark (plan section 6). Off by default: it is a measuring tool, not a test, and
 # it is never part of CI or a release. See tools/bench/README.md.
 option(INVENTATORY_BUILD_BENCHMARKS "Build the inventory storage benchmark" OFF)
 if(INVENTATORY_BUILD_BENCHMARKS AND NOT WIN32)
   add_executable(inventatory_bench tools/bench/InventoryBench.cpp src/platform/scanner/MdnsService.cpp)
-  target_link_libraries(inventatory_bench PRIVATE inventatory_shared)
+  target_link_libraries(inventatory_bench PRIVATE inventatory_machine inventatory_shared)
 endif()
 
 if(BUILD_TESTING)
@@ -393,6 +509,29 @@ if(BUILD_TESTING)
   # read from the tests.add("area", ...) lines of the test files; inventatory_core.areas fails if
   # the runner knows an area this scan missed.
   file(GLOB_RECURSE INVENTATORY_TEST_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
+  # A test file that belongs to no program, or that the runner does not ask, would never run, and
+  # nobody would notice.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/CoreTestFiles.cpp tests/app/AppTestFiles.cpp)
+  file(READ tests/CoreTestFiles.cpp INVENTATORY_ASKED_TEST_FILES)
+  file(READ tests/app/AppTestFiles.cpp INVENTATORY_ASKED_APP_TEST_FILES)
+  string(APPEND INVENTATORY_ASKED_TEST_FILES "${INVENTATORY_ASKED_APP_TEST_FILES}")
+  set(INVENTATORY_LISTED_TEST_FILES "")
+  foreach(test_program IN ITEMS inventatory_tests inventatory_app_tests inventatory_input_tests)
+    get_target_property(test_program_files ${test_program} SOURCES)
+    list(APPEND INVENTATORY_LISTED_TEST_FILES ${test_program_files})
+  endforeach()
+  foreach(test_file IN LISTS INVENTATORY_TEST_FILES)
+    file(RELATIVE_PATH test_file "${CMAKE_CURRENT_SOURCE_DIR}" "${test_file}")
+    if(NOT test_file IN_LIST INVENTATORY_LISTED_TEST_FILES AND NOT test_file STREQUAL "tests/fuzz/FuzzMain.cpp")
+      message(FATAL_ERROR "${test_file} is in no test program. Add it to CMakeLists.txt.")
+    endif()
+    file(STRINGS "${test_file}" register_function REGEX "^void inventatory_test::register[A-Za-z]+\\(")
+    string(REGEX REPLACE "^void inventatory_test::([A-Za-z]+).*" "\\1" register_function "${register_function}")
+    if(register_function AND NOT INVENTATORY_ASKED_TEST_FILES MATCHES "[ ]${register_function},")
+      message(FATAL_ERROR "${test_file} is never asked for its tests. Add ${register_function} to CoreTestFiles.cpp "
+                          "or app/AppTestFiles.cpp.")
+    endif()
+  endforeach()
   set(INVENTATORY_TEST_AREAS "")
   foreach(test_file IN LISTS INVENTATORY_TEST_FILES)
     file(STRINGS "${test_file}" registrations REGEX "tests\\.add\\(\"[a-z]+\"")
@@ -402,6 +541,7 @@ if(BUILD_TESTING)
     endforeach()
   endforeach()
   list(REMOVE_DUPLICATES INVENTATORY_TEST_AREAS)
+  list(REMOVE_ITEM INVENTATORY_TEST_AREAS app)  # in a program of its own, below
   list(SORT INVENTATORY_TEST_AREAS)
   foreach(test_area IN LISTS INVENTATORY_TEST_AREAS)
     add_test(NAME inventatory_core.${test_area} COMMAND inventatory_tests --area ${test_area})
@@ -418,6 +558,16 @@ if(BUILD_TESTING)
   # The full run in one process keeps catching order dependence between areas.
   add_test(NAME inventatory_core COMMAND inventatory_tests)
   set_tests_properties(inventatory_core PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE LABELS core)
+  # Reject synthetic credential values in stdout/stderr even if the variable has a generic name.
+  set_tests_properties(inventatory_core inventatory_core.credentials inventatory_core.scanner
+    PROPERTIES FAIL_REGULAR_EXPRESSION "inventatory-canary-;d00dcafe1234beef;workspace-[ab]-token;legacy-token")
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME inventatory_core.offline_keyring COMMAND inventatory_tests --filter ScannerCredentialResolution)
+    set_tests_properties(inventatory_core.offline_keyring PROPERTIES LABELS core TIMEOUT 20
+      ENVIRONMENT "DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null;INVENTATORY_TEST_OFFLINE_KEYRING=1")
+  endif()
+  add_test(NAME inventatory_app COMMAND inventatory_app_tests)
+  set_tests_properties(inventatory_app PROPERTIES LABELS app)
   add_test(NAME inventatory_input COMMAND inventatory_input_tests)
   # Labels and vendor values must read the same in every language: no locale-dependent calls in src/.
   find_package(Python3 COMPONENTS Interpreter)

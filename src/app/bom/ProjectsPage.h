@@ -51,6 +51,7 @@ struct BomPurchase {
   std::optional<BomOrder> order;
   std::string stockPart;  // Receive: "adds to <name>" or "new: <name>"
   std::string goesTo;     // Receive: where the part will be put
+  bool buyable() const { return offer.has_value() && cost.has_value(); }
 };
 
 // The steps a manual search has made of the steps it expects. The worker writes them; the page reads them.

@@ -62,8 +62,11 @@ jobs:
           mkdir -p "$HOME/.cache" "$HOME/.local/share/keyrings"
           printf '%s' 'ci-keyring-password' | dbus-run-session -- bash -c '
             eval "$(gnome-keyring-daemon --unlock --components=secrets)"
-            ctest --test-dir build-linux-debug --output-on-failure
-            ctest --test-dir build-linux-release --output-on-failure
+            failed=0
+            ctest --test-dir build-linux-debug --output-on-failure --no-tests=error || failed=1
+            # Lets every single operation of the database on the disk fail, not only some of them.
+            INVENTATORY_DISK_FAULT_STEP=1 ctest --test-dir build-linux-release --output-on-failure --no-tests=error || failed=1
+            exit "$failed"
           '
       - name: Test Linux release installer
         run: bash installer/Test-InventatoryLinuxInstall.sh
@@ -159,7 +162,7 @@ jobs:
         run: |
           printf '%s' 'ci-keyring-password' | dbus-run-session -- bash -c '
             eval "$(gnome-keyring-daemon --unlock --components=secrets)"
-            ctest --test-dir build-linux-clang --output-on-failure
+            ctest --test-dir build-linux-clang --output-on-failure --no-tests=error
           '
 
   # AddressSanitizer and UndefinedBehaviorSanitizer over the core tests: the scanner HTTP service,
@@ -194,7 +197,7 @@ jobs:
         run: |
           printf '%s' 'ci-keyring-password' | dbus-run-session -- bash -c '
             eval "$(gnome-keyring-daemon --unlock --components=secrets)"
-            ctest --test-dir build-linux-sanitize --output-on-failure
+            ctest --test-dir build-linux-sanitize --output-on-failure --no-tests=error
           '
 
   windows:
@@ -204,12 +207,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and test x64 release
+      # A pwsh step reports only its last command, so the build and the tests are steps of their own.
+      - name: Build x64 release
         shell: pwsh
         run: |
           cmake -S . -B build
           cmake --build build --config Release --target inventatory inventatory_background inventatory_tests inventatory_input_tests -- /m:1
-          ctest --test-dir build -C Release --output-on-failure
+      - name: Test x64 release
+        shell: pwsh
+        env:
+          INVENTATORY_REQUIRE_LOCALE_TESTS: "1"
+          INVENTATORY_REQUIRE_KEYRING_TESTS: "1"
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
   # Console output never names a credential. git grep exits 1 when nothing matches; only that status passes.
   secret-logging:

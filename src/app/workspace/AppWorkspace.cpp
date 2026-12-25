@@ -107,7 +107,7 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
   if (inventoryRecoveryRequired_) {
     activePaths = makeInventatoryDataPaths(selectedInventoryPath.parent_path());
   } else if (!switchInventatoryDataPathsAfterSaving(activePaths, selectedInventoryPath.parent_path(),
-                                                     [this] { return saveState(); })) {
+                                                     [this] { return saveWhatWaits(); })) {
     if (serviceWasRunning) restartDeviceService();
     setMessage(persistenceError_.empty() ? "Unable to save the current Inventatory data" : persistenceError_, 5);
     return false;

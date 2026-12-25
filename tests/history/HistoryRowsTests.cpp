@@ -178,20 +178,29 @@ void testCommitStoresOnlyWhatChanged() {
 void testHistoryRebuildsEveryCommit() {
   const auto workspace = variedHistory("history-rebuild");
   vector<InventoryCommit> commits;
-  assert(loadInventoryCommits(workspace.path, commits) && commits.size() == 7);
+  assert(loadInventoryCommits(workspace.path, commits));
+  assert(commits.size() == 7);
   const auto at = [&](size_t sequence) {
     InventoryCommitDetail detail;
     assert(loadInventoryCommit(workspace.path, commits[commits.size() - sequence].id, detail));
-    assert(detail.commit.sequence == sequence && detail.hasParent == (sequence > 1));
+    assert(detail.commit.sequence == sequence);
+    assert(detail.hasParent == (sequence > 1));
     return detail;
   };
-  assert(at(1).snapshot.items().size() == 4 && at(1).snapshot.findById("p1")->quantity == 10);
-  assert(at(2).snapshot.findById("p1")->quantity == 7 && at(2).parentSnapshot.findById("p1")->quantity == 10);
-  assert(at(3).snapshot.items().size() == 5 && at(3).snapshot.findById("p0")->rackSlot == "A1");
-  assert(at(4).snapshot.findById("p2") == nullptr && at(4).parentSnapshot.findById("p2") != nullptr);
-  assert(at(5).changes.empty() && at(5).commit.checkpoint);
-  assert(at(6).snapshot.findById("p2") != nullptr && at(6).snapshot.racks().front().rows == 8);
-  assert(at(6).commit.changedItemCount == 1 && at(6).commit.changedRackCount == 1);
+  assert(at(1).snapshot.items().size() == 4);
+  assert(at(1).snapshot.findById("p1")->quantity == 10);
+  assert(at(2).snapshot.findById("p1")->quantity == 7);
+  assert(at(2).parentSnapshot.findById("p1")->quantity == 10);
+  assert(at(3).snapshot.items().size() == 5);
+  assert(at(3).snapshot.findById("p0")->rackSlot == "A1");
+  assert(at(4).snapshot.findById("p2") == nullptr);
+  assert(at(4).parentSnapshot.findById("p2") != nullptr);
+  assert(at(5).changes.empty());
+  assert(at(5).commit.checkpoint);
+  assert(at(6).snapshot.findById("p2") != nullptr);
+  assert(at(6).snapshot.racks().front().rows == 8);
+  assert(at(6).commit.changedItemCount == 1);
+  assert(at(6).commit.changedRackCount == 1);
   assert(!inventoryHasChanges(at(7).snapshot, workspace.saved));
 }
 
@@ -205,9 +214,11 @@ void testTwoPartsTradeRackSlots() {
     placeInRack(item(store, "p0"), "A2");
     placeInRack(item(store, "p1"), "A1");
   });
-  assert(item(workspace.saved, "p0").rackSlot == "A2" && item(workspace.saved, "p1").rackSlot == "A1");
+  assert(item(workspace.saved, "p0").rackSlot == "A2");
+  assert(item(workspace.saved, "p1").rackSlot == "A1");
   vector<InventoryCommit> commits;
-  assert(loadInventoryCommits(workspace.path, commits) && commits.size() == 3);
+  assert(loadInventoryCommits(workspace.path, commits));
+  assert(commits.size() == 3);
 }
 
 void testUpgradeKeepsEveryCommit() {
@@ -238,7 +249,8 @@ void testUpgradeKeepsEveryCommit() {
   item(next, "p3").quantity = 99;
   assert(next.saveWithCommit(workspace.path, opened, {}));
   vector<InventoryCommit> commits;
-  assert(loadInventoryCommits(workspace.path, commits) && commits.size() == 8);
+  assert(loadInventoryCommits(workspace.path, commits));
+  assert(commits.size() == 8);
 }
 
 void testRefusedUpgradeChangesNothing() {
@@ -359,7 +371,8 @@ void testStoredPartTextIsUnchanged() {
 
   InventoryItem restored;
   assert(deserializeItemStrict(serializeItem(item), restored));
-  assert(serializeItem(restored) == serializeItem(item) && sameItemRecord(restored, item));
+  assert(serializeItem(restored) == serializeItem(item));
+  assert(sameItemRecord(restored, item));
 }
 
 // The quick comparison must give the answer the stored text gives, for every field.
@@ -393,17 +406,20 @@ void testSamePartMeansSameStoredText() {
       [](auto& item) { item.vendorSources.push_back({"TME", "1", "", "", {}, "", "", {}, "", ""}); },
   };
   const auto original = part("p", 1);
-  assert(sameItemRecord(original, part("p", 1)) && sameItemFields(original, part("p", 1)));
+  assert(sameItemRecord(original, part("p", 1)));
+  assert(sameItemFields(original, part("p", 1)));
   for (const auto& edit : edits) {
     auto changed = original;
     edit(changed);
-    assert(!sameItemRecord(original, changed) && !sameItemFields(original, changed));
+    assert(!sameItemRecord(original, changed));
+    assert(!sameItemFields(original, changed));
     assert(serializeItem(original) != serializeItem(changed));
   }
   // Stored alike, so not a change: a single empty tag is written like no tags.
   auto emptyTag = original;
   emptyTag.tags = {""};
-  assert(sameItemRecord(original, emptyTag) && serializeItem(original) == serializeItem(emptyTag));
+  assert(sameItemRecord(original, emptyTag));
+  assert(serializeItem(original) == serializeItem(emptyTag));
 }
 
 }  // namespace

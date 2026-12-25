@@ -170,6 +170,20 @@ class App {
   bool workAbandoned() const { return workAbandoned_; }
   const std::filesystem::path& updateMarkerPath() const { return updateMarkerPath_; }
 
+  // What the main loop does for a key, for the mouse, for a file dropped on the terminal, ten times a
+  // second, for a frame and at the end. The tests of App (tests/app/AppDriver.h) call the same functions,
+  // without a terminal.
+  void handleKey(const KeyEvent& key);
+  bool handleMouse(const ftxui::Mouse& mouse);
+  bool importDroppedText(const std::string& text);
+  void processBackgroundWork();
+  ftxui::Element renderUi() const;
+  bool running() const { return running_; }
+  // Stops the work of other threads, then saves. False if something could not be saved.
+  bool stopAndSave();
+  // What the scanner's server calls when a scanner reports in.
+  ScannerLink& scannerLink() { return scannerLink_; }
+
  private:
   enum class Page {
     Stock,
@@ -479,6 +493,9 @@ class App {
                  const std::string& movementReference = {}, const std::string& commitMessage = {});
   bool reloadInventoryState();
   bool saveInventoryState(const InventoryCommitDraft& draft);
+  // Saves what is not on disk yet, before the app quits, updates, or opens or restores an inventory. A change
+  // that waits keeps its kind: an undo saved as an ordinary edit would be undone by the next Ctrl+Z.
+  bool saveWhatWaits() { return saveInventoryState(inventorySaver_.retryDraft()); }
   void refreshHistoryDetail();
   void moveHistorySelection(int delta);
   void moveHistoryRecordSelection(int delta);
@@ -490,7 +507,6 @@ class App {
   void syncHistorySelectionToFilter();
   void cancelHistoryAction();
   bool applyHistoryRevert(InventoryRevertMode mode);
-  void handleKey(const KeyEvent& key);
   void handleStockKey(const KeyEvent& key);
   void handleRackManagementKey(const KeyEvent& key);
   void handleInventatoryScanSetupKey(const KeyEvent& key);
@@ -528,7 +544,6 @@ class App {
   void handleHistoryKey(const KeyEvent& key);
   void handleExitConfirmationKey(const KeyEvent& key);
 
-  ftxui::Element renderUi() const;
   ftxui::Element renderHeaderUi() const;
   std::string pageName() const;
   ftxui::Element renderStockUi() const;
@@ -593,7 +608,6 @@ class App {
   // Reserve a Surface before registering its inner targets; hit testing is newest-first.
   // Apply ftxui::reflect() to the returned box.
   ftxui::Box& reserveSurfaceTarget(std::string id) const;
-  bool handleMouse(const ftxui::Mouse& mouse);
   void moveUiFocus(int delta);
   bool activateFocusedTarget();
 
@@ -607,7 +621,6 @@ class App {
   bool workspaceBlockedByTerminalSize() const;
   bool startScannerServer();
   DeviceServiceRestart restartDeviceService();
-  void processBackgroundWork();
   void processPrinterWork();
   void processScanDigiKeyEnrichment();
   void beginDigiKeyRefresh();
@@ -778,6 +791,9 @@ class App {
   const PrinterQueueInfo* selectedPrinterQueue() const;
   void syncSelectionToFilter();
   bool selectStockItemById(const std::string& itemId, bool keepView = false);
+  // For a change that the user did not make: a scan, or the answer of a store. The selection stays on its
+  // part, also when a new part now stands above it in the list.
+  void keepStockSelection(const std::function<void()>& change);
   void moveSelection(int delta);
   void changePage(Page page);
   static Page pageFor(app_navigation::PrimaryPage page);
@@ -880,7 +896,8 @@ class App {
   void handleStorageChoiceKey(const KeyEvent& key);
   void saveWorkingCopy();
   void adjustQuantity(int delta);
-  void setSelectedQuantityFromInput(const std::string& value);
+  void beginQuantityPrompt();
+  void setQuantityFromInput(const std::string& value);
   void beginStocktake();
   void cancelStocktake();
   void finishStocktake();
@@ -894,7 +911,6 @@ class App {
   bool finishBeforeImport();
   void beginCsvImportFile(const std::filesystem::path& selectedPath);
   // True when keys typed in one burst were a dropped file path and its import has started.
-  bool importDroppedText(const std::string& text);
   // Forgets the import. False if a save has put it on disk by now, so that it can no longer be cancelled.
   bool cancelImportSession();
   void leaveCancelledImport();
@@ -1038,6 +1054,12 @@ class App {
   StockDateFilter stockDateFilter_ = StockDateFilter::All;
   StockSortOrder stockSortOrder_ = StockSortOrder::Az;
   Stocktake stocktake_;
+  // The part whose count is being typed, and how many the app had when the user started. Scans go on.
+  struct CountPrompt {
+    std::string itemId;
+    int inStock = 0;
+  };
+  CountPrompt countPrompt_;
   // Keyboard focus in the Sort / Filter panel: row and option.
   int stockFilterRow_ = 0;
   int stockFilterOption_ = 0;

@@ -1,0 +1,716 @@
+[[break]]
+id = "save-load-failure-blocks-writes"
+decision = "An inventory file that cannot be read is never written over"
+loss = "The whole inventory is replaced by an empty one"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  if (inventoryFileExists && !inventoryLoaded) {
+'''
+new = '''
+  if (false && inventoryFileExists && !inventoryLoaded) {
+'''
+run = "app"
+
+[[break]]
+id = "save-other-program-rows"
+decision = "A save stops when another program changed the stored stock"
+loss = "The other program's counts are silently written over"
+file = "src/core/storage/InventoryStorageSqlite.cpp"
+old = '''
+!loadItemsFromInventatoryTable(connection, disk.items()) || inventoryHasChanges(*expected, disk)) {'''
+new = '''
+!loadItemsFromInventatoryTable(connection, disk.items())) {'''
+run = "scanner,storage,history"
+
+[[break]]
+id = "save-load-keeps-revision"
+decision = "A loaded inventory remembers which saved version it came from"
+loss = "Later saves no longer check for other writers and overwrite them"
+file = "src/core/storage/InventoryStorage.cpp"
+old = '''
+  revision = move(head);
+'''
+new = '''
+  (void)head;
+'''
+run = "storage,scanner,history"
+
+[[break]]
+id = "save-failed-write-not-claimed"
+decision = "A save that did not reach the database is not reported as done"
+loss = "The user thinks stock is saved and loses it on quit"
+file = "src/app/persistence/InventorySaver.cpp"
+old = '''
+                                              &created, &step.failure);
+'''
+new = '''
+                                              &created, &step.failure);
+    step.inventorySaved = true;
+'''
+run = "scanner"
+
+[[break]]
+id = "save-text-only-edit-written"
+decision = "An edit that changes no count is still written"
+loss = "Edits to names, places and notes are lost"
+file = "src/app/persistence/InventorySaver.cpp"
+old = '''
+  if (!step.needsCommit && movements.empty() && savedValid) {'''
+new = '''
+  if (movements.empty() && savedValid) {'''
+run = "scanner,history"
+
+[[break]]
+id = "save-changed-row-rewritten"
+decision = "A part that changed is written again"
+loss = "Changed counts stay old on disk"
+file = "src/core/storage/InventoryStorageSqlite.cpp"
+old = '''
+      if (unchanged) continue;
+'''
+new = '''
+      continue;
+'''
+run = "storage,history,scanner"
+
+[[break]]
+id = "save-removed-row-deleted"
+decision = "A removed part is removed from the database"
+loss = "Deleted parts and their stock come back after a restart"
+file = "src/core/storage/InventoryStorageSqlite.cpp"
+old = '''
+  for (const auto& entry : remaining) outdated.push_back(entry.first);
+'''
+new = '''
+'''
+run = "storage,history"
+
+[[break]]
+id = "save-movement-same-transaction"
+decision = "Counts are saved only if their movement rows are saved"
+loss = "Stock changes with no record of why"
+file = "src/core/storage/InventoryStorageSqlite.cpp"
+old = '''
+  if (movements != nullptr && !writeInventoryMovements(connection, *movements)) {'''
+new = '''
+  if (movements != nullptr && !writeInventoryMovements(connection, *movements) && false) {'''
+run = "storage,history,scanner"
+
+[[break]]
+id = "save-commit-same-transaction"
+decision = "Counts are saved only if their history commit is saved"
+loss = "A change cannot be undone and the history stops matching the stock"
+file = "src/core/storage/InventoryStorageSqlite.cpp"
+old = '''
+    if (!writeInventoryCommit(connection, items, racks, *commitDraft, created)) {'''
+new = '''
+    if (!writeInventoryCommit(connection, items, racks, *commitDraft, created) && false) {'''
+run = "history,storage,scanner"
+
+[[break]]
+id = "save-commit-failure-reported"
+decision = "A transaction that fails to commit counts as a failed save"
+loss = "The user is told the stock is saved when it was rolled back"
+file = "src/core/storage/InventoryStorageSqlite.cpp"
+old = '''
+  if (!execSql(connection, "COMMIT")) {
+    return rollback();
+  }
+
+  return true;'''
+new = '''
+  execSql(connection, "COMMIT");
+
+  return true;'''
+run = "scanner,storage,history"
+
+[[break]]
+id = "save-new-revision-kept"
+decision = "After a save the app knows the new saved version"
+loss = "Every following save is refused as a conflict and edits are lost on quit"
+file = "src/app/persistence/InventorySaver.cpp"
+old = '''
+      live.revision = created.id.empty() ? saved.revision : InventoryRevision{created.id, created.sequence};'''
+new = '''
+      live.revision = saved.revision;'''
+run = "scanner"
+
+[[break]]
+id = "save-waiting-keeps-kind"
+decision = "A retry saves the change as the same kind of change"
+loss = "A retried stocktake or undo is recorded as a manual edit, so undo goes wrong"
+file = "src/app/persistence/InventorySaver.cpp"
+old = '''
+  waiting_ = step.draft;
+'''
+new = '''
+  waiting_ = InventoryCommitDraft{};
+'''
+run = "scanner"
+
+[[break]]
+id = "save-built-time-written"
+decision = "The built mark is saved together with the stock it used"
+loss = "A built project looks unbuilt and parts are deducted again"
+file = "src/core/storage/InventoryStorageSqlite.cpp"
+old = '''
+  if (commitDraft != nullptr && !commitDraft->builtProjectId.empty()) {'''
+new = '''
+  if (false && commitDraft != nullptr && !commitDraft->builtProjectId.empty()) {'''
+run = "scanner,bom"
+
+[[break]]
+id = "save-only-edits-retry-alone"
+decision = "Only ordinary edits are retried by the timer"
+loss = "A stocktake or import the user meant to discard is saved by itself"
+file = "src/app/persistence/InventorySaver.cpp"
+old = '''
+  if (transient && draft.source == "manual" && saved_'''
+new = '''
+  if (transient && saved_'''
+run = "scanner"
+
+[[break]]
+id = "save-no-take-back-after-save"
+decision = "A change that reached the disk cannot be discarded"
+loss = "The screen shows old counts while the disk has new ones"
+file = "src/app/persistence/InventorySaver.cpp"
+old = '''
+  if (!canTakeBack(before)) return false;
+'''
+new = '''
+'''
+run = "scanner"
+
+[[break]]
+id = "save-take-back-older-edit"
+decision = "Discarding a change keeps an older unsaved edit waiting"
+loss = "The older edit is never saved"
+file = "src/app/persistence/InventorySaver.cpp"
+old = '''
+  waiting_ = move(before.waiting);
+'''
+new = '''
+  waiting_.reset();
+'''
+run = "scanner"
+
+[[break]]
+id = "save-quit-saves"
+decision = "Quitting saves waiting changes unless the user chose to discard"
+loss = "Unsaved stock is lost on quit"
+file = "src/app/shell/AppShell.cpp"
+old = '''
+  if (discardOnExit_ || saveWhatWaits()) return true;'''
+new = '''
+  return true;
+  if (discardOnExit_ || saveWhatWaits()) return true;'''
+run = "app"
+
+[[break]]
+id = "save-projects-after-stock"
+decision = "A project is not saved while its stock is unsaved"
+loss = "A received order disappears while its parts are only in memory"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+  if (inventorySaver_.waiting()) return false;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "save-reload-keeps-unsaved"
+decision = "Reloading is refused while edits are unsaved"
+loss = "Unsaved edits are thrown away"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  if (inventorySaver_.waiting() || inventorySaver_.hasUnsavedEdits(store_)) {'''
+new = '''
+  if (false) {'''
+run = "app"
+
+[[break]]
+id = "save-upgrade-checks-history"
+decision = "An upgrade is refused when the old history is damaged"
+loss = "History is dropped without a word"
+file = "src/core/storage/InventorySqliteSchema.cpp"
+old = '''
+  if (!validateCurrentSchema(connection, error, version) || !validateInventoryCommitHistory(connection, error)) {'''
+new = '''
+  if (!validateCurrentSchema(connection, error, version)) {'''
+run = "history,storage"
+
+[[break]]
+id = "save-upgrade-must-open"
+decision = "An upgrade is kept only if this program can read the result"
+loss = "The database is left in a form that no version can open"
+file = "src/core/storage/InventorySqliteSchema.cpp"
+old = '''
+      !readInventory(connection, upgraded, error)) {'''
+new = '''
+      false) {'''
+run = "history,storage"
+
+[[break]]
+id = "save-old-history-readable"
+decision = "History written by an older version can still be read"
+loss = "The inventory no longer opens after an update"
+file = "src/core/inventory/InventorySerialization.cpp"
+old = '''
+  if (!input.eof() && !(input >> quoted(vendorSources))) return false;'''
+new = '''
+  if (!(input >> quoted(vendorSources))) return false;'''
+run = "storage,history"
+
+[[break]]
+id = "save-no-triggers"
+decision = "A database with hidden triggers is refused"
+loss = "A restored file changes stock behind the user's back"
+file = "src/core/storage/InventorySqliteSchema.cpp"
+old = '''
+      hasSchemaCode) {
+'''
+new = '''
+      false) {
+'''
+run = "storage,settings,transfer"
+
+[[break]]
+id = "save-history-records-removal"
+decision = "History records that a part was removed"
+loss = "Deleted parts reappear in restores and undo"
+file = "src/core/history/InventoryVersionRows.cpp"
+old = '''
+    if (after.count(id) == 0) rows.push_back({entity, id, {}, true});'''
+new = '''
+    if (after.count(id) == 0 && after.empty()) rows.push_back({entity, id, {}, true});'''
+run = "history"
+
+[[break]]
+id = "save-all-fields-compared"
+decision = "A change to any field of a part counts as a change"
+loss = "Added supplier data is never saved"
+file = "src/core/inventory/InventorySerialization.cpp"
+old = '''
+         equal(vendorSources1.begin(), vendorSources1.end(), vendorSources2.begin(), vendorSources2.end(),
+               sameVendorRecord);'''
+new = '''
+         true;'''
+run = "storage,history,inventory"
+
+[[break]]
+id = "save-movement-for-removed"
+decision = "Removing a part records the stock that left"
+loss = "Movements no longer add up to the count"
+file = "src/core/inventory/InventoryMovements.cpp"
+old = '''
+    appendMovement(item, item.quantity, 0);
+'''
+new = '''
+'''
+run = "history,inventory"
+
+[[break]]
+id = "save-undo-needs-saved"
+decision = "Undo waits until the current edits are saved"
+loss = "An unsaved edit is destroyed by undo"
+file = "src/app/inventory/AppInventorySelection.cpp"
+old = '''
+  if (inventorySaver_.hasUnsavedEdits(store_)) {'''
+new = '''
+  if (false) {'''
+run = "app"
+
+[[break]]
+id = "save-undo-marks-target"
+decision = "An undo is recorded as the reversal of one commit"
+loss = "Pressing undo twice puts the change back"
+file = "src/app/inventory/AppInventorySelection.cpp"
+old = '''
+  draft.corrective = true;
+  draft.revertedCommitId = targetId;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "save-undo-skips-undos"
+decision = "Undo never picks an earlier undo"
+loss = "Undo redoes what was just undone"
+file = "src/core/history/InventoryVersionHistory.cpp"
+old = '''
+      undone.insert(commit.revertedCommitId);
+      continue;
+'''
+new = '''
+      undone.insert(commit.revertedCommitId);
+'''
+run = "history"
+
+[[break]]
+id = "save-undo-skips-undone"
+decision = "Undo steps past commits already undone"
+loss = "Repeated undo stops going back and moves counts to the wrong state"
+file = "src/core/history/InventoryVersionHistory.cpp"
+old = '''
+ || undone.count(commit.id) != 0) continue;'''
+new = '''
+) continue;'''
+run = "history"
+
+[[break]]
+id = "save-reverse-keeps-later-edit"
+decision = "Reversing is refused when a changed part was changed again"
+loss = "Later stock changes are overwritten"
+file = "src/core/history/InventoryVersionDiff.cpp"
+old = '''
+          return false;
+        }
+        for (auto& item : reversed.items()) {'''
+new = '''
+        }
+        for (auto& item : reversed.items()) {'''
+run = "history"
+
+[[break]]
+id = "save-reverse-keeps-used-part"
+decision = "Reversing an added part is refused when it changed since"
+loss = "A part with newer stock is deleted"
+file = "src/core/history/InventoryVersionDiff.cpp"
+old = '''
+          return false;
+        }
+        reversed.items().erase('''
+new = '''
+        }
+        reversed.items().erase('''
+run = "history"
+
+[[break]]
+id = "save-reverse-restores-deleted"
+decision = "Reversing a deletion brings the part back"
+loss = "The part and its stock stay lost"
+file = "src/core/history/InventoryVersionDiff.cpp"
+old = '''
+        reversed.items().push_back(*before);
+'''
+new = '''
+'''
+run = "history"
+
+[[break]]
+id = "save-reverse-not-snapshot"
+decision = "Reversing one commit does not restore the whole old snapshot"
+loss = "All later stock changes are lost"
+file = "src/app/persistence/AppHistoryPersistence.cpp"
+old = '''
+  if (mode == InventoryRevertMode::Snapshot) {
+    target'''
+new = '''
+  if (true) {
+    target'''
+run = "app"
+
+[[break]]
+id = "save-stocktake-all-counted"
+decision = "A stocktake finishes only when every part is counted"
+loss = "Uncounted parts are taken as checked"
+file = "src/ui/pages/stock/StockPageStocktake.cpp"
+old = '''
+  if (stocktakeCountedItems() != store_.items().size()) {'''
+new = '''
+  if (stocktakeCountedItems() > store_.items().size()) {'''
+run = "app"
+
+[[break]]
+id = "save-stocktake-failure-stays-open"
+decision = "A stocktake that could not be saved stays open"
+loss = "The counts are lost or cannot be discarded"
+file = "src/ui/pages/stock/StockPageStocktake.cpp"
+old = '''
+  if (!saveState("stocktake", stocktake_.sessionId)) {'''
+new = '''
+  if (!saveState("stocktake", stocktake_.sessionId) && false) {'''
+run = "app"
+
+[[break]]
+id = "save-stocktake-discard-point"
+decision = "Discarding after a second failed save returns to the counts before the stocktake"
+loss = "Discard keeps the stocktake numbers"
+file = "src/ui/pages/stock/StockPageStocktake.cpp"
+old = '''
+  if (!stocktake_.before || !inventorySaver_.canTakeBack(*stocktake_.before)) {'''
+new = '''
+  if (true) {'''
+run = "app"
+
+[[break]]
+id = "save-stocktake-retry-once"
+decision = "A retried stocktake does not count a scan twice"
+loss = "Scans made after the first save are added again"
+file = "src/app/inventory/Stocktake.cpp"
+old = '''
+    count->second = {quantity, quantity};
+'''
+new = '''
+'''
+run = "scanner,app"
+
+[[break]]
+id = "save-stocktake-keeps-scans"
+decision = "A scan made after a part was counted is added to its count"
+loss = "The pieces of the scan are gone from the stock"
+file = "src/app/inventory/Stocktake.cpp"
+old = '''
+  const auto now = static_cast<long long>(pieces) + quantity - inStock;
+'''
+new = '''
+  const auto now = static_cast<long long>(pieces) + 0 * (quantity - inStock);
+'''
+run = "scanner,app"
+
+[[break]]
+id = "save-count-keeps-its-part"
+decision = "A typed count goes to the part it was typed for"
+loss = "A scan moves the list, and another part gets the count"
+file = "src/app/inventory/AppInventoryEdit.cpp"
+old = '''
+  auto* item = store_.findById(countPrompt_.itemId);
+'''
+new = '''
+  auto* item = selectedItem();
+'''
+run = "app"
+
+[[break]]
+id = "save-count-keeps-scans"
+decision = "A scan made while a count is typed is added to it"
+loss = "The pieces of the scan are gone from the stock"
+file = "src/app/inventory/AppInventoryEdit.cpp"
+old = "parsed + previous - countPrompt_.inStock"
+new = "parsed + 0 * previous"
+run = "app"
+
+[[break]]
+id = "selection-stays-on-its-part"
+decision = "The selection stays on its part when a scan or a store changes the list"
+loss = "The next key changes another part"
+file = "src/app/inventory/AppInventorySelection.cpp"
+old = '''
+    if (store_.items()[matches[position].itemIndex].id != itemId) continue;
+'''
+new = '''
+    if (position != selectedPosition_) continue;
+'''
+run = "app"
+
+[[break]]
+id = "save-form-keeps-scan"
+decision = "Saving the part form keeps changes made while it was open"
+loss = "A scanned count is overwritten by the old form value"
+file = "src/app/inventory/AppPartForm.cpp"
+old = '''
+    *live = mergeEditedItem(workingCopy_.original, workingCopy_.item, *live, QuantityMerge::PreferEdited,
+                            &mergeNotices);
+'''
+new = '''
+    *live = workingCopy_.item;
+'''
+run = "app"
+
+[[break]]
+id = "save-merge-untouched-count"
+decision = "A count the user did not edit keeps the live value"
+loss = "Stock scanned meanwhile is lost"
+file = "src/core/inventory/InventoryMerge.cpp"
+old = '''
+    merged.quantity = current.quantity;
+'''
+new = '''
+    merged.quantity = edited.quantity;
+'''
+run = "inventory,import"
+
+[[break]]
+id = "save-merge-adds-delta"
+decision = "An imported amount is added to the live count"
+loss = "Stock changed during the import is lost"
+file = "src/core/inventory/InventoryMerge.cpp"
+old = '''
+    const long long combined = static_cast<long long>(current.quantity) + delta;'''
+new = '''
+    const long long combined = static_cast<long long>(edited.quantity);'''
+run = "inventory,import"
+
+[[break]]
+id = "save-merge-keeps-removed-check"
+decision = "A part is removed by a merge only if it did not change meanwhile"
+loss = "A part with newly added stock is deleted"
+file = "src/core/inventory/InventoryMerge.cpp"
+old = '''
+      if (sameItemRecord(*liveItem, baseItem)) {'''
+new = '''
+      if (true) {'''
+run = "inventory,import"
+
+[[break]]
+id = "save-adjust-not-below-zero"
+decision = "A count never goes below zero"
+loss = "Stock turns negative"
+file = "src/app/inventory/AppInventoryEdit.cpp"
+old = '''
+  item->quantity = static_cast<int>(clamp<long long>(candidate, 0, numeric_limits<int>::max()));'''
+new = '''
+  item->quantity = static_cast<int>(candidate);'''
+run = "app"
+
+[[break]]
+id = "save-scan-url-exact"
+decision = "A scanned link matches only the part with exactly that link"
+loss = "A scan changes the stock of another part"
+file = "src/core/storage/InventoryStorage.cpp"
+old = '''
+  return !url.empty() && withoutTrailingSlashes(toLower(url)) == withoutTrailingSlashes(loweredNeedle);'''
+new = '''
+  return !url.empty() && withoutTrailingSlashes(toLower(url)).find(withoutTrailingSlashes(loweredNeedle)) != string::npos;'''
+run = "inventory,scanner"
+
+[[break]]
+id = "save-label-code-reserved"
+decision = "A new machine code never takes one already printed"
+loss = "An old label now counts against another part"
+file = "src/core/inventory/InventoryIdentifiers.cpp"
+old = '''
+    } while (reservedMachineCodes.count(normalizedMachineCode) != 0 ||
+             usedMachineCodes'''
+new = '''
+    } while (usedMachineCodes'''
+run = "inventory"
+
+[[break]]
+id = "save-undo-after-history"
+decision = "Undo after a restore or a reverse in the history takes back that restore or reverse"
+loss = "Undo brings back a change the user has just reversed, and drops later ones"
+file = "src/core/history/InventoryVersionHistory.cpp"
+old = '''
+    if (commit.source == "undo") {
+'''
+new = '''
+    if (!commit.revertedCommitId.empty()) {
+'''
+run = "app"
+
+[[break]]
+id = "save-error-before-other-messages"
+decision = "The bottom row shows that something is not saved, whatever else happened"
+loss = "The user reads Changes saved, closes the app and loses the changes"
+file = "src/app/shell/AppShellRender.cpp"
+old = '''
+  if (!persistenceError_.empty()) {
+    return semanticMessageRow(persistenceError_, UiMessageSeverity::Error, false);
+  }
+  if (message_.empty()) {
+'''
+new = '''
+  if (message_.empty()) {
+'''
+run = "app"
+
+[[break]]
+id = "save-quit-keeps-undo"
+decision = "What still waits when the app quits is saved as what it was"
+loss = "An undo saved while quitting is an ordinary edit, and the next Ctrl+Z puts the change back"
+file = "src/App.h"
+old = '''
+  bool saveWhatWaits() { return saveInventoryState(inventorySaver_.retryDraft()); }
+'''
+new = '''
+  bool saveWhatWaits() { return saveInventoryState({}); }
+'''
+run = "app"
+
+[[break]]
+id = "save-after-failed-repair"
+decision = "A change after a repair that could not be saved still gets its movement and history"
+loss = "The change is missing from the history and cannot be undone"
+file = "src/app/persistence/InventorySaver.cpp"
+old = '''
+  if (learnWhatIsSaved(inventoryPath)) {
+'''
+new = '''
+  if (true) {
+'''
+run = "app"
+
+[[break]]
+id = "history-confirm-ends-when-list-moves"
+decision = "A scan during the restore question ends the question"
+loss = "The snapshot after the chosen one is restored"
+file = "src/ui/pages/history/HistoryPage.cpp"
+old = '''
+void App::syncHistorySelectionToFilter() {
+  if (inputMode_ == InputMode::HistoryConfirm) cancelHistoryAction();
+'''
+new = '''
+void App::syncHistorySelectionToFilter() {
+'''
+run = "app,history"
+
+[[break]]
+id = "activity-damaged-kept"
+decision = "An unreadable activity file is not written over"
+loss = "The activity history is replaced by an empty one"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  if (activityPersistenceBlocked_) {'''
+new = '''
+  if (false) {'''
+run = "app"
+
+[[break]]
+id = "projects-damaged-locks"
+decision = "Unreadable projects lock the app"
+loss = "The projects look gone and the app works on"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  if (!bomProjectsLoaded) {'''
+new = '''
+  if (false) {'''
+run = "app,bom,storage"
+
+[[break]]
+id = "file-flush-checked"
+decision = "A settings or journal file that could not be flushed is not put in place"
+loss = "Settings or the restore journal are empty after a power cut"
+file = "src/core/storage/AtomicFile.cpp"
+old = '''
+  if (success && !fsyncDescriptor(descriptor)) {'''
+new = '''
+  if (false) {'''
+run = "storage,settings,transfer,app"
+
+[[break]]
+id = "file-short-write"
+decision = "A file that the full disk cut short does not replace the good one"
+loss = "Settings, quick labels or an export are cut off"
+file = "src/core/storage/AtomicFile.cpp"
+old = '''
+                                      error_code(written < 0 ? errno : ENOSPC, generic_category())));
+      success = false;'''
+new = '''
+                                      error_code(written < 0 ? errno : ENOSPC, generic_category())));'''
+run = "storage,settings,transfer,app"
+
+[[break]]
+id = "retry-tells-projects-unsaved"
+decision = "R says saved only when the projects are saved too"
+loss = "The user quits with an unsaved order"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  if (stateSaved && projectsSaved && appSettingsSaved && scannerSaved && scannerCredentialSaved) {'''
+new = '''
+  if (appSettingsSaved && scannerSaved && scannerCredentialSaved) {'''
+run = "app"
+accepted = "While something is not saved, the bottom line says so instead of any message, so the wrong words are never seen (RetryDoesNotSaySavedWhileTheDiskIsFull)."

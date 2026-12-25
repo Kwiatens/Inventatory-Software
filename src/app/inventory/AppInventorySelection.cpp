@@ -285,6 +285,20 @@ bool App::selectStockItemById(const string& itemId, bool keepView) {
   return true;
 }
 
+void App::keepStockSelection(const function<void()>& change) {
+  const auto* selected = selectedItem();
+  const auto itemId = selected == nullptr ? string() : selected->id;
+  change();
+  if (itemId.empty()) return;
+  const auto matches = stockSearchMatches();
+  for (size_t position = 0; position < matches.size(); ++position) {
+    if (store_.items()[matches[position].itemIndex].id != itemId) continue;
+    (closestSearchActive_ ? closestSelectedPosition_ : selectedPosition_) = position;
+    return;
+  }
+  syncSelectionToFilter();
+}
+
 void App::moveSelection(int delta) {
   const auto count = stockMatchCount();
   if (count == 0) {

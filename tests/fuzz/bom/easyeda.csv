@@ -1,0 +1,3 @@
+﻿ID	Name	Designator	Footprint	Quantity	Supplier	Supplier Part
+"1"	"100nF"	"C1,C3"	"C0402"	"2"	"LCSC"	"C60474"
+"2"	"10kΩ"	"R1"	"R0402"	"7"	"LCSC"	"C25744"

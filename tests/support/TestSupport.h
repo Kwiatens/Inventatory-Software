@@ -4,20 +4,14 @@
 // Shared pieces of the core test program: the always-on assert, cleanup on failure, the private
 // temporary directory, the running test's name and the skip counters.
 //
-// Include this header FIRST in every test file. It undefines NDEBUG before any standard header,
-// so assert() stays active in Release builds, and it replaces assert() with a version that runs
-// the registered cleanups before exiting.
+// Include this header FIRST in every test file: assert() below replaces the standard one, which
+// does nothing in a Release build.
 #pragma once
-
-// CMake's Release config defines NDEBUG, which would compile every assert() out.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cassert>
+#include <cassert>  // Before TestAssert.h: including it later would bring the standard assert back.
 #include <cctype>
 #include <chrono>
 #include <clocale>
@@ -63,6 +57,8 @@
 // Windows: each test file includes <ws2tcpip.h> after its project headers, which set up
 // windows.h themselves.
 
+#include "support/TestAssert.h"
+
 namespace inventatory_test {
 
 // Running test's name for failure messages. Atomic because any thread may fail an assert.
@@ -70,6 +66,21 @@ inline std::atomic<const char*>& currentTestLabel() {
   static std::atomic<const char*> label{"(startup)"};
   return label;
 }
+
+// Waits until `done`, for at most ten seconds. Use this, never a fixed wait: a busy computer can take
+// far longer than expected, and an idle one should not wait at all. False if it never was.
+template <typename Done>
+bool waitFor(const Done& done) {
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!done()) {
+    if (std::chrono::steady_clock::now() > deadline) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  return true;
+}
+
+// A test that runs many cases says here which one it is at, and a failed assert prints it.
+void setTestNote(const std::string& note);
 
 // Runs an action on scope exit, or before a failing assert exits the process. Use it for
 // state outside the temp root (for example credential-store entries) that would otherwise leak.
@@ -114,13 +125,6 @@ class TestCleanup final {
 
   std::function<void()> action_;
 };
-
-[[noreturn]] inline void testAssertionFailed(const char* expression, const char* file, int line) {
-  std::cerr << "Assertion failed: " << expression << " at " << file << ":" << line << " (in test "
-            << currentTestLabel().load() << ")\n";
-  TestCleanup::runAllPending();
-  std::exit(1);
-}
 
 // Fixtures live in a fresh random directory removed at exit, even after a failed assert.
 // Concurrent runs cannot clobber each other, and a predictable name cannot be pre-created.
@@ -208,11 +212,3 @@ inline void skipMissingCredentialStore(const char* testName) {
 }
 
 }  // namespace inventatory_test
-
-// Always-on assert. It exits rather than throws: code under test catches exceptions from hooks
-// and callbacks and would swallow the failure. Registered cleanups run first.
-#undef assert
-#define assert(expr)                                                                                                 \
-  do {                                                                                                                \
-    if (!(expr)) ::inventatory_test::testAssertionFailed(#expr, __FILE__, __LINE__);                                 \
-  } while (false)

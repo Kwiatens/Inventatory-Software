@@ -136,7 +136,7 @@ void App::handleQuantityAdjustKey(const KeyEvent& key) {
     const auto value = inputBuffer_;
     inputBuffer_.clear();
     inputMode_ = InputMode::None;
-    setSelectedQuantityFromInput(value);
+    setQuantityFromInput(value);
     return;
   }
   if (key.type == KeyType::Escape) {

@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace inventatory_test {
 
@@ -35,6 +36,23 @@ inline inventatory::InventoryItem mergeTestItem(const std::string& id, const std
   item.createdAt = 1700000000;
   return item;
 }
+
+// A few parts of different kinds, with values, locations and links.
+std::vector<inventatory::InventoryItem> makeSampleInventory();
+
+// Refuses one statement of a transaction, as a damaged page of the database would: the Nth one whose text
+// contains `sql`, or each of them with kEvery. What the transaction did before it is still there, and only a
+// rollback removes it.
+//   const FailingStatement refused("INTO inventatory_stock_movements");
+class FailingStatement final {
+ public:
+  static constexpr int kEvery = 0;
+  explicit FailingStatement(const std::string& sql, int number = 1);
+  ~FailingStatement();
+  FailingStatement(const FailingStatement&) = delete;
+  FailingStatement& operator=(const FailingStatement&) = delete;
+  bool happened() const;
+};
 
 // Turns a database back into schema version 2, which kept every part again in every commit.
 inline void storeAsFullSnapshots(const std::filesystem::path& path) {
