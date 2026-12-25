@@ -7,6 +7,7 @@
 #include "platform/system/StartupRegistration.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <filesystem>
@@ -29,8 +30,10 @@ namespace inventatory {
 namespace filesystem = std::filesystem;
 namespace {
 
-volatile sig_atomic_t gQuitSignal = 0;
-volatile sig_atomic_t gHandoverSignal = 0;
+// Atomic, because the signal arrives on any thread and another one reads it.
+std::atomic<bool> gQuitSignal{false};
+std::atomic<bool> gHandoverSignal{false};
+static_assert(std::atomic<bool>::is_always_lock_free, "a signal handler must not wait for a lock");
 // Self-pipe: the handler writes a byte so the signal thread sleeps in poll(). Both ends stay open
 // so a late signal never writes to a closed or reused descriptor.
 int gWakeRead = -1;
@@ -51,8 +54,8 @@ void wakeSignalThread() {
 }
 
 void controllerSignalHandler(int signalNumber) {
-  if (signalNumber == SIGUSR1) gHandoverSignal = 1;
-  else gQuitSignal = 1;
+  if (signalNumber == SIGUSR1) gHandoverSignal.store(true);
+  else gQuitSignal.store(true);
   wakeSignalThread();
 }
 
@@ -206,7 +209,8 @@ std::filesystem::path backgroundRuntimeDirectory(const std::optional<std::string
                                                  const std::filesystem::path& fallbackRoot) {
   const auto validPrivateDirectory = [](const filesystem::path& path) {
     struct stat status{};
-    return stat(path.c_str(), &status) == 0 && S_ISDIR(status.st_mode) && status.st_uid == geteuid() &&
+    // Not through a link: in a folder like /tmp, another user could point one at a private folder of ours.
+    return lstat(path.c_str(), &status) == 0 && S_ISDIR(status.st_mode) && status.st_uid == geteuid() &&
            (status.st_mode & 0077) == 0;
   };
   const auto privateSubdirectory = [&](const filesystem::path& parent) -> filesystem::path {
@@ -357,14 +361,8 @@ bool BackgroundController::start(bool enabled, bool hideInitially, Callback onQu
       if (ready < 0 && errno != EINTR) break;
       char drain[64];
       while (read(gWakeRead, drain, sizeof(drain)) > 0) {}
-      if (gQuitSignal != 0) {
-        gQuitSignal = 0;
-        requestQuitFromTray();
-      }
-      if (gHandoverSignal != 0) {
-        gHandoverSignal = 0;
-        acceptHandover();
-      }
+      if (gQuitSignal.exchange(false)) requestQuitFromTray();
+      if (gHandoverSignal.exchange(false)) acceptHandover();
     }
   });
   return true;

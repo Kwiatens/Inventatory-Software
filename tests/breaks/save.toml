@@ -817,3 +817,14 @@ old = '''
 new = '''
 ) return false;'''
 run = "label"
+
+[[break]]
+id = "runtime-folder-is-no-link"
+decision = "The folder of the locks must not be a link"
+loss = "Another user of the computer decides where the locks go"
+file = "src/platform/system/BackgroundControllerLinux.cpp"
+old = '''
+    return lstat(path.c_str(), &status) == 0 &&'''
+new = '''
+    return stat(path.c_str(), &status) == 0 &&'''
+run = "platform"
