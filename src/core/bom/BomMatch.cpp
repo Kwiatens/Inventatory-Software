@@ -187,7 +187,9 @@ optional<double> parseElectricalValue(const string& text, ValueKind& kind) {
       compact.replace(at, length, ascii);
     }
   }
-  if (compact.empty()) {
+  // No value is this long. std::regex below needs stack for every character and would crash on a long one.
+  constexpr size_t kMaximumValueLength = 64;
+  if (compact.empty() || compact.size() > kMaximumValueLength) {
     return nullopt;
   }
 

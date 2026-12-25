@@ -937,6 +937,17 @@ void testBomFootprintHugeCountsDoNotThrow() {
   }
 }
 
+// std::regex crashed on a value with a million digit groups.
+void testAVeryLongValueIsNoValue() {
+  ValueKind kind = ValueKind::None;
+  for (const size_t groups : {30U, 200000U}) {
+    string text = "1";
+    for (size_t group = 0; group < groups; ++group) text += ",000";
+    assert(!parseElectricalValue(text, kind).has_value());
+    assert(kind == ValueKind::None);
+  }
+}
+
 void testDecimalCommaValues() {
   ValueKind kind = ValueKind::None;
   const auto parsed = [&kind](const char* text) { return parseElectricalValue(text, kind); };
@@ -1036,6 +1047,7 @@ void inventatory_test::registerBomReadingTests(TestList& tests) {
   tests.add("bom", "Altium365ExportReachesAltiumParser", testAltium365ExportReachesAltiumParser);
   tests.add("bom", "AltiumBackslashQuotes", testAltiumBackslashQuotes);
   tests.add("bom", "BomFootprintHugeCountsDoNotThrow", testBomFootprintHugeCountsDoNotThrow);
+  tests.add("bom", "AVeryLongValueIsNoValue", testAVeryLongValueIsNoValue);
   tests.add("bom", "DecimalCommaValues", testDecimalCommaValues);
   tests.add("bom", "BomFootprintLibraryPrefix", testBomFootprintLibraryPrefix);
   tests.add("bom", "ARowWithATestPointKeepsItsResistor", testARowWithATestPointKeepsItsResistor);

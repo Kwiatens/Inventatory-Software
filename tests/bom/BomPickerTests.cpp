@@ -130,6 +130,27 @@ void testVendorQuantity() {
   assert(!parseVendorQuantity("10 kOhms", "F").has_value());
 }
 
+// Every one of these texts goes through std::regex, which crashes on a very long one.
+void testVeryLongTextsMatchNothing() {
+  const string filler(1000000, '1');
+  const auto spec = bomPartSpec(syntheticBomLine("10k " + filler, "R_0603_1608Metric_" + filler));
+  assert(spec.chipCode.empty());
+  assert(!spec.value.has_value());
+  assert(spec.partNumbers.empty());
+
+  const auto candidate = [](const string& package, const string& tolerance) {
+    return syntheticCandidate("PART-1", "Synthetic", {{"Resistance", "10 kOhms"}, {"Package / Case", package},
+                                                      {"Tolerance", tolerance}}, 5000, 0.01);
+  };
+  const auto chip = syntheticBomLine("PART-1", "SOIC-8_3.9x4.9mm");
+  assert(!bomPickerFits(chip, candidate("14-SOIC", "")));
+  assert(bomPickerFits(chip, candidate("14-SOIC" + filler, "")));  // nothing to judge it by
+  const auto ranking = rankBomPickerCandidates(syntheticBomLine("10K", "R_0603_1608Metric"), 10,
+                                               {candidate("0603 (1608 Metric)", "1%" + filler), candidate("0603 (1608 Metric)", "5%")});
+  assert(ranking.entries.size() == 2);
+  assert(vendorParameter(ranking.entries.front().candidate, "Tolerance") == "5%");
+}
+
 void testBomPickerFitsByValue() {
   const auto resistor = [](const string& mpn, const string& value, const string& package, double price,
                            const string& tolerance = "\xC2\xB1" "1%") {
@@ -478,6 +499,7 @@ void testACapacitorForALowerVoltageDoesNotFit() {
 void inventatory_test::registerBomPickerTests(TestList& tests) {
   tests.add("bom", "BomPartSpecReading", testBomPartSpecReading);
   tests.add("bom", "VendorQuantity", testVendorQuantity);
+  tests.add("bom", "VeryLongTextsMatchNothing", testVeryLongTextsMatchNothing);
   tests.add("bom", "BomPickerFitsByValue", testBomPickerFitsByValue);
   tests.add("bom", "BomPickerFitsByPartNumber", testBomPickerFitsByPartNumber);
   tests.add("bom", "BomPickerSearchWords", testBomPickerSearchWords);

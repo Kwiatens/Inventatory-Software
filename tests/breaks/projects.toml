@@ -773,3 +773,36 @@ old = '''
 new = '''
   saveBomProject(project.id);'''
 run = "app"
+
+[[break]]
+id = "bom-long-value-is-no-value"
+decision = "A very long value of a parts list is not read as a number"
+loss = "A parts list with one very long value crashes the app"
+file = "src/core/bom/BomMatch.cpp"
+old = '''
+  if (compact.empty() || compact.size() > kMaximumValueLength) {'''
+new = '''
+  if (compact.empty() || kMaximumValueLength == 0) {'''
+run = "bom"
+
+[[break]]
+id = "bom-long-text-is-not-searched"
+decision = "A very long text of a file or a store is not searched for patterns"
+loss = "One such text crashes the app"
+file = "src/core/bom/BomVendorMatch.cpp"
+old = '''
+  return text.size() > kMaximumPatternText ? string() : move(text);'''
+new = '''
+  return kMaximumPatternText == 0 ? string() : move(text);'''
+run = "bom"
+
+[[break]]
+id = "mouser-long-text-is-not-searched"
+decision = "A very long description from Mouser is not searched for patterns"
+loss = "One such description crashes the app"
+file = "src/platform/mouser/MouserDescription.cpp"
+old = '''
+  if (trim(description).empty() || description.size() > kMaximumText || category.size() > kMaximumText) return out;'''
+new = '''
+  if (trim(description).empty() || category.size() > kMaximumText) return out;'''
+run = "mouser"
