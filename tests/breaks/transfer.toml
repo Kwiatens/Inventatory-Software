@@ -939,8 +939,8 @@ new = '''
 run = "transfer"
 
 [[break]]
-id = "restore-says-how-to-end-the-last-one"
-decision = "When the folders of an unfinished restore are not there, the user hears what to do"
+id = "restore-says-that-the-folder-is-missing"
+decision = "When the folders of an unfinished restore are not there, the user hears that"
 loss = "No backup can be restored any more, and nobody knows why"
 file = "src/core/transfer/InventoryRestore.cpp"
 old = '''

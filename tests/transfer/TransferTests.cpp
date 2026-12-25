@@ -1551,7 +1551,8 @@ void testAnUnfinishedRestoreIsNeverForgotten() {
   filesystem::rename(staging, drive / "staging");
   filesystem::rename(oldData, drive / "old");
   assert(!restoreInventatoryBackup(restore.bundle, elsewhere, restore.settings, error));
-  assert(error.find(journal.filename().u8string()) != string::npos);  // It says what to do.
+  assert(error.find("Plug in its drive") != string::npos);
+  assert(error.find("settings.conf") == string::npos);  // Cut off at the edge, that would be the wrong file.
   assert(filesystem::exists(journal));
 
   filesystem::rename(drive / "staging", staging);

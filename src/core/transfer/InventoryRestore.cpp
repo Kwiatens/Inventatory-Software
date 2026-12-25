@@ -81,10 +81,11 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     };
     if (missing(pending.destination) && missing(pending.staging) && missing(pending.oldData)) {
       // Deleted, or on a drive that is not plugged in, and then the note is the only way back to the
-      // inventory. The app cannot tell which, so the user decides.
-      error = "the last one needs its folder back. Plug in the drive, or delete " + journalPath.filename().u8string();
+      // inventory. The app cannot tell which. It names no file to delete: messages are cut at the edge of
+      // the screen, and what is left of the name would be settings.conf.
+      error = "the folder of the last restore is missing. Plug in its drive";
     } else if (!equivalentPath(pending.destination, destinationDirectory)) {
-      error = "the last restore into " + pending.destination.u8string() + " was cut off. Open that folder first";
+      error = "open " + pending.destination.u8string() + " first, its last restore was cut off";
     }
     return false;
   }
