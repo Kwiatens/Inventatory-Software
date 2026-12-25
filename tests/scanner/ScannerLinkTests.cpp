@@ -250,16 +250,22 @@ void testScannerLinkPrintsAQuickLabelOnce() {
   assert(fixture.print("done", 1).status == "completed");
   assert(fixture.printWaitingLabels().empty());
 
-  // The next folder starts without results, and its labels print there.
+  // The next folder has other labels under the same numbers. The scanner did not hear the end of its
+  // last requests and asks again: it hears it now, and nothing prints.
   fixture.open(2);
-  assert(fixture.print("waiting", 1).status == "pending");
-  assert(fixture.printWaitingLabels(2).size() == 1);
-  link.forgetQuickLabels();
-  assert(fixture.print("waiting", 1).status == "pending");
-  assert(fixture.printWaitingLabels(2).size() == 1);
+  link.setQuickLabels({"5V", "GND"}, 4);
+  assert(fixture.print("done", 1).status == "completed");
+  assert(fixture.print("waiting", 1).code == "workspace_changed");
+  assert(fixture.printWaitingLabels(2).empty());
+  // A new press prints there.
+  assert(fixture.print("next", 1).status == "pending");
+  const auto next = fixture.printWaitingLabels(2);
+  assert(next.size() == 1);
+  assert(next[0].text == "5V");
+  link.quickLabelEnded(*next[0].quickLabel, true, {});
+  link.setQuickLabels({"3V3", "GND"}, 4);
 
   // The last 64 results are kept. One that is still pending is never the one to go.
-  link.forgetQuickLabels();
   assert(fixture.print("slow", 1).status == "pending");
   assert(fixture.print("oldest", 1, 3).status == "failed");
   for (int index = 0; index < 63; ++index) fixture.print("stale-" + to_string(index), 1, 3);

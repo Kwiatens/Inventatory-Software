@@ -199,7 +199,6 @@ void App::processDeviceRequests() {
         inventatoryScanConfig_.deviceId = trim(status.deviceId);
         inventatoryScanConfig_.setupComplete = true;
       });
-      scannerLink_.forgetQuickLabels();
       saveScannerConfigChecked(true);
       server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
                                    inventatoryScanReplayStatePath(dataPath_));

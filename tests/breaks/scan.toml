@@ -490,7 +490,7 @@ old = '''
 if (known != quickLabelResults_.end() && !quickLabelPrintCacheIdentityMatches(known->second.identity, identity)) {
     return;'''
 new = '''
-if (known != quickLabelResults_.end() && known->second.identity.workspaceGeneration != identity.workspaceGeneration) {
+if (known != quickLabelResults_.end() && known->second.identity.deviceId != identity.deviceId) {
     return;'''
 run = "scanner"
 
@@ -500,10 +500,9 @@ decision = "The same request id from another scanner is a new request"
 loss = "The second scanner gets no label"
 file = "src/app/labels/QuickLabelPrint.h"
 old = '''
-         cached.deviceId == requested.deviceId &&
-'''
+return cached.deviceId == requested.deviceId &&'''
 new = '''
-'''
+return'''
 run = "scanner"
 
 [[break]]
@@ -552,6 +551,34 @@ new = '''
   job.workspaceGeneration = 1;
 '''
 run = "scanner"
+
+[[break]]
+id = "label-same-press-after-folder-change"
+decision = "The same press stays one label when the folder or the pairing changes"
+loss = "The label prints a second time, or another one from the new folder"
+file = "src/app/scanner/ScannerLink.cpp"
+old = '''
+  workspace_ = move(workspace);
+'''
+new = '''
+  workspace_ = move(workspace);
+  quickLabelResults_.clear();
+'''
+run = "scanner"
+
+[[break]]
+id = "pairing-forget-drops-late-contacts"
+decision = "Forgetting the scanner also forgets what it sent just before"
+loss = "The forgotten scanner is paired again by its own last message, and the next one is refused"
+file = "src/ui/pages/scanner/InventatoryScanSetupPage.cpp"
+old = '''
+  scannerLink_.dropContacts();
+  inventatoryScanConfig_.token = rotatedToken;
+'''
+new = '''
+  inventatoryScanConfig_.token = rotatedToken;
+'''
+run = "app"
 
 [[break]]
 id = "print-old-workspace-jobs-dropped"

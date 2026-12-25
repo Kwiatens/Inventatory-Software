@@ -8,29 +8,25 @@
 // The scanner sends a request id and polls with the same id until the result is "completed" or
 // "failed", so a lost reply never prints the label twice.
 
-#include "app/workspace/WorkspaceContext.h"
 #include "core/scanner/InventatoryScanProtocol.h"
 
 #include <string>
 
 namespace inventatory {
 
-// A cached quick-label result is reused only for the same payload, device and workspace.
+// One press of the print key on one scanner. The scanner makes a new id for each press, also after a
+// restart, so the same id is the same press even when the data folder or the pairing has changed since.
 struct QuickLabelPrintCacheIdentity {
   DeviceQuickLabelPrintRequest request;
   std::string deviceId;
-  std::string labelText;
-  WorkspaceGeneration workspaceGeneration = 0;
 };
 
 inline bool quickLabelPrintCacheIdentityMatches(const QuickLabelPrintCacheIdentity& cached,
                                                 const QuickLabelPrintCacheIdentity& requested) {
-  return cached.workspaceGeneration == requested.workspaceGeneration &&
-         cached.deviceId == requested.deviceId &&
+  return cached.deviceId == requested.deviceId &&
          cached.request.requestId == requested.request.requestId &&
          cached.request.presetIndex == requested.request.presetIndex &&
-         cached.request.revision == requested.request.revision &&
-         cached.labelText == requested.labelText;
+         cached.request.revision == requested.request.revision;
 }
 
 }  // namespace inventatory

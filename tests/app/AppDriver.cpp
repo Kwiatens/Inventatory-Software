@@ -149,7 +149,6 @@ void AppDriver::scannerReports(int scansLeft) {
   DeviceSyncResponse response;
   string error;
   assert(app_->scannerLink().handleSync(request, response, error));
-  tick();
 }
 
 void AppDriver::tick() { app_->processBackgroundWork(); }

@@ -53,7 +53,8 @@ class ScannerLink {
 
   // Everything below is for the main loop.
 
-  // What the scanner may ask for. Opening a workspace also forgets the quick-label results.
+  // What the scanner may ask for. The quick-label results stay: a scanner that did not hear the end of
+  // its label asks again after the folder or the pairing has changed, and must not get a second one.
   void openWorkspace(std::shared_ptr<const WorkspaceContext> workspace);
   void setQuickLabels(std::vector<std::string> presets, std::uint32_t revision);
   void setPrinter(std::string name);
@@ -71,7 +72,6 @@ class ScannerLink {
   // PrinterJobs::stop() was called: no label that still waits will print. The one that was being
   // printed is named, since it may have reached the printer.
   void printingStopped(const std::string& interruptedRequestId);
-  void forgetQuickLabels();
 
  private:
   struct QuickLabelEntry {

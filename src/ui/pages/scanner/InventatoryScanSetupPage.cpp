@@ -75,6 +75,8 @@ bool App::rotateInventatoryScanPairing(const string& tokenNotStoredMessage, cons
   const bool serviceWasRunning = server_.running();
   mdnsService_.stop();
   server_.stop();
+  // What the old scanner sent just before is not from the next one: a contact without a paired device pairs.
+  scannerLink_.dropContacts();
   inventatoryScanConfig_.token = rotatedToken;
   inventatoryScanConfig_.deviceId.clear();
   inventatoryScanConfig_.setupComplete = false;
@@ -95,7 +97,6 @@ bool App::rotateInventatoryScanPairing(const string& tokenNotStoredMessage, cons
   deviceFirmwareVersion_.clear();
   deviceRssi_ = 0;
   deviceQueueDepth_ = 0;
-  scannerLink_.forgetQuickLabels();
   error_code replayError;
   filesystem::remove(inventatoryScanReplayStatePath(dataPath_), replayError);
   server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
@@ -353,6 +354,10 @@ void App::finishBleProvisioning(BleProvisionResult result) {
     wipeSecret(result.candidateToken);
     return;
   }
+  // The old scanner may still be talking to the service with the old token.
+  mdnsService_.stop();
+  server_.stop();
+  scannerLink_.dropContacts();
   inventatoryScanConfig_.token = result.candidateToken;
   inventatoryScanConfig_.deviceId.clear();
   // Persist the unpaired state first: if the final paired write fails, a restart
@@ -381,9 +386,6 @@ void App::finishBleProvisioning(BleProvisionResult result) {
     server_.setDeviceCredentials({}, inventatoryScanConfig_.token,
                                  inventatoryScanReplayStatePath(dataPath_));
     restartDeviceService();
-  } else {
-    mdnsService_.stop();
-    server_.stop();
   }
   wipeSecret(bleWifiPassword_);
   blePairingCode_.clear();

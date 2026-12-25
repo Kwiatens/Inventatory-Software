@@ -33,8 +33,6 @@ void testWorkspaceGenerationAndQuickLabelCache() {
   QuickLabelPrintCacheIdentity labelIdentity;
   labelIdentity.request = {"request-1", 2, 3};
   labelIdentity.deviceId = "r1-a";
-  labelIdentity.labelText = "GND";
-  labelIdentity.workspaceGeneration = first;
   const auto sameLabelIdentity = labelIdentity;
   assert(quickLabelPrintCacheIdentityMatches(labelIdentity, sameLabelIdentity));
   auto changedLabelDevice = labelIdentity;
@@ -45,11 +43,7 @@ void testWorkspaceGenerationAndQuickLabelCache() {
   assert(!quickLabelPrintCacheIdentityMatches(labelIdentity, changedLabelRevision));
   auto changedLabelPayload = labelIdentity;
   changedLabelPayload.request.presetIndex = 3;
-  changedLabelPayload.labelText = "VCC";
   assert(!quickLabelPrintCacheIdentityMatches(labelIdentity, changedLabelPayload));
-  auto changedLabelWorkspace = labelIdentity;
-  changedLabelWorkspace.workspaceGeneration = second;
-  assert(!quickLabelPrintCacheIdentityMatches(labelIdentity, changedLabelWorkspace));
 }
 
 void testOnboardingRequired() {

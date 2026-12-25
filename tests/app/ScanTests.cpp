@@ -97,6 +97,29 @@ void testTheScannerServiceNeedsAStoredToken() {
   assert(app.shows("disabled"));
 }
 
+// The scanner has reported once more, and the app has not looked at it yet.
+void testAForgottenScannerIsNotPairedByItsLastReport() {
+  AppFolder folder("forget-scanner");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  app.scannerReports(0);
+  app.tick();
+  const auto config = [&] {
+    InventatoryScanConfig stored;
+    assert(loadInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", stored));
+    return stored;
+  };
+  assert(config().deviceId == "device-a");
+  app.press("6");
+  app.press(KeyType::Right, 5);  // Scan R1
+  app.press("c");
+  app.scannerReports(0);
+  app.press("c");
+  app.tick();
+  assert(config().deviceId.empty());
+  assert(!config().setupComplete);
+}
+
 // Labels
 
 void testTheLabelOfARackSlotIsForThePartInIt() {
@@ -295,6 +318,7 @@ void testScansOnTheScannerWarnBeforeAFolderChange() {
   filesystem::copy_file(folder.database(), other / "inventory.db");
   AppDriver app(folder);
   app.scannerReports(2);
+  app.tick();
   desktop().pick = other;
   app.press("6b");
   app.press("s");
@@ -311,6 +335,7 @@ void inventatory_test::registerAppScanTests(TestList& tests) {
   tests.add("app", "AScanWaitsForAnUnsavedChange", testAScanWaitsForAnUnsavedChange);
   tests.add("app", "AScanAfterANewTokenIsHeld", testAScanAfterANewTokenIsHeld);
   tests.add("app", "TheScannerServiceNeedsAStoredToken", testTheScannerServiceNeedsAStoredToken);
+  tests.add("app", "AForgottenScannerIsNotPairedByItsLastReport", testAForgottenScannerIsNotPairedByItsLastReport);
   tests.add("app", "TheLabelOfARackSlotIsForThePartInIt", testTheLabelOfARackSlotIsForThePartInIt);
   tests.add("app", "AFailedSettingsSavePutsTheOldKeysBack", testAFailedSettingsSavePutsTheOldKeysBack);
   tests.add("app", "TheLabelOfAScannedBagIsForThatPart", testTheLabelOfAScannedBagIsForThatPart);

@@ -70,11 +70,10 @@ DeviceQuickLabelPrintResult ScannerLink::printQuickLabel(const DeviceQuickLabelP
   QuickLabelPrintCacheIdentity identity;
   identity.request = request;
   identity.deviceId = deviceId;
-  identity.workspaceGeneration = workspace.generation;
   {
     lock_guard<mutex> lock(mutex_);
     const bool known = request.presetIndex >= 1 && request.presetIndex <= static_cast<int>(quickLabels_.size());
-    if (known) identity.labelText = quickLabels_[static_cast<size_t>(request.presetIndex - 1)];
+    if (known) job.text = quickLabels_[static_cast<size_t>(request.presetIndex - 1)];
     const auto previous = quickLabelResults_.find(request.requestId);
     if (previous != quickLabelResults_.end()) {
       // The scanner polls, or repeats a request whose reply was lost.
@@ -97,7 +96,6 @@ DeviceQuickLabelPrintResult ScannerLink::printQuickLabel(const DeviceQuickLabelP
   storeQuickLabelResult(result, identity);
   if (result.status != "pending") return result;
 
-  job.text = identity.labelText;
   job.quickLabel = identity;
   if (!printer_.add(move(job))) {
     result = {request.requestId, "failed", "printer_queue_full", "Printer queue is full"};
@@ -108,10 +106,7 @@ DeviceQuickLabelPrintResult ScannerLink::printQuickLabel(const DeviceQuickLabelP
 
 void ScannerLink::storeQuickLabelResult(const DeviceQuickLabelPrintResult& result,
                                         const QuickLabelPrintCacheIdentity& identity) {
-  if (result.requestId.empty() || identity.workspaceGeneration == 0 ||
-      identity.request.requestId != result.requestId) {
-    return;
-  }
+  if (result.requestId.empty() || identity.request.requestId != result.requestId) return;
   lock_guard<mutex> lock(mutex_);
   const auto known = quickLabelResults_.find(result.requestId);
   // A late result from an older operation must not overwrite a newer one with the same id.
@@ -134,11 +129,8 @@ void ScannerLink::storeQuickLabelResult(const DeviceQuickLabelPrintResult& resul
 }
 
 void ScannerLink::openWorkspace(shared_ptr<const WorkspaceContext> workspace) {
-  {
-    lock_guard<mutex> lock(mutex_);
-    workspace_ = move(workspace);
-  }
-  forgetQuickLabels();
+  lock_guard<mutex> lock(mutex_);
+  workspace_ = move(workspace);
 }
 
 void ScannerLink::setQuickLabels(vector<string> presets, uint32_t revision) {
@@ -183,12 +175,6 @@ void ScannerLink::printingStopped(const string& interruptedRequestId) {
       entry.result.message = "Printing was cancelled while the workspace changed";
     }
   }
-}
-
-void ScannerLink::forgetQuickLabels() {
-  lock_guard<mutex> lock(mutex_);
-  quickLabelResults_.clear();
-  quickLabelOrder_.clear();
 }
 
 }  // namespace inventatory

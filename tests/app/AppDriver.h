@@ -75,7 +75,7 @@ class AppDriver {
   void click(const std::string& text);
   // Drops a file on the terminal.
   void drop(const std::filesystem::path& file) { app_->importDroppedText(file.string()); }
-  // The scanner reports in, with this many scans still on it.
+  // The scanner reports in, with this many scans still on it. The app sees it at its next tick().
   void scannerReports(int scansLeft);
   // The work that the app does ten times a second.
   void tick();
