@@ -84,8 +84,6 @@ bool moveUnmanagedEntries(const std::filesystem::path& from, const std::filesyst
 
 bool copyToAtomicTarget(const std::filesystem::path& source, const std::filesystem::path& target,
                         const TransferOps& ops, string& error);
-// False for an empty file too: SQLite opens one as a new database, and the app would show an empty inventory.
-bool holdsDatabase(const std::filesystem::path& directory);
 bool restoreSettingsFromJournal(const RestoreJournal& journal, const TransferOps& ops, string& error);
 bool rollbackRestore(const RestoreJournal& journal, const TransferOps& ops, string& error);
 bool cleanupCommittedRestore(const RestoreJournal& journal, const TransferOps& ops, string& error);

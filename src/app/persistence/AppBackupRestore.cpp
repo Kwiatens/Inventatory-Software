@@ -196,7 +196,7 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
       setMessage(inventoryRecoveryDetail_, 7);
     } else {
       if (serviceWasRunning) restartDeviceService();
-      setMessage("Restore failed; current data was left unchanged: " + error, 7);
+      setMessage("Nothing was restored: " + error, 7);
     }
     return false;
   }

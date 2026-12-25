@@ -920,29 +920,30 @@ decision = "An empty database file counts as missing in a recovery"
 loss = "The app starts with an empty inventory, as if there had never been one"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-  return !notThere && size > 0;'''
+  return filesystem::exists(file) && filesystem::file_size(file) > 0;'''
 new = '''
-  return !notThere && size + 1 > 0;'''
+  return filesystem::exists(file);'''
 run = "transfer"
 
 [[break]]
-id = "restore-abandoned-note-set-aside"
-decision = "A restore whose folders are all gone does not block the next one"
-loss = "No backup can be restored any more, because the old restore never ends"
-file = "src/core/transfer/InventoryRestore.cpp"
+id = "recovery-unreadable-is-not-missing"
+decision = "A folder that cannot be read right now does not count as empty"
+loss = "A restored inventory without read permission is set aside, and the old one comes back"
+file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-    if (holdsDatabase(pending.destination) || holdsDatabase(pending.staging) || holdsDatabase(pending.oldData)) {'''
+  return filesystem::exists(file) && filesystem::file_size(file) > 0;'''
 new = '''
-    if (true) {'''
+  error_code ignored;
+  return filesystem::exists(file, ignored) && filesystem::file_size(file, ignored) > 0;'''
 run = "transfer"
 
 [[break]]
-id = "restore-waiting-data-blocks-the-next"
-decision = "A restore that still has data somewhere blocks the next one"
-loss = "The note about where the old inventory is gets lost"
+id = "restore-says-how-to-end-the-last-one"
+decision = "When the folders of an unfinished restore are not there, the user hears what to do"
+loss = "No backup can be restored any more, and nobody knows why"
 file = "src/core/transfer/InventoryRestore.cpp"
 old = '''
- || holdsDatabase(pending.oldData)) {'''
+    if (missing(pending.destination) && missing(pending.staging) && missing(pending.oldData)) {'''
 new = '''
-) {'''
+    if (false) {'''
 run = "transfer"

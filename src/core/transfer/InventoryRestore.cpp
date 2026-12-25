@@ -75,18 +75,18 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     RestoreJournal pending;
     string ignored;
     if (!readRestoreJournal(journalPath, pending, ignored)) return false;
-    if (holdsDatabase(pending.destination) || holdsDatabase(pending.staging) || holdsDatabase(pending.oldData)) {
-      if (!equivalentPath(pending.destination, destinationDirectory)) {
-        error = "The last restore into " + pending.destination.u8string() + " was cut off. Open that folder first";
-      }
-      return false;
+    const auto missing = [](const filesystem::path& folder) {
+      error_code notReadable;
+      return filesystem::status(folder, notReadable).type() == filesystem::file_type::not_found;
+    };
+    if (missing(pending.destination) && missing(pending.staging) && missing(pending.oldData)) {
+      // Deleted, or on a drive that is not plugged in, and then the note is the only way back to the
+      // inventory. The app cannot tell which, so the user decides.
+      error = "the last one needs its folder back. Plug in the drive, or delete " + journalPath.filename().u8string();
+    } else if (!equivalentPath(pending.destination, destinationDirectory)) {
+      error = "the last restore into " + pending.destination.u8string() + " was cut off. Open that folder first";
     }
-    // Somebody has deleted its folders, so there is nothing to finish. The note is only set aside: the
-    // folders may also be on a drive that is not plugged in.
-    filesystem::path aside;
-    if (!chooseUnusedSibling(journalPath, ".abandoned", aside, error) || !ops.rename(journalPath, aside, error)) {
-      return false;
-    }
+    return false;
   }
   if (journalError) {
     error = "Unable to inspect restore journal: " + journalError.message();

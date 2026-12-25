@@ -23,6 +23,13 @@ namespace inventory_transfer_detail {
 
 namespace {
 
+// An empty file does not count: SQLite opens one as a new database, and the app would show an empty inventory.
+// Throws when nobody can tell, for example without permission. That is not the same as missing.
+bool holdsDatabase(const filesystem::path& directory) {
+  const auto file = directory / "inventory.db";
+  return filesystem::exists(file) && filesystem::file_size(file) > 0;
+}
+
 enum class DatabaseState { Good, Damaged, Unknown };
 
 // Unknown when another program has locked the database, when it cannot be read, or when a newer version of
@@ -101,12 +108,6 @@ bool oldDataIsBack(const RestoreJournal& journal, bool oldDataExists) {
 }
 
 }  // namespace
-
-bool holdsDatabase(const filesystem::path& directory) {
-  error_code notThere;
-  const auto size = filesystem::file_size(directory / "inventory.db", notThere);
-  return !notThere && size > 0;
-}
 
 bool rollbackRestore(const RestoreJournal& journal, const TransferOps& ops, string& error) {
   string stepError;

@@ -1527,9 +1527,10 @@ void testRecoveryDoesNotOpenAFolderWithoutItsDatabase() {
   assert(!recoverInventatoryRestore(restore.workspace, restore.settings, error));
 }
 
-// The restore was cut off, and the user has deleted its folders by hand. Nothing is left to finish.
-void testARestoreWhoseFoldersAreGoneBlocksNoOther() {
-  RestoreCase restore("restore-abandoned");
+// The restore was cut off, and its folders were on a drive that is not plugged in now. To the app that looks as
+// if somebody had deleted them, so only the user can end that restore.
+void testAnUnfinishedRestoreIsNeverForgotten() {
+  RestoreCase restore("restore-unplugged");
   InventoryTransferTestHooks hooks;
   hooks.renamePath = [&](const filesystem::path& from, const filesystem::path& to, string&) {
     if (to == restore.workspace) throw runtime_error("the app stops");
@@ -1542,13 +1543,22 @@ void testARestoreWhoseFoldersAreGoneBlocksNoOther() {
   assert(!restoreInventatoryBackup(restore.bundle, elsewhere, restore.settings, error));
   assert(error.find(restore.workspace.u8string()) != string::npos);  // It says which folder to open.
 
-  filesystem::remove_all(folderBeside(restore, ".restore-staging"));
+  const auto journal = inventory_transfer_detail::restoreJournalPath(restore.settings);
+  const auto staging = folderBeside(restore, ".restore-staging");
+  const auto oldData = folderBeside(restore, ".restore-old-data");
+  const auto drive = restore.root / "unplugged";
+  filesystem::create_directories(drive);
+  filesystem::rename(staging, drive / "staging");
+  filesystem::rename(oldData, drive / "old");
   assert(!restoreInventatoryBackup(restore.bundle, elsewhere, restore.settings, error));
-  filesystem::remove_all(folderBeside(restore, ".restore-old-data"));
+  assert(error.find(journal.filename().u8string()) != string::npos);  // It says what to do.
+  assert(filesystem::exists(journal));
+
+  filesystem::rename(drive / "staging", staging);
+  filesystem::rename(drive / "old", oldData);
+  assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  assert(restore.pieces() == 7);
   assert(restoreInventatoryBackup(restore.bundle, elsewhere, restore.settings, error));
-  InventoryStore store;
-  assert(store.load(elsewhere / "inventory.db"));
-  assert(store.items().front().quantity == 3);
 }
 
 // Nothing is wrong with the restored inventory: another program has it open, or a newer version of the app
@@ -1599,6 +1609,21 @@ void testARestoreIsFinishedAlsoAfterAVisitElsewhere() {
 }
 
 #ifndef _WIN32
+// The app may not look into the restored folder right now. That is not a reason to bring the old data back.
+void testAFolderThatCannotBeReadIsNotDamaged() {
+  if (geteuid() == 0) return;  // root can read everything
+  RestoreCase restore("restore-not-readable");
+  stopWhileDeletingTheOldData(restore, OldData::Whole);
+  filesystem::permissions(restore.workspace, filesystem::perms::none);
+  string error;
+  const bool recovered = recoverInventatoryRestore(restore.workspace, restore.settings, error);
+  filesystem::permissions(restore.workspace, filesystem::perms::owner_all);
+  assert(!recovered);
+  assert(folderBeside(restore, ".restore-damaged").empty());
+  assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+  assert(restore.pieces() == 3);
+}
+
 // Something that the restore left behind cannot be deleted. The data is good, so the app opens it.
 void testFilesThatCannotBeDeletedDoNotLockTheApp() {
   if (geteuid() == 0) return;  // root can delete everything
@@ -2046,10 +2071,11 @@ void inventatory_test::registerTransferTests(TestList& tests) {
   tests.add("transfer", "RecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged", testRecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged);
   tests.add("transfer", "RecoveryDeletesNothingWhenNoCopyIsWhole", testRecoveryDeletesNothingWhenNoCopyIsWhole);
   tests.add("transfer", "RecoveryDoesNotOpenAFolderWithoutItsDatabase", testRecoveryDoesNotOpenAFolderWithoutItsDatabase);
-  tests.add("transfer", "ARestoreWhoseFoldersAreGoneBlocksNoOther", testARestoreWhoseFoldersAreGoneBlocksNoOther);
+  tests.add("transfer", "AnUnfinishedRestoreIsNeverForgotten", testAnUnfinishedRestoreIsNeverForgotten);
   tests.add("transfer", "ADatabaseThatCannotBeCheckedIsNotDamaged", testADatabaseThatCannotBeCheckedIsNotDamaged);
   tests.add("transfer", "ARestoreIsFinishedAlsoAfterAVisitElsewhere", testARestoreIsFinishedAlsoAfterAVisitElsewhere);
 #ifndef _WIN32
+  tests.add("transfer", "AFolderThatCannotBeReadIsNotDamaged", testAFolderThatCannotBeReadIsNotDamaged);
   tests.add("transfer", "FilesThatCannotBeDeletedDoNotLockTheApp", testFilesThatCannotBeDeletedDoNotLockTheApp);
 #endif
   tests.add("transfer", "ADamagedDatabaseAfterARestoreBlocksNoOtherRestore", testADamagedDatabaseAfterARestoreBlocksNoOtherRestore);
