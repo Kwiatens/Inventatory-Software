@@ -276,7 +276,9 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
     persistenceError_ = inventoryRecoveryDetail_ + ". Recovery is required before Inventatory can save.";
     return false;
   }
-  const auto step = inventorySaver_.save(inventoryPath_, store_, draft, chrono::steady_clock::now());
+  const BomProjectChanges projects{bomProjects_, unsavedBomProjects_};
+  const auto step = inventorySaver_.save(inventoryPath_, store_, draft, chrono::steady_clock::now(), &projects);
+  if (step.projectsSaved) unsavedBomProjects_.clear();
   vector<string> saveFailures;
   if (!step.inventorySaved) {
     saveFailures.push_back("inventory");
@@ -287,9 +289,6 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
           if (project.id == step.draft.builtProjectId) project.lastBuilt = step.draft.builtAt;
         }
       }
-      // Before the history is read back: if that fails the app locks itself, and an order that has just
-      // been received would still be open the next time, to be received again.
-      saveUnsavedBomProjects();
       refreshInventoryMovements();
       refreshInventoryCommits(true);
     }

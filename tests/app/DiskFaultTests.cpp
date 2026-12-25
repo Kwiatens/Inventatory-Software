@@ -28,9 +28,9 @@ namespace {
 
 // Runs one step of the app with every possible disk failure in it. `open` brings the app to the
 // moment before the step, `step` presses the key, and `saved` tells whether the screen says that it
-// is done. `alsoFine` is a third state that may be left on the disk when the app says it is not done.
+// is done.
 void failEveryStepOf(AppFolder& folder, const function<void(AppDriver&)>& open, const function<void(AppDriver&)>& step,
-                     const function<bool(const AppDriver&)>& saved, const string& alsoFine = {}) {
+                     const function<bool(const AppDriver&)>& saved) {
   const auto original = folder.root() / "original";
   filesystem::copy(folder.data(), original, filesystem::copy_options::recursive);
   unique_ptr<AppDriver> app;
@@ -55,7 +55,7 @@ void failEveryStepOf(AppFolder& folder, const function<void(AppDriver&)>& open, 
                     },
                     [&](bool claimed) {
                       const auto now = databaseSummary(folder.database());
-                      assert(now == after || (!claimed && (now == before || now == alsoFine)));
+                      assert(now == after || (!claimed && now == before));
                       // Trying again finishes it, and does not do it twice. A disk that cannot be read
                       // back locks the app until it is started again.
                       if (app->shows("Inventory recovery required")) return;
@@ -71,12 +71,9 @@ void testDiskFaultWhileReceivingAnOrder() {
   project.order("10K", "RES-10K", 100);
   project.confirm(folder, "10K", "res");
   project.save(folder);
-  // The stock and the project are saved one after the other. In between, the parts are in stock and
-  // the order is still open. The app knows that and says so, but it is lost if the app dies there.
-  const string stockOnly = "res=102 (Resistor 10k) | 2 commits | 1 movements +100 | scans: | projects: "
-                           "psu (1 boards, 1 confirmed, not built, 100 ordered)";
+  // Parts in stock while their order is still open would be received again after a crash.
   failEveryStepOf(folder, [](AppDriver& app) { openStep(app, Step::Receive); }, [](AppDriver& app) { app.press("a"); },
-                  [](const AppDriver& app) { return app.shows("Received 1 part"); }, stockOnly);
+                  [](const AppDriver& app) { return app.shows("Received 1 part"); });
 }
 
 void testDiskFaultWhileImporting() {

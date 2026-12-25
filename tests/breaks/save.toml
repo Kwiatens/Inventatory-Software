@@ -41,10 +41,10 @@ decision = "A save that did not reach the database is not reported as done"
 loss = "The user thinks stock is saved and loses it on quit"
 file = "src/app/persistence/InventorySaver.cpp"
 old = '''
-                                              &created, &step.failure);
+                                              &created, &step.failure, projects);
 '''
 new = '''
-                                              &created, &step.failure);
+                                              &created, &step.failure, projects);
     step.inventorySaved = true;
 '''
 run = "scanner"
@@ -158,6 +158,30 @@ old = '''
 new = '''
   if (false && commitDraft != nullptr && !commitDraft->builtProjectId.empty()) {'''
 run = "scanner,bom"
+
+[[break]]
+id = "save-order-closed-with-stock"
+decision = "A received order is closed in the same save as its parts"
+loss = "A crash leaves the order open and the parts are received twice"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+chrono::steady_clock::now(), &projects);'''
+new = '''
+chrono::steady_clock::now());'''
+run = "app"
+# Only one single failure in the whole receipt shows it.
+env = { INVENTATORY_DISK_FAULT_STEP = "1" }
+
+[[break]]
+id = "save-order-written-with-stock"
+decision = "The stock and the closed order go into the file in one transaction"
+loss = "The app believes the order is closed while the file still has it open"
+file = "src/core/storage/InventoryStorageSqlite.cpp"
+old = '''
+  if (projects != nullptr && !writeBomProjectChanges(connection, *projects)) return rollback();'''
+new = '''
+  if (false && projects != nullptr && !writeBomProjectChanges(connection, *projects)) return rollback();'''
+run = "app,storage"
 
 [[break]]
 id = "save-only-edits-retry-alone"

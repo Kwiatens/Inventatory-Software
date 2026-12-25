@@ -727,7 +727,7 @@ void App::handleBomReceiveKey(const KeyEvent& key) {
   const auto* item = store_.findById(itemId);
   const auto name = item == nullptr ? purchase.part : item->partName;
   logActivity("receipt", name + " received " + to_string(received) + " for " + project->name);
-  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
   refreshBomAnalysis();
   if (saved) {
@@ -756,7 +756,7 @@ void App::receiveAllBomOrders() {
     logActivity("receipt", name + " received " + to_string(quantity) + " for " + project->name);
     if (!place.empty()) places += (places.empty() ? "" : ", ") + name + " in " + place;
   }
-  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
   openBomOverview();
   if (saved) {

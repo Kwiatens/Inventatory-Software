@@ -259,7 +259,8 @@ void App::openSelectedBomProject() {
   projects_.overviewSelection = 0;
   refreshBomAnalysis();
   applyBomChoicesFromOtherProjects();
-  saveBomProject(project.id);
+  // Not worth a message when it fails: it only sorts the list.
+  if (!inventoryRecoveryRequired_) saveBomProjectOpened(inventoryPath_, project.id, project.lastOpened);
 }
 
 void App::moveBomSelection(int delta) {

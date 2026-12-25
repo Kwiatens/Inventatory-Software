@@ -350,6 +350,15 @@ bool validateBomProjects(SqliteConnection& connection, string* error) {
   return true;
 }
 
+bool writeBomProjectChanges(SqliteConnection& connection, const BomProjectChanges& changes) {
+  const auto& projects = changes.projects;
+  for (const auto& id : changes.changedIds) {
+    const auto project = find_if(projects.begin(), projects.end(), [&](const BomProject& item) { return item.id == id; });
+    if (!(project == projects.end() ? deleteProject(connection, id) : writeProject(connection, *project))) return false;
+  }
+  return true;
+}
+
 bool saveBomProjects(const filesystem::path& databasePath, const vector<BomProject>& projects,
                      const set<string>& changedIds) {
   SqliteConnection connection;
@@ -358,18 +367,24 @@ bool saveBomProjects(const filesystem::path& databasePath, const vector<BomProje
     return false;
   }
 
-  bool ok = true;
-  for (const auto& id : changedIds) {
-    const auto project = find_if(projects.begin(), projects.end(), [&](const BomProject& item) { return item.id == id; });
-    ok = project == projects.end() ? deleteProject(connection, id) : writeProject(connection, *project);
-    if (!ok) break;
-  }
-
-  if (!ok || !execSql(connection, "COMMIT")) {
+  if (!writeBomProjectChanges(connection, {projects, changedIds}) || !execSql(connection, "COMMIT")) {
     execSql(connection, "ROLLBACK");
     return false;
   }
   return true;
+}
+
+bool saveBomProjectOpened(const filesystem::path& databasePath, const string& id, time_t openedAt) {
+  SqliteConnection connection;
+  SqliteStatement statement;
+  if (!openDatabase(databasePath, connection, false) || !ensureInventoryDatabaseSchema(connection) ||
+      sqliteApi().prepare_v2(connection.db, "UPDATE inventatory_bom_projects SET last_opened=? WHERE id=?", -1,
+                             &statement.stmt, nullptr) != SQLITE_OK) {
+    return false;
+  }
+  sqliteApi().bind_int64(statement.stmt, 1, static_cast<sqlite3_int64>(openedAt));
+  sqliteApi().bind_text(statement.stmt, 2, id.c_str(), -1, SQLITE_TRANSIENT);
+  return sqliteApi().step(statement.stmt) == SQLITE_DONE;
 }
 
 }  // namespace inventatory

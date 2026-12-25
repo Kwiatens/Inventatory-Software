@@ -117,7 +117,7 @@ bool InventoryStore::save(const filesystem::path& path) const {
 bool InventoryStore::saveWithCommit(const filesystem::path& path, const InventoryStore& previous,
                                     const InventoryCommitDraft& draft, const vector<InventoryMovement>& movements,
                                     const DeviceEventCommit* deviceEvent, InventoryCommit* committed,
-                                    InventoryWriteFailure* failure) const {
+                                    InventoryWriteFailure* failure, const BomProjectChanges* projects) const {
   if (failure) *failure = InventoryWriteFailure::Storage;
   auto items = items_;
   ensureInventoryIdentifiers(items);
@@ -144,7 +144,7 @@ bool InventoryStore::saveWithCommit(const filesystem::path& path, const Inventor
   const bool ok = writeItemsToInventatoryTable(connection, items, racks_, deviceEvent, &movements,
                                                shouldCommit ? &enriched : nullptr, committed, true,
                                                &normalizedPrevious.items(), &normalizedPrevious.racks(),
-                                               guarded ? &previous : nullptr, failure);
+                                               guarded ? &previous : nullptr, failure, projects);
   if (ok && failure) *failure = InventoryWriteFailure::None;
   return ok;
 }

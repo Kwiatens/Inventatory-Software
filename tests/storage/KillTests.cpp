@@ -19,6 +19,7 @@
 #include "app/persistence/InventorySaver.h"
 #include "app/scanner/ScannerEventStep.h"
 #include "app/settings/AppSettings.h"
+#include "core/bom/BomProjectProgress.h"
 #include "core/bom/BomProjectStore.h"
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "core/transfer/InventoryTransfer.h"
@@ -27,6 +28,7 @@
 #include <csignal>
 #include <fcntl.h>
 #include <random>
+#include <set>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -256,6 +258,43 @@ const Work kBuilds = {
     },
 };
 
+const Work kReceipts = {
+    "KilledWhileReceiving",
+    [](const filesystem::path& folder) {
+      writeInventory(database(folder), kStart);
+      BomProject project;
+      project.id = project.name = "board";
+      for (int order = 0; order < kChanges; ++order) project.enrichment[bomOrderKey("line-" + to_string(order))] = "ordered";
+      assert(saveBomProjects(database(folder), {project}, {project.id}));
+    },
+    [](const filesystem::path& folder) {
+      InventoryStore live;
+      vector<BomProject> projects;
+      assert(live.load(database(folder)) && loadBomProjects(database(folder), projects));
+      InventorySaver saver;
+      saver.markSaved(live);
+      const set<string> changed{"board"};
+      const BomProjectChanges closed{projects, changed};
+      for (int order = 0; order < kChanges; ++order) {
+        ++live.findById("part-a")->quantity;
+        projects.front().enrichment.erase(bomOrderKey("line-" + to_string(order)));
+        InventoryCommitDraft draft;
+        draft.source = "stock_receipt";
+        const auto step = saver.save(database(folder), live, draft, chrono::steady_clock::now(), &closed);
+        assert(step.inventorySaved && step.projectsSaved);
+        report();
+      }
+    },
+    [](const filesystem::path& folder, int reported) {
+      const int changed = countOf(database(folder)) - kStart;
+      checkChanges(folder, reported, changed);
+      // An order that is still open is not in stock yet, and one that is in stock cannot come again.
+      vector<BomProject> projects;
+      assert(loadBomProjects(database(folder), projects));
+      assert(projects.front().enrichment.size() == static_cast<size_t>(kChanges - changed));
+    },
+};
+
 const Work kRestore = {
     "KilledWhileRestoring",
     [](const filesystem::path& folder) {
@@ -307,6 +346,7 @@ const Work kLinkedRestore = {
 void testKilledWhileSaving() { killWhile(kEdits); }
 void testKilledWhileApplyingScans() { killWhile(kScans); }
 void testKilledWhileBuilding() { killWhile(kBuilds); }
+void testKilledWhileReceiving() { killWhile(kReceipts); }
 void testKilledWhileRestoring() { killWhile(kRestore); }
 void testKilledWhileRestoringThroughALink() { killWhile(kLinkedRestore); }
 
@@ -316,6 +356,7 @@ void inventatory_test::registerKillTests(TestList& tests) {
   tests.add("storage", "KilledWhileSaving", testKilledWhileSaving);
   tests.add("storage", "KilledWhileApplyingScans", testKilledWhileApplyingScans);
   tests.add("storage", "KilledWhileBuilding", testKilledWhileBuilding);
+  tests.add("storage", "KilledWhileReceiving", testKilledWhileReceiving);
   tests.add("storage", "KilledWhileRestoring", testKilledWhileRestoring);
   tests.add("storage", "KilledWhileRestoringThroughALink", testKilledWhileRestoringThroughALink);
 }

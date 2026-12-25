@@ -148,6 +148,8 @@ enum class InventoryRevertMode {
   Reverse,
 };
 
+struct BomProjectChanges;  // core/bom/BomProjectStore.h
+
 struct InventoryCommitDraft {
   string source = "manual";
   string reference;
@@ -275,7 +277,8 @@ class InventoryStore {
   bool saveWithCommit(const filesystem::path& path, const InventoryStore& previous,
                       const InventoryCommitDraft& draft, const vector<InventoryMovement>& movements = {},
                       const DeviceEventCommit* deviceEvent = nullptr, InventoryCommit* committed = nullptr,
-                      InventoryWriteFailure* failure = nullptr) const;
+                      InventoryWriteFailure* failure = nullptr,
+                      const BomProjectChanges* projects = nullptr) const;
 
   // The head read with these rows. Only the writer of a successful transaction may advance it.
   InventoryRevision revision;

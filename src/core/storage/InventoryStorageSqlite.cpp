@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "core/storage/InventoryStorageInternal.h"
+#include "core/bom/BomProjectStore.h"
 #include "core/inventory/InventoryInternals.h"
 #include "core/history/InventoryVersionInternal.h"
 
@@ -196,7 +197,8 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
                            InventoryCommit* committed, bool ensureInitialHistory,
                            const vector<InventoryItem>* initialItems,
                            const vector<InventatoryRack>* initialRacks,
-                           const InventoryStore* expected, InventoryWriteFailure* failure) {
+                           const InventoryStore* expected, InventoryWriteFailure* failure,
+                           const BomProjectChanges* projects) {
   if (!expected && !ensureInventatoryTableSchema(connection)) {
     return false;
   }
@@ -335,6 +337,9 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
   if (movements != nullptr && !writeInventoryMovements(connection, *movements)) {
     return rollback();
   }
+
+  // Before the time of a build: that goes into the row written here.
+  if (projects != nullptr && !writeBomProjectChanges(connection, *projects)) return rollback();
 
   if (commitDraft != nullptr && !commitDraft->builtProjectId.empty()) {
     // A project whose own save is still pending has no row yet; that save writes the time.

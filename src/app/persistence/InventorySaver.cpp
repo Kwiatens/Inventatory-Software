@@ -12,7 +12,7 @@ using namespace std;
 
 InventorySaveStep saveInventoryChanges(const filesystem::path& inventoryPath, InventoryStore& live,
                                        const InventoryStore& saved, bool savedValid,
-                                       const InventoryCommitDraft& draft) {
+                                       const InventoryCommitDraft& draft, const BomProjectChanges* projects) {
   ensureInventoryIdentifiers(live.items());
   reconcileRackAssignments(live);
   InventorySaveStep step;
@@ -35,13 +35,16 @@ InventorySaveStep saveInventoryChanges(const filesystem::path& inventoryPath, In
   } else if (savedValid) {
     InventoryCommit created;
     step.inventorySaved = live.saveWithCommit(inventoryPath, saved, step.draft, movements, nullptr,
-                                              &created, &step.failure);
+                                              &created, &step.failure, projects);
+    step.projectsSaved = step.inventorySaved;
     if (step.inventorySaved) {
       live.revision = created.id.empty() ? saved.revision : InventoryRevision{created.id, created.sequence};
     }
   } else {
-    step.inventorySaved = step.needsCommit ? live.saveWithCommit(inventoryPath, saved, step.draft)
+    step.inventorySaved = step.needsCommit ? live.saveWithCommit(inventoryPath, saved, step.draft, {}, nullptr, nullptr,
+                                                                 nullptr, projects)
                                           : live.save(inventoryPath);
+    step.projectsSaved = step.inventorySaved && step.needsCommit;
     if (!step.inventorySaved) step.failure = InventoryWriteFailure::Storage;
   }
   return step;
@@ -65,7 +68,8 @@ bool InventorySaver::learnWhatIsSaved(const filesystem::path& inventoryPath) {
 }
 
 InventorySaveStep InventorySaver::save(const filesystem::path& inventoryPath, InventoryStore& live,
-                                       InventoryCommitDraft draft, InventoryRetry::Time now) {
+                                       InventoryCommitDraft draft, InventoryRetry::Time now,
+                                       const BomProjectChanges* projects) {
   // An undo takes the build back, so it does not keep the mark.
   if (waiting_ && draft.builtProjectId.empty() && draft.source != "undo") {
     draft.builtProjectId = waiting_->builtProjectId;
@@ -74,7 +78,8 @@ InventorySaveStep InventorySaver::save(const filesystem::path& inventoryPath, In
   static const InventoryStore unknown;
   InventorySaveStep step;
   if (learnWhatIsSaved(inventoryPath)) {
-    step = saveInventoryChanges(inventoryPath, live, saved_ ? *saved_ : unknown, saved_.has_value(), draft);
+    step = saveInventoryChanges(inventoryPath, live, saved_ ? *saved_ : unknown, saved_.has_value(), draft,
+                                projects);
   } else {
     step.failure = InventoryWriteFailure::Storage;
     step.draft = draft;

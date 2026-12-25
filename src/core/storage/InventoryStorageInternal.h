@@ -25,6 +25,7 @@ bool writeItemsToInventatoryTable(
     const InventoryCommitDraft* commitDraft = nullptr, InventoryCommit* committed = nullptr,
     bool ensureInitialHistory = false, const std::vector<InventoryItem>* initialItems = nullptr,
     const std::vector<InventatoryRack>* initialRacks = nullptr,
-    const InventoryStore* expected = nullptr, InventoryWriteFailure* failure = nullptr);
+    const InventoryStore* expected = nullptr, InventoryWriteFailure* failure = nullptr,
+    const BomProjectChanges* projects = nullptr);
 
 }  // namespace inventatory

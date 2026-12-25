@@ -298,7 +298,7 @@ decision = "Receiving one order saves the project together with the stock"
 loss = "After a restart the order waits again and is counted twice"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
-  unsavedBomProjects_.insert(project->id);  // saveState() writes it right after the stock
+  unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId);
   refreshBomAnalysis();
 '''

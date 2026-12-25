@@ -54,6 +54,8 @@ struct InventorySaveStep {
   bool inventorySaved = false;
   // True when the write records a history commit (field changes or a checkpoint).
   bool needsCommit = false;
+  // True when the changed projects went into the file in the same transaction as the stock.
+  bool projectsSaved = false;
   // The draft as written, with the default message filled in when the caller gave none.
   InventoryCommitDraft draft;
 };
@@ -67,7 +69,8 @@ struct InventorySaveStep {
 // the same `saved`, so the change is recorded once.
 InventorySaveStep saveInventoryChanges(const std::filesystem::path& inventoryPath, InventoryStore& live,
                                        const InventoryStore& saved, bool savedValid,
-                                       const InventoryCommitDraft& draft);
+                                       const InventoryCommitDraft& draft,
+                                       const BomProjectChanges* projects = nullptr);
 
 // What the bottom row says about the inventory. A failure that no retry can clear is Quiet here
 // and shown as an ordinary error message.
@@ -110,9 +113,10 @@ class InventorySaver {
 
   // Saves `live`. On success nothing waits any more. On failure the draft waits for retryDraft().
   // A later edit also saves a build that still waits, so it keeps the build's mark. The retry
-  // deadlines count from `now` of the first save that failed.
+  // deadlines count from `now` of the first save that failed. `projects` are written with the stock, so
+  // after a failure they are still to be written too. A save without a stock change does not write them.
   InventorySaveStep save(const std::filesystem::path& inventoryPath, InventoryStore& live, InventoryCommitDraft draft,
-                         InventoryRetry::Time now);
+                         InventoryRetry::Time now, const BomProjectChanges* projects = nullptr);
 
   // A save failed and its change is still only in memory.
   bool waiting() const { return waiting_.has_value(); }
