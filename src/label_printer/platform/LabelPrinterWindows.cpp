@@ -115,6 +115,31 @@ PrinterQueueInfo makePrinterInfo(const wstring& name, const wstring& driver, con
   return info;
 }
 
+// Opens a printer that is installed here. The name may come from a restored backup, and Windows would sign
+// in to any computer that a name like \\host\printer points to. Null with the error of Windows set.
+HANDLE openInstalledPrinter(const wstring& name) {
+  // Level 4 reads the names of this computer only and asks no print server.
+  const DWORD flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;
+  DWORD bytesNeeded = 0;
+  DWORD count = 0;
+  EnumPrintersW(flags, nullptr, 4, nullptr, 0, &bytesNeeded, &count);
+  vector<BYTE> buffer(bytesNeeded);
+  if (bytesNeeded == 0 || !EnumPrintersW(flags, nullptr, 4, buffer.data(), bytesNeeded, &bytesNeeded, &count)) count = 0;
+  const auto* entries = reinterpret_cast<const PRINTER_INFO_4W*>(buffer.data());
+  const bool installed = any_of(entries, entries + count, [&](const PRINTER_INFO_4W& entry) {
+    return entry.pPrinterName != nullptr &&
+           CompareStringOrdinal(entry.pPrinterName, -1, name.c_str(), -1, TRUE) == CSTR_EQUAL;
+  });
+  if (!installed) {
+    SetLastError(ERROR_INVALID_PRINTER_NAME);
+    return nullptr;
+  }
+  PRINTER_DEFAULTSW defaults{};
+  defaults.DesiredAccess = PRINTER_ACCESS_USE;
+  HANDLE handle = nullptr;
+  return OpenPrinterW(const_cast<LPWSTR>(name.c_str()), &handle, &defaults) ? handle : nullptr;
+}
+
 class WindowsPrinterBackend final : public PrinterBackend {
  public:
   vector<PrinterQueueInfo> enumeratePrinters() const override {
@@ -164,10 +189,8 @@ class WindowsPrinterBackend final : public PrinterBackend {
       return result;
     }
 
-    PRINTER_DEFAULTSW defaults{};
-    defaults.DesiredAccess = PRINTER_ACCESS_USE;
-    HANDLE handle = nullptr;
-    if (!OpenPrinterW(const_cast<LPWSTR>(wideName.c_str()), &handle, &defaults)) {
+    HANDLE handle = openInstalledPrinter(wideName);
+    if (handle == nullptr) {
       result.message = "Unable to open printer queue: " + windowsErrorText(GetLastError());
       return result;
     }
@@ -213,10 +236,8 @@ class WindowsPrinterBackend final : public PrinterBackend {
       return false;
     }
 
-    PRINTER_DEFAULTSW defaults{};
-    defaults.DesiredAccess = PRINTER_ACCESS_USE;
-    HANDLE handle = nullptr;
-    if (!OpenPrinterW(const_cast<LPWSTR>(wideName.c_str()), &handle, &defaults)) {
+    HANDLE handle = openInstalledPrinter(wideName);
+    if (handle == nullptr) {
       if (error != nullptr) {
         *error = "Unable to open printer queue: " + windowsErrorText(GetLastError());
       }

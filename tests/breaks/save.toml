@@ -806,3 +806,14 @@ file = "src/core/storage/PrivateFiles.cpp"
 old = '''(from.st_mode & 07777) | owner'''
 new = '''(from.st_mode & 07777) | (owner & 0)'''
 run = "transfer"
+
+[[break]]
+id = "printer-name-is-no-option"
+decision = "A printer name that starts with a dash is refused"
+loss = "A name from a restored backup becomes an option of lpstat"
+file = "src/label_printer/platform/LabelPrinterLinux.cpp"
+old = '''
+ || name.front() == '-') return false;'''
+new = '''
+) return false;'''
+run = "label"
