@@ -929,7 +929,7 @@ run = "transfer"
 [[break]]
 id = "recovery-unreadable-is-not-missing"
 decision = "A folder that cannot be read right now does not count as empty"
-loss = "A restored inventory without read permission is set aside, and the old one comes back"
+loss = "The restored inventory is damaged, and the app forgets the old one because it could not look into its folder"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
   return filesystem::exists(file) && filesystem::file_size(file) > 0;'''

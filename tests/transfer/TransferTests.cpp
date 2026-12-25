@@ -1609,19 +1609,33 @@ void testARestoreIsFinishedAlsoAfterAVisitElsewhere() {
 }
 
 #ifndef _WIN32
-// The app may not look into the restored folder right now. That is not a reason to bring the old data back.
+// The app may not look into one of the two folders right now. That says nothing about the data in it.
 void testAFolderThatCannotBeReadIsNotDamaged() {
   if (geteuid() == 0) return;  // root can read everything
-  RestoreCase restore("restore-not-readable");
-  stopWhileDeletingTheOldData(restore, OldData::Whole);
-  filesystem::permissions(restore.workspace, filesystem::perms::none);
+  const auto recoverWithout = [](const RestoreCase& restore, const filesystem::path& folder) {
+    filesystem::permissions(folder, filesystem::perms::none);
+    string error;
+    const bool recovered = recoverInventatoryRestore(restore.workspace, restore.settings, error);
+    filesystem::permissions(folder, filesystem::perms::owner_all);
+    return recovered;
+  };
   string error;
-  const bool recovered = recoverInventatoryRestore(restore.workspace, restore.settings, error);
-  filesystem::permissions(restore.workspace, filesystem::perms::owner_all);
-  assert(!recovered);
-  assert(folderBeside(restore, ".restore-damaged").empty());
-  assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
-  assert(restore.pieces() == 3);
+  {
+    RestoreCase restore("restore-not-readable");
+    stopWhileDeletingTheOldData(restore, OldData::Whole);
+    assert(!recoverWithout(restore, restore.workspace));
+    assert(folderBeside(restore, ".restore-damaged").empty());
+    assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
+    assert(restore.pieces() == 3);
+  }
+  // The restored database is damaged, so the old one is all there is. The restore must not end without it.
+  RestoreCase restore("restore-old-not-readable");
+  stopWhileDeletingTheOldData(restore, OldData::Whole);
+  ofstream(restore.workspace / "inventory.db", ios::binary | ios::trunc) << "damaged";
+  assert(!recoverWithout(restore, folderBeside(restore, ".restore-old-data")));
+  assert(filesystem::exists(inventory_transfer_detail::restoreJournalPath(restore.settings)));
+  recoverInventatoryRestore(restore.workspace, restore.settings, error);
+  assert(restore.pieces() == 7);
 }
 
 // Something that the restore left behind cannot be deleted. The data is good, so the app opens it.
