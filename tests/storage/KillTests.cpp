@@ -125,14 +125,17 @@ void killWhile(const Work& work) {
   work.check(folder, whole.reported);
 
   mt19937 random(20261224);
+  auto latest = whole.worked;
   int killed = 0;
   for (int round = 0; round < rounds; ++round) {
     prepare();
-    const auto after = chrono::microseconds(1 + random() % static_cast<unsigned long>(whole.worked.count()));
+    const auto after = chrono::microseconds(1 + random() % static_cast<unsigned long>(latest.count()));
     setTestNote("round " + to_string(round) + ", killed after " + to_string(after.count()) + " us");
     const auto outcome = runVictim(work, folder, after);
     work.check(folder, outcome.reported);
     killed += outcome.killed ? 1 : 0;
+    // Too late, the work was done. On a busy computer the first run can be much slower than the others.
+    if (!outcome.killed) latest = after;
   }
   setTestNote("");
   assert(killed > 0);
