@@ -11,6 +11,8 @@
 #include "platform/security/CredentialStore.h"
 
 #ifndef _WIN32
+#include "credentials/LockedKeyring.h"
+
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -118,31 +120,44 @@ if (!credentialStoreAvailable()) {
 }
 }
 
+#ifndef _WIN32
+// Runs the test again in a process of its own, because libsecret keeps its first connection. True in there.
+bool inOwnProcess(const char* test) {
+  if (getenv("INVENTATORY_TEST_OWN_KEYRING") != nullptr) return true;
+  const auto program = filesystem::read_symlink("/proc/self/exe").string();
+  const pid_t child = fork();
+  assert(child >= 0);
+  if (child == 0) {
+    setenv("INVENTATORY_TEST_OWN_KEYRING", "1", 1);
+    setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bus", 1);
+    execl(program.c_str(), program.c_str(), "--filter", test, static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  int status = 0;
+  assert(waitpid(child, &status, 0) == child);
+  assert(WIFEXITED(status));
+  assert(WEXITSTATUS(status) == 0);
+  return false;
+}
+#endif
+
 // A locked or missing keyring must not look like "no code stored": the app would then ask for all of
 // them again, and a scanner would lose its pairing.
 void testAKeyringThatCannotAnswerIsNotAnEmptyOne() {
 #ifndef _WIN32
-  // libsecret keeps its first connection, so this runs in a process of its own, with no keyring to reach.
-  if (getenv("INVENTATORY_TEST_NO_KEYRING") == nullptr) {
-    const auto program = filesystem::read_symlink("/proc/self/exe").string();
-    const pid_t child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-      setenv("INVENTATORY_TEST_NO_KEYRING", "1", 1);
-      setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bus", 1);
-      execl(program.c_str(), program.c_str(), "--filter", "AKeyringThatCannotAnswerIsNotAnEmptyOne",
-            static_cast<char*>(nullptr));
-      _exit(127);
-    }
-    int status = 0;
-    assert(waitpid(child, &status, 0) == child);
-    assert(WIFEXITED(status));
-    assert(WEXITSTATUS(status) == 0);
-    return;
-  }
+  if (!inOwnProcess("AKeyringThatCannotAnswerIsNotAnEmptyOne")) return;
   assert(CredentialStore::lookup("no-keyring-test").status == CredentialReadStatus::Unavailable);
   assert(!CredentialStore::write("no-keyring-test", "value"));
   assert(!CredentialStore::erase("no-keyring-test"));
+#endif
+}
+
+void testACancelledKeyringPromptIsNotAnEmptyKeyring() {
+#ifndef _WIN32
+  if (!inOwnProcess("ACancelledKeyringPromptIsNotAnEmptyKeyring")) return;
+  startLockedKeyring("Inventatory/stored");
+  assert(CredentialStore::lookup("stored").status == CredentialReadStatus::Unavailable);
+  assert(CredentialStore::lookup("never-stored").status == CredentialReadStatus::NotFound);
 #endif
 }
 
@@ -153,4 +168,5 @@ void inventatory_test::registerCredentialTests(TestList& tests) {
   tests.add("credentials", "CredentialStoreRoundTrip", testCredentialStoreRoundTrip);
   tests.add("credentials", "WorkspaceScopedScannerCredentials", testWorkspaceScopedScannerCredentials);
   tests.add("credentials", "AKeyringThatCannotAnswerIsNotAnEmptyOne", testAKeyringThatCannotAnswerIsNotAnEmptyOne);
+  tests.add("credentials", "ACancelledKeyringPromptIsNotAnEmptyKeyring", testACancelledKeyringPromptIsNotAnEmptyKeyring);
 }

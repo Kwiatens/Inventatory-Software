@@ -758,6 +758,7 @@ class App {
   bool regenerateInventatoryScanToken();
   bool clearInventatoryScanPairing();
   bool rotateInventatoryScanPairing(const std::string& tokenNotStoredMessage, const std::string& doneMessage);
+  bool saveScannerPairing();
   bool copyInventatoryScanToken();
   void refreshBleSetupDiscovery();
   bool provisionSelectedBleSetupDevice();
@@ -1074,6 +1075,8 @@ class App {
   bool activitySavePending_ = false;
   bool scannerCredentialSavePending_ = false;
   bool scannerConfigSavePending_ = false;
+  // An R1 has been given the token in inventatoryScanConfig_, but saveScannerPairing() has not finished.
+  bool scannerPairingUnsaved_ = false;
   bool appSettingsSavePending_ = false;
   bool activityPersistenceBlocked_ = false;
   bool exitSavePending_ = false;
@@ -1258,8 +1261,8 @@ class App {
   bool updateInstallerLaunched_ = false;
   std::string scanFirmwareLatestVersion_;
   bool scanFirmwareChecked_ = false;
-  bool scanFirmwareStartupCheckStarted_ = false;
   bool scanFirmwareCheckFailed_ = false;
+  bool scanFirmwareStartupCheckStarted_ = false;
   mutable std::deque<UiTarget> uiTargets_;  // deque: element addresses must stay stable
   mutable std::string hoveredTargetId_;
   // Keyboard focus by target id; set by Tab, cleared by other keys, clicks and page changes.

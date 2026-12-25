@@ -162,16 +162,6 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
     setMessage("Loaded folder; its Scan R1 pairing was not carried over. Pair the scanner again", 7);
     return true;
   }
-  if (trim(inventatoryScanConfig_.token).empty()) {
-    inventatoryScanConfig_.token = generateInventatoryScanToken();
-    if (!saveScannerCredentialChecked(false)) {
-      server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
-                                   inventatoryScanReplayStatePath(dataPath_));
-      setMessage("Loaded folder, but scanner token storage failed; pair Scan R1 again", 7);
-      return true;
-    }
-    saveScannerConfigChecked(false);
-  }
   server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
                                inventatoryScanReplayStatePath(dataPath_));
   if (serviceWasRunning) restartDeviceService();

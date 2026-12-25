@@ -42,6 +42,17 @@ std::optional<std::string> workspaceDigest(const filesystem::path& workspaceDire
   return hexText(digest.data(), digestSize);
 }
 
+// Looks without unlocking, so it never asks the user. True too if the service fails to answer.
+bool mayBeLocked(const std::string& key) {
+  GError* error = nullptr;
+  GList* found = secret_password_search_sync(&kCredentialSchema, SECRET_SEARCH_NONE, nullptr, &error,
+                                             "key", credentialAttribute(key).c_str(), nullptr);
+  const bool result = found != nullptr || error != nullptr;
+  g_list_free_full(found, g_object_unref);
+  if (error != nullptr) g_error_free(error);
+  return result;
+}
+
 }  // namespace
 
 CredentialLookup CredentialStore::lookup(const std::string& key) {
@@ -49,11 +60,13 @@ CredentialLookup CredentialStore::lookup(const std::string& key) {
   GError* error = nullptr;
   gchar* secret = secret_password_lookup_sync(&kCredentialSchema, nullptr, &error,
                                               "key", credentialAttribute(key).c_str(), nullptr);
-  // No match is a null result without an error; a locked or absent Secret Service sets one.
+  // No match is a null result without an error, and an absent Secret Service sets one. But if the user
+  // cancels the question for the keyring password, the result is null without an error as well.
   const bool failed = error != nullptr;
   if (error != nullptr) g_error_free(error);
   if (secret == nullptr) {
-    return {failed ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound, std::nullopt};
+    return {failed || mayBeLocked(key) ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,
+            std::nullopt};
   }
   std::string value(secret);
   secret_password_free(secret);

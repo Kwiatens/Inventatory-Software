@@ -99,6 +99,7 @@ void App::loadState(bool sameInventory) {
     return;
   }
   if (scanConfigFileExists) inventatoryScanConfig_ = move(loadedScanConfig);
+  scannerPairingUnsaved_ = false;
   vector<ActivityEntry> loadedActivities;
   error_code activityError;
   const bool activityFileExists = filesystem::exists(activityPath_, activityError);
@@ -143,9 +144,8 @@ void App::loadState(bool sameInventory) {
       case WorkspaceScannerCredentialStatus::Loaded:
         inventatoryScanConfig_.token = resolution.token.value_or(string());
         break;
-      case WorkspaceScannerCredentialStatus::FreshCredential:
-        inventatoryScanConfig_.token = generateInventatoryScanToken();
-        if (inventoryFileExists && !holdDeviceScansForReview(inventoryPath_)) inventatoryScanConfig_.token.clear();
+      case WorkspaceScannerCredentialStatus::NotPaired:
+        inventatoryScanConfig_.token.clear();
         break;
       case WorkspaceScannerCredentialStatus::RequiresPairing:
         inventatoryScanConfig_.token.clear();
@@ -163,7 +163,6 @@ void App::loadState(bool sameInventory) {
         break;
     }
   }
-  if (!inventatoryScanConfig_.token.empty()) saveScannerCredentialChecked(false);
 
   vector<string> saveFailures;
   bool inventorySaved = false;
@@ -377,7 +376,7 @@ bool App::saveActivitiesChecked(bool notify) {
 
 bool App::hasPendingPersistence() const {
   return inventorySaver_.waiting() || !unsavedBomProjects_.empty() || activitySavePending_ ||
-         scannerCredentialSavePending_ || scannerConfigSavePending_ || appSettingsSavePending_ ||
+         scannerPairingUnsaved_ || scannerCredentialSavePending_ || scannerConfigSavePending_ || appSettingsSavePending_ ||
          !persistenceError_.empty();
 }
 
@@ -394,7 +393,8 @@ void App::retrySaveState() {
   const bool projectsSaved = unsavedBomProjects_.empty();
   const bool appSettingsSaved = savePendingAppSettings();
   const bool scannerSaved = !scannerConfigSavePending_ || saveScannerConfigChecked(false);
-  const bool scannerCredentialSaved = !scannerCredentialSavePending_ || saveScannerCredentialChecked(false);
+  const bool scannerCredentialSaved = scannerPairingUnsaved_ ? saveScannerPairing()
+                                                             : !scannerCredentialSavePending_ || saveScannerCredentialChecked(false);
   if (stateSaved && projectsSaved && appSettingsSaved && scannerSaved && scannerCredentialSaved) {
     if (scannerCredentialSaved && !server_.running() && !inventatoryScanConfig_.token.empty()) {
       restartDeviceService();

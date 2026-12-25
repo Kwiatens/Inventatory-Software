@@ -43,7 +43,7 @@ inline bool isScanPlaceholderName(const std::string& name) {
 
 enum class WorkspaceScannerCredentialStatus {
   Loaded,
-  FreshCredential,
+  NotPaired,
   RequiresPairing,
 };
 
@@ -73,7 +73,7 @@ inline WorkspaceScannerCredentialResolution resolveScannerCredential(const Crede
   if (lookup.status == CredentialReadStatus::Found || config.setupComplete || !trim(config.deviceId).empty()) {
     return {WorkspaceScannerCredentialStatus::RequiresPairing, std::nullopt, false};
   }
-  return {WorkspaceScannerCredentialStatus::FreshCredential, std::nullopt, false};
+  return {WorkspaceScannerCredentialStatus::NotPaired, std::nullopt, false};
 }
 
 inline WorkspaceScannerCredentialResolution resolveWorkspaceScannerCredential(

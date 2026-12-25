@@ -394,13 +394,11 @@ run = "app"
 
 [[break]]
 id = "restore-rotates-scanner-token"
-decision = "A restore gives the scanner a new token"
+decision = "A restore ends the pairing of the scanner"
 loss = "The paired scanner keeps sending scans into the restored inventory"
 file = "src/app/persistence/AppBackupRestore.cpp"
-old = '''  inventatoryScanConfig_.token = generateInventatoryScanToken();
-  // restoreInventatoryBackup'''
-new = '''  inventatoryScanConfig_.token = CredentialStore::readForWorkspace(dataPath_, kInventatoryScanTokenCredential).value_or("");
-  // restoreInventatoryBackup'''
+old = '''oldTokenErased = CredentialStore::eraseForWorkspace(dataPath_, kInventatoryScanTokenCredential);'''
+new = '''oldTokenErased = CredentialStore::readForWorkspace(dataPath_, kInventatoryScanTokenCredential).has_value();'''
 run = "app"
 
 [[break]]

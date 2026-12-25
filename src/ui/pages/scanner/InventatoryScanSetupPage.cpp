@@ -80,6 +80,7 @@ bool App::rotateInventatoryScanPairing(const string& tokenNotStoredMessage, cons
   inventatoryScanConfig_.token = rotatedToken;
   inventatoryScanConfig_.deviceId.clear();
   inventatoryScanConfig_.setupComplete = false;
+  scannerPairingUnsaved_ = false;
   if (!saveScannerConfigChecked(true)) {
     inventatoryScanConfig_ = previousConfig;
     scannerCredentialSavePending_ = previousCredentialPending;
@@ -347,6 +348,26 @@ bool App::provisionSelectedBleSetupDevice() {
   return true;
 }
 
+// Saves the token that an R1 has just been given. Until all of it is stored the workspace counts as not
+// paired, also after a restart. R tries again.
+bool App::saveScannerPairing() {
+  scannerPairingUnsaved_ = true;
+  inventatoryScanConfig_.setupComplete = false;
+  if (!saveScannerConfigChecked(false)) return false;
+  if (!holdDeviceScansForReview(inventoryPath_)) {
+    persistenceError_ = "Could not save the inventory; changes remain in memory.";
+    return false;
+  }
+  if (!saveScannerCredentialChecked(false)) return false;
+  inventatoryScanConfig_.setupComplete = true;
+  if (!saveScannerConfigChecked(false)) {
+    inventatoryScanConfig_.setupComplete = false;
+    return false;
+  }
+  scannerPairingUnsaved_ = false;
+  return true;
+}
+
 void App::finishBleProvisioning(BleProvisionResult result) {
   if (result.outcome == BleProvisioningOutcome::Failed) {
     setMessage(result.error.empty() ? "Bluetooth setup failed" : result.error, 5);
@@ -360,29 +381,11 @@ void App::finishBleProvisioning(BleProvisionResult result) {
   scannerLink_.dropContacts();
   inventatoryScanConfig_.token = result.candidateToken;
   inventatoryScanConfig_.deviceId.clear();
-  // Persist the unpaired state first: if the final paired write fails, a restart
-  // stays fail-closed even when the credential store already took the new token.
-  inventatoryScanConfig_.setupComplete = false;
-  const bool unpairedConfigSaved = saveScannerConfigChecked(false);
-  const bool tokenSaved = unpairedConfigSaved && holdDeviceScansForReview(inventoryPath_) &&
-                          saveScannerCredentialChecked(false);
   deviceQueueDepth_ = 0;
-  bool configSaved = false;
-  if (tokenSaved) {
-    inventatoryScanConfig_.setupComplete = true;
-    configSaved = saveScannerConfigChecked(false);
-  }
   error_code replayError;
   filesystem::remove(inventatoryScanReplayStatePath(dataPath_), replayError);
-  if (tokenSaved && !configSaved) {
-    CredentialStore::eraseForWorkspace(dataPath_, kInventatoryScanTokenCredential);
-    inventatoryScanConfig_.token.clear();
-    inventatoryScanConfig_.deviceId.clear();
-    inventatoryScanConfig_.setupComplete = false;
-    scannerCredentialSavePending_ = false;
-    saveScannerConfigChecked(false);
-  }
-  if (tokenSaved && configSaved) {
+  const bool pairingSaved = saveScannerPairing();
+  if (pairingSaved) {
     server_.setDeviceCredentials({}, inventatoryScanConfig_.token,
                                  inventatoryScanReplayStatePath(dataPath_));
     restartDeviceService();
@@ -393,7 +396,7 @@ void App::finishBleProvisioning(BleProvisionResult result) {
   bleSetupMessage_ = bleSetupOutcomeUncertain_
                          ? "Setup result was not confirmed; the token was retained so the R1 can recover if it accepted it"
                          : "Wi-Fi setup confirmed securely; waiting for the R1 to join the PC service";
-  if (!tokenSaved || !configSaved) {
+  if (!pairingSaved) {
     bleSetupMessage_ = "Scanner setup was sent, but pairing data is not fully saved; press R to retry saving";
     setMessage(bleSetupMessage_, 7);
     dirty_ = true;
@@ -447,9 +450,10 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
   // R retries saving, as the setup result message promises; only on steps without typed text.
   if (key.type == KeyType::Character && key.ch == 'R' &&
       (scanSetupStep_ == ScanSetupStep::Confirm || scanSetupStep_ == ScanSetupStep::Complete) &&
-      (scannerConfigSavePending_ || scannerCredentialSavePending_)) {
+      (scannerPairingUnsaved_ || scannerConfigSavePending_ || scannerCredentialSavePending_)) {
+    const bool provisioned = scannerPairingUnsaved_;
     retrySaveState();
-    if (scanSetupStep_ == ScanSetupStep::Confirm && !scannerConfigSavePending_ && !scannerCredentialSavePending_) {
+    if (scanSetupStep_ == ScanSetupStep::Confirm && provisioned && !scannerPairingUnsaved_) {
       // Pairing data is saved and the R1 is already provisioned; finish instead of re-sending.
       if (returnToOnboardingAfterScan_) {
         beginWizardTransition(Page::ScanSetup, onboardingStep_, ScanSetupStep::Complete, true);

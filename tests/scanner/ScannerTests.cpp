@@ -415,8 +415,8 @@ void testScannerCredentialResolution() {
         {CredentialReadStatus::Found, validLower, true, "r1", WorkspaceScannerCredentialStatus::Loaded, false},
         {CredentialReadStatus::Found, "short", false, "", WorkspaceScannerCredentialStatus::RequiresPairing, false},
         {CredentialReadStatus::Found, nullopt, false, "", WorkspaceScannerCredentialStatus::RequiresPairing, false},
-        {CredentialReadStatus::NotFound, nullopt, false, "", WorkspaceScannerCredentialStatus::FreshCredential, false},
-        {CredentialReadStatus::NotFound, nullopt, false, "  ", WorkspaceScannerCredentialStatus::FreshCredential, false},
+        {CredentialReadStatus::NotFound, nullopt, false, "", WorkspaceScannerCredentialStatus::NotPaired, false},
+        {CredentialReadStatus::NotFound, nullopt, false, "  ", WorkspaceScannerCredentialStatus::NotPaired, false},
         {CredentialReadStatus::NotFound, nullopt, true, "", WorkspaceScannerCredentialStatus::RequiresPairing, false},
         {CredentialReadStatus::NotFound, nullopt, false, "r1", WorkspaceScannerCredentialStatus::RequiresPairing, false},
         // An unreadable store never yields a fresh credential, which would replace the real token.
@@ -476,7 +476,7 @@ void testScannerCredentialStorage() {
 
   InventatoryScanConfig config;
   auto res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::FreshCredential);
+  assert(res.status == WorkspaceScannerCredentialStatus::NotPaired);
   assert(!res.token.has_value());
 
   config = {};
@@ -494,7 +494,7 @@ void testScannerCredentialStorage() {
   config = {};
   config.deviceId = "   ";
   res = resolveWorkspaceScannerCredential(workspace, config);
-  assert(res.status == WorkspaceScannerCredentialStatus::FreshCredential);
+  assert(res.status == WorkspaceScannerCredentialStatus::NotPaired);
   assert(!res.token.has_value());
 
   assert(CredentialStore::writeForWorkspace(workspace, kInventatoryScanTokenCredential, validLower));

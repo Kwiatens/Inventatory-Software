@@ -359,9 +359,20 @@ decision = "A locked keyring is not treated as an empty one"
 loss = "A new token replaces the real pairing token"
 file = "src/platform/security/CredentialStoreLinux.cpp"
 old = '''
-return {failed ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound, std::nullopt};'''
+return {failed || mayBeLocked(key) ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
 new = '''
-return {failed && key.empty() ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound, std::nullopt};'''
+return {key.empty() ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
+run = "credentials"
+
+[[break]]
+id = "cred-cancelled-prompt-is-not-missing"
+decision = "A cancelled question for the keyring password is not treated as an empty keyring"
+loss = "One click on Cancel and the scanner has to be paired again"
+file = "src/platform/security/CredentialStoreLinux.cpp"
+old = '''
+return {failed || mayBeLocked(key) ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
+new = '''
+return {failed ? CredentialReadStatus::Unavailable : CredentialReadStatus::NotFound,'''
 run = "credentials"
 
 [[break]]
@@ -426,13 +437,39 @@ accepted = "Only a real scanner gets the app here: it has to be paired over Blue
 
 [[break]]
 id = "cred-new-token-holds-scans"
-decision = "A new token on an existing inventory holds incoming scans for review"
+decision = "The scans of a newly paired scanner are held for review"
 loss = "Old scans waiting on the scanner go into stock unchecked"
+file = "src/ui/pages/scanner/InventatoryScanSetupPage.cpp"
+old = '''
+  if (!holdDeviceScansForReview(inventoryPath_)) {
+    persistenceError_'''
+new = '''
+  if (inventoryPath_.empty()) {
+    persistenceError_'''
+run = "app"
+
+[[break]]
+id = "cred-token-stored-before-paired"
+decision = "The scanner counts as paired only when its token is stored"
+loss = "After a restart the scanner is refused, although the app said it was set up"
+file = "src/ui/pages/scanner/InventatoryScanSetupPage.cpp"
+old = '''
+  if (!saveScannerCredentialChecked(false)) return false;
+  inventatoryScanConfig_.setupComplete = true;'''
+new = '''
+  saveScannerCredentialChecked(false);
+  inventatoryScanConfig_.setupComplete = true;'''
+run = "app"
+
+[[break]]
+id = "cred-retry-finishes-pairing"
+decision = "Trying again finishes a pairing that could not be stored"
+loss = "The scanner has its token, but the app never listens to it"
 file = "src/app/persistence/AppPersistence.cpp"
 old = '''
-if (inventoryFileExists && !holdDeviceScansForReview(inventoryPath_)) inventatoryScanConfig_.token.clear();'''
+scannerPairingUnsaved_ ? saveScannerPairing()'''
 new = '''
-if (!inventoryFileExists && !holdDeviceScansForReview(inventoryPath_)) inventatoryScanConfig_.token.clear();'''
+scannerPairingUnsaved_ ? saveScannerCredentialChecked(false)'''
 run = "app"
 
 [[break]]

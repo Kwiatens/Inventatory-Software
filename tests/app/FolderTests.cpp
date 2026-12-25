@@ -133,16 +133,15 @@ void testRestoreNeedsABackupOfTheCurrentData() {
   assert(folder.count("led") == 6);
 }
 
-void testRestoreGivesTheScannerANewToken() {
+void testARestoreEndsThePairingOfTheScanner() {
   AppFolder folder("restore-token");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
   const auto backup = makeBackup(app, folder);
-  const auto before = keyring().secrets;
+  assert(keyring().secrets.size() == 1);
   desktop().pick = backup;
   app.press("6rr");
-  assert(keyring().secrets.size() == before.size());
-  assert(keyring().secrets != before);
+  assert(keyring().secrets.empty());
 }
 
 // The settings page still holds a draft from before the restore. Saving it keeps the restored labels.
@@ -499,7 +498,7 @@ void inventatory_test::registerAppFolderTests(TestList& tests) {
   tests.add("app", "RestoreBringsBackTheBackup", testRestoreBringsBackTheBackup);
   tests.add("app", "RestoreAsksAgainAfterAnotherQuestion", testRestoreAsksAgainAfterAnotherQuestion);
   tests.add("app", "RestoreNeedsABackupOfTheCurrentData", testRestoreNeedsABackupOfTheCurrentData);
-  tests.add("app", "RestoreGivesTheScannerANewToken", testRestoreGivesTheScannerANewToken);
+  tests.add("app", "ARestoreEndsThePairingOfTheScanner", testARestoreEndsThePairingOfTheScanner);
   tests.add("app", "SettingsSavedAfterARestoreKeepTheRestoredLabels", testSettingsSavedAfterARestoreKeepTheRestoredLabels);
   tests.add("app", "ChangingTheFolderOpensTheOtherInventory", testChangingTheFolderOpensTheOtherInventory);
   tests.add("app", "AnUnsavedChangeStopsAFolderChange", testAnUnsavedChangeStopsAFolderChange);

@@ -6,6 +6,7 @@
 #include "label_printer/core/LabelPrinter.h"
 #include "label_printer/core/LabelPrinterPrivate.h"
 #include "platform/digikey/DigiKeyApiPrivate.h"
+#include "platform/scanner/MdnsService.h"
 #include "platform/security/CredentialStore.h"
 #include "platform/system/Console.h"
 #include "platform/system/StartupRegistration.h"
@@ -26,6 +27,7 @@ std::mutex& standInMutex() {
 }
 
 std::vector<std::string> labels;
+int storeRequests = 0;
 
 }  // namespace
 
@@ -51,21 +53,50 @@ Web& web() {
   return instance;
 }
 
+int webRequests() {
+  const std::lock_guard<std::mutex> lock(standInMutex());
+  return storeRequests;
+}
+
+Bluetooth& bluetooth() {
+  static Bluetooth instance;
+  return instance;
+}
+
 void resetStandIns() {
   const std::lock_guard<std::mutex> lock(standInMutex());
   keyring() = {};
   labels.clear();
   desktop() = {};
   web() = {};
+  storeRequests = 0;
+  bluetooth() = {};
 }
 
 }  // namespace inventatory_test
 
 namespace inventatory {
 
+using inventatory_test::bluetooth;
 using inventatory_test::desktop;
 using inventatory_test::keyring;
 using inventatory_test::web;
+
+BleProvisioningService::BleProvisioningService() = default;
+BleProvisioningService::~BleProvisioningService() = default;
+void BleProvisioningService::startDiscovery() {}
+void BleProvisioningService::stopDiscovery() {}
+std::vector<BleSetupDevice> BleProvisioningService::devices() const { return bluetooth().nearby; }
+
+BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRequest& request, std::string&) const {
+  bluetooth().received = request;
+  return bluetooth().outcome;
+}
+
+MdnsService::~MdnsService() = default;
+bool MdnsService::start(std::uint16_t, const std::string&) { return running_ = true; }
+void MdnsService::stop() { running_ = false; }
+bool MdnsService::running() const { return running_; }
 
 CredentialLookup CredentialStore::lookup(const std::string& key) {
   const std::lock_guard<std::mutex> lock(standInMutex());
@@ -195,6 +226,7 @@ bool requestHttp(const std::wstring&, const std::wstring& url, const std::wstrin
   {
     const std::lock_guard<std::mutex> lock(standInMutex());
     answer = web().answer;
+    ++storeRequests;
   }
   response = {};
   response.body = answer ? answer(narrow(url), body) : std::string();
