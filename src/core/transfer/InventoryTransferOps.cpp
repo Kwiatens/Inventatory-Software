@@ -7,6 +7,7 @@
 #include "core/bom/BomProjectStore.h"
 #include "core/storage/AtomicFile.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/storage/PrivateFiles.h"
 #include "core/text/HexText.h"
 #include "label_printer/core/LabelPrinter.h"
 
@@ -262,14 +263,14 @@ bool createUniqueDirectory(const filesystem::path& base, const string& suffix, f
                            string& error) {
   error_code filesystemError;
   const auto parent = base.parent_path().empty() ? filesystem::path(".") : base.parent_path();
-  filesystem::create_directories(parent, filesystemError);
+  createPrivateDirectories(parent, filesystemError);
   if (filesystemError) {
     error = "Unable to create staging parent: " + filesystemError.message();
     return false;
   }
   for (size_t attempt = 0; attempt < 100; ++attempt) {
     const auto candidate = uniqueSibling(base, suffix, attempt);
-    if (filesystem::create_directory(candidate, filesystemError)) {
+    if (createPrivateDirectory(candidate, filesystemError)) {
       result = candidate;
       return true;
     }
@@ -283,6 +284,7 @@ bool atomicWriteText(const filesystem::path& target, const string& text, const T
   filesystem::path temporary;
   if (!chooseUnusedSibling(target, ".tmp", temporary, error)) return false;
   error_code filesystemError;
+  createPrivateFile(temporary);
   ofstream output(temporary, ios::binary | ios::trunc);
   if (!output) {
     error = "Unable to create " + target.u8string();

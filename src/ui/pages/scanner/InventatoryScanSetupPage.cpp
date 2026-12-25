@@ -4,6 +4,7 @@
 #include "App.h"
 #include "core/text/AsciiText.h"
 
+#include "core/storage/PrivateFiles.h"
 #include "core/text/SecretText.h"
 #include "platform/security/CredentialStore.h"
 #include "platform/system/UpdateService.h"
@@ -166,7 +167,7 @@ void App::beginScanFirmwareDownload(const string& tag) {
     ScanFirmwareDownloadResult result;
     const auto partial = package.parent_path() / "firmware.ota.part";
     error_code folderError;
-    filesystem::create_directories(package.parent_path(), folderError);
+    createPrivateDirectories(package.parent_path(), folderError);
     const auto report = [progress](const string&, uint64_t downloaded, uint64_t total) {
       progress->downloaded.store(downloaded);
       progress->total.store(total);
@@ -252,7 +253,7 @@ void App::loadScanFirmwareFrom(const filesystem::path& selectedPath) {
   }
   const auto kept = scanFirmwarePackagePath(dataPath_);
   error_code keepError;
-  filesystem::create_directories(kept.parent_path(), keepError);
+  createPrivateDirectories(kept.parent_path(), keepError);
   if (!keepError) filesystem::copy_file(selectedPath, kept, filesystem::copy_options::overwrite_existing, keepError);
   if (keepError) {
     setMessage("Firmware file could not be kept", 6);

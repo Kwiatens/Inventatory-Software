@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "core/vendor/VendorRateLimits.h"
+#include "core/storage/PrivateFiles.h"
 #include "core/text/AsciiText.h"
 
 #include <algorithm>
@@ -394,6 +395,7 @@ void VendorRateLimits::saveLocked() const {
   if (path_.empty()) return;
   auto temporary = path_;
   temporary += ".tmp";
+  createPrivateFile(temporary);
   {
     std::ofstream out(temporary, std::ios::trunc);
     if (!out) return;

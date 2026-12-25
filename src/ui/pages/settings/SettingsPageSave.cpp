@@ -10,6 +10,7 @@
 #include "platform/mouser/MouserApi.h"
 #include "platform/system/StartupRegistration.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/storage/PrivateFiles.h"
 #include "ui/shared/AppUiShared.h"
 
 #include <ftxui/component/screen_interactive.hpp>
@@ -30,7 +31,7 @@ bool App::saveSettingsDraft() {
     return false;
   }
   error_code error;
-  filesystem::create_directories(settingsDraft_.dataDirectory, error);
+  createPrivateDirectories(settingsDraft_.dataDirectory, error);
   if (error) {
     setMessage("Unable to create data directory: " + error.message(), 5);
     return false;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "core/storage/AtomicFile.h"
+#include "core/storage/PrivateFiles.h"
 
 #include <algorithm>
 #include <atomic>
@@ -228,7 +229,7 @@ bool writeFileAtomically(const filesystem::path& destination, string_view conten
     if (parent.empty()) parent = filesystem::current_path();
 
     error_code filesystemError;
-    filesystem::create_directories(parent, filesystemError);
+    createPrivateDirectories(parent, filesystemError);
     if (filesystemError) {
       setError(error, systemErrorText("Unable to create destination directory", filesystemError));
       return false;

@@ -63,6 +63,31 @@ void testStartShowsTheInventory() {
 }
 
 #ifndef _WIN32
+// Older versions left these folders open to every user of the computer.
+void testTheAppClosesItsOwnFolders() {
+  using perms = filesystem::perms;
+  AppFolder folder("close-folders");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto access = [](const filesystem::path& path) { return filesystem::status(path).permissions(); };
+  // A folder that the user chose keeps the access they gave it.
+  filesystem::permissions(folder.data(), perms(0755));
+  filesystem::permissions(appSettingsDirectory(), perms(0755));
+  { AppDriver app(folder); }
+  assert(access(appSettingsDirectory()) == perms::owner_all);
+  assert(access(folder.data()) == perms(0755));
+
+  const auto own = documentsInventatoryPath();
+  filesystem::create_directories(own.parent_path());
+  filesystem::rename(folder.data(), own);
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.dataDirectory = own;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  AppDriver app(folder);
+  assert(app.shows("Red LED"));
+  assert(access(own) == perms::owner_all);
+}
+
 // The setup does not say that the app asks GitHub for updates, so it waits for the next start: until then
 // the user can turn it off. Not on Windows, where the test would really go online.
 void testTheFirstStartStaysOffline() {
@@ -93,6 +118,7 @@ void inventatory_test::registerStartTests(TestList& tests) {
   tests.add("app", "OnboardingRequired", testOnboardingRequired);
 #ifndef _WIN32
   tests.add("app", "TheFirstStartStaysOffline", testTheFirstStartStaysOffline);
+  tests.add("app", "TheAppClosesItsOwnFolders", testTheAppClosesItsOwnFolders);
 #endif
   tests.add("app", "StartShowsTheInventory", testStartShowsTheInventory);
 }

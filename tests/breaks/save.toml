@@ -738,3 +738,62 @@ new = '''
   if (appSettingsSaved && scannerSaved && scannerCredentialSaved) {'''
 run = "app"
 accepted = "While something is not saved, the bottom line says so instead of any message, so the wrong words are never seen (RetryDoesNotSaySavedWhileTheDiskIsFull)."
+
+[[break]]
+id = "private-new-folder"
+decision = "Only the user gets into a folder that the app makes"
+loss = "Other users of the computer read the inventory"
+file = "src/core/storage/PrivateFiles.cpp"
+old = '''mkdir(path.c_str(), 0700)'''
+new = '''mkdir(path.c_str(), 0755)'''
+run = "storage"
+
+[[break]]
+id = "private-new-database"
+decision = "Only the user can read a new database and its journal"
+loss = "Other users of the computer read the inventory"
+file = "src/core/storage/InventorySqlite.cpp"
+old = '''
+  if (create) createPrivateFile(path);'''
+new = ''''''
+run = "storage"
+
+[[break]]
+id = "private-shared-folder-stays-shared"
+decision = "A folder that a group may write to stays open for that group"
+loss = "The others who use the shared inventory are locked out"
+file = "src/core/storage/PrivateFiles.cpp"
+old = '''(mode & S_IWGRP) != 0 || hasAccessList(folder)'''
+new = '''hasAccessList(folder)'''
+run = "storage"
+
+[[break]]
+id = "private-app-closes-old-folders"
+decision = "The app closes the folders that older versions left open"
+loss = "Other users of the computer keep reading the inventory after the update"
+file = "src/app.cpp"
+old = '''
+closeFolderToOthers(dataPath_);'''
+new = '''
+static_cast<void>(dataPath_);'''
+run = "app"
+
+[[break]]
+id = "private-chosen-folder-is-left-alone"
+decision = "The app does not change the access of a folder that the user chose"
+loss = "A folder that the user shares on purpose is closed at the next start"
+file = "src/app.cpp"
+old = '''
+  if (dataPath_ == documentsInventatoryPath()) closeFolderToOthers'''
+new = '''
+  closeFolderToOthers'''
+run = "app"
+
+[[break]]
+id = "restore-keeps-access-list"
+decision = "A restore copies the list of users who may get in"
+loss = "The whole group gets into a folder that was shared with one user"
+file = "src/core/storage/PrivateFiles.cpp"
+old = '''!copyAccessLists(source, target)'''
+new = '''false'''
+run = "storage"

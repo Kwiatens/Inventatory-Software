@@ -296,6 +296,7 @@ add_library(inventatory_shared OBJECT
   src/core/storage/AtomicFile.cpp
   src/core/storage/InventoryStorage.cpp
   src/core/storage/InventoryStorageSqlite.cpp
+  src/core/storage/PrivateFiles.cpp
   src/core/transfer/InventoryTransfer.cpp
   src/core/transfer/InventoryBackup.cpp
   src/core/transfer/InventoryRestore.cpp

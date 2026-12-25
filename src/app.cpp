@@ -3,6 +3,7 @@
 
 #include "App.h"
 
+#include "core/storage/PrivateFiles.h"
 #include "core/vendor/VendorRateLimits.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/mouser/MouserApi.h"
@@ -83,6 +84,9 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
                                    ? "An interrupted restore could not be recovered safely"
                                    : restoreRecoveryNotice;
   }
+  closeFolderToOthers(appSettingsDirectory());
+  // Only the folder that the app made itself. One that the user chose keeps the access they gave it.
+  if (dataPath_ == documentsInventatoryPath()) closeFolderToOthers(dataPath_);
   activateWorkspaceContext(makeInventatoryDataPaths(dataPath_));
   // Vendor request counts live beside the app settings, not in the data directory: they describe
   // this computer's use of the vendors' API keys, not the inventory.
