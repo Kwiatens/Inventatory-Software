@@ -89,6 +89,12 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   if (!restoreRecoveryNotice.empty() && loadAppSettings(settingsPath_, settingsAfterRecovery)) {
     settings_ = settingsAfterRecovery;
   }
+  // Once the setup is done there was an inventory here. A new one in its place would look like lost data.
+  if (!inventoryRecoveryRequired_) {
+    const auto trouble = folderTrouble(dataPath_);
+    const bool mayBeNew = trouble == FolderTrouble::Missing || trouble == FolderTrouble::NoInventory;
+    if (!mayBeNew || settings_.completedOnboardingVersion > 0) lockForFolder(trouble);
+  }
   closeFolderToOthers(appSettingsDirectory());
   // Only the folder that the app made itself. One that the user chose keeps the access they gave it.
   if (dataPath_ == documentsInventatoryPath()) closeFolderToOthers(dataPath_);
@@ -98,9 +104,10 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   VendorRateLimits::instance().setStoragePath(appSettingsDirectory() / "vendor-usage.conf");
   error_code quickLabelsError;
   const bool quickLabelsFileExists = filesystem::exists(quickLabelsPath_, quickLabelsError);
-  if (quickLabelsError ||
-      (quickLabelsFileExists &&
-       !loadQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision))) {
+  if (!inventoryRecoveryRequired_ &&
+      (quickLabelsError ||
+       (quickLabelsFileExists &&
+        !loadQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)))) {
     inventoryRecoveryRequired_ = true;
     inventoryRecoveryDetail_ = "Inventatory could not read Quick Labels settings: " + quickLabelsPath_.u8string() +
                                ". The original file was preserved.";
@@ -108,10 +115,10 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   }
   settingsDraft_ = settings_;
   autoPrintScannedLabels_ = settings_.autoPrintScannedLabels;
-  refreshStoredCredentials();
   mouserKeyFromEnvironment_ = mouserKeyFromEnvironment();
   loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
   if (!inventoryRecoveryRequired_) loadState();
+  refreshStoredCredentials();  // After the scanner: a locked keyring is asked about once, for what matters most.
   if (!loadedSettings) {
     settings_.printerQueue = printerService_.configuredPrinter();
     const auto environment = loadDigiKeyConfig();

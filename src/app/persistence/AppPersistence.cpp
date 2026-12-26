@@ -190,9 +190,7 @@ void App::loadState(bool sameInventory) {
     saveFailures.push_back("activity history");
   }
   if (!commitHistoryReady) saveFailures.push_back("inventory commits");
-  persistenceError_ = saveFailures.empty()
-                          ? string()
-                          : "Could not save " + join(saveFailures, ',') + "; changes remain in memory.";
+  persistenceError_ = saveFailures.empty() ? string() : saveFailureText(saveFailures);
   if (inventorySaved) {
     // A brand new workspace may have acquired its first commit after load().
     if (store_.revision.id.empty() && !inventoryCommits_.empty()) {
@@ -271,6 +269,14 @@ bool App::reloadInventoryState() {
   return true;
 }
 
+string App::saveFailureText(const vector<string>& notSaved) const {
+  const auto problem = folderSaveProblem(dataPath_);
+  if (!problem.empty()) return "Not saved, " + problem + ". Changes are only in memory.";
+  string names;
+  for (const auto& name : notSaved) names += (names.empty() ? "" : ", ") + name;
+  return "Not saved: " + names + ". Changes are only in memory.";
+}
+
 bool App::saveInventoryState(const InventoryCommitDraft& draft) {
   if (inventoryRecoveryRequired_) {
     persistenceError_ = inventoryRecoveryDetail_ + ". Recovery is required before Inventatory can save.";
@@ -301,9 +307,7 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
   if (!saveActivitiesChecked(false)) saveFailures.push_back("activity history");
   // Restore, a folder change and quitting all save here first, so a project change that is still unsaved stops them.
   if (!saveUnsavedBomProjects()) saveFailures.push_back("BOM projects");
-  persistenceError_ = saveFailures.empty()
-                          ? string()
-                          : "Could not save " + join(saveFailures, ',') + "; changes remain in memory.";
+  persistenceError_ = saveFailures.empty() ? string() : saveFailureText(saveFailures);
   const auto status = inventorySaver_.status();
   if (status == InventorySaveStatus::Conflict) {
     persistenceError_ = "Database changed or unreadable. Edits remain in memory. Check the workspace.";

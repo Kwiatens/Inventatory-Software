@@ -54,6 +54,8 @@ bool createInventatoryBackup(const std::filesystem::path& dataDirectory,
                              const std::string& applicationVersion, std::string& error,
                              const InventoryTransferTestHooks* testHooks = nullptr);
 bool validateInventatoryBackup(const std::filesystem::path& backupDirectory, std::string& error);
+// How many parts are in it, or -1 if it cannot be read.
+int inventatoryBackupParts(const std::filesystem::path& backupDirectory);
 bool restoreInventatoryBackup(const std::filesystem::path& backupDirectory,
                              const std::filesystem::path& destinationDirectory,
                              const std::filesystem::path& appSettingsPath, std::string& error,

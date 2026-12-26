@@ -29,6 +29,7 @@
 #include "app/scanner/ScannerEventStep.h"
 #include "app/scanner/ScannerLink.h"
 #include "app/persistence/InventorySaver.h"
+#include "app/workspace/FolderAccess.h"
 #include "app/workspace/WorkspaceContext.h"
 #include "import/digikey/DigiKeyCsvImport.h"
 #include "import/kicad/KicadBom.h"
@@ -725,6 +726,8 @@ class App {
   bool saveScannerConfigChecked(bool notify = false);
   bool savePendingAppSettings();
   bool hasPendingPersistence() const;
+  // Names the folder as the reason when it is the reason: write-protected, full or gone.
+  std::string saveFailureText(const std::vector<std::string>& notSaved) const;
   static constexpr const char* kPrinterCheckMessage = "Checking printer queues...";
   void refreshPrinterState();
   void publishConfiguredPrinter();
@@ -807,7 +810,19 @@ class App {
   void changePage(Page page);
   static Page pageFor(app_navigation::PrimaryPage page);
   void chooseInventatoryFolder();
-  bool openInventatoryFolder(const std::filesystem::path& selectedPath);
+  // On the recovery screen it asks before it starts a new inventory, unless newIsFine.
+  bool openInventatoryFolder(const std::filesystem::path& selectedPath, bool newIsFine = false);
+  // The recovery screen. lockForFolder() opens it, and openFolderWhenItIsBack() looks for the folder now and then.
+  void lockForFolder(FolderTrouble trouble);
+  void openFolderWhenItIsBack();
+  void handleRecoveryKey(const KeyEvent& key);
+  ftxui::Element renderRecoveryUi() const;
+  void offerBackup(const std::filesystem::path& backup);
+  // The damaged folder is left alone, in case something can still be saved from it.
+  bool restoreIntoNewFolder(const std::filesystem::path& backup, const std::filesystem::path& folder);
+  // What the user hears when another inventory is open.
+  std::string openedText(bool wasNew) const;
+  std::string restoredText(std::size_t parts, bool pairAgain) const;
   void openSettings(SettingsCategory category = SettingsCategory::General);
   bool settingsDraftHasChanges() const;
   bool saveSettingsDraft();
@@ -1081,6 +1096,15 @@ class App {
   bool discardOnExit_ = false;
   bool inventoryRecoveryRequired_ = false;
   std::string inventoryRecoveryDetail_;
+  // Set while the recovery screen waits for the folder. None for any other reason to be there.
+  FolderTrouble folderTrouble_ = FolderTrouble::None;
+  std::chrono::steady_clock::time_point nextFolderLook_{};
+  struct RecoveryQuestion {
+    std::filesystem::path folder;  // for a new inventory, or the backup
+    std::filesystem::path target;  // where the backup goes; empty for a new inventory
+    int parts = -1;                // in the backup, or -1 if unknown
+  };
+  std::optional<RecoveryQuestion> recoveryQuestion_;
   bool activitySavePending_ = false;
   bool scannerCredentialSavePending_ = false;
   bool scannerConfigSavePending_ = false;

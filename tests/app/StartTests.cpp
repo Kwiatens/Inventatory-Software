@@ -116,6 +116,7 @@ void testTheFirstStartStaysOffline() {
 // only hint why the scanner does not connect.
 void testAFailedUpdateCheckHidesNoWarning() {
   AppFolder folder("warning-stays");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
   AppSettings settings;
   assert(loadAppSettings(appSettingsPath(), settings));
   settings.updateChecksEnabled = true;
@@ -133,6 +134,29 @@ void testAFailedUpdateCheckHidesNoWarning() {
 }
 #endif
 
+// Somebody who does not want to type the password now says no once, not once for every saved key.
+void testALockedKeyringAsksOnce() {
+  AppFolder folder("asks-once");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  folder.setUpStores(true);
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  keyring().locked = true;
+  AppDriver app(folder);
+  setTestNote(to_string(keyring().questions) + " questions");
+  assert(keyring().questions == 1);
+  // Changing the theme has nothing to do with the keys.
+  app.press("6");
+  app.press(KeyType::Right);  // Appearance
+  app.press("ts");
+  setTestNote(to_string(keyring().questions) + " questions after saving the settings");
+  assert(app.shows("Settings saved"));
+  assert(keyring().questions == 1);
+  setTestNote("");
+}
+
 }  // namespace
 
 void inventatory_test::registerStartTests(TestList& tests) {
@@ -144,4 +168,5 @@ void inventatory_test::registerStartTests(TestList& tests) {
   tests.add("app", "TheAppClosesItsOwnFolders", testTheAppClosesItsOwnFolders);
 #endif
   tests.add("app", "StartShowsTheInventory", testStartShowsTheInventory);
+  tests.add("app", "ALockedKeyringAsksOnce", testALockedKeyringAsksOnce);
 }

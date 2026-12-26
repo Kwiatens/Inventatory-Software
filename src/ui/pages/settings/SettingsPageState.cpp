@@ -92,7 +92,12 @@ void App::stageInventatoryFolder(function<void()> staged) {
               [this, staged = move(staged)](const filesystem::path& path) {
                 settingsDraft_.dataDirectory = path.extension() == ".db" ? path.parent_path() : path;
                 settingsDirty_ = settingsDraft_.dataDirectory != settings_.dataDirectory;
-                setMessage("Data folder staged; save settings to switch", 3);
+                if (folderTrouble(settingsDraft_.dataDirectory) == FolderTrouble::None) {
+                  setMessage("Save to open the inventory in that folder", 5);
+                } else {
+                  setMessage("No inventory in that folder yet. Save to start a new, empty one there", 7,
+                             UiMessageSeverity::Warning);
+                }
                 if (staged) staged();
               },
               {}});
@@ -205,8 +210,15 @@ void App::clearStagedVendorCredentials() {
 }
 
 void App::refreshStoredCredentials() {
-  const auto refresh = [](bool& stored, const char* name) {
-    stored = credentialPresence(CredentialStore::lookup(name), stored);
+  // Every read of a locked keyring asks for its password. Somebody who said no is not asked again for the next key.
+  bool mayAsk = !scannerKeyringLocked_;
+  const auto refresh = [&mayAsk](bool& stored, const char* name) {
+    if (mayAsk) {
+      const auto lookup = CredentialStore::lookup(name);
+      mayAsk = lookup.status != CredentialReadStatus::Unavailable;
+      stored = credentialPresence(lookup, stored);
+    }
+    if (!mayAsk) stored = CredentialStore::mayHold(name);
   };
   refresh(hasStoredDigiKeySecret_, kDigiKeySecretCredentialName);
   refresh(hasStoredTmeToken_, kTmeTokenCredentialName);

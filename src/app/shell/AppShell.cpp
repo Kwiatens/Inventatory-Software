@@ -156,7 +156,8 @@ bool App::stopAndSave() {
   const auto shutdownDeadline = chrono::steady_clock::now() + chrono::seconds(3);
   stopUpdateWorkUntil(shutdownDeadline);
   stopWorkspaceBoundWorkUntil(shutdownDeadline);
-  if (discardOnExit_ || saveWhatWaits()) return true;
+  // Without the folder nothing was loaded, so there is nothing to save either.
+  if (discardOnExit_ || folderTrouble_ != FolderTrouble::None || saveWhatWaits()) return true;
   // No frame is left to show this, so report on stderr and keep the state until App destruction.
   cerr << "Inventatory shutdown save failed: "
        << (persistenceError_.empty() ? "unknown persistence error" : persistenceError_) << '\n';
@@ -166,6 +167,7 @@ bool App::stopAndSave() {
 void App::processBackgroundWork() {
   if (inventoryRecoveryRequired_) {
     clearMessageIfExpired();
+    openFolderWhenItIsBack();
     return;
   }
   processDeviceRequests();

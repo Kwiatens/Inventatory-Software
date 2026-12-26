@@ -142,6 +142,8 @@ add_library(inventatory_app OBJECT
   src/app/persistence/AppHistoryPersistence.cpp
   src/app/persistence/AppBackupRestore.cpp
   src/app/workspace/AppWorkspace.cpp
+  src/app/workspace/AppRecovery.cpp
+  src/app/workspace/FolderAccess.cpp
   src/app/inventory/AppInventoryEdit.cpp
   src/app/inventory/AppPartForm.cpp
   src/app/inventory/AppVendorLookup.cpp

@@ -60,6 +60,7 @@ bool App::saveSettingsDraft() {
   uint32_t candidateQuickLabelRevision = settingsDraft_.quickLabelRevision;
   bool candidateQuickLabelsLoaded = false;
   auto candidatePaths = makeInventatoryDataPaths(settingsDraft_.dataDirectory);
+  const bool startedNew = dataChanged && !filesystem::exists(candidatePaths.inventory, error);
   if (dataChanged) {
     // Working in a backup changes its files, and then it no longer passes its own checks.
     if (filesystem::exists(settingsDraft_.dataDirectory / "manifest.tsv", error)) {
@@ -133,10 +134,14 @@ bool App::saveSettingsDraft() {
   const auto restartOldService = [&] {
     if (serviceWasRunning) restartDeviceService();
   };
-  const auto oldDigiKeySecret = CredentialStore::lookup(kDigiKeySecretCredentialName);
-  const auto oldTmeToken = CredentialStore::lookup(kTmeTokenCredentialName);
-  const auto oldTmeSecret = CredentialStore::lookup(kTmeSecretCredentialName);
-  const auto oldMouserKey = CredentialStore::lookup(kMouserApiKeyCredentialName);
+  // Only what this save replaces: a locked keyring asks for its password at every read.
+  const auto oldValue = [](bool replaced, const char* name) {
+    return replaced ? CredentialStore::lookup(name) : CredentialLookup{};
+  };
+  const auto oldDigiKeySecret = oldValue(stagedDigiKeySecretChanged_, kDigiKeySecretCredentialName);
+  const auto oldTmeToken = oldValue(stagedTmeTokenChanged_, kTmeTokenCredentialName);
+  const auto oldTmeSecret = oldValue(stagedTmeSecretChanged_, kTmeSecretCredentialName);
+  const auto oldMouserKey = oldValue(stagedMouserKeyChanged_, kMouserApiKeyCredentialName);
   bool startupChanged = false;
   bool digiKeySecretChanged = false;
   bool tmeTokenChanged = false;
@@ -354,6 +359,9 @@ bool App::saveSettingsDraft() {
   }
   if (!restoreNotice.empty()) {
     setMessage(restoreNotice, 8, UiMessageSeverity::Warning);
+  } else if (dataChanged && (startedNew || bridgeRestart == DeviceServiceRestart::Restarted ||
+                             bridgeRestart == DeviceServiceRestart::DisabledUntilPaired)) {
+    setMessage(openedText(startedNew), 7, startedNew ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
   } else if (portChanged || dataChanged) {
     const auto notice = settingsBridgeNotice(bridgeRestart);
     setMessage(notice.text, 4, notice.severity);

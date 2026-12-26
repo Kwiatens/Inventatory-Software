@@ -86,16 +86,7 @@ ftxui::Element App::renderUi() const {
     }
   } frameMatches(*this);
   if (inventoryRecoveryRequired_) {
-    return ftxui::vbox({
-        ftxui::filler(),
-        styledText("Inventory recovery required", uiDangerColor()),
-        ftxui::separator(),
-        styledText(inventoryRecoveryDetail_, uiTitleColor()),
-        styledText("The active workspace was preserved and Inventatory is locked to prevent data loss.", uiMutedColor()),
-        styledText("Press D to choose another Inventatory folder, or Esc to exit.", uiAccentColor()),
-        ftxui::vbox(pathPromptRows()),
-        ftxui::filler(),
-    }) | ftxui::border | ftxui::bgcolor(uiCanvasBg());
+    return renderRecoveryUi();
   }
   // Setup is a dedicated surface and must not inherit workspace navigation or chrome.
   if (page_ == Page::Update) {
@@ -290,7 +281,7 @@ ftxui::Element App::renderSearchBarUi() const {
     contextText = closestSearchQuery_.empty() ? "> type a physical value" : ">" + closestSearchQuery_ +
                   "   F edit target   Esc close";
   } else if (inputMode_ == InputMode::ExitConfirmation) {
-    contextTitle = "Unsaved settings";
+    contextTitle = exitSavePending_ ? "Not saved yet" : "Unsaved settings";
     contextText = activePrompt();
   } else if (inputMode_ == InputMode::PathEntry) {
     contextText = pathPromptText();
@@ -460,8 +451,10 @@ ftxui::Element App::renderMessageUi() const {
   if (saveStatus != InventorySaveStatus::Quiet) {
     const bool conflict = saveStatus == InventorySaveStatus::Conflict;
     const bool gaveUp = saveStatus == InventorySaveStatus::GaveUp;
+    const auto problem = conflict ? string() : folderSaveProblem(dataPath_);
     string status = conflict ? "Database changed or unreadable. Check workspace."
-                  : gaveUp ? "Save failed. Edits only in memory."
+                  : gaveUp ? "Save failed" + (problem.empty() ? string() : ", " + problem) + ". Edits only in memory."
+                  : !problem.empty() ? "Not saved, " + problem + "."
                   : saveStatus == InventorySaveStatus::Unsaved ? "Unsaved edits." : "Save delayed. Retrying.";
     if (inventorySaver_.scansHeld()) status += " Scans waiting.";
     status += " R retry";
