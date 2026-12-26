@@ -15,17 +15,62 @@ using namespace std;
 namespace {
 
 constexpr char kOrderSeparator = '\x1f';
+constexpr char kReceiptSeparator = '\x1d';  // between fields that hold the other separators
 
-vector<string> splitFields(const string& value) {
+vector<string> splitFields(const string& value, char separator = kOrderSeparator) {
   vector<string> fields;
   size_t start = 0;
   while (true) {
-    const auto end = value.find(kOrderSeparator, start);
+    const auto end = value.find(separator, start);
     fields.push_back(value.substr(start, end == string::npos ? string::npos : end - start));
     if (end == string::npos) break;
     start = end + 1;
   }
   return fields;
+}
+
+constexpr const char* kReceived = "@received:";
+string receiptPrefix(const string& commitBefore) { return kReceived + commitBefore + ":"; }
+
+struct Receipt {
+  string lineKey;
+  string order;               // as it was stored
+  string confirmationBefore;  // empty for none
+  string confirmation;
+};
+
+vector<Receipt> receiptsAfter(const BomProject& project, const string& commitBefore) {
+  vector<Receipt> receipts;
+  if (commitBefore.empty()) return receipts;
+  const auto prefix = receiptPrefix(commitBefore);
+  for (auto entry = project.enrichment.lower_bound(prefix);
+       entry != project.enrichment.end() && entry->first.compare(0, prefix.size(), prefix) == 0; ++entry) {
+    const auto fields = splitFields(entry->second, kReceiptSeparator);
+    if (fields.size() == 3) receipts.push_back({entry->first.substr(prefix.size()), fields[0], fields[1], fields[2]});
+  }
+  return receipts;
+}
+
+bool stockHolds(const BomProject& project, const Receipt& receipt, const unordered_set<string>& counting) {
+  const string received = kReceived;
+  for (auto entry = project.enrichment.lower_bound(received);
+       entry != project.enrichment.end() && entry->first.compare(0, received.size(), received) == 0; ++entry) {
+    const auto colon = entry->first.find(':', received.size());
+    if (colon == string::npos || entry->first.compare(colon + 1, string::npos, receipt.lineKey) != 0) continue;
+    if (counting.count(entry->first.substr(received.size(), colon - received.size())) == 0) continue;
+    if (splitFields(entry->second, kReceiptSeparator).front() == receipt.order) return true;
+  }
+  return false;
+}
+
+string valueOf(const map<string, string>& values, const string& key) {
+  const auto found = values.find(key);
+  return found == values.end() ? string() : found->second;
+}
+
+void setValue(map<string, string>& values, const string& key, const string& value) {
+  if (value.empty()) values.erase(key);
+  else values[key] = value;
 }
 
 // "1 part", "3 parts": every count on the project page counts BOM lines.
@@ -64,29 +109,67 @@ optional<BomOrder> bomLineOrder(const map<string, string>& enrichment, const str
   return decodeBomOrder(found->second);
 }
 
+void closeBomOrder(BomProject& project, const string& lineKey, const string& confirmation, const string& commitBefore) {
+  const auto order = valueOf(project.enrichment, bomOrderKey(lineKey));
+  if (!order.empty() && !commitBefore.empty()) {
+    project.enrichment[receiptPrefix(commitBefore) + lineKey] =
+        order + kReceiptSeparator + valueOf(project.overrides, lineKey) + kReceiptSeparator + confirmation;
+  }
+  project.enrichment.erase(bomOrderKey(lineKey));
+  setValue(project.overrides, lineKey, confirmation);
+}
+
+ReopenedOrders reopenBomOrders(BomProject& project, const string& commitBefore, const unordered_set<string>& counting) {
+  ReopenedOrders result;
+  for (const auto& receipt : receiptsAfter(project, commitBefore)) {
+    if (stockHolds(project, receipt, counting)) continue;
+    if (const auto open = valueOf(project.enrichment, bomOrderKey(receipt.lineKey)); !open.empty()) {
+      if (open != receipt.order) ++result.noRoom;
+      continue;
+    }
+    project.enrichment[bomOrderKey(receipt.lineKey)] = receipt.order;
+    if (valueOf(project.overrides, receipt.lineKey) == receipt.confirmation) {
+      setValue(project.overrides, receipt.lineKey, receipt.confirmationBefore);
+    }
+    ++result.opened;
+  }
+  return result;
+}
+
+int closeBomOrdersAgain(BomProject& project, const string& commitBefore) {
+  int closed = 0;
+  for (const auto& receipt : receiptsAfter(project, commitBefore)) {
+    if (valueOf(project.enrichment, bomOrderKey(receipt.lineKey)) != receipt.order) continue;
+    project.enrichment.erase(bomOrderKey(receipt.lineKey));
+    setValue(project.overrides, receipt.lineKey, receipt.confirmation);
+    ++closed;
+  }
+  return closed;
+}
+
 uint64_t bomQuantityToBuy(const BomMatch& match) {
   const int covered = match.confirmed ? match.available : 0;
   return static_cast<uint64_t>(max(0, match.needed - covered));
 }
 
 string bomItemPlace(const InventoryItem& item, const vector<InventatoryRack>& racks) {
-  const auto rack = rackLocation(item, racks);
-  if (rack.empty()) return trim(item.location);
-  // rackLocation gives "R1-E3"; the rack is spelled out as the pick route does.
-  const auto dash = rack.find('-');
-  if (dash == string::npos) return rack;
-  return "Rack " + to_string(max(1, rackNumberFromCode(rack.substr(0, dash)))) + "  " + rack.substr(dash + 1);
+  if (rackLocation(item, racks).empty()) return trim(item.location);
+  const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
+  return rackTitle(*rack) + "  " + item.rackSlot;
 }
 
 BomLineState bomLineState(const BomMatch& match, const string& lineKey, const map<string, string>& enrichment) {
   if (match.sufficient) return BomLineState::InStock;
-  if (match.needsConfirmation()) return BomLineState::ToConfirm;
+  // An order is on its way and has to be received, whatever else turns up in the stock.
   if (bomLineOrder(enrichment, lineKey).has_value()) return BomLineState::Ordered;
+  // A part whose number is only similar is a hint. What the user has chosen is not undone by it.
+  const bool hint = match.check == BomCheckReason::SimilarNumber;
+  if (match.needsConfirmation() && !hint) return BomLineState::ToConfirm;
   const auto found = enrichment.find(lineKey);
   if (found != enrichment.end() && bomEnrichmentChosen(found->second) && !bomEnrichmentPart(found->second).empty()) {
     return BomLineState::Chosen;
   }
-  return BomLineState::ToChoose;
+  return match.needsConfirmation() ? BomLineState::ToConfirm : BomLineState::ToChoose;
 }
 
 BomProjectProgress bomProjectProgress(const BomAnalysis& analysis, const map<string, string>& enrichment,

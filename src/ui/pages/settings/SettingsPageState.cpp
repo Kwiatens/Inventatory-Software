@@ -92,7 +92,12 @@ void App::stageInventatoryFolder(function<void()> staged) {
               [this, staged = move(staged)](const filesystem::path& path) {
                 settingsDraft_.dataDirectory = path.extension() == ".db" ? path.parent_path() : path;
                 settingsDirty_ = settingsDraft_.dataDirectory != settings_.dataDirectory;
-                setMessage("Data folder staged; save settings to switch", 3);
+                if (folderTrouble(settingsDraft_.dataDirectory) == FolderTrouble::None) {
+                  setMessage("Save to open the inventory in that folder", 5);
+                } else {
+                  setMessage("No inventory in that folder yet. Save to start a new, empty one there", 7,
+                             UiMessageSeverity::Warning);
+                }
                 if (staged) staged();
               },
               {}});
@@ -105,12 +110,11 @@ bool App::testStagedPrinter() {
   }
   settingsDraft_.printerQueue = printerQueues_[printerSelection_].name;
   settingsDirty_ = settingsDraft_.printerQueue != settings_.printerQueue || settingsDirty_;
-  printerCheck_ = {false, "Testing printer queue..."};
-  if (!enqueuePrinterProbe(settingsDraft_.printerQueue)) {
-    setMessage("Printer request queue is full; try again shortly", 4);
+  if (!enqueuePrinterJob(PrinterJobKind::PrintTest, settingsDraft_.printerQueue)) {
+    setMessage("The printer is still busy, try again in a moment", 4);
     return false;
   }
-  setMessage("Testing printer queue...", 4);
+  setMessage("Printing a test label...", 4);
   return false;  // The result is published by the UI tick.
 }
 
@@ -205,8 +209,14 @@ void App::clearStagedVendorCredentials() {
 }
 
 void App::refreshStoredCredentials() {
-  const auto refresh = [](bool& stored, const char* name) {
-    stored = credentialPresence(CredentialStore::lookup(name), stored);
+  // Every read of a locked keyring asks for its password. Somebody who said no is not asked again for the next key.
+  const auto refresh = [this](bool& stored, const char* name) {
+    if (!keyringRefused_) {
+      const auto lookup = CredentialStore::lookup(name);
+      keyringRefused_ = lookup.status == CredentialReadStatus::Unavailable;
+      stored = credentialPresence(lookup, stored);
+    }
+    if (keyringRefused_) stored = CredentialStore::mayHold(name);
   };
   refresh(hasStoredDigiKeySecret_, kDigiKeySecretCredentialName);
   refresh(hasStoredTmeToken_, kTmeTokenCredentialName);

@@ -284,6 +284,11 @@ void requestTerminalAttention() {
   // The existing console window is restored by BackgroundController::requestOpenFromTray.
 }
 
+void discardTypedInput() {
+  const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+  if (input != nullptr && input != INVALID_HANDLE_VALUE) FlushConsoleInputBuffer(input);
+}
+
 void waitForAcknowledgement(int timeoutMs) {
   const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
   if (input == nullptr || input == INVALID_HANDLE_VALUE) return;

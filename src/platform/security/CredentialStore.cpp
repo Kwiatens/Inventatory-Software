@@ -102,6 +102,8 @@ optional<string> CredentialStore::read(const string& key) {
   return lookup(key).secret;
 }
 
+bool CredentialStore::mayHold(const string& key) { return lookup(key).status != CredentialReadStatus::NotFound; }
+
 bool CredentialStore::write(const string& key, const string& secret) {
   // As on Linux: an empty key would address the bare "Inventatory/" target.
   if (key.empty()) return false;

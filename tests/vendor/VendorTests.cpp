@@ -10,6 +10,7 @@
 #include "core/bom/BomMatch.h"
 #include "core/bom/BomProjectStore.h"
 #include "core/inventory/Inventory.h"
+#include "core/inventory/VendorProvider.h"
 #include "core/storage/InventorySqlite.h"
 #include "core/vendor/VendorOffer.h"
 #include "core/vendor/VendorOfferStore.h"
@@ -443,6 +444,14 @@ void testBomShortageCsvWithOffers() {
   assert(csv.totalMicros == 7 * 90000);
   assert(csv.purchaseCurrency == "EUR");
 
+  // Mouser's price is shown and not stored, and a file is storage.
+  offer.provider = kVendorProviderMouser;
+  const auto unpriced = buildBomShortageCsv(analysis, {}, finder);
+  assert(unpriced.pricedRows == 0);
+  assert(unpriced.totalMicros == 0);
+  assert(unpriced.text.find(",\"Mouser\",\"490-3261-1-ND\",7,,,,\"https://www.digikey.de/en/products/detail/x/490-3261-1-ND\",\"\"\r\n") !=
+         string::npos);
+
   // A line without an offer keeps empty cells in the same columns.
   const auto none = buildBomShortageCsv(analysis, {}, [](const BomLine&, const BomMatch&, uint64_t) { return optional<PurchaseChoice>(); });
   assert(none.pricedRows == 0);
@@ -639,6 +648,54 @@ void testVendorOfferStoreRoundTrip() {
   filesystem::remove_all(directory, cleanupError);
 }
 
+// Mouser's terms do not let its prices be stored. The number and the link are enough to order the part later.
+void testMouserOffersAreSavedWithoutPrices() {
+  const auto directory = testTempRoot() / "vendor-offers-mouser";
+  error_code cleanupError;
+  filesystem::remove_all(directory, cleanupError);
+  filesystem::create_directories(directory);
+  const auto path = vendorOfferDatabasePath(directory);
+  auto offer = cutTapeOffer();
+  offer.provider = "mouser";
+  offer.sku = "603-RC0603FR-0710KL";
+  offer.productUrl = "https://www.mouser.com/ProductDetail/603-RC0603FR-0710KL";
+  offer.stock = 1200;
+  offer.minimumOrder = 5;
+  offer.multiple = 5;
+  offer.packaging = "Cut Tape";
+  offer.lifecycle = "Active";
+  string error;
+  assert(saveVendorOffers(path, "mouser", "RC0603FR-0710KL", {offer}, &error));
+  vector<VendorOffer> loaded;
+  assert(loadVendorOffers(path, "mouser", "RC0603FR-0710KL", loaded, &error));
+  assert(loaded.size() == 1);
+  assert(loaded[0].sku == offer.sku);
+  assert(loaded[0].productUrl == offer.productUrl);
+  assert(loaded[0].minimumOrder == 5);
+  assert(loaded[0].breaks.empty());
+  assert(loaded[0].currency.empty());
+  assert(!loaded[0].stock.has_value());
+  assert(loaded[0].packaging.empty());
+  assert(offerCost(loaded[0], 7).orderQuantity == 10);
+  assert(!offerCost(loaded[0], 7).priced);
+  assert(!orderableOffer(loaded[0], 7).has_value());
+  {
+    SqliteConnection connection;
+    assert(openDatabase(path, connection));
+    SqliteStatement count;
+    assert(sqliteApi().prepare_v2(connection.db, "SELECT count(*) FROM vendor_offer_breaks", -1, &count.stmt, nullptr) == SQLITE_OK);
+    assert(sqliteApi().step(count.stmt) == SQLITE_ROW);
+    assert(sqliteApi().column_int64(count.stmt, 0) == 0);
+    // What an older version has saved stays, and is read as before.
+    assert(execSql(connection, "UPDATE vendor_offers SET currency = 'EUR'"));
+    assert(execSql(connection, "INSERT INTO vendor_offer_breaks VALUES ('mouser', 'RC0603FR-0710KL', 0, 1, 80000)"));
+  }
+  assert(loadVendorOffers(path, "mouser", "RC0603FR-0710KL", loaded, &error));
+  assert(loaded.size() == 1);
+  assert(loaded[0].breaks.size() == 1);
+  filesystem::remove_all(directory, cleanupError);
+}
+
 }  // namespace
 
 void inventatory_test::registerVendorTests(TestList& tests) {
@@ -658,5 +715,6 @@ void inventatory_test::registerVendorTests(TestList& tests) {
   tests.add("vendor", "VendorOfferPriceBreaksAndFreshness", testVendorOfferPriceBreaksAndFreshness);
   tests.add("vendor", "VendorOfferCost", testVendorOfferCost);
   tests.add("vendor", "VendorOfferDescribe", testVendorOfferDescribe);
+  tests.add("vendor", "MouserOffersAreSavedWithoutPrices", testMouserOffersAreSavedWithoutPrices);
   tests.add("vendor", "VendorOfferStoreRoundTrip", testVendorOfferStoreRoundTrip);
 }

@@ -33,6 +33,9 @@ class CredentialStore {
   // Distinguishes a missing secret from an unreadable store; read() reports both as nullopt.
   static CredentialLookup lookup(const std::string& key);
   static std::optional<std::string> read(const std::string& key);
+  // Whether something is stored, readable or not. Never asks the user for the password of the keyring. True as
+  // well if the store does not answer.
+  static bool mayHold(const std::string& key);
   static bool write(const std::string& key, const std::string& secret);
   static bool erase(const std::string& key);
 

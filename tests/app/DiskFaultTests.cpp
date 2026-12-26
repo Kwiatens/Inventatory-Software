@@ -58,7 +58,7 @@ void failEveryStepOf(AppFolder& folder, const function<void(AppDriver&)>& open, 
                       assert(now == after || (!claimed && now == before));
                       // Trying again finishes it, and does not do it twice. A disk that cannot be read
                       // back locks the app until it is started again.
-                      if (app->shows("Inventory recovery required")) return;
+                      if (app->shows("Your inventory cannot be opened")) return;
                       app->press("R");
                       assert(databaseSummary(folder.database()) == after);
                     });
@@ -122,7 +122,7 @@ void testDiskFaultWhileChangingTheFolder() {
         return loadAppSettings(appSettingsPath(), settings) && settings.dataDirectory == other;
       },
       [&](bool changed) {
-        if (app->shows("Inventory recovery required")) return;
+        if (app->shows("Your inventory cannot be opened")) return;
         app->press(KeyType::Escape, 2);  // Drops the new folder if it is still waiting to be saved.
         app->press("1+");
         assert(count(folder.data()) == (changed ? 5 : 6));

@@ -142,6 +142,8 @@ add_library(inventatory_app OBJECT
   src/app/persistence/AppHistoryPersistence.cpp
   src/app/persistence/AppBackupRestore.cpp
   src/app/workspace/AppWorkspace.cpp
+  src/app/workspace/AppRecovery.cpp
+  src/app/workspace/FolderAccess.cpp
   src/app/inventory/AppInventoryEdit.cpp
   src/app/inventory/AppPartForm.cpp
   src/app/inventory/AppVendorLookup.cpp
@@ -288,6 +290,7 @@ add_library(inventatory_shared OBJECT
   src/core/history/InventoryVersion.cpp
   src/core/history/InventoryVersionHistory.cpp
   src/core/history/InventoryVersionRows.cpp
+  src/core/history/InventoryChangeText.cpp
   src/core/history/InventoryVersionDiff.cpp
   src/ui/pages/history/HistoryPagePrivate.cpp
   src/core/inventory/InventoryMovements.cpp

@@ -102,11 +102,17 @@ vector<App::Action> App::currentActions() const {
       break;
 
     case Page::Stock: {
+      if (stocktake_.active && stocktake_.askingToStop) {
+        add("drop the counts", "Stocktake", "y", chr('y'), [self] { self->cancelStocktake(); });
+        add("keep counting", "Stocktake", "Esc", special(KeyType::Escape),
+            [self] { self->keepCounting(); });
+        break;
+      }
       if (stocktake_.active) {
         add("count selected part", "Stocktake", "Enter", special(KeyType::Enter),
             [self] { self->beginStocktakeCount(); });
         add("finish stocktake", "Stocktake", "s", chr('s'), [self] { self->finishStocktake(); });
-        add("cancel stocktake", "Stocktake", "q", chr('q'), [self] { self->cancelStocktake(); });
+        add("cancel stocktake", "Stocktake", "q", chr('q'), [self] { self->leaveStocktake(); });
         break;
       }
       // Asked once: finding the selected part searches and sorts the whole inventory.
@@ -335,6 +341,12 @@ vector<App::Action> App::currentActions() const {
       if (import_.commitPending) {
         add("retry import save", "Review", "R", chr('R'), [self] { self->finishImportReview(); });
         add("cancel import", "Review", "q", chr('q'), [self] { self->leaveCancelledImport(); });
+      } else if (import_.repeatPrompt) {
+        if (import_.piecesNotImportedThen > 0) {
+          add("add only the rest", "Review", "a", chr('a'), [self] { self->answerRepeatedImport(RepeatedImport::OnlyTheRest); });
+        }
+        add("import it again", "Review", "y", chr('y'), [self] { self->answerRepeatedImport(RepeatedImport::All); });
+        add("leave it", "Review", "Esc", special(KeyType::Escape), [self] { self->answerRepeatedImport(RepeatedImport::None); });
       } else if (importSyncRunning_) {
         add("cancel DigiKey sync", "Sync", "c", chr('c'), [self] {
           if (self->importSyncCancelFlag_) self->importSyncCancelFlag_->store(true);
@@ -349,7 +361,11 @@ vector<App::Action> App::currentActions() const {
       } else if (import_.syncPrompt) {
         add("sync with DigiKey", "Finish", "y", chr('y'), [self] { self->finishCsvImport(true); });
         add("finish without sync", "Finish", "n", chr('n'), [self] { self->finishCsvImport(false); });
+      } else if (!import_.stageActive) {
+        add("choose a file", "Import", "i", chr('i'), [self] { self->beginCsvImport(); });
       } else {
+        add("accept row", "Review", "Enter", special(KeyType::Enter), [self] { self->acceptImportCandidate(); });
+        add("skip row", "Review", "Backspace", special(KeyType::Backspace), [self] { self->skipImportCandidate(); });
         add("edit row", "Review", "e", chr('e'), [self] { self->beginEditImportCandidate(); });
         add("cancel import", "Review", "q", chr('q'), [self] { self->requestImportDiscard(); });
       }

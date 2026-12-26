@@ -26,6 +26,7 @@
 #include <spawn.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 
 extern char** environ;
@@ -178,6 +179,10 @@ void setConsoleTitle(const string& title) {
 void requestTerminalAttention() {
   fputs("\a", stdout);
   fflush(stdout);
+}
+
+void discardTypedInput() {
+  if (isatty(STDIN_FILENO) != 0) tcflush(STDIN_FILENO, TCIFLUSH);
 }
 
 void waitForAcknowledgement(int timeoutMs) {

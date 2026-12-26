@@ -5,6 +5,7 @@
 #include "core/history/InventoryVersionRows.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
@@ -357,6 +358,67 @@ const InventoryCommit* latestUndoableInventoryCommit(const vector<InventoryCommi
     return &commit;
   }
   return nullptr;
+}
+
+namespace {
+
+constexpr const char* kFingerprintMark = " #";
+
+// Where the fingerprint starts, or npos for a plain file name. A name may hold the mark itself.
+size_t fingerprintMark(const string& reference) {
+  const auto mark = reference.rfind(kFingerprintMark);
+  if (mark == string::npos || reference.size() - mark != 18U ||
+      reference.find_first_not_of("0123456789abcdef", mark + 2) != string::npos) {
+    return string::npos;
+  }
+  return mark;
+}
+
+}  // namespace
+
+string importReference(const string& fileName, const string& fingerprint) {
+  return fingerprint.empty() ? fileName : fileName + kFingerprintMark + fingerprint;
+}
+
+string importFileName(const string& reference) { return reference.substr(0, fingerprintMark(reference)); }
+
+string importFingerprint(const string& reference) {
+  const auto mark = fingerprintMark(reference);
+  return mark == string::npos ? string() : reference.substr(mark + 2);
+}
+
+unordered_set<string> commitsInEffect(const vector<InventoryCommit>& commits) {
+  unordered_map<string, uint64_t> sequences;
+  for (const auto& commit : commits) sequences.emplace(commit.id, commit.sequence);
+  unordered_set<string> inEffect;
+  unordered_set<string> undone;
+  uint64_t restoredTo = numeric_limits<uint64_t>::max();
+  for (const auto& commit : commits) {
+    // What came between a snapshot and its restore is gone, also when it took something back.
+    if (commit.sequence > restoredTo || undone.count(commit.id) != 0) continue;
+    if (commit.source != "undo" && commit.source != "revert") {
+      inEffect.insert(commit.id);
+    } else if (commit.message.rfind("Restored", 0) != 0) {
+      undone.insert(commit.revertedCommitId);
+    } else if (const auto target = sequences.find(commit.revertedCommitId); target != sequences.end()) {
+      restoredTo = min(restoredTo, target->second);
+    }
+  }
+  return inEffect;
+}
+
+vector<const InventoryCommit*> earlierImports(const vector<InventoryCommit>& commits, const string& reference) {
+  vector<const InventoryCommit*> imports;
+  const auto fingerprint = importFingerprint(reference);
+  const auto inEffect = commitsInEffect(commits);
+  for (const auto& commit : commits) {  // newest first
+    if (commit.source != "import" || inEffect.count(commit.id) == 0) continue;
+    const auto other = importFingerprint(commit.reference);
+    const bool same = !fingerprint.empty() && !other.empty() ? fingerprint == other
+                                                             : importFileName(reference) == importFileName(commit.reference);
+    if (same) imports.push_back(&commit);
+  }
+  return imports;
 }
 
 }  // namespace inventatory

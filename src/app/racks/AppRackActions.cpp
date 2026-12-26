@@ -33,9 +33,7 @@ void App::openSelectedDetail() {
 void App::openRackManagement() {
   syncRackSelection();
   changePage(Page::Racks);
-  setMessage(store_.racks().empty() ? "No Inventatory racks exist yet; eligible parts create racks automatically"
-                                    : "Rack management opened",
-             3);
+  if (!store_.racks().empty()) setMessage("Rack management opened", 3);
 }
 
 vector<size_t> App::sortedRackIndices() const {

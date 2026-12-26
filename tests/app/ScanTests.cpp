@@ -20,6 +20,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <fstream>
 #include <memory>
 #include <thread>
 
@@ -374,8 +375,106 @@ void testABagOfAStoreThatIsOffIsNotLookedUp() {
   assert(webRequests() == 0);
 }
 
+constexpr const char* kMouserResistor = R"({"Errors":[],"SearchResults":{"NumberOfResult":1,"Parts":[{
+    "Description":"Thick Film Resistors - SMD Secret sales text 10K OHM 1% 0603","Category":"Thick Film Resistors - SMD",
+    "Manufacturer":"Wurth","ManufacturerPartNumber":"74279226101","Min":"1","Mult":"1","MouserPartNumber":"710-74279226101",
+    "PriceBreaks":[{"Quantity":1,"Price":"$7.7391","Currency":"USD"}],"AvailabilityInStock":"987654321",
+    "ProductDetailUrl":"https://www.mouser.com/ProductDetail/710-74279226101"}]}})";
+
+string wurthBagFromMouser() {
+  const string gs(1, '\x1d');
+  const string rs(1, '\x1e');
+  return "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P74279226101" + gs + "Q3" + gs + "11K088863023" + gs +
+         "4LTW" + gs + "1VWurth" + rs + "\x04";
+}
+
+// Everything in the inventory folder, as bytes.
+string filesOf(const AppFolder& folder) {
+  string bytes;
+  for (const auto& entry : filesystem::recursive_directory_iterator(folder.data())) {
+    if (!entry.is_regular_file()) continue;
+    ifstream file(entry.path(), ios::binary);
+    bytes.append(istreambuf_iterator<char>(file), {});
+  }
+  return bytes;
+}
+
+// The price is for looking at now. On disk are the specs, the numbers and the link.
+void testMousersPriceAndTextAreNotSaved() {
+  AppFolder folder("mouser-saved");
+  folder.save({});
+  folder.setUpStores(true);
+  web().answer = [](const string&, const string&) -> string { return kMouserResistor; };
+  {
+    AppDriver app(folder);
+    folder.scanCode("inventory.receive", wurthBagFromMouser(), 3);
+    assert(app.waitUntil([&] { return app.shows("Resistor 10 kOhms 1% 0603"); }));
+    assert(app.shows("7.7391 USD"));
+    assert(app.quit());
+  }
+  const auto bytes = filesOf(folder);
+  assert(bytes.find("710-74279226101") != string::npos);
+  // Long numbers: a short one can be in a random id by chance.
+  for (const char* secret : {"Secret sales text", "7.7391", "7739100", "987654321"}) {
+    setTestNote(secret);
+    assert(bytes.find(secret) == string::npos);
+  }
+  AppDriver app(folder);
+  assert(app.shows("Resistor 10 kOhms 1% 0603"));
+  assert(!app.shows("7.7391 USD"));
+  // The value is known without the text.
+  app.press("/");
+  app.press("10k");
+  assert(app.shows("Exact matches"));
+}
+
+// The request is on its way when the user turns the store off. What comes back is not wanted any more.
+void testAnAnswerAfterTheStoreIsOffIsDropped() {
+  for (const bool mouser : {true, false}) {
+    setTestNote(mouser ? "mouser" : "digikey");
+    AppFolder folder(mouser ? "late-mouser" : "late-digikey");
+    folder.save({});
+    folder.setUpStores(true);
+    const auto released = make_shared<atomic<bool>>(false);
+    const auto asked = make_shared<atomic<bool>>(false);
+    web().answer = [=](const string& url, const string&) -> string {
+      if (url.find("/token") != string::npos) return R"({"access_token":"token","expires_in":600})";
+      asked->store(true);
+      while (!released->load()) this_thread::sleep_for(chrono::milliseconds(1));
+      if (mouser) return kMouserResistor;
+      return R"({"Product":{"Description":{"ProductDescription":"FUSE 1A 0603"},"Manufacturer":{"Name":"Maker"},
+                 "ManufacturerProductNumber":"FUSE-1A","ProductVariations":[]}})";
+    };
+    AppDriver app(folder);
+    folder.scanCode("inventory.receive", mouser ? wurthBagFromMouser() : digiKeyBagCode("FUSE-1A-ND", "FUSE-1A"), 3);
+    assert(app.waitUntil([&] { return asked->load(); }));
+    app.press("6");
+    app.press(KeyType::Right, 6);  // Vendors
+    app.press(KeyType::Down, mouser ? 4 : 0);
+    app.press(KeyType::Enter);
+    app.press("s");
+    released->store(true);
+    for (int tick = 0; tick < 200; ++tick) {
+      app.tick();
+      this_thread::sleep_for(chrono::milliseconds(1));
+    }
+    const auto store = folder.load();
+    assert(store.items().size() == 1);
+    assert(store.items().front().quantity == 3);
+    assert(store.items().front().partName.rfind("Scanned", 0) == 0);
+    assert(store.items().front().parameters.empty());
+  }
+}
+
 // Three bags wait for the answers of a store, and their labels too. The user turns the store off during the
 // first answer.
+string mouserBagCode(const string& number) {
+  const string gs(1, '\x1d');
+  const string rs(1, '\x1e');
+  return "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P" + number + gs + "Q3" + gs + "11K088863023" + gs +
+         "4LTW" + gs + "1VWurth" + rs + "\x04";
+}
+
 struct WaitingStore {
   const char* name;
   int rowsDown;  // from the switch of DigiKey to the one of this store
@@ -385,17 +484,11 @@ struct WaitingStore {
 };
 
 void testAStoreTurnedOffGetsNoMoreRequests() {
-  const string gs(1, '\x1d');
-  const string rs(1, '\x1e');
-  const auto mouserBag = [&](const string& number) {
-    return "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P" + number + gs + "Q3" + gs + "11K088863023" + gs +
-           "4LTW" + gs + "1VWurth" + rs + "\x04";
-  };
   const WaitingStore stores[] = {
       {"digikey", 0, &AppSettings::digiKeyEnabled,
        {digiKeyBagCode("A-1-ND", "A-1-ND"), digiKeyBagCode("B-1-ND", "B-1-ND"), digiKeyBagCode("C-1-ND", "C-1-ND")}, "A-1"},
       {"tme", 2, &AppSettings::tmeEnabled, {"PN:A-1 MPN:MA1", "PN:B-1 MPN:MB1", "PN:C-1 MPN:MC1"}, "A-1"},
-      {"mouser", 4, &AppSettings::mouserEnabled, {mouserBag("74279226101"), mouserBag("74279226102"), mouserBag("74279226103")}, "74279226101"},
+      {"mouser", 4, &AppSettings::mouserEnabled, {mouserBagCode("74279226101"), mouserBagCode("74279226102"), mouserBagCode("74279226103")}, "74279226101"},
   };
   for (const auto& store : stores) {
     setTestNote(store.name);
@@ -441,6 +534,48 @@ void testAStoreTurnedOffGetsNoMoreRequests() {
     assert(later->load() == 0);
   }
   setTestNote("");
+}
+
+// The keyring locks itself while the app is open, and the user does not give the password. Three bags are one question.
+void testBagsAskALockedKeyringOnce() {
+  const vector<vector<string>> stores = {
+      {digiKeyBagCode("A-1-ND", "A-1-ND"), digiKeyBagCode("B-1-ND", "B-1-ND"), digiKeyBagCode("C-1-ND", "C-1-ND")},
+      {"PN:A-1 MPN:MA1", "PN:B-1 MPN:MB1", "PN:C-1 MPN:MC1"},
+      {mouserBagCode("74279226101"), mouserBagCode("74279226102"), mouserBagCode("74279226103")},
+  };
+  for (const auto& bags : stores) {
+    setTestNote(bags.front());
+    AppFolder folder("bags-locked-keyring-" + to_string(&bags - stores.data()));
+    folder.save({mergeTestItem("led", "Red LED", 5)});
+    folder.setUpStores(true);
+    AppDriver app(folder);
+    keyring().locked = true;
+    keyring().questions = 0;
+    for (const auto& bag : bags) folder.scanCode("inventory.receive", bag, 10);
+    assert(app.waitUntil([&] { return folder.load().items().size() == 4 && app.shows("the keyring is locked"); }));
+    for (int tick = 0; tick < 100; ++tick) {
+      app.tick();
+      this_thread::sleep_for(chrono::milliseconds(1));
+    }
+    assert(keyring().questions == 1);
+    keyring().locked = false;
+  }
+  setTestNote("");
+}
+
+// The user never set up TME. A locked keyring is not the reason then.
+void testABagOfAStoreWithoutKeysDoesNotBlameTheKeyring() {
+  AppFolder folder("bag-no-keys");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.tmeEnabled = true;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  keyring().locked = true;
+  AppDriver app(folder);
+  folder.scanCode("inventory.receive", "PN:A-1 MPN:MA1", 10);
+  assert(app.waitUntil([&] { return folder.load().items().size() == 2; }));
+  assert(app.shows("TME credentials are not configured"));
 }
 
 // Scans from before a new token or a restore. The user decides about each of them.
@@ -582,11 +717,15 @@ void inventatory_test::registerAppScanTests(TestList& tests) {
   tests.add("app", "TheAppDoesNotAskForThePasswordByItself", testTheAppDoesNotAskForThePasswordByItself);
   tests.add("app", "APairingThatIsNotStoredStaysWithItsInventory", testAPairingThatIsNotStoredStaysWithItsInventory);
   tests.add("app", "ALockedKeyringIsNotAMissingPairing", testALockedKeyringIsNotAMissingPairing);
+  tests.add("app", "ABagOfAStoreWithoutKeysDoesNotBlameTheKeyring", testABagOfAStoreWithoutKeysDoesNotBlameTheKeyring);
+  tests.add("app", "BagsAskALockedKeyringOnce", testBagsAskALockedKeyringOnce);
   tests.add("app", "AStoreTurnedOffGetsNoMoreRequests", testAStoreTurnedOffGetsNoMoreRequests);
   tests.add("app", "AnOlderScanIsAppliedAlone", testAnOlderScanIsAppliedAlone);
   tests.add("app", "AnOlderScanIsDroppedAloneAndOnTheSecondPress", testAnOlderScanIsDroppedAloneAndOnTheSecondPress);
   tests.add("app", "TheCursorStaysOnItsOlderScan", testTheCursorStaysOnItsOlderScan);
   tests.add("app", "DroppingAllOlderScansCoversOnlyWhatWasShown", testDroppingAllOlderScansCoversOnlyWhatWasShown);
   tests.add("app", "FailedScansAreDiscardedOnTheSecondPress", testFailedScansAreDiscardedOnTheSecondPress);
+  tests.add("app", "MousersPriceAndTextAreNotSaved", testMousersPriceAndTextAreNotSaved);
+  tests.add("app", "AnAnswerAfterTheStoreIsOffIsDropped", testAnAnswerAfterTheStoreIsOffIsDropped);
   tests.add("app", "ScansOnTheScannerWarnBeforeAFolderChange", testScansOnTheScannerWarnBeforeAFolderChange);
 }

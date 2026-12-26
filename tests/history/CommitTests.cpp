@@ -9,6 +9,7 @@
 #include "support/TestRegistry.h"
 
 #include "core/bom/BomProjectStore.h"
+#include "core/history/InventoryChangeText.h"
 #include "core/history/InventoryVersionInternal.h"
 #include "core/inventory/Inventory.h"
 #include "core/storage/InventorySqlite.h"
@@ -592,6 +593,95 @@ void testDefaultInventoryCommitMessage() {
   filesystem::remove(path, cleanupError);
 }
 
+// The history has one line for each change, and that line has to say which part and what happened to it.
+void testCommitTextNamesTheChange() {
+  auto resistor = mergeTestItem("res", "10k 0603", 120);
+  auto led = mergeTestItem("led", "Red LED", 5);
+  InventoryStore before;
+  before.items() = {resistor, led};
+  const auto text = [&](const vector<InventoryItem>& items, const string& source = "manual", const string& reference = "") {
+    InventoryStore after;
+    after.items() = items;
+    return inventoryCommitText(source, reference, inventoryCommitDiff(before, after));
+  };
+  auto fewer = resistor;
+  fewer.quantity = 117;
+  fewer.lastUpdated += 60;
+  assert(text({fewer, led}) == "10k 0603 from 120 to 117");
+  assert(text({fewer, led}, "stocktake", "id") == "10k 0603 from 120 to 117");
+  assert(text({fewer, led}, "scanner", "id") == "10k 0603 from 120 to 117");
+  assert(text({led}) == "Deleted 10k 0603");
+  assert(text({resistor, led, mergeTestItem("new", "Fuse", 1)}, "import", "order.csv #0123456789abcdef") ==
+         "Added Fuse, order.csv");
+  auto moved = resistor;
+  moved.location = "Drawer 4";
+  assert(text({moved, led}) == "Moved 10k 0603");
+  auto edited = resistor;
+  edited.notes = "bent legs";
+  assert(text({edited, led}) == "Changed 10k 0603");
+  edited.quantity = 1;
+  assert(text({edited, led}) == "Changed 10k 0603");
+  auto fewerLeds = led;
+  fewerLeds.quantity = 4;
+  assert(text({fewer, fewerLeds}) == "Changed the count of 2 parts");
+  assert(text({fewer}) == "Changed 2 parts");
+  assert(text({}) == "Deleted 2 parts");
+  assert(text({resistor, led}).empty());
+
+  InventoryStore withBox = before;
+  withBox.racks().push_back({});
+  withBox.racks().back().id = "box";
+  withBox.racks().back().code = "Blue box";
+  assert(inventoryChangeText(inventoryCommitDiff(before, withBox)) == "New storage Blue box");
+  assert(inventoryChangeText(inventoryCommitDiff(withBox, before)) == "Deleted storage Blue box");
+}
+
+void testEarlierImportOfTheSameOrder() {
+  const auto order = importReference("order.csv", "0123456789abcdef");
+  assert(importFileName(order) == "order.csv");
+  assert(importFileName("list #1.csv") == "list #1.csv");
+  assert(importFileName("list #0123456789abcdef.csv") == "list #0123456789abcdef.csv");
+  assert(importReference("order.csv", "") == "order.csv");
+
+  const auto commit = [](uint64_t sequence, const string& source, const string& reference, const string& reverted = "",
+                         const string& message = "") {
+    InventoryCommit made;
+    made.id = "c" + to_string(sequence);
+    made.sequence = sequence;
+    made.source = source;
+    made.reference = reference;
+    made.revertedCommitId = reverted;
+    made.message = message;
+    return made;
+  };
+  const auto other = importReference("order.csv", "ffffffffffffffff");
+  const auto renamed = importReference("order (1).csv", "0123456789abcdef");
+  // Newest first, as the history lists them.
+  assert(earlierImports({}, order).empty());
+  assert(earlierImports({commit(2, "import", order)}, order).front()->id == "c2");
+  assert(earlierImports({commit(2, "import", order)}, renamed).front()->id == "c2");
+  assert(earlierImports({commit(2, "import", other)}, order).empty());  // the same name, another order
+  assert(earlierImports({commit(2, "manual", order)}, order).empty());
+  // An older version kept the name only.
+  assert(earlierImports({commit(2, "import", "order.csv")}, order).front()->id == "c2");
+  assert(earlierImports({commit(2, "import", "order.csv")}, renamed).empty());
+  // Undone, or from after the snapshot that was restored.
+  assert(earlierImports({commit(3, "undo", "", "c2"), commit(2, "import", order)}, order).empty());
+  assert(earlierImports({commit(3, "revert", "", "c2", "Reversed changes from commit #2"), commit(2, "import", order)},
+                       order).empty());
+  const vector<InventoryCommit> restored = {commit(4, "revert", "", "c2", "Restored snapshot from commit #2"),
+                                            commit(3, "import", order), commit(2, "import", other)};
+  assert(earlierImports(restored, order).empty());
+  assert(earlierImports(restored, other).front()->id == "c2");
+  // The import was undone, and the restore goes back to before that.
+  assert(earlierImports({commit(4, "revert", "", "c2", "Restored snapshot from commit #2"), commit(3, "undo", "", "c2"),
+                        commit(2, "import", order)}, order).front()->id == "c2");
+  // The undo of the restore brings the import back.
+  auto undoneRestore = restored;
+  undoneRestore.insert(undoneRestore.begin(), commit(5, "undo", "", "c4"));
+  assert(earlierImports(undoneRestore, order).front()->id == "c3");
+}
+
 void testMovementDiffBetweenStores() {
   InventoryStore before;
   InventoryItem existing;
@@ -828,5 +918,7 @@ void inventatory_test::registerCommitTests(TestList& tests) {
   tests.add("history", "DefaultInventoryCommitMessage", testDefaultInventoryCommitMessage);
   tests.add("history", "MovementDiffBetweenStores", testMovementDiffBetweenStores);
   tests.add("history", "InventoryHistoryPersistenceRoundTrip", testInventoryHistoryPersistenceRoundTrip);
+  tests.add("history", "CommitTextNamesTheChange", testCommitTextNamesTheChange);
+  tests.add("history", "EarlierImportOfTheSameOrder", testEarlierImportOfTheSameOrder);
   tests.add("history", "AnAddedPartThatWasUsedSinceIsNotTakenBack", testAnAddedPartThatWasUsedSinceIsNotTakenBack);
 }

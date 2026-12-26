@@ -98,9 +98,10 @@ bool hasVendorRecord(const InventoryItem& item) {
 }
 
 string InventoryItem::searchableText() const {
+  // Without the links: "res" is in every one of them ("/products/result?keywords=").
   ostringstream out;
   out << partName << ' ' << manufacturer << ' ' << category << ' ' << location << ' ' << notes << ' '
-      << digikeyPartNumber << ' ' << datasheetUrl << ' ' << productUrl << ' ' << sku << ' ' << machineCode << ' '
+      << digikeyPartNumber << ' ' << sku << ' ' << machineCode << ' '
       << inventatoryId << ' ' << syncStatus << ' ' << labelOverride << ' ' << vendorMetadata.provider << ' '
       << vendorMetadata.providerProductNumber << ' ' << vendorMetadata.manufacturerPartNumber << ' '
       << vendorMetadata.title << ' ' << vendorMetadata.detailedDescription;
@@ -153,6 +154,12 @@ string nowTimestampString(time_t value) {
   char buffer[32];
   strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M", &tm);
   return buffer;
+}
+
+string shortTimestampString(time_t value) {
+  const auto stamp = nowTimestampString(value);
+  const bool thisYear = stamp.substr(0, 4) == nowTimestampString(time(nullptr)).substr(0, 4);
+  return thisYear ? stamp.substr(5) : stamp.substr(0, 10);
 }
 
 string makeId() {

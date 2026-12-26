@@ -252,6 +252,11 @@ void App::processBomPartPicker() {
     return;
   }
   if (result.lineKey != projects_.picker.lineKey) return;
+  if (!providerEnabled(settings_, projects_.picker.store)) {
+    projects_.picker.status = vendorDisplayName(projects_.picker.store) + " is turned off";
+    projects_.picker.statusWarns = true;
+    return;
+  }
   if (!result.ok) {
     projects_.picker.status = result.error;
     projects_.picker.statusWarns = true;
@@ -299,11 +304,13 @@ void App::useBomPickerSelection() {
   const auto& entry = projects_.picker.entries[projects_.picker.selection];
   const auto part = trim(entry.candidate.manufacturerPartNumber);
   if (part.empty() || part == "-") return;  // nothing to order it by
+  if (!providerEnabled(settings_, projects_.picker.store)) {
+    setMessage(vendorDisplayName(projects_.picker.store) + " is turned off", 4, UiMessageSeverity::Warning);
+    return;
+  }
   project->enrichment[projects_.picker.lineKey] = encodeBomChoice(part, entry.fits, projects_.picker.store);
   // The search already carried the part's prices, so they are saved without another request.
-  if (saveVendorOffers(vendorOfferDatabasePath(dataPath_), projects_.picker.store, part, entry.candidate.offers)) {
-    offerCacheValid_ = false;
-  }
+  keepOffers(projects_.picker.store, part, entry.candidate.offers);
   saveBomProject(project->id);
   refreshBomProgress();
   setMessage("Chose " + part + " for " + projects_.picker.designation, 3, UiMessageSeverity::Success);

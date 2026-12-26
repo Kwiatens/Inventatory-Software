@@ -297,7 +297,8 @@ constexpr double kNearValue = 0.01;
 //   100  a part number of the line is one of the item's own
 //    85  a part number of the line is a word in the item's name
 //    90  same value, same package
-//    70  same value, one of the packages unknown
+//    70  same value, one of the packages unknown or without a size ("Axial")
+//    69  the same part number with another ending, unless the packages differ
 //    68  near value, same package
 //    62  near value, one of the packages unknown
 //    30  another package, so it is not listed
@@ -320,6 +321,9 @@ CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& 
     return {same ? 70 : 62, false, difference};
   }
   if (!packageMatches(bomPackage, *package)) return {30, false, difference};
+  // "Axial" is a 1/8 W resistor and a 5 W one, and MELF comes in three sizes, so the user has a look.
+  const auto kind = normalizeKey(bomPackage);
+  if (kind == "axial" || kind == "disc" || kind == "rect" || kind == "melf") return {same ? 70 : 62, false, difference};
   return {same ? 90 : 68, false, difference};
 }
 
@@ -328,6 +332,27 @@ string digiKeyNumberOf(const InventoryItem& item) {
   if (!item.digikeyPartNumber.empty()) return item.digikeyPartNumber;
   if (normalizeKey(item.vendorMetadata.provider) == "digikey") return item.vendorMetadata.providerProductNumber;
   return {};
+}
+
+// Makers put the package, the reel or the grade at the end: 1N4148W and 1N4148W-7-F, BC547 and BC547B. A digit
+// there makes another part: LM358 and LM3580.
+bool differsOnlyInItsEnding(const string& lhs, const string& rhs) {
+  constexpr size_t kShortestNumber = 5;
+  const auto left = toUpper(trim(lhs));
+  const auto right = toUpper(trim(rhs));
+  const auto& shorter = left.size() < right.size() ? left : right;
+  const auto& longer = left.size() < right.size() ? right : left;
+  return shorter.size() >= kShortestNumber && longer.size() > shorter.size() &&
+         longer.compare(0, shorter.size(), shorter) == 0 && isdigit(static_cast<unsigned char>(longer[shorter.size()])) == 0;
+}
+
+bool similarPartNumber(const InventoryItem& item, const string& number) {
+  if (!looksLikePartNumber(number)) return false;
+  if (differsOnlyInItsEnding(number, item.sku) || differsOnlyInItsEnding(number, item.vendorMetadata.manufacturerPartNumber)) {
+    return true;
+  }
+  // A part typed in by hand is often just called by its number.
+  return looksLikePartNumber(item.partName) && item.partName.find(' ') == string::npos && differsOnlyInItsEnding(number, item.partName);
 }
 
 bool isDigiKeySupplier(const BomLine& line) {
@@ -370,6 +395,11 @@ CandidateScore scoreItem(const InventoryItem& item, const BomLine& line, const s
   }
   if (looksLikePartNumber(line.designation) && partNameHasToken(item, line.designation)) {
     return {85, true};
+  }
+
+  if (similarPartNumber(item, line.manufacturerPartNumber.empty() ? line.designation : line.manufacturerPartNumber)) {
+    const auto package = itemPackage(item);
+    if (bomPackage.empty() || !package || packageMatches(bomPackage, *package)) return {69, false, 0.0, true};
   }
 
   if (!bomValue) {

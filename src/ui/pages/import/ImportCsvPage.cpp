@@ -3,6 +3,7 @@
 
 #include "App.h"
 #include "core/text/AsciiText.h"
+#include "core/text/Voice.h"
 
 #include "ui/shared/AppUiShared.h"
 #include "ui/shared/ConfirmGuard.h"
@@ -48,6 +49,34 @@ ftxui::Element App::renderImportCsvUi() const {
     auto panel = ftxui::vbox(move(rows)) | ftxui::bgcolor(uiPanelRightBg()) |
                  ftxui::size(ftxui::WIDTH, ftxui::LESS_THAN, max(64, min(screenWidth - 8, 96)));
     return ftxui::vbox({ftxui::filler(), centered(panel), ftxui::filler()});
+  }
+
+  if (import_.repeatPrompt) {
+    auto self = const_cast<App*>(this);
+    ftxui::Elements rows;
+    rows.push_back(fullLine("This looks like an order that you have imported already.", uiWarnColor(), uiPanelRightBg()));
+    rows.push_back(uiDivider());
+    rows.push_back(fullLine(import_.earlierImport, uiTitleColor(), uiPanelRightBg()));
+    rows.push_back(fullLine("Importing it again adds its pieces a second time.", uiMutedText(), uiPanelRightBg()));
+    const int rest = import_.piecesNotImportedThen;
+    ftxui::Elements buttons;
+    if (rest > 0) {
+      const auto pieces = voiceCount(rest, "piece", "pieces");
+      rows.push_back(fullLine(pieces + (rest == 1 ? " was" : " were") + " not imported then.", uiSecondaryText(), uiPanelRightBg()));
+      buttons.push_back(target(styledText(" A Add only " + pieces + " ", uiInteractiveColor(), uiRaisedSurfaceBg()), "import.repeat.rest",
+                               UiTargetKind::Button, [self] { self->answerRepeatedImport(RepeatedImport::OnlyTheRest); }));
+      buttons.push_back(ftxui::text("  "));
+    }
+    buttons.push_back(target(styledText(" Y Import again ", rest > 0 ? uiSecondaryText() : uiInteractiveColor(), uiRaisedSurfaceBg()),
+                             "import.repeat.yes", UiTargetKind::Button, [self] { self->answerRepeatedImport(RepeatedImport::All); }));
+    buttons.push_back(ftxui::text("  "));
+    buttons.push_back(target(styledText(" Esc Leave it ", uiSecondaryText(), uiRaisedSurfaceBg()), "import.repeat.no",
+                             UiTargetKind::Button, [self] { self->answerRepeatedImport(RepeatedImport::None); }));
+    rows.push_back(uiDivider());
+    rows.push_back(ftxui::hbox(move(buttons)));
+    auto question = ftxui::vbox(move(rows)) | ftxui::bgcolor(uiPanelRightBg()) |
+                    ftxui::size(ftxui::WIDTH, ftxui::LESS_THAN, max(64, min(screenWidth - 8, 96)));
+    return ftxui::vbox({ftxui::filler(), centered(question), ftxui::filler()});
   }
 
   if (import_.syncPrompt) {
@@ -124,7 +153,7 @@ ftxui::Element App::renderImportCsvUi() const {
 
   if (import_.candidates.empty()) {
     auto self = const_cast<App*>(this);
-    auto choose = target(styledText(" Choose CSV file ", uiInteractiveColor(), uiRaisedSurfaceBg()),
+    auto choose = target(styledText(" Choose CSV file  i ", uiInteractiveColor(), uiRaisedSurfaceBg()),
                          "import.choose", UiTargetKind::Button, [self] { self->beginCsvImport(); });
     return ftxui::vbox({
         ftxui::filler(),
@@ -258,6 +287,9 @@ ftxui::Element App::renderImportCsvUi() const {
     for (const auto& field : detailCoreFields(candidate->item)) {
       detailRows.push_back(detailFieldLine(field, detailOuterWidth - 4));
     }
+    if (candidate->backordered > 0) {
+      detailRows.push_back(fullLine(to_string(candidate->backordered) + " more on backorder, left out", uiWarnColor(), uiPanelRightBg()));
+    }
     detailRows.push_back(uiDivider());
     detailRows.push_back(fullLine("DigiKey: " + renderUrl(candidate->item.digikeyPartNumber), uiLinkColor(), uiPanelRightBg()));
     detailRows.push_back(fullLine("Product: " + renderUrl(candidate->item.productUrl), uiLinkColor(), uiPanelRightBg()));
@@ -306,6 +338,14 @@ void App::handleImportCsvKey(const KeyEvent& key) {
     return;
   }
 
+  if (import_.repeatPrompt) {
+    const auto ch = key.type == KeyType::Character ? asciiToLower(static_cast<unsigned char>(key.ch)) : 0;
+    if (ch == 'y') answerRepeatedImport(RepeatedImport::All);
+    else if (ch == 'a' && import_.piecesNotImportedThen > 0) answerRepeatedImport(RepeatedImport::OnlyTheRest);
+    else if (ch == 'n' || key.type == KeyType::Escape) answerRepeatedImport(RepeatedImport::None);
+    return;
+  }
+
   if (import_.syncPrompt) {
     if (import_.syncHasRun) {
       if (key.type == KeyType::Enter || key.type == KeyType::Escape) {
@@ -338,6 +378,12 @@ void App::handleImportCsvKey(const KeyEvent& key) {
     } else if (key.type == KeyType::Character && (key.ch == 'q' || key.ch == 'Q')) {
       leaveCancelledImport();
     }
+    return;
+  }
+
+  if (!import_.stageActive) {
+    if (key.type == KeyType::Enter || (key.type == KeyType::Character && (key.ch == 'i' || key.ch == 'I'))) beginCsvImport();
+    else if (key.type == KeyType::Escape) changePage(Page::Stock);
     return;
   }
 
@@ -385,6 +431,13 @@ void App::handleImportCsvKey(const KeyEvent& key) {
   } else if (key.type == KeyType::Escape) {
     requestImportDiscard();
   }
+}
+
+void App::answerRepeatedImport(RepeatedImport answer) {
+  import_.repeatPrompt = false;
+  dirty_ = true;
+  if (answer == RepeatedImport::None) leaveCancelledImport();
+  if (answer == RepeatedImport::OnlyTheRest) import_.candidates = move(import_.notImportedThen);
 }
 
 // Reviewed rows exist only in memory until the import finishes, so leaving asks once first.

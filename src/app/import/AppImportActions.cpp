@@ -5,6 +5,7 @@
 #include "app/common/AppActionSupport.h"
 
 #include "core/inventory/InventoryMerge.h"
+#include "core/text/Voice.h"
 #include "import/csv/CsvFormat.h"
 #include "import/csv/CsvReader.h"
 #include "core/storage/InventorySqlite.h"
@@ -18,7 +19,9 @@
 #include <fstream>
 #include <future>
 #include <limits>
+#include <map>
 #include <memory>
+#include <numeric>
 #include <sstream>
 #include <system_error>
 
@@ -89,7 +92,22 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
 
   import_ = {};
   import_.sourcePath = selectedPath;
+  import_.reference = importReference(selectedPath.filename().u8string(), result.fingerprint);
+  import_.onBackorder = result.onBackorder;
   import_.candidates = result.candidates;
+  if (const auto earlier = earlierImports(inventoryCommits_, import_.reference); !earlier.empty()) {
+    const auto pieces = [](const vector<CsvImportCandidate>& rows) {
+      return accumulate(rows.begin(), rows.end(), 0, [](int sum, const CsvImportCandidate& row) { return sum + row.item.quantity; });
+    };
+    import_.repeatPrompt = true;
+    import_.earlierImport = importFileName(earlier.front()->reference) + ", " + nowTimestampString(earlier.front()->timestamp);
+    // Another order can have the same file name, so only the fingerprint says that the rest belongs to this one.
+    if (all_of(earlier.begin(), earlier.end(), [](const InventoryCommit* commit) { return !importFingerprint(commit->reference).empty(); })) {
+      import_.notImportedThen = rowsWithoutPieces(import_.candidates, earlier);
+    }
+    import_.piecesNotImportedThen = pieces(import_.notImportedThen);
+    if (import_.piecesNotImportedThen == pieces(import_.candidates)) import_.piecesNotImportedThen = 0;
+  }
   import_.originalStore = store_;
   import_.stagedStore = store_;
   import_.stageActive = true;
@@ -98,11 +116,62 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
   inputMode_ = InputMode::None;
   page_ = Page::Import;
 
-  string summary = "Loaded " + to_string(import_.candidates.size()) + " CSV rows for review";
+  string summary = voiceCount(static_cast<int>(import_.candidates.size()), "part", "parts") + " to look through";
   if (!result.warnings.empty()) {
-    summary += ", " + to_string(result.warnings.size()) + " rows skipped";
+    summary += ". " + voiceCount(static_cast<int>(result.warnings.size()), "row", "rows") + " could not be read";
   }
-  setMessage(summary, 4);
+  if (!import_.onBackorder.empty()) summary += ". " + backorderText();
+  setMessage(summary, 6, import_.onBackorder.empty() ? UiMessageSeverity::Info : UiMessageSeverity::Warning);
+}
+
+vector<CsvImportCandidate> App::rowsWithoutPieces(vector<CsvImportCandidate> rows,
+                                                  const vector<const InventoryCommit*>& imports) const {
+  // By the numbers that the parts had at that time. Since then they may have been changed or deleted.
+  struct Arrived {
+    string digiKey;
+    string manufacturer;
+    int pieces;
+    bool hasRow = false;
+  };
+  const auto key = [](const string& number) { return toLower(trim(number)); };
+  vector<Arrived> arrived;
+  for (const auto* commit : imports) {
+    InventoryCommitDetail detail;
+    if (!loadInventoryCommit(inventoryPath_, commit->id, detail)) return {};
+    map<string, int> before;
+    for (const auto& item : detail.parentSnapshot.items()) before[item.id] = item.quantity;
+    for (const auto& item : detail.snapshot.items()) {
+      const int pieces = item.quantity - before[item.id];
+      if (pieces > 0) arrived.push_back({key(item.digikeyPartNumber), key(item.sku), pieces});
+    }
+  }
+  const auto take = [&](string Arrived::*number, string InventoryItem::*rowNumber) {
+    for (auto& row : rows) {
+      const auto wanted = key(row.item.*rowNumber);
+      if (wanted.empty()) continue;
+      for (auto& part : arrived) {
+        if (part.*number != wanted) continue;
+        part.hasRow = true;
+        const int known = min(part.pieces, row.item.quantity);
+        part.pieces -= known;
+        row.item.quantity -= known;
+      }
+    }
+  };
+  // All rows by the store's number first: a reel and its cut tape share the number of the maker.
+  take(&Arrived::digiKey, &InventoryItem::digikeyPartNumber);
+  take(&Arrived::manufacturer, &InventoryItem::sku);
+  // A number that was typed in during the review. Its row would look as if nothing had arrived.
+  if (any_of(arrived.begin(), arrived.end(), [](const Arrived& part) { return !part.hasRow; })) return {};
+  rows.erase(remove_if(rows.begin(), rows.end(), [](const CsvImportCandidate& row) { return row.item.quantity <= 0; }), rows.end());
+  return rows;
+}
+
+string App::backorderText() const {
+  if (import_.onBackorder.empty()) return {};
+  const auto count = static_cast<int>(import_.onBackorder.size());
+  if (count == 1) return "On backorder, left out: " + ellipsize(import_.onBackorder.front(), 36);
+  return voiceCount(count, "part", "parts") + " on backorder, left out";
 }
 
 bool App::cancelImportSession() {
@@ -136,7 +205,7 @@ bool App::commitImportStage() {
     import_.before = inventorySaver_.before(move(store_));
     store_ = move(merged);
   }
-  if (!saveState("import", import_.sourcePath.filename().u8string())) {
+  if (!saveState("import", import_.reference)) {
     import_.commitPending = true;
     setMessage("Import is staged but not saved. Press R to retry or Q to cancel.", 7, UiMessageSeverity::Error);
     dirty_ = true;
@@ -261,7 +330,11 @@ void App::finishImportReview() {
     finishCsvImport(false);
     return;
   }
-  import_.syncPrompt = !import_.acceptedItemIds.empty();
+  if (!digiKeyReady()) {
+    finishCsvImport(false);
+    return;
+  }
+  import_.syncPrompt = true;
   page_ = Page::Import;
   inputMode_ = InputMode::None;
   dirty_ = true;
@@ -439,7 +512,7 @@ void App::finishCsvImport(bool syncWithDigiKey) {
 
   const auto summary = importCompletionMessage();
   logActivity("import", summary);
-  const bool syncFailed = import_.syncFailedCount > 0;
+  const bool syncFailed = import_.syncFailedCount > 0 || !import_.onBackorder.empty();
   import_ = {};
   importSyncCancelRequested_ = false;
   changePage(Page::Stock);
@@ -447,9 +520,20 @@ void App::finishCsvImport(bool syncWithDigiKey) {
 }
 
 string App::importCompletionMessage() const {
-  return "CSV import complete: " + to_string(import_.createdCount) + " new, " +
-         to_string(import_.mergedCount) + " merged, " + to_string(import_.skippedCount) + " skipped, " +
-         to_string(import_.syncedCount) + " synced, " + to_string(import_.syncFailedCount) + " sync failed";
+  const int taken = import_.createdCount + import_.mergedCount;
+  if (taken == 0) return "Nothing was imported";
+  string text = "Imported ";
+  if (import_.mergedCount == 0) {
+    text += voiceCount(taken, "new part", "new parts");
+  } else {
+    text += voiceCount(taken, "part", "parts") + ", " + (import_.createdCount == 0 ? string("none") : to_string(import_.createdCount)) + " of them new";
+  }
+  // What is missing from the bag comes first, the end of the line can be cut.
+  if (!import_.onBackorder.empty()) text += ". " + backorderText();
+  if (import_.skippedCount > 0) text += ". " + to_string(import_.skippedCount) + " skipped";
+  if (import_.syncedCount > 0) text += ". " + to_string(import_.syncedCount) + " filled in from DigiKey";
+  if (import_.syncFailedCount > 0) text += ". " + to_string(import_.syncFailedCount) + " not filled in";
+  return text;
 }
 
 }  // namespace inventatory

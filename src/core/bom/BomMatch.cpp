@@ -114,7 +114,9 @@ string packageFromFootprint(const string& footprint) {
     if (const auto code = imperialCodeFromIpcToken(tokens.front()); !code.empty()) return code;
   }
 
-  const auto head = tokens.empty() ? trimmed : tokens.front();
+  auto head = tokens.empty() ? trimmed : tokens.front();
+  // KiCad puts the kind of part in front of the package: "D_SOD-123", "R_Axial_DIN0207".
+  if (head.size() == 1 && tokens.size() > 1 && isalpha(static_cast<unsigned char>(tokens[1].front())) != 0) head = tokens[1];
   for (const auto* family : kPackageFamilies) {
     if (startsWithInsensitive(head, family)) {
       return head;
@@ -337,7 +339,9 @@ BomCheckReason automaticReason(const BomMatch& match, const BomLine& line) {
   }
   const auto identityCount = count_if(match.candidates.begin(), match.candidates.end(),
                                       [](const BomMatchCandidate& candidate) { return candidate.identity; });
-  if (identityCount == 0) return BomCheckReason::IdentityNotInStock;
+  if (identityCount == 0) {
+    return match.candidates.front().similarNumber ? BomCheckReason::SimilarNumber : BomCheckReason::IdentityNotInStock;
+  }
   if (identityCount == 1 && match.candidates.front().identity) return BomCheckReason::None;
   return BomCheckReason::Ambiguous;
 }
@@ -435,14 +439,23 @@ BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& ite
       const auto& item = items[itemIndex];
       const auto scored = scoreItem(item, line, bomPackage, bomValue, bomKind, itemCaches[itemIndex]);
       if (scored.score >= kBomMatchThreshold) {
-        match.candidates.push_back({item.id, scored.score, scored.identity, scored.valueDifference});
+        match.candidates.push_back({item.id, scored.score, scored.identity, scored.valueDifference, true, scored.similarNumber});
       }
+    }
+
+    // A guess at the number is only of use while the number itself is not in stock.
+    if (any_of(match.candidates.begin(), match.candidates.end(), [](const BomMatchCandidate& entry) { return entry.identity; })) {
+      match.candidates.erase(remove_if(match.candidates.begin(), match.candidates.end(),
+                                       [](const BomMatchCandidate& entry) { return entry.similarNumber; }),
+                             match.candidates.end());
     }
 
     // Best score first, then larger stock. The order only picks the suggestion,
     // and never authorises a match.
     stable_sort(match.candidates.begin(), match.candidates.end(),
                 [&](const BomMatchCandidate& lhs, const BomMatchCandidate& rhs) {
+                  // RC0603FR-0710KL is nearer to RC0603FR-0710K than a 10k of another maker.
+                  if (lhs.similarNumber != rhs.similarNumber) return lhs.similarNumber;
                   if (lhs.score != rhs.score) {
                     return lhs.score > rhs.score;
                   }

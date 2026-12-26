@@ -18,7 +18,9 @@
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
+#include <optional>
 #include <random>
+#include <set>
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -33,7 +35,9 @@ using Counts = map<string, int>;
 struct Model {
   vector<Counts> history;    // The counts after each change, oldest first.
   vector<size_t> undoable;   // Which of them Ctrl+Z takes back next, last one first.
-  optional<int> ordered;     // Resistors on their way.
+  optional<string> ordered;  // The order for resistors that is on its way.
+  vector<string> deliveries;             // The orders that were received, oldest first,
+  vector<set<size_t>> received = {{}};   // and which of them the stock holds after each change.
 
   const Counts& now() const { return history.back(); }
   void change(const Counts& counts) {
@@ -41,13 +45,42 @@ struct Model {
   }
   void save(const Counts& counts) {
     history.push_back(counts);
+    received.push_back(received.back());
     undoable.push_back(history.size() - 1);
+  }
+  void receive(const Counts& counts) {
+    deliveries.push_back(*ordered);
+    ordered.reset();
+    save(counts);
+    received.back().insert(deliveries.size() - 1);
+  }
+  void restore(size_t state) {
+    save(history[state]);
+    follow(received[state]);
   }
   void undo() {
     if (undoable.empty()) return;
-    const auto before = history[undoable.back() - 1];
+    const auto before = undoable.back() - 1;
     undoable.pop_back();
-    history.push_back(before);
+    history.push_back(history[before]);
+    received.push_back(received.back());
+    follow(received[before]);
+  }
+  // The stock now holds these deliveries. The order of one that went is open again, and of one that came back
+  // it is closed. The line has one order at a time.
+  void follow(const set<size_t>& deliveriesNow) {
+    const auto old = received.back();
+    received.back() = deliveriesNow;
+    for (const auto delivery : deliveriesNow) {
+      if (old.count(delivery) == 0 && ordered == deliveries[delivery]) ordered.reset();
+    }
+    // An order that was received, taken back and received again is two deliveries. One of them is enough.
+    const auto held = [&](const string& order) {
+      return any_of(deliveriesNow.begin(), deliveriesNow.end(), [&](size_t delivery) { return deliveries[delivery] == order; });
+    };
+    for (const auto delivery : old) {
+      if (deliveriesNow.count(delivery) == 0 && !ordered && !held(deliveries[delivery])) ordered = deliveries[delivery];
+    }
   }
 };
 
@@ -129,7 +162,9 @@ class RandomWork {
         app_->press(KeyType::Escape);  // When nothing would change, the question is still open.
         // The counts may be the same as now and only a date differ. That is saved as a change as well.
         const auto target = model_.history[model_.history.size() - 1 - static_cast<size_t>(back)];
-        if (target != model_.now() || commitsOnDisk() > model_.history.size()) model_.save(target);
+        if (target != model_.now() || commitsOnDisk() > model_.history.size()) {
+          model_.restore(model_.history.size() - 1 - static_cast<size_t>(back));
+        }
         break;
       }
       case 7:
@@ -139,14 +174,14 @@ class RandomWork {
           say("receive");
           openStep(*app_, Step::Receive);
           app_->press("a");
-          next["res"] += *model_.ordered;
-          model_.ordered.reset();
-          model_.change(next);
+          next["res"] += static_cast<int>(decodeBomOrder(*model_.ordered)->quantity);
+          model_.receive(next);
         } else {
           say("order");
           openStep(*app_, Step::Order);
           app_->press("my");
-          model_.ordered = 3 - next["res"];
+          model_.ordered = orderText();
+          assert(decodeBomOrder(*model_.ordered)->quantity == static_cast<uint64_t>(3 - next["res"]));
           app_->press(KeyType::Escape);
         }
         break;
@@ -184,6 +219,12 @@ class RandomWork {
     app_->press("a" + to_string(count));
     app_->press(KeyType::Enter);
   }
+  // The open order for the resistors as it is stored, with the time of it.
+  optional<string> orderText() const {
+    const auto project = projectsOnDisk(folder_).front();
+    const auto order = project.enrichment.find(bomOrderKey(lineKey("10K")));
+    return order == project.enrichment.end() ? nullopt : optional<string>(order->second);
+  }
   size_t commitsOnDisk() const {
     vector<InventoryCommit> commits;
     assert(loadInventoryCommits(folder_.database(), commits));
@@ -193,9 +234,7 @@ class RandomWork {
     const auto store = folder_.load();
     for (const auto& [part, count] : model_.now()) assert(store.findById(part)->quantity == count);
     assert(commitsOnDisk() == model_.history.size());
-    const auto order = orderOnDisk(folder_, "10K");
-    assert(order.has_value() == model_.ordered.has_value());
-    if (order.has_value()) assert(*order == static_cast<uint64_t>(*model_.ordered));
+    assert(orderText() == model_.ordered);
     databaseSummary(folder_.database());
   }
 

@@ -29,6 +29,7 @@
 #include "app/scanner/ScannerEventStep.h"
 #include "app/scanner/ScannerLink.h"
 #include "app/persistence/InventorySaver.h"
+#include "app/workspace/FolderAccess.h"
 #include "app/workspace/WorkspaceContext.h"
 #include "import/digikey/DigiKeyCsvImport.h"
 #include "import/kicad/KicadBom.h"
@@ -62,6 +63,7 @@
 #include <functional>
 #include <future>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -179,6 +181,8 @@ class App {
   void handleKey(const KeyEvent& key);
   bool handleMouse(const ftxui::Mouse& mouse);
   bool importDroppedText(const std::string& text);
+  // How to run something after the input that already waits. The event loop sets it.
+  void setAfterWaitingInput(std::function<void(std::function<void()>)> post) { afterWaitingInput_ = std::move(post); }
   void processBackgroundWork();
   ftxui::Element renderUi() const;
   bool running() const { return running_; }
@@ -412,6 +416,7 @@ class App {
     std::string itemId;
     std::optional<DigiKeyProductDetails> details;
     std::string error;
+    bool keyringRefused = false;
     WorkspaceGeneration workspaceGeneration = 0;
   };
 
@@ -687,6 +692,10 @@ class App {
   // worker, then saves the answers on the UI thread. The detail panel reads them through the cache.
   void beginOfferRefresh();
   // Saves the prices an enrichment lookup already returned, under the number the item is priced by.
+  // Keeps a store's answer: on disk, and Mouser's prices only here, until the app closes.
+  bool keepOffers(const std::string& provider, const std::string& number, const std::vector<VendorOffer>& offers,
+                  std::string* error = nullptr);
+  std::vector<VendorOffer> knownOffers(const std::string& provider, const std::string& number) const;
   void saveItemOffers(const InventoryItem& item, const std::string& provider, const std::vector<VendorOffer>& offers);
   // The offers saved for a BOM line: its chosen stock part's, and its supplier suggestion's.
   std::vector<VendorOffer> offersForBomLine(const BomLine& line, const BomMatch& match) const;
@@ -725,9 +734,12 @@ class App {
   bool saveScannerConfigChecked(bool notify = false);
   bool savePendingAppSettings();
   bool hasPendingPersistence() const;
-  static constexpr const char* kPrinterCheckMessage = "Checking printer queues...";
+  // Names the folder as the reason when it is the reason: write-protected, full or gone.
+  std::string saveFailureText(const std::vector<std::string>& notSaved) const;
+  static constexpr const char* kPrinterCheckMessage = "Checking the printer...";
   void refreshPrinterState();
   void publishConfiguredPrinter();
+  bool enqueuePrinterJob(PrinterJobKind kind, const std::string& printerName);
   bool enqueuePrinterProbe(const std::string& printerName);
   std::optional<PrinterJob> beginPrinterJob(PrinterJobKind kind);
   bool queuePrinterJob(PrinterJob job);
@@ -807,7 +819,23 @@ class App {
   void changePage(Page page);
   static Page pageFor(app_navigation::PrimaryPage page);
   void chooseInventatoryFolder();
-  bool openInventatoryFolder(const std::filesystem::path& selectedPath);
+  // On the recovery screen it asks before it starts a new inventory, unless newIsFine.
+  bool openInventatoryFolder(const std::filesystem::path& selectedPath, bool newIsFine = false);
+  // The recovery screen. lockForFolder() opens it, and openFolderWhenItIsBack() looks for the folder now and then.
+  void lockForFolder(FolderTrouble trouble);
+  // Locks if the folder in use cannot be opened, or has lost its inventory. False if it is all right.
+  bool lockIfFolderIsGone();
+  // After another folder could not be opened. The settings and the paths are the old ones again.
+  void reloadOldFolder();
+  void openFolderWhenItIsBack();
+  void handleRecoveryKey(const KeyEvent& key);
+  ftxui::Element renderRecoveryUi() const;
+  void offerBackup(const std::filesystem::path& backup);
+  // The damaged folder is left alone, in case something can still be saved from it.
+  bool restoreIntoNewFolder(const std::filesystem::path& backup, const std::filesystem::path& folder);
+  // What the user hears when another inventory is open.
+  std::string openedText(bool wasNew) const;
+  std::string restoredText(std::size_t parts, bool pairAgain) const;
   void openSettings(SettingsCategory category = SettingsCategory::General);
   bool settingsDraftHasChanges() const;
   bool saveSettingsDraft();
@@ -908,12 +936,27 @@ class App {
   void beginQuantityPrompt();
   void setQuantityFromInput(const std::string& value);
   void beginStocktake();
+  // Asks first when something was counted.
+  void leaveStocktake();
+  void keepCounting();
   void cancelStocktake();
+  bool selectNextUncounted();
   void finishStocktake();
   void beginStocktakeCount();
   int stocktakeCountFor(const InventoryItem& item) const;
   size_t stocktakeCountedItems() const;
   bool undoLastInventoryChange();
+  // True if the change is so old that the first Ctrl+Z only asks.
+  bool asksAboutOldUndo(const InventoryCommitDetail& detail);
+  // Call it with an undo, a reversal or a restore that is about to be saved. Opens the orders again whose delivery
+  // it takes out of the stock, and closes those it puts back in. Returns how many it opened.
+  // Returns what a message about the draft has to say about them, or nothing.
+  std::string ordersFollow(const InventoryCommitDraft& draft);
+  // Puts a state of the history into the stock and saves it. If that fails, nothing has changed: a half undo that
+  // waits in memory would be saved together with the next edit, and then nobody knows that it was one.
+  bool saveOldState(InventoryStore state, const InventoryCommitDraft& draft, std::string& aboutOrders);
+  // One line of "Recent movements": when, how many, and why.
+  std::string movementText(const InventoryMovement& movement) const;
   void logActivity(const std::string& kind, const std::string& message);
   void beginCsvImport();
   // True, with a message, if another import or a stocktake has to be finished first.
@@ -925,6 +968,11 @@ class App {
   void leaveCancelledImport();
   bool confirmImportDiscard();
   void requestImportDiscard();
+  enum class RepeatedImport { All, OnlyTheRest, None };
+  void answerRepeatedImport(RepeatedImport answer);
+  // The rows without the pieces that these commits have brought. Empty if that cannot be said for sure.
+  std::vector<CsvImportCandidate> rowsWithoutPieces(std::vector<CsvImportCandidate> rows,
+                                                    const std::vector<const InventoryCommit*>& imports) const;
   bool commitImportStage();
   void moveImportSelection(int delta);
   void acceptImportCandidate();
@@ -941,6 +989,9 @@ class App {
   CsvImportCandidate* currentImportCandidate();
   const CsvImportCandidate* currentImportCandidate() const;
   std::string importCompletionMessage() const;
+  std::string backorderText() const;
+  // On, with its keys saved, so a question to DigiKey can be answered.
+  bool digiKeyReady() const;
 
   // KiCad BOM workflow; analysis always runs against live stock.
   void beginBomProject(const std::string& bomText, const std::string& name,
@@ -948,7 +999,8 @@ class App {
   void refreshBomAnalysis();
   static std::string bomComparisonCategory(const BomLine& line, const BomMatch& match,
                                            const std::vector<InventoryItem>& items);
-  static void sortBomAnalysisForProject(BomAnalysis& analysis, const std::vector<InventoryItem>& items);
+  static void sortBomAnalysisForProject(BomAnalysis& analysis, const std::vector<InventoryItem>& items,
+                                        const std::map<std::string, std::string>& enrichment);
   void adjustBomBoards(int delta);
   void deleteSelectedBomProject();
   void openSelectedBomProject();
@@ -1060,6 +1112,11 @@ class App {
   std::string closestSearchQuery_;
   std::string inputBuffer_;
   PathPrompt pathPrompt_;
+  // While a file window is open the app stands still, and keys pressed then wait. They were not meant for
+  // the page that comes back, so they are dropped: discardTypedInput() for those in the terminal, and this for
+  // those that the event loop has read already. Above zero while such keys can still arrive.
+  std::function<void(std::function<void()>)> afterWaitingInput_;
+  int droppingInput_ = 0;
   std::filesystem::path pathPromptConfirm_;  // waiting for a second Enter to create or replace it
   StockDateFilter stockDateFilter_ = StockDateFilter::All;
   StockSortOrder stockSortOrder_ = StockSortOrder::Az;
@@ -1081,12 +1138,25 @@ class App {
   bool discardOnExit_ = false;
   bool inventoryRecoveryRequired_ = false;
   std::string inventoryRecoveryDetail_;
+  // Set while the recovery screen waits for the folder. None for any other reason to be there.
+  FolderTrouble folderTrouble_ = FolderTrouble::None;
+  std::chrono::steady_clock::time_point nextFolderLook_{};
+  struct RecoveryQuestion {
+    std::filesystem::path folder;  // for a new inventory, or the backup
+    std::filesystem::path target;  // where the backup goes; empty for a new inventory
+    int parts = -1;                // in the backup, or -1 if unknown
+  };
+  std::optional<RecoveryQuestion> recoveryQuestion_;
   bool activitySavePending_ = false;
   bool scannerCredentialSavePending_ = false;
   bool scannerConfigSavePending_ = false;
   // An R1 has been given the token in inventatoryScanConfig_, but saveScannerPairing() has not finished.
   bool scannerPairingUnsaved_ = false;
   bool scannerKeyringLocked_ = false;
+  // For the bags that the scanner sends: false after the first refusal, and then without another question.
+  bool keyringAnswers(const char* credential);
+  void reportScanWithoutDetails();
+  bool keyringRefused_ = false;  // the user said no to its password, so the app does not ask by itself again
   bool appSettingsSavePending_ = false;
   bool activityPersistenceBlocked_ = false;
   bool exitSavePending_ = false;
@@ -1106,6 +1176,8 @@ class App {
   // The last slot used in each rack or organizer, by id, so switching back returns there.
   std::unordered_map<std::string, std::pair<int, int>> rackCursorMemory_;
   std::string movingRackItemId_;
+  std::string oldUndoAsked_;  // the commit that the question of asksAboutOldUndo() is about
+  std::chrono::steady_clock::time_point oldUndoUntil_{};
   std::string movingRackSource_;
   std::string rackFilter_;
   ImportReview import_;
@@ -1163,6 +1235,7 @@ class App {
   mutable bool stockMatchCountValid_ = false;
   // Saved offers of one item, read when the selection changes or a check finishes. UI thread only.
   mutable std::string offerCacheItemId_;
+  std::map<std::string, std::vector<VendorOffer>> mouserAnswers_;  // by the number that was asked for
   mutable std::vector<VendorOffer> offerCache_;
   mutable bool offerCacheValid_ = false;
   std::vector<VendorLookupCandidate> vendorCandidates_;

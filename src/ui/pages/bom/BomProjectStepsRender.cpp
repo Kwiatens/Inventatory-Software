@@ -57,6 +57,7 @@ string valueDifferenceText(double difference) {
 string checkReasonText(BomCheckReason reason) {
   switch (reason) {
     case BomCheckReason::Ambiguous: return "Several stock parts fit this line.";
+    case BomCheckReason::SimilarNumber: return "Almost the same part number. Look at its ending before you use it.";
     case BomCheckReason::IdentityNotInStock: return "The BOM names a part number that no stock part carries.";
     case BomCheckReason::QuantityConflict: return "The BOM's quantity and its designators disagree.";
     case BomCheckReason::NearValue: return "The value is close to the BOM's, but not the same.";
@@ -295,6 +296,7 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
   haveColumn.fit("Have");
   const auto nameDetails = sameNameDetails(store_.items(), store_.racks());
   const auto nameDetail = [&](const InventoryItem& item) {
+    if (match.check == BomCheckReason::SimilarNumber) return item.sku;
     const auto found = nameDetails.find(item.id);
     return found == nameDetails.end() ? string() : found->second;
   };
@@ -588,6 +590,11 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
   storeColumn.fit("Store");
   orderColumn.fit("Order");
   costColumn.fit("Not buyable now");
+  // The price of a Mouser part is only known until the app closes.
+  const auto costText = [](const BomPurchase& row) {
+    return row.cost->priced ? formatMicros(row.cost->totalMicros) + " " + row.offer->currency
+                            : "See " + vendorDisplayName(row.provider);
+  };
   pageColumn.fit("Opened");
   for (const auto* row : rows) {
     partColumn.fit(lineName(projects_.analysis.lines[projects_.analysis.matches[row->matchIndex].lineIndex]));
@@ -595,7 +602,7 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
     storeColumn.fit(vendorDisplayName(row->provider));
     if (row->buyable()) {
       orderColumn.fit(to_string(row->cost->orderQuantity) + " pcs");
-      costColumn.fit(formatMicros(row->cost->totalMicros) + " " + row->offer->currency);
+      costColumn.fit(costText(*row));
     }
   }
   costColumn.fit(projects_.orderCost);
@@ -621,7 +628,7 @@ ftxui::Element App::renderBomOrder(int screenWidth) const {
         {tableCell(lineName(line), partWidth, selected ? uiFocusColor() : uiPrimaryText(), true),
          tableCell(row.part, numberWidth, uiSecondaryText()), tableCell(vendorDisplayName(row.provider), storeWidth, uiSecondaryText()),
          tableCell(buyable ? to_string(row.cost->orderQuantity) + " pcs" : string(), orderWidth, uiPrimaryText(), false, true),
-         tableCell(buyable ? formatMicros(row.cost->totalMicros) + " " + row.offer->currency : string("Not buyable now"), costWidth,
+         tableCell(buyable ? costText(row) : string("Not buyable now"), costWidth,
                    buyable ? uiPrimaryText() : uiWarnColor(), buyable, true),
          tableCell(projects_.orderOpened.count(row.lineKey) > 0 ? "Opened" : "", pageWidth, uiSuccessColor())},
                                   selected);

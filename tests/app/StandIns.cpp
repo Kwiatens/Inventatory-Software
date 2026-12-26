@@ -100,13 +100,21 @@ bool MdnsService::running() const { return running_; }
 
 CredentialLookup CredentialStore::lookup(const std::string& key) {
   const std::lock_guard<std::mutex> lock(standInMutex());
-  if (keyring().locked) return {CredentialReadStatus::Unavailable, std::nullopt};
   const auto found = keyring().secrets.find(key);
+  if (keyring().locked) {
+    if (found != keyring().secrets.end()) ++keyring().questions;
+    return {CredentialReadStatus::Unavailable, std::nullopt};
+  }
   if (found == keyring().secrets.end()) return {CredentialReadStatus::NotFound, std::nullopt};
   return {CredentialReadStatus::Found, found->second};
 }
 
 std::optional<std::string> CredentialStore::read(const std::string& key) { return lookup(key).secret; }
+
+bool CredentialStore::mayHold(const std::string& key) {
+  const std::lock_guard<std::mutex> lock(standInMutex());
+  return keyring().secrets.count(key) != 0;
+}
 
 bool CredentialStore::write(const std::string& key, const std::string& secret) {
   if (secret.empty()) return erase(key);
@@ -207,6 +215,7 @@ bool openUrl(const std::string& url) {
 bool copyToClipboard(const std::string&) { return true; }
 void setConsoleTitle(const std::string&) {}
 void requestTerminalAttention() {}
+void discardTypedInput() { desktop().typedBehindWindow.clear(); }
 void waitForAcknowledgement(int) {}
 void initializeConsoleWindow() {}
 bool ensureTerminalAttached(int, char*[]) { return true; }

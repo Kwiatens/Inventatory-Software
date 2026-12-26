@@ -80,8 +80,8 @@ void App::refreshBomProgress() {
   if (project == nullptr || !projects_.analysisValid) return;
   projects_.progress = bomProjectProgress(projects_.analysis, project->enrichment, store_);
 
-  const auto databasePath = vendorOfferDatabasePath(dataPath_);
   map<string, int64_t> totals;
+  set<string> withoutPrice;
   set<string> stores;
   for (size_t index = 0; index < projects_.analysis.matches.size(); ++index) {
     const auto& match = projects_.analysis.matches[index];
@@ -103,12 +103,14 @@ void App::refreshBomProgress() {
       purchase.part = bomEnrichmentPart(stored);
     }
     if (!purchase.provider.empty() && !purchase.part.empty()) {
-      vector<VendorOffer> offers;
-      loadVendorOffers(databasePath, purchase.provider, purchase.part, offers);
+      const auto offers = knownOffers(purchase.provider, purchase.part);
       // The cheapest order that can be bought now, by the same rule the part was chosen with.
       for (const auto& offer : offers) {
-        const auto cost = orderableOffer(offer, max<uint64_t>(1, purchase.toBuy));
-        if (!cost.has_value()) continue;
+        const auto needed = max<uint64_t>(1, purchase.toBuy);
+        auto cost = orderableOffer(offer, needed);
+        // Mouser's price is not saved, so after a restart the pieces are known and the price is not.
+        if (purchase.provider == kVendorProviderMouser && offer.breaks.empty() && offer.orderable) cost = offerCost(offer, needed);
+        if (!cost.has_value() || cost->orderQuantity == 0) continue;
         if (!purchase.cost.has_value() || orderBeats(offer, *cost, *purchase.offer, *purchase.cost)) {
           purchase.offer = offer;
           purchase.cost = cost;
@@ -119,12 +121,19 @@ void App::refreshBomProgress() {
     }
     if (state == BomLineState::Chosen) {
       stores.insert(purchase.provider);
-      if (purchase.cost.has_value()) totals[purchase.offer->currency] += purchase.cost->totalMicros;
+      if (purchase.cost.has_value() && purchase.cost->priced) {
+        totals[purchase.offer->currency] += purchase.cost->totalMicros;
+      } else if (purchase.cost.has_value()) {
+        withoutPrice.insert(vendorDisplayName(purchase.provider));
+      }
     }
     projects_.purchases.push_back(move(purchase));
   }
   for (const auto& [currency, total] : totals) {
     projects_.orderCost += (projects_.orderCost.empty() ? "" : " + ") + formatMicros(total) + " " + currency;
+  }
+  if (!projects_.orderCost.empty()) {
+    for (const auto& store : withoutPrice) projects_.orderCost += " + " + store;
   }
   projects_.orderStores = storeList(stores);
 
@@ -154,7 +163,8 @@ void App::applyBomChoicesFromOtherProjects() {
   // A part the user chose for the same line in another project is the choice here too.
   bool reused = false;
   for (const auto& match : projects_.analysis.matches) {
-    if (match.sufficient) continue;
+    // A similar part in the stock is offered first. A choice made elsewhere would hide it.
+    if (match.sufficient || (match.needsConfirmation() && match.check == BomCheckReason::SimilarNumber)) continue;
     const auto key = bomLineKey(projects_.analysis.lines[match.lineIndex]);
     const auto current = project->enrichment.find(key);
     if (current != project->enrichment.end() && bomEnrichmentChosen(current->second)) continue;
@@ -195,9 +205,8 @@ void App::openBomStep(size_t step, const string& atLineKey) {
 
   if (step == 0) {
     for (const auto& match : projects_.analysis.matches) {
-      if (match.needsConfirmation()) {
-        projects_.stepKeys.push_back(bomLineKey(projects_.analysis.lines[match.lineIndex]));
-      }
+      const auto key = bomLineKey(projects_.analysis.lines[match.lineIndex]);
+      if (bomLineState(match, key, project->enrichment) == BomLineState::ToConfirm) projects_.stepKeys.push_back(key);
     }
     if (projects_.stepKeys.empty()) {
       setMessage("Nothing to confirm", 2);
@@ -725,13 +734,15 @@ void App::handleBomReceiveKey(const KeyEvent& key) {
   }
   const auto purchase = *found;
   string itemId;
-  const auto place = applyBomReceipt(store_, project->overrides, purchase, received, &itemId);
-  project->enrichment.erase(bomOrderKey(purchase.lineKey));
+  auto confirmations = project->overrides;
+  const auto place = applyBomReceipt(store_, confirmations, purchase, received, &itemId);
+  closeBomOrder(*project, purchase.lineKey, confirmations[purchase.lineKey], store_.revision.id);
   const auto* item = store_.findById(itemId);
   const auto name = item == nullptr ? purchase.part : item->partName;
   logActivity("receipt", name + " received " + to_string(received) + " for " + project->name);
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
-  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId,
+                               "Received " + to_string(received) + " of " + name + " for " + project->name);
   refreshBomAnalysis();
   if (saved) {
     setMessage("Received " + to_string(received) + " of " + name + (place.empty() ? "." : ". Put them in " + place + "."),
@@ -752,15 +763,17 @@ void App::receiveAllBomOrders() {
   for (const auto& row : rows) {
     const auto quantity = static_cast<int>(min<uint64_t>(row.order->quantity, numeric_limits<int>::max()));
     string itemId;
-    const auto place = applyBomReceipt(store_, project->overrides, row, quantity, &itemId);
-    project->enrichment.erase(bomOrderKey(row.lineKey));
+    auto confirmations = project->overrides;
+    const auto place = applyBomReceipt(store_, confirmations, row, quantity, &itemId);
+    closeBomOrder(*project, row.lineKey, confirmations[row.lineKey], store_.revision.id);
     const auto* item = store_.findById(itemId);
     const auto name = item == nullptr ? row.part : item->partName;
     logActivity("receipt", name + " received " + to_string(quantity) + " for " + project->name);
     if (!place.empty()) places += (places.empty() ? "" : ", ") + name + " in " + place;
   }
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
-  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId,
+                               "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " + project->name);
   openBomOverview();
   if (saved) {
     setMessage("Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + "." +

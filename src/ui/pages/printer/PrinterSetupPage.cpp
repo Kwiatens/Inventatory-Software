@@ -15,7 +15,7 @@ using namespace std;
 
 void App::openPrinterSetup() {
   openSettings(SettingsCategory::Printer);
-  setMessage("Select the Zebra queue, then test and save it", 3);
+  setMessage("Pick your label printer, print a test, then save", 3);
 }
 
 PrinterQueueInfo* App::selectedPrinterQueue() {

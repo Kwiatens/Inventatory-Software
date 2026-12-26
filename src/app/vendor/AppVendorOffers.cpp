@@ -146,14 +146,34 @@ void App::beginOfferRefresh() {
   dirty_ = true;
 }
 
+bool App::keepOffers(const string& provider, const string& number, const vector<VendorOffer>& offers, string* error) {
+  if (provider == kVendorProviderMouser) mouserAnswers_[number] = offers;
+  offerCacheValid_ = false;
+  return saveVendorOffers(vendorOfferDatabasePath(dataPath_), provider, number, offers, error);
+}
+
+// An unreadable price file is no offers; the next check reports the problem.
+vector<VendorOffer> App::knownOffers(const string& provider, const string& number) const {
+  if (provider == kVendorProviderMouser) {
+    if (const auto answer = mouserAnswers_.find(number); answer != mouserAnswers_.end()) return answer->second;
+  }
+  vector<VendorOffer> offers;
+  loadVendorOffers(vendorOfferDatabasePath(dataPath_), provider, number, offers);
+  return offers;
+}
+
+bool App::digiKeyReady() const {
+  return settings_.digiKeyEnabled && !trim(settings_.digiKeyClientId).empty() && hasStoredDigiKeySecret_;
+}
+
 // Refreshes every part at its own vendor: DigiKey parts at DigiKey, TME parts at TME, and so on. A vendor
 // that is off or not set up is skipped.
 void App::beginAllVendorRefresh() {
   vector<string> started;
-  const bool digiKeyReady = settings_.digiKeyEnabled && !trim(settings_.digiKeyClientId).empty() && hasStoredDigiKeySecret_;
+  const bool askDigiKey = digiKeyReady();
   const bool tmeReady = settings_.tmeEnabled && hasStoredTmeToken_ && hasStoredTmeSecret_;
   const bool mouserReady = settings_.mouserEnabled && (hasStoredMouserKey_ || mouserKeyFromEnvironment_);
-  if (digiKeyReady && !digiKeyRefresh_.running()) {
+  if (askDigiKey && !digiKeyRefresh_.running()) {
     beginDigiKeyRefresh();
     if (digiKeyRefresh_.running()) started.push_back("DigiKey");
   }
@@ -166,7 +186,7 @@ void App::beginAllVendorRefresh() {
     if (mouserRefresh_.running()) started.push_back("Mouser");
   }
   if (started.empty()) {
-    setMessage(digiKeyReady || tmeReady || mouserReady ? "No parts with a number at an enabled vendor were found"
+    setMessage(askDigiKey || tmeReady || mouserReady ? "No parts with a number at an enabled vendor were found"
                                                        : "Turn on and set up a vendor first",
                4);
   } else {
@@ -186,18 +206,20 @@ void App::processOfferRefresh() {
   }
   const auto result = offerRefreshFuture_.get();
   if (!workspaceIsCurrent(result.workspaceGeneration)) return;
-  const auto databasePath = vendorOfferDatabasePath(dataPath_);
   vector<string> updated;
   vector<string> withoutOffer;
   string failure;
+  bool allTurnedOff = !result.answers.empty();
   for (const auto& answer : result.answers) {
+    if (!providerEnabled(settings_, answer.provider)) continue;  // turned off while it was asked
+    allTurnedOff = false;
     const auto name = vendorDisplayName(answer.provider);
     string saveError;
     if (!answer.answered) {
       // Most errors already start with the vendor's name ("DigiKey is not set up").
       const auto error = answer.error.empty() ? name + " did not answer" : answer.error;
       if (failure.empty()) failure = error.rfind(name, 0) == 0 ? error : name + ": " + error;
-    } else if (!saveVendorOffers(databasePath, answer.provider, answer.lookupKey, answer.offers, &saveError)) {
+    } else if (!keepOffers(answer.provider, answer.lookupKey, answer.offers, &saveError)) {
       if (failure.empty()) failure = name + ": " + saveError;
     } else if (answer.offers.empty()) {
       withoutOffer.push_back(name);
@@ -205,7 +227,8 @@ void App::processOfferRefresh() {
       updated.push_back(name);
     }
   }
-  offerCacheValid_ = false;
+  dirty_ = true;
+  if (allTurnedOff) return;
   const auto joined = [](const vector<string>& names) {
     string text;
     for (size_t index = 0; index < names.size(); ++index) {
@@ -224,25 +247,22 @@ void App::processOfferRefresh() {
                    (withoutOffer.empty() ? string() : "; " + joined(withoutOffer) + " had none"),
                4, UiMessageSeverity::Success);
   }
-  dirty_ = true;
 }
 
 void App::saveItemOffers(const InventoryItem& item, const string& provider, const vector<VendorOffer>& offers) {
   for (const auto& [lookupProvider, number] : offerLookups(item, settings_)) {
     if (lookupProvider != provider) continue;
-    string error;
     // The prices came with a lookup that already matched the item, so they are saved under its own number.
-    if (saveVendorOffers(vendorOfferDatabasePath(dataPath_), provider, number, offers, &error)) offerCacheValid_ = false;
+    keepOffers(provider, number, offers);
     return;
   }
 }
 
 vector<VendorOffer> App::offersForBomLine(const BomLine& line, const BomMatch& match) const {
   vector<VendorOffer> offers;
-  const auto databasePath = vendorOfferDatabasePath(dataPath_);
   const auto add = [&](const string& provider, const string& number) {
-    vector<VendorOffer> loaded;
-    if (loadVendorOffers(databasePath, provider, number, loaded)) offers.insert(offers.end(), loaded.begin(), loaded.end());
+    const auto known = knownOffers(provider, number);
+    offers.insert(offers.end(), known.begin(), known.end());
   };
   // A stock part only counts once the line is confirmed to use it.
   if (match.confirmed) {
@@ -266,9 +286,22 @@ vector<VendorOffer> App::offersForBomLine(const BomLine& line, const BomMatch& m
 optional<PurchaseChoice> App::bestOfferForBomLine(const BomLine& line, const BomMatch& match, uint64_t toBuy) const {
   const auto* project = activeBomProject();
   const auto preferred = project == nullptr ? string() : bomPreferredProvider(project->enrichment);
+  const auto offers = offersForBomLine(line, match);
+  // Mouser's price is not saved. The part that the user chose there stays the choice, without a price.
+  const auto stored = project == nullptr ? map<string, string>::const_iterator{} : project->enrichment.find(bomLineKey(line));
+  if (project != nullptr && settings_.mouserEnabled && stored != project->enrichment.end() &&
+      bomEnrichmentProvider(stored->second) == kVendorProviderMouser) {
+    for (const auto& offer : knownOffers(kVendorProviderMouser, bomEnrichmentPart(stored->second))) {
+      if (!offer.breaks.empty() || !offer.orderable) continue;
+      PurchaseChoice choice;
+      choice.offer = offer;
+      choice.cost = offerCost(offer, toBuy);
+      return choice;
+    }
+  }
   // An offer that cannot be bought now (out of stock, or priced out of proportion) is not a choice at all.
   vector<VendorOffer> buyable;
-  for (const auto& offer : offersForBomLine(line, match)) {
+  for (const auto& offer : offers) {
     if (orderableOffer(offer, toBuy).has_value()) buyable.push_back(offer);
   }
   return chooseBestOffer(buyable, toBuy, sharedVendorCurrency(settings_), time(nullptr), preferred);
@@ -297,12 +330,9 @@ const vector<VendorOffer>& App::selectedItemOffers() const {
   offerCache_.clear();
   offerCacheItemId_ = item->id;
   offerCacheValid_ = true;
-  const auto databasePath = vendorOfferDatabasePath(dataPath_);
   for (const auto& [provider, number] : offerLookups(*item, settings_)) {
-    vector<VendorOffer> offers;
-    // An unreadable price file shows no prices; the next check reports the problem.
-    if (loadVendorOffers(databasePath, provider, number, offers)) {
-      offerCache_.insert(offerCache_.end(), offers.begin(), offers.end());
+    for (const auto& offer : knownOffers(provider, number)) {
+      if (!offer.breaks.empty()) offerCache_.push_back(offer);  // the list shows prices
     }
   }
   return offerCache_;

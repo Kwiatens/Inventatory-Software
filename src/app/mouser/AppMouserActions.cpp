@@ -77,6 +77,10 @@ void App::beginMouserRefresh() {
 bool App::enqueueMouserScanLookup(const string& itemId, const string& partNumber, const string& manufacturer) {
   if (!settings_.mouserEnabled) return false;
   if (mouserRefresh_.client == nullptr) {
+    if (hasStoredMouserKey_ && !mouserKeyFromEnvironment_ && !keyringAnswers(kMouserApiKeyCredentialName)) {
+      reportScanWithoutDetails();
+      return false;
+    }
     const auto config = loadMouserConfig();
     if (!config.valid()) {
       setMessage("Mouser lookup skipped: the Mouser API key is not configured", 5, UiMessageSeverity::Warning);
@@ -97,13 +101,14 @@ bool App::enqueueMouserScanLookup(const string& itemId, const string& partNumber
 void App::processMouserRefresh() {
   auto& run = mouserRefresh_;
   if (run.future.valid()) {
-    const auto result = run.takeResult();
+    auto result = run.takeResult();
     if (!result) return;
     if (!workspaceIsCurrent(result->workspaceGeneration)) {
       run.queue.clear();
       run.client.reset();
       return;
     }
+    if (!settings_.mouserEnabled) app_actions::dropDetails(*result, "Mouser");
     ++run.completed;
     applyCatalogueResult(run, *result, "Mouser", app_actions::mouserRecordConflict,
                          app_actions::mergeMouserMetadata);

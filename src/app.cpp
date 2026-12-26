@@ -89,6 +89,7 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   if (!restoreRecoveryNotice.empty() && loadAppSettings(settingsPath_, settingsAfterRecovery)) {
     settings_ = settingsAfterRecovery;
   }
+  if (!inventoryRecoveryRequired_) lockIfFolderIsGone();
   closeFolderToOthers(appSettingsDirectory());
   // Only the folder that the app made itself. One that the user chose keeps the access they gave it.
   if (dataPath_ == documentsInventatoryPath()) closeFolderToOthers(dataPath_);
@@ -98,9 +99,10 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   VendorRateLimits::instance().setStoragePath(appSettingsDirectory() / "vendor-usage.conf");
   error_code quickLabelsError;
   const bool quickLabelsFileExists = filesystem::exists(quickLabelsPath_, quickLabelsError);
-  if (quickLabelsError ||
-      (quickLabelsFileExists &&
-       !loadQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision))) {
+  if (!inventoryRecoveryRequired_ &&
+      (quickLabelsError ||
+       (quickLabelsFileExists &&
+        !loadQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)))) {
     inventoryRecoveryRequired_ = true;
     inventoryRecoveryDetail_ = "Inventatory could not read Quick Labels settings: " + quickLabelsPath_.u8string() +
                                ". The original file was preserved.";
@@ -108,10 +110,10 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   }
   settingsDraft_ = settings_;
   autoPrintScannedLabels_ = settings_.autoPrintScannedLabels;
-  refreshStoredCredentials();
   mouserKeyFromEnvironment_ = mouserKeyFromEnvironment();
   loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
   if (!inventoryRecoveryRequired_) loadState();
+  refreshStoredCredentials();  // After the scanner: a locked keyring is asked about once, for what matters most.
   if (!loadedSettings) {
     settings_.printerQueue = printerService_.configuredPrinter();
     const auto environment = loadDigiKeyConfig();
@@ -133,8 +135,8 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   } else if (!settings_.printerQueue.empty()) {
     printerService_.setConfiguredPrinter(settings_.printerQueue);
     publishConfiguredPrinter();
-    // Queue the slow spooler probe so startup stays responsive.
-    refreshPrinterState();
+    // Queue the slow spooler probe so startup stays responsive. While the inventory is not open it can wait.
+    if (!inventoryRecoveryRequired_) refreshPrinterState();
   }
   loadUpdateCompletionMarker();
   // Remove update folders left behind by an interrupted run.

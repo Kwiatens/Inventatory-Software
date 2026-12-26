@@ -117,10 +117,10 @@ optional<PrinterJob> App::beginPrinterJob(PrinterJobKind kind) {
 
 bool App::queuePrinterJob(PrinterJob job) {
   if (!printerJobs_.add(move(job))) {
-    setMessage("Printer request queue is full; try again shortly", 4);
+    setMessage("The printer is still busy, try again in a moment", 4);
     return false;
   }
-  setMessage("Printer job queued", 3);
+  setMessage("Printing...", 3);
   return true;
 }
 
@@ -135,8 +135,8 @@ void App::refreshPrinterState() {
   job.workspaceGeneration = context->generation;
   job.printerName = printerService_.configuredPrinter();
   if (!printerJobs_.add(move(job))) {
-    printerCheck_ = {false, "Printer request queue is full"};
-    setMessage("Printer request queue is full; try again shortly", 4);
+    printerCheck_ = {false, "The printer is still busy"};
+    setMessage("The printer is still busy, try again in a moment", 4);
     return;
   }
   printerCheck_ = {false, kPrinterCheckMessage};
@@ -144,11 +144,14 @@ void App::refreshPrinterState() {
   dirty_ = true;
 }
 
-bool App::enqueuePrinterProbe(const string& printerName) {
+bool App::enqueuePrinterProbe(const string& printerName) { return enqueuePrinterJob(PrinterJobKind::Probe, printerName); }
+
+// For a printer that is chosen in Settings and not saved yet.
+bool App::enqueuePrinterJob(PrinterJobKind kind, const string& printerName) {
   const auto context = currentWorkspaceContext();
   if (context == nullptr || trim(printerName).empty()) return false;
   PrinterJob job;
-  job.kind = PrinterJobKind::Probe;
+  job.kind = kind;
   job.workspaceGeneration = context->generation;
   job.printerName = printerName;
   return printerJobs_.add(move(job));
@@ -193,9 +196,22 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
       break;
     case PrinterJobKind::Probe:
       printerCheck_ = result.check;
-      setMessage(result.check.message.empty() ? (result.success ? "Printer is ready" : "Printer test failed")
-                                              : result.check.message,
+      setMessage(result.check.message.empty() ? (result.success ? "Printer is ready" : "Printer check failed")
+                                              : result.job.printerName + ": " + printerStatusWords(result.check.message),
                  4);
+      break;
+    case PrinterJobKind::PrintTest:
+      printerCheck_ = result.check;
+      if (!result.success) {
+        setMessage("Test label not printed: " + (result.error.empty() ? string("the printer gave no reason") : result.error), 6,
+                   UiMessageSeverity::Error);
+      } else if (!result.check.ok) {
+        // The system takes the label and keeps it until the printer is back.
+        setMessage("The printer is " + printerStatusWords(result.check.message) + ", so the test label waits", 7,
+                   UiMessageSeverity::Warning);
+      } else {
+        setMessage("Test label sent to " + result.job.printerName, 4);
+      }
       break;
     case PrinterJobKind::PrintItem:
       if (result.success) {
@@ -235,7 +251,7 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
       if (result.success) {
         logActivity("print", result.job.rack.code + " rack label printed");
         const bool saved = saveState();
-        const auto message = result.job.rack.code + " rack label sent";
+        const auto message = "Label sent for " + result.job.rack.code;
         setMessage(saved ? message : message + "; activity not saved, press R to retry", saved ? 3 : 6);
       } else {
         setMessage("Print failed: " + (result.error.empty() ? string("Printer failed") : result.error), 4);
@@ -269,6 +285,7 @@ void App::recordStoppedPrinterJob(const PrinterJobResult& result) {
       break;
     case PrinterJobKind::Refresh:
     case PrinterJobKind::Probe:
+    case PrinterJobKind::PrintTest:
       // Only UI printer status, which the stopped workspace discards.
       break;
   }

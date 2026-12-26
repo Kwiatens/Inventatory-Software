@@ -58,6 +58,8 @@ struct BomMatchCandidate {
   double valueDifference = 0.0;
   // False for a part only the user's own confirmation puts here. Its value was not compared.
   bool matched = true;
+  // The two part numbers differ only in their endings, like 1N4148W and 1N4148W-7-F.
+  bool similarNumber = false;
 };
 
 // Why a line with candidates needs the user to confirm it.
@@ -65,6 +67,7 @@ enum class BomCheckReason {
   None,                // matched automatically, or nothing in stock to choose from
   Ambiguous,           // several stock items fit the line and nothing identifies one of them
   IdentityNotInStock,  // the BOM names a part number that no stock item carries
+  SimilarNumber,       // as above, but one in stock has the same number with another ending
   QuantityConflict,    // the Quantity column disagrees with the designators on the row
   NearValue,           // the closest value in stock is not the one the BOM asks for
   Unverified,          // only part with the right value, but package unknown or different

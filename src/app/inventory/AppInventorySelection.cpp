@@ -4,13 +4,19 @@
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 
+#include "core/bom/BomProjectProgress.h"
+#include "app/workspace/FolderAccess.h"
 #include "core/storage/InventorySqlite.h"
+#include "ui/pages/history/HistoryPagePrivate.h"
 #include "ui/shared/AppUiShared.h"
 
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <limits>
 #include <string>
+#include <unordered_set>
+#include <utility>
 
 namespace inventatory {
 
@@ -30,29 +36,107 @@ bool App::undoLastInventoryChange() {
   }
   // Copied before saving, since saving reloads the commit list and would dangle the pointer.
   const auto targetId = latest->id;
-  const auto targetSequence = latest->sequence;
 
   InventoryCommitDetail detail;
   if (!loadInventoryCommit(inventoryPath_, targetId, detail) || !detail.hasParent) {
     setMessage("The latest inventory commit could not be loaded", 5, UiMessageSeverity::Error);
     return false;
   }
-  store_ = detail.parentSnapshot;
+  if (asksAboutOldUndo(detail)) return false;
   InventoryCommitDraft draft;
   draft.source = "undo";
   draft.reference = targetId;
   draft.corrective = true;
   draft.revertedCommitId = targetId;
-  draft.message = "Undid commit #" + to_string(targetSequence);
-  const bool saved = saveInventoryState(draft);
+  draft.message = "Undone: " + history_page_detail::historyCommitWords(detail);
+  string aboutOrders;
+  const bool saved = saveOldState(move(detail.parentSnapshot), draft, aboutOrders);
   syncSelectionToFilter();
   syncRackSelection();
   // Stock changed, so the open BOM project is compared again.
   if (projects_.analysisValid) refreshBomAnalysis();
   if (saved) {
-    setMessage("Undid commit #" + to_string(targetSequence), 4, UiMessageSeverity::Success);
+    setMessage(ellipsize(draft.message, 66) + aboutOrders, 6, UiMessageSeverity::Success);
   }
   return saved;
+}
+
+bool App::asksAboutOldUndo(const InventoryCommitDetail& detail) {
+  constexpr time_t kRecent = 60 * 60;
+  const auto now = chrono::steady_clock::now();
+  const auto& commit = detail.commit;
+  const bool asking = !oldUndoAsked_.empty() && now < oldUndoUntil_;
+  if (asking && oldUndoAsked_ == commit.id) {
+    oldUndoAsked_.clear();
+    return false;
+  }
+  // A scan can arrive while the question is open. The answer was not about that scan.
+  if (!asking && time(nullptr) - commit.timestamp <= kRecent) return false;
+  oldUndoAsked_ = commit.id;
+  oldUndoUntil_ = now + chrono::seconds(10);
+  setMessage("Undo \"" + ellipsize(history_page_detail::historyCommitWords(detail), 40) + "\" from " +
+                 shortTimestampString(commit.timestamp) + "? Press Ctrl+Z again",
+             10, UiMessageSeverity::Warning);
+  return true;
+}
+
+bool App::saveOldState(InventoryStore state, const InventoryCommitDraft& draft, string& aboutOrders) {
+  const auto errorBefore = persistenceError_;
+  auto before = inventorySaver_.before(move(store_));
+  const auto projectsBefore = bomProjects_;
+  const auto unsavedBefore = unsavedBomProjects_;
+  store_ = move(state);
+  aboutOrders = ordersFollow(draft);
+  if (saveInventoryState(draft)) return true;
+  if (!inventorySaver_.waiting() || !inventorySaver_.takeBack(move(before), store_, chrono::steady_clock::now())) return false;
+  bomProjects_ = projectsBefore;
+  unsavedBomProjects_ = unsavedBefore;
+  const auto why = folderSaveProblem(dataPath_);
+  setMessage("Nothing was changed, it could not be saved" + (why.empty() ? string() : ": " + why) + ". Try again", 8,
+             UiMessageSeverity::Error);
+  persistenceError_ = errorBefore;  // Nothing of this waits, so there is nothing to retry.
+  return false;
+}
+
+string App::ordersFollow(const InventoryCommitDraft& draft) {
+  auto commits = inventoryCommits_;
+  const auto before = commitsInEffect(commits);
+  InventoryCommit next;
+  next.sequence = commits.empty() ? 1 : commits.front().sequence + 1;
+  next.source = draft.source;
+  next.message = draft.message;
+  next.revertedCommitId = draft.revertedCommitId;
+  commits.insert(commits.begin(), next);
+  const auto after = commitsInEffect(commits);
+
+  unordered_set<string> counting;
+  for (const auto& commit : inventoryCommits_) {
+    if (after.count(commit.id) != 0) counting.insert(commit.parentId);
+  }
+
+  ReopenedOrders all;
+  // Oldest first: a line has one order at a time, and of two deliveries that go, the first is the one that the
+  // project was waiting for back then.
+  for (const bool closing : {true, false}) {
+    for (auto commit = inventoryCommits_.rbegin(); commit != inventoryCommits_.rend(); ++commit) {
+      const bool counts = after.count(commit->id) != 0;
+      if (counts != closing || counts == (before.count(commit->id) != 0)) continue;
+      for (auto& project : bomProjects_) {
+        ReopenedOrders reopened;
+        const int closed = closing ? closeBomOrdersAgain(project, commit->parentId) : 0;
+        if (!closing) reopened = reopenBomOrders(project, commit->parentId, counting);
+        if (closed + reopened.opened > 0) unsavedBomProjects_.insert(project.id);
+        all.opened += reopened.opened;
+        all.noRoom += reopened.noRoom;
+      }
+    }
+  }
+  string about = all.opened == 0 ? "" : all.opened == 1 ? ". The order is open again" : ". The orders are open again";
+  if (all.noRoom > 0) {
+    about += ". " + to_string(all.noRoom) + (all.noRoom == 1 ? " stays closed, its line has" : " stay closed, their lines have") +
+             " another order";
+  }
+  return about;
 }
 
 string App::stockDateFilterName(StockDateFilter filter) const {

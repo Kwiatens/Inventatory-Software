@@ -188,6 +188,17 @@ bool createInventatoryBackup(const filesystem::path& dataDirectory, const filesy
   return true;
 }
 
+int inventatoryBackupParts(const filesystem::path& backupDirectory) {
+  SqliteConnection connection;
+  SqliteStatement statement;
+  if (!openDatabaseReadOnly(backupDirectory / "inventory.db", connection) ||
+      sqliteApi().prepare_v2(connection.db, "SELECT COUNT(*) FROM inventatory_items", -1, &statement.stmt, nullptr) != SQLITE_OK ||
+      sqliteApi().step(statement.stmt) != SQLITE_ROW) {
+    return -1;
+  }
+  return sqliteApi().column_int(statement.stmt, 0);
+}
+
 bool validateInventatoryBackup(const filesystem::path& backupDirectory, string& error) {
   try {
   error.clear();

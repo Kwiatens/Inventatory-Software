@@ -186,7 +186,46 @@ NameLayout chooseName(const InventatoryRackLabelPlan& plan, int maxWidth) {
 
 }  // namespace
 
+namespace {
+
+// Layout B: a container has a name instead of a number, and the name is what one looks for on the shelf.
+string containerLabelZpl(const InventatoryRack& rack) {
+  constexpr int kMargin = 4;
+  constexpr int kTypeSize = 22;
+  const auto maxWidth = kLabelWidth - 2 * kMargin;
+  const auto text = sanitizeLabelText(trim(rack.code));
+  const auto oneLine = fitFont0Text(text, maxWidth, {88, 80, 72, 64, 56, 48, 42, 36, 32, 28, 24, 20, 18, 16, 14});
+  auto name = twoLineName(text, maxWidth, {72, 64, 56, 48, 42, 36, 32, 28, 24, 20, 18, 16, 14});
+  if (oneLine.text == text && oneLine.size >= name.size) name = {{oneLine.text}, oneLine.size};
+  if (name.size == 0) name = {{oneLine.text}, oneLine.size};
+  const auto type = trim(rack.componentType).empty() ? FittedLabelText{}
+                                                     : fitFont0Text(rackDisplayCategory(rack.componentType), maxWidth, {kTypeSize, 18, 14});
+
+  ostringstream out;
+  writeLabelStart(out);
+  out << "\r\n";
+  writeBrandHeader(out, {"INVENTATORY"});
+  out << "\r\n^FX --- Name ---\r\n";
+  const auto centerX = kLabelLeft + kLabelWidth / 2;
+  const auto bottom = type.text.empty() ? kLabelBottom : kLabelBottom - kTypeSize - 6;
+  const auto pitch = static_cast<int>(name.size * 1.05);
+  const auto total = pitch * static_cast<int>(name.lines.size() - 1) + name.size * kCapHeight;
+  const auto firstTop = static_cast<int>((kHeaderHeight + bottom) / 2.0 - total / 2.0 + 0.5);
+  for (size_t index = 0; index < name.lines.size(); ++index) {
+    writeText(out, centeredLeft(centerX, 0, estimateFont0Width(name.lines[index], name.size)),
+              firstTop + static_cast<int>(index) * pitch, name.size, name.size, name.lines[index]);
+  }
+  if (!type.text.empty()) {
+    writeText(out, centeredLeft(centerX, 0, type.width), kLabelBottom - kTypeSize, type.size, type.size, type.text);
+  }
+  out << "^XZ\r\n";
+  return out.str();
+}
+
+}  // namespace
+
 string LabelPrinterService::buildRackLabelZpl(const InventatoryRack& rack, SymbolStandard standard) const {
+  if (isOrganizer(rack) && !trim(rack.code).empty()) return containerLabelZpl(rack);
   const auto plan = buildRackLabelPlan(rack);
   ostringstream out;
   writeLabelStart(out);

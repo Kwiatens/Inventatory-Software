@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace inventatory {
@@ -216,6 +217,8 @@ struct ScanResolution {
 
 string trim(const string& value);
 string nowTimestampString(time_t value);
+// "12-26 17:04". A date of another year is "2025-12-26", because there the year says more than the hour.
+string shortTimestampString(time_t value);
 string makeId();
 string inventatoryCategoryPrefix(const string& category);
 string makeInventatoryId(const string& category, size_t sequence);
@@ -324,6 +327,16 @@ bool loadInventoryCommit(const filesystem::path& path, const string& id, Invento
 // Ctrl+Z restores the parent of the newest change that no later corrective commit has undone.
 // `commits` is newest first. Returns nullptr when nothing is left to undo.
 const InventoryCommit* latestUndoableInventoryCommit(const vector<InventoryCommit>& commits);
+// The changes that the inventory still holds after the newest of `commits`, by commit id. `commits` is newest
+// first. A change that was undone, reversed or left behind by a restored snapshot is not among them.
+std::unordered_set<string> commitsInEffect(const vector<InventoryCommit>& commits);
+// What the history keeps about an import: the file name and a fingerprint of the order in it.
+string importReference(const string& fileName, const string& fingerprint);
+string importFileName(const string& reference);
+string importFingerprint(const string& reference);  // empty for an import from before there was one
+// The commits that imported this order, the newest first. One that was undone does not count. From before imports
+// had a fingerprint only the file name is known.
+vector<const InventoryCommit*> earlierImports(const vector<InventoryCommit>& commits, const string& reference);
 
 vector<InventoryMovement> inventoryMovementDiff(const InventoryStore& before, const InventoryStore& after,
                                                const string& source, const string& reference = {},
@@ -355,6 +368,8 @@ constexpr int kOrganizerMaxRows = 10;
 constexpr int kOrganizerMaxColumns = 10;
 constexpr size_t kStorageNameMaxLength = 40;
 bool isOrganizer(const InventatoryRack& rack);
+// "Rack 1", or the name that the user gave a container.
+string rackTitle(const InventatoryRack& rack);
 int storageGridRows(const InventatoryRack& rack);
 int storageGridColumns(const InventatoryRack& rack);
 bool storageHasSlot(const InventatoryRack& rack, const string& slot);

@@ -159,14 +159,21 @@ ftxui::Element App::renderStockUi() const {
                                   ? " type target   Up/Down select   Enter keep   Esc close"
                                   : " Up/Down select   Enter details   F edit target   Esc close",
                               uiMutedColor());
+  } else if (stocktake_.active && stocktake_.askingToStop) {
+    detailFooter = uiButtonGrid(
+        {target(uiWideButton("Drop the counts", "y", UiButtonKind::Danger), "stocktake.drop", UiTargetKind::Button,
+                [self] { self->cancelStocktake(); }),
+         target(uiWideButton("Keep counting", "Esc"), "stocktake.keep", UiTargetKind::Button,
+                [self] { self->keepCounting(); })},
+        2, detailOuterWidth);
   } else if (stocktake_.active) {
     const bool ready = stocktakeCountedItems() == store_.items().size();
     detailFooter = uiButtonGrid(
         {target(uiWideButton("Count", "Enter", UiButtonKind::Normal, selectedItem() != nullptr), "stocktake.count",
                 UiTargetKind::Button, [self] { self->beginStocktakeCount(); }, selectedItem() != nullptr),
-         target(uiWideButton("Finish", "s", UiButtonKind::Normal, ready), "stocktake.finish", UiTargetKind::Button,
-                [self] { self->finishStocktake(); }, ready),
-         target(uiWideButton("Cancel", "q"), "stocktake.cancel", UiTargetKind::Button, [self] { self->cancelStocktake(); })},
+         target(uiWideButton(ready ? "Finish" : "Next to count", "s"), "stocktake.finish", UiTargetKind::Button,
+                [self] { self->finishStocktake(); }),
+         target(uiWideButton("Cancel", "q"), "stocktake.cancel", UiTargetKind::Button, [self] { self->leaveStocktake(); })},
         2, detailOuterWidth);
   } else {
     const bool hasItem = selectedItem() != nullptr;

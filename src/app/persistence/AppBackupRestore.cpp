@@ -5,6 +5,7 @@
 #include "app/common/AppActionSupport.h"
 
 #include "core/text/ByteText.h"
+#include "core/text/Voice.h"
 #include "platform/security/CredentialStore.h"
 
 #include <algorithm>
@@ -137,7 +138,7 @@ void App::stageRestore(const filesystem::path& selectedBackup) {
   settingsConfirmAction_ = "restore-backup";
   const bool large = space.payload >= kLargeTransferBytes;
   const auto scans = outstandingScansText();
-  const int seconds = large || !scans.empty() ? 10 : 5;
+  const int seconds = 10;
   // Counted from here: checking a large bundle takes longer than the user gets to confirm.
   settingsConfirmUntil_ = time(nullptr) + seconds;
   if (!scans.empty()) {
@@ -147,7 +148,10 @@ void App::stageRestore(const filesystem::path& selectedBackup) {
                    ". Press Restore again within 10 seconds to replace current data",
                seconds);
   } else {
-    setMessage("Press Restore again within 5 seconds to replace current data", seconds);
+    const auto parts = inventatoryBackupParts(selectedBackup);
+    setMessage((parts < 0 ? string() : "This backup has " + voiceCount(parts, "part", "parts") + ". ") +
+                   "Press Restore again within " + to_string(seconds) + " seconds to replace yours with it",
+               seconds);
   }
   dirty_ = true;
 }
@@ -157,6 +161,7 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   settingsConfirmUntil_ = 0;
   pendingRestoreBackupPath_.clear();
   const bool serviceWasRunning = server_.running();
+  const bool hadScanner = inventatoryScanConfig_.setupComplete;
   mdnsService_.stop();
   server_.stop();
   stopWorkspaceBoundWork();
@@ -259,12 +264,9 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   applyUiAppearance(settings_.appearance);
   settingsDirty_ = false;
   restartDeviceService();
-  string restoreMessage = "Backup restored. Scan R1 pairing was cleared; pair it again";
-  if (!oldTokenErased) restoreMessage += ". Scanner token storage needs attention";
-  if (!hasStoredDigiKeySecret_) restoreMessage += ". DigiKey credentials need testing/re-entry";
-  if (!hasStoredTmeToken_ || !hasStoredTmeSecret_) restoreMessage += ". TME credentials need re-entry";
-  if (!hasStoredMouserKey_ && !mouserKeyFromEnvironment_) restoreMessage += ". Mouser API key needs re-entry";
-  setMessage(restoreMessage, 8);
+  auto restoredMessage = restoredText(store_.items().size(), hadScanner);
+  if (!oldTokenErased) restoredMessage += " The keyring still has the old pairing.";
+  setMessage(restoredMessage, 8, UiMessageSeverity::Success);
   return true;
 }
 

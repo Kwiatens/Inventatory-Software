@@ -11,9 +11,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <ctime>
+#include <iomanip>
 #include <limits>
 #include <optional>
+#include <sstream>
 #include <unordered_map>
 
 namespace inventatory {
@@ -241,6 +244,22 @@ void addOptionalParameter(vector<Parameter>& parameters, const string& name, con
   }
 }
 
+// FNV-1a, 64 bits. It only has to tell a few hundred orders apart.
+string orderFingerprint(const vector<string>& lines) {
+  uint64_t hash = 14695981039346656037ULL;
+  for (const auto& line : lines) {
+    for (const char ch : line + '\n') hash = (hash ^ static_cast<unsigned char>(ch)) * 1099511628211ULL;
+  }
+  ostringstream text;
+  text << hex << setw(16) << setfill('0') << hash;
+  return text.str();
+}
+
+// "1,000" is a number that we do not understand. An empty cell, 0 or "-" is none.
+bool unreadableCount(const string& cell) {
+  return !parsePositiveInt(cell).has_value() && cell.find_first_of("123456789") != string::npos;
+}
+
 CsvImportCandidate candidateFromRow(const vector<string>& row, const ColumnMap& columns, size_t sourceRow,
                                     const InventoryIndex& index) {
   CsvImportCandidate candidate;
@@ -249,7 +268,10 @@ CsvImportCandidate candidateFromRow(const vector<string>& row, const ColumnMap& 
   const auto digikeyPart = csvCell(row, columns.digikeyPart);
   const auto manufacturerPart = csvCell(row, columns.manufacturerPart);
   const auto description = csvCell(row, columns.description);
-  const auto quantity = parsePositiveInt(csvCell(row, columns.quantity)).value_or(0);
+  // The order counts what is still on backorder too, and that is not in the bag.
+  const auto ordered = parsePositiveInt(csvCell(row, columns.quantity)).value_or(0);
+  candidate.backordered = clamp(parsePositiveInt(csvCell(row, columns.backorderQuantity)).value_or(0), 0, ordered);
+  const auto quantity = ordered - candidate.backordered;
 
   candidate.item.id = makeImportedId(digikeyPart, manufacturerPart);
   candidate.item.partName = description;
@@ -303,18 +325,27 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
 
   const auto columns = mapColumns(rows.front());
   if (!isRequiredColumnSetPresent(columns) || !canBeSupplierOrder(rows.front())) {
-    result.error = "CSV is missing required DigiKey order columns";
+    result.error = "not a DigiKey order or a BOM. Your own list cannot be imported yet";
     return result;
   }
 
   const auto index = buildInventoryIndex(existingItems);
 
   size_t compatibleRows = 0;
+  vector<string> orderLines;
   for (size_t rowIndex = 1; rowIndex < rows.size(); ++rowIndex) {
     const auto& row = rows[rowIndex];
-    if (rowLooksLikeDigiKeyOrderLine(row, columns)) {
+    const bool orderLine = rowLooksLikeDigiKeyOrderLine(row, columns);
+    // Also for a row that cannot be used: a later download of this order may have it right.
+    if (orderLine) {
+      orderLines.push_back(toLower(csvCell(row, columns.digikeyPart)) + '\t' + toLower(csvCell(row, columns.manufacturerPart)) +
+                           '\t' + csvCell(row, columns.quantity) + '\t' + csvCell(row, columns.unitPrice));
+    }
+    if (orderLine && !unreadableCount(csvCell(row, columns.backorderQuantity))) {
       ++compatibleRows;
-      result.candidates.push_back(candidateFromRow(row, columns, rowIndex + 1, index));
+      auto candidate = candidateFromRow(row, columns, rowIndex + 1, index);
+      if (candidate.item.quantity > 0) result.candidates.push_back(move(candidate));
+      else result.onBackorder.push_back(candidate.item.partName);
     } else if (!isTotalRow(row, columns)) {
       result.warnings.push_back("Skipped row " + to_string(rowIndex + 1) + ": not a valid DigiKey product line");
     }
@@ -324,6 +355,13 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
     result.error = "CSV headers were recognized, but no valid DigiKey product rows were found";
     return result;
   }
+
+  if (result.candidates.empty()) {
+    result.error = "nothing of this order has arrived yet, all of it is on backorder";
+    return result;
+  }
+  sort(orderLines.begin(), orderLines.end());
+  result.fingerprint = orderFingerprint(orderLines);
 
   // A split shipment repeats a line: merge later rows into the first, summing quantities.
   // The key is the DigiKey number, or the manufacturer number when that is blank.
@@ -343,6 +381,7 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
 
     auto& merged = consolidated[existing->second];
     merged.item.quantity = addQuantities(merged.item.quantity, candidate.item.quantity);
+    merged.backordered = addQuantities(merged.backordered, candidate.backordered);
     merged.item.lastUpdated = time(nullptr);
     merged.item.notes += " Also received on CSV row " + to_string(candidate.sourceRow) + ".";
     merged.warnings.push_back("Merged duplicate part from row " + to_string(candidate.sourceRow));

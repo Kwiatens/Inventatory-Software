@@ -39,10 +39,10 @@ ftxui::Elements App::renderStockListRows(const vector<InventorySearchMatch>& sea
     if (align != CellAlign::Right) parts.push_back(ftxui::filler());
     return ftxui::hbox(move(parts)) | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, width);
   };
-  const auto quantityCell = [&](int quantity, ftxui::Color color) {
+  const auto quantityCell = [&](const string& quantity, ftxui::Color color) {
     return ftxui::hbox({
         ftxui::filler(),
-        uiHeaderText(to_string(quantity), color),
+        uiHeaderText(quantity, color),
         ftxui::text(" "),
     }) | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, qtyWidth);
   };
@@ -128,10 +128,19 @@ ftxui::Elements App::renderStockListRows(const vector<InventorySearchMatch>& sea
       } else {
         message = "No inventory records have the same physical value type.";
       }
+    } else if (store_.items().empty()) {
+      message = "No parts yet.";
+    } else if (trim(searchQuery_).empty()) {
+      message = "The filter hides all parts. Press f to change it.";
     } else {
-      message = "No items match \"" + searchQuery_ + "\".";
+      message = "No parts match \"" + searchQuery_ + "\".";
     }
-    listRows.push_back(fullLine(message, uiMutedColor(), uiPanelLeftBg()));
+    listRows.push_back(fullLine(" " + message, uiMutedColor(), uiPanelLeftBg()));
+    if (store_.items().empty() && !closestSearchActive_) {
+      for (const char* way : {" Press n to add one,", " or 3 to import an order from DigiKey."}) {
+        listRows.push_back(fullLine(way, uiMutedColor(), uiPanelLeftBg()));
+      }
+    }
   } else {
     // Only rows near the selection are built. A viewport's worth of rows on each side keeps the
     // framed view identical to a full list, and spacers stand in for the rest so the scroll
@@ -230,7 +239,9 @@ ftxui::Elements App::renderStockListRows(const vector<InventorySearchMatch>& sea
         cells.push_back(ftxui::filler());
         cells.push_back(ftxui::separator() | ftxui::color(uiDimColor()));
       }
-      cells.push_back(quantityCell(stocktake_.active ? stocktakeCountFor(item) : item.quantity,
+      // A part that is not counted yet shows no number, or the old one looks like a count.
+      const bool toCount = stocktake_.active && stocktake_.counts.count(item.id) == 0;
+      cells.push_back(quantityCell(toCount ? string("-") : to_string(stocktake_.active ? stocktakeCountFor(item) : item.quantity),
                                    uiQuantityColor(item, settings_.lowStockThreshold)));
       auto row = ftxui::hbox(move(cells)) | ftxui::bgcolor(bg);
       if (selected) {

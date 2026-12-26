@@ -90,7 +90,7 @@ bool App::rotateInventatoryScanPairing(const string& tokenNotStoredMessage, cons
     if (serviceWasRunning) restartDeviceService();
     return false;
   }
-  scannerKeyringLocked_ = false;
+  scannerKeyringLocked_ = keyringRefused_ = false;
   if (!holdDeviceScansForReview(inventoryPath_) || !saveScannerCredentialChecked(true)) {
     scannerCredentialSavePending_ = true;
     setMessage(tokenNotStoredMessage, 7);
@@ -349,7 +349,7 @@ bool App::provisionSelectedBleSetupDevice() {
 // paired, also after a restart. R tries again.
 bool App::saveScannerPairing() {
   scannerPairingUnsaved_ = true;
-  scannerKeyringLocked_ = false;
+  scannerKeyringLocked_ = keyringRefused_ = false;
   inventatoryScanConfig_.setupComplete = false;
   if (!saveScannerConfigChecked(false)) return false;
   if (!holdDeviceScansForReview(inventoryPath_)) {

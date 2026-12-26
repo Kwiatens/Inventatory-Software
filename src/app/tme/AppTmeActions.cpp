@@ -7,6 +7,7 @@
 #include "app/common/AppActionSupport.h"
 #include "core/vendor/VendorRateLimits.h"
 #include "platform/security/CredentialStore.h"
+#include "platform/system/Environment.h"
 #include "platform/tme/TmeApi.h"
 
 #include <chrono>
@@ -68,6 +69,10 @@ void App::beginTmeRefresh() {
 bool App::enqueueTmeScanLookup(const string& itemId, const string& symbol) {
   if (!settings_.tmeEnabled) return false;
   if (tmeRefresh_.client == nullptr) {
+    if (hasStoredTmeToken_ && environmentValue("TME_APP_TOKEN").value_or("").empty() && !keyringAnswers(kTmeTokenCredentialName)) {
+      reportScanWithoutDetails();
+      return false;
+    }
     const auto config = loadTmeConfig();
     if (!config.valid()) {
       setMessage("TME lookup skipped: TME credentials are not configured", 5, UiMessageSeverity::Warning);
@@ -88,13 +93,14 @@ bool App::enqueueTmeScanLookup(const string& itemId, const string& symbol) {
 void App::processTmeRefresh() {
   auto& run = tmeRefresh_;
   if (run.future.valid()) {
-    const auto result = run.takeResult();
+    auto result = run.takeResult();
     if (!result) return;
     if (!workspaceIsCurrent(result->workspaceGeneration)) {
       run.queue.clear();
       run.client.reset();
       return;
     }
+    if (!settings_.tmeEnabled) app_actions::dropDetails(*result, "TME");
     ++run.completed;
     applyCatalogueResult(run, *result, "TME", app_actions::tmeRecordConflict, app_actions::mergeTmeMetadata);
     // The lookup already carried the price, so it is saved without another request.

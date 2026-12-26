@@ -3,6 +3,9 @@
 
 // Saved vendor offers, in vendor-offers.db beside inventory.db. It is a cache of what the vendors
 // said, not inventory data: it is not in backups, and a lost file is filled again by a refresh.
+//
+// Mouser's terms do not let its prices be stored. Of a Mouser offer only the part number, the maker, the
+// link and the order size reach the disk; App keeps the prices while it runs.
 
 #pragma once
 
@@ -27,7 +30,8 @@ bool saveVendorOffers(const std::filesystem::path& databasePath, const std::stri
                       std::string* error = nullptr);
 
 // The offers saved for one lookup, in the order they were saved. A missing file is no offers, not an
-// error. A row that does not read back as a whole offer (bad currency, no price breaks) is left out.
+// error. A Mouser offer comes back without a price. Any other row that does not read back as a whole offer
+// (bad currency, no price breaks) is left out.
 bool loadVendorOffers(const std::filesystem::path& databasePath, const std::string& provider,
                       const std::string& lookupKey, std::vector<VendorOffer>& offers,
                       std::string* error = nullptr);

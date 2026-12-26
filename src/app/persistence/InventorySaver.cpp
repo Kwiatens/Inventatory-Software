@@ -3,6 +3,8 @@
 
 #include "app/persistence/InventorySaver.h"
 
+#include "core/history/InventoryChangeText.h"
+
 #include <utility>
 #include <vector>
 
@@ -20,6 +22,9 @@ InventorySaveStep saveInventoryChanges(const filesystem::path& inventoryPath, In
   const auto movements = savedValid ? inventoryMovementDiff(saved, live, step.draft.source, step.draft.reference)
                                     : vector<InventoryMovement>();
   const auto changes = savedValid ? inventoryCommitDiff(saved, live) : vector<InventoryFieldChange>();
+  if (trim(step.draft.message).empty()) {
+    step.draft.message = inventoryCommitText(step.draft.source, step.draft.reference, changes);
+  }
   if (trim(step.draft.message).empty()) {
     size_t changedItems = 0;
     size_t changedRacks = 0;

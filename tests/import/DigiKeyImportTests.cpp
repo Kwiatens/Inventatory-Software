@@ -750,6 +750,52 @@ void testDigiKeyCsvPolishHeaders() {
   assert(candidate.item.parameters.size() == 4);
 }
 
+// The order counts the pieces on backorder too, and they are not in the bag.
+void testBackorderedPiecesAreNotInTheBag() {
+  const auto order = [](const string& resistors, const string& knobs) {
+    return parseDigiKeyCsvText("Indeks,Nr kat. DigiKey,Nr producenta,Opis,Ilość,Niezrealizowana pozycja zamówienia\n"
+                               "1,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,100," + resistors + "\n"
+                               "2,1528-1001-ND,KNOB-RED,KNOB RED PLASTIC,2," + knobs + "\n", {});
+  };
+  const auto part = order("40", "2");
+  assert(part.ok);
+  assert(part.candidates.size() == 1);
+  assert(part.candidates.front().item.quantity == 60);
+  assert(part.candidates.front().backordered == 40);
+  assert(part.onBackorder == vector<string>{"KNOB RED PLASTIC"});
+  assert(part.warnings.empty());
+
+  const auto all = order("0", "");
+  assert(all.candidates.size() == 2);
+  assert(all.candidates.front().item.quantity == 100);
+  assert(all.onBackorder.empty());
+  assert(all.fingerprint.size() == 16);
+  assert(all.fingerprint == part.fingerprint);  // the same order, downloaded again later
+
+  // A number that cannot be read is no reason to take all 100. The row is reported, the other one is fine.
+  const auto unreadable = order("\"1,000\"", "0");
+  assert(unreadable.candidates.size() == 1);
+  assert(unreadable.candidates.front().item.partName == "KNOB RED PLASTIC");
+  assert(unreadable.warnings.size() == 1);
+  assert(unreadable.fingerprint == order("0", "0").fingerprint);  // a better download later is still the same order
+  assert(order("-", "").candidates.size() == 2);
+
+  const auto nothing = order("100", "5");  // more than ordered makes no sense, but never a negative count
+  assert(!nothing.ok);
+  assert(nothing.error.find("backorder") != string::npos);
+}
+
+void testAnotherOrderHasAnotherFingerprint() {
+  const auto fingerprint = [](const string& lines) {
+    return parseDigiKeyCsvText("DigiKey Part #,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price\n" + lines, {}).fingerprint;
+  };
+  const string resistor = "311-10.0KHRCT-ND,RC0603FR-0710KL,YAGEO,RES 10K,100,0.01\n";
+  const string knob = "1528-1001-ND,KNOB-RED,Adafruit,KNOB RED PLASTIC,2,1.00\n";
+  assert(fingerprint(resistor + knob) == fingerprint(knob + resistor));
+  assert(fingerprint(resistor) != fingerprint(resistor + knob));
+  assert(fingerprint(resistor) != fingerprint("311-10.0KHRCT-ND,RC0603FR-0710KL,YAGEO,RES 10K,200,0.01\n"));
+}
+
 // The file DigiKey gives for an order: "DigiKey Part #", no Manufacturer column, prices with a sign and a total row.
 void testDigiKeyCsvOrderDownload() {
   const string csv =
@@ -980,6 +1026,8 @@ void inventatory_test::registerDigiKeyImportTests(TestList& tests) {
   tests.add("import", "DigiKeyCsvOverflowingQuantity", testDigiKeyCsvOverflowingQuantity);
   tests.add("import", "DigiKeyCsvConflictLookup", testDigiKeyCsvConflictLookup);
   tests.add("import", "DigiKeyMetadataMergeKeepsKnownFields", testDigiKeyMetadataMergeKeepsKnownFields);
+  tests.add("import", "BackorderedPiecesAreNotInTheBag", testBackorderedPiecesAreNotInTheBag);
+  tests.add("import", "AnotherOrderHasAnotherFingerprint", testAnotherOrderHasAnotherFingerprint);
   tests.add("import", "DigiKeyMergeKeepsAnotherProviderIdentity", testDigiKeyMergeKeepsAnotherProviderIdentity);
   tests.add("import", "AnOrderOfAKnownPartOnlyFillsItsEmptyFields", testAnOrderOfAKnownPartOnlyFillsItsEmptyFields);
   tests.add("import", "AQuantityThatIsNotAPlainNumberIsNotGuessed", testAQuantityThatIsNotAPlainNumberIsNotGuessed);

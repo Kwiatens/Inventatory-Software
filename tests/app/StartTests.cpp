@@ -90,8 +90,8 @@ void testTheAppClosesItsOwnFolders() {
   assert(access(own) == perms::owner_all);
 }
 
-// The setup does not say that the app asks GitHub for updates, so it waits for the next start: until then
-// the user can turn it off. Not on Windows, where the test would really go online.
+// The setup says that the app asks GitHub for updates, and it waits for the next start: until then the user
+// can turn it off. Not on Windows, where the test would really go online.
 void testTheFirstStartStaysOffline() {
   AppFolder folder("first-start");
   AppSettings settings;
@@ -101,6 +101,7 @@ void testTheFirstStartStaysOffline() {
   assert(saveAppSettings(appSettingsPath(), settings));
   {
     AppDriver app(folder);
+    assert(app.shows("asks GitHub if there is a new version"));
     app.press(KeyType::Escape);  // Ends the setup.
     app.press("6");
     app.press(KeyType::Right, 2);  // Updates
@@ -116,6 +117,7 @@ void testTheFirstStartStaysOffline() {
 // only hint why the scanner does not connect.
 void testAFailedUpdateCheckHidesNoWarning() {
   AppFolder folder("warning-stays");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
   AppSettings settings;
   assert(loadAppSettings(appSettingsPath(), settings));
   settings.updateChecksEnabled = true;
@@ -133,6 +135,51 @@ void testAFailedUpdateCheckHidesNoWarning() {
 }
 #endif
 
+// Somebody who does not want to type the password now says no once, not once for every saved key.
+void testALockedKeyringAsksOnce() {
+  AppFolder folder("asks-once");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  folder.setUpStores(true);
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  keyring().locked = true;
+  AppDriver app(folder);
+  setTestNote(to_string(keyring().questions) + " questions");
+  assert(keyring().questions == 1);
+  // Changing the theme has nothing to do with the keys.
+  app.press("6");
+  app.press(KeyType::Right);  // Appearance
+  app.press("ts");
+  setTestNote(to_string(keyring().questions) + " questions after saving the settings");
+  assert(app.shows("Settings saved"));
+  assert(keyring().questions == 1);
+  setTestNote("");
+}
+
+// The drive with the inventory comes back later. Somebody who said no to the keyring is not asked again for that.
+void testAKeyringThatWasRefusedStaysQuiet() {
+  AppFolder folder("asks-once-later");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  folder.setUpStores(true);
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  const auto unplugged = folder.root() / "unplugged";
+  filesystem::rename(folder.data(), unplugged);
+  keyring().locked = true;
+  AppDriver app(folder);
+  assert(keyring().questions == 1);
+  filesystem::rename(unplugged, folder.data());
+  assert(app.waitUntil([&] { return app.shows("Red LED"); }));
+  app.press("616161");
+  setTestNote(to_string(keyring().questions) + " questions");
+  assert(keyring().questions == 1);
+  setTestNote("");
+}
+
 }  // namespace
 
 void inventatory_test::registerStartTests(TestList& tests) {
@@ -144,4 +191,6 @@ void inventatory_test::registerStartTests(TestList& tests) {
   tests.add("app", "TheAppClosesItsOwnFolders", testTheAppClosesItsOwnFolders);
 #endif
   tests.add("app", "StartShowsTheInventory", testStartShowsTheInventory);
+  tests.add("app", "ALockedKeyringAsksOnce", testALockedKeyringAsksOnce);
+  tests.add("app", "AKeyringThatWasRefusedStaysQuiet", testAKeyringThatWasRefusedStaysQuiet);
 }

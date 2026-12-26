@@ -46,6 +46,16 @@ void App::queueScanAutoPrint(const string& itemId) {
   scanAutoPrintPending_.push_back(itemId);
 }
 
+bool App::keyringAnswers(const char* credential) {
+  if (!keyringRefused_) keyringRefused_ = CredentialStore::lookup(credential).status == CredentialReadStatus::Unavailable;
+  return !keyringRefused_;
+}
+
+void App::reportScanWithoutDetails() {
+  setMessage("Scanned without details, the keyring is locked. Unlock it and start Inventatory again", 7,
+             UiMessageSeverity::Warning);
+}
+
 // Runs when a created part's lookup ends. A part still holding placeholder names is not printed.
 void App::finishScanAutoPrint(const string& itemId, bool detailsFound) {
   const auto pending = find(scanAutoPrintPending_.begin(), scanAutoPrintPending_.end(), itemId);
@@ -75,9 +85,14 @@ void App::finishScanAutoPrint(const string& itemId, bool detailsFound) {
 void App::processScanDigiKeyEnrichment() {
   if (scanDigiKeyEnrichmentFuture_.valid()) {
     if (scanDigiKeyEnrichmentFuture_.wait_for(chrono::seconds(0)) != future_status::ready) return;
-    const auto result = scanDigiKeyEnrichmentFuture_.get();
+    auto result = scanDigiKeyEnrichmentFuture_.get();
+    if (result.keyringRefused) keyringRefused_ = true;
     if (!workspaceIsCurrent(result.workspaceGeneration)) {
       return;
+    }
+    if (!settings_.digiKeyEnabled) {
+      result.details.reset();
+      result.error.clear();
     }
     if (result.details) {
       if (auto* item = store_.findById(result.itemId); item != nullptr) {
@@ -101,10 +116,17 @@ void App::processScanDigiKeyEnrichment() {
       dirty_ = true;
     }
     finishScanAutoPrint(result.itemId, result.details.has_value());
+    if (result.keyringRefused && hasStoredDigiKeySecret_) reportScanWithoutDetails();
   }
   if (scanDigiKeyEnrichmentQueue_.empty()) return;
   const auto [itemId, lookup] = scanDigiKeyEnrichmentQueue_.front();
   scanDigiKeyEnrichmentQueue_.pop_front();
+  // Without the secret there is nothing to ask DigiKey with, and the next bag would ask for the password again.
+  if (keyringRefused_) {
+    finishScanAutoPrint(itemId, false);
+    if (hasStoredDigiKeySecret_) reportScanWithoutDetails();
+    return;
+  }
   const auto context = currentWorkspaceContext();
   if (context == nullptr) return;
   const auto generation = context->generation;
@@ -113,6 +135,8 @@ void App::processScanDigiKeyEnrichment() {
     result.itemId = itemId;
     result.workspaceGeneration = generation;
     // Credential reads can block on a locked keyring, so they run off the UI thread.
+    result.keyringRefused = CredentialStore::lookup(kDigiKeySecretCredentialName).status == CredentialReadStatus::Unavailable;
+    if (result.keyringRefused) return result;
     const auto config = loadDigiKeyConfig();
     if (!config.valid()) return result;
     DigiKeyApiClient client(config);
@@ -147,13 +171,14 @@ void App::beginDigiKeyRefresh() {
 void App::processDigiKeyRefresh() {
   auto& run = digiKeyRefresh_;
   if (run.future.valid()) {
-    const auto result = run.takeResult();
+    auto result = run.takeResult();
     if (!result) return;
     if (!workspaceIsCurrent(result->workspaceGeneration)) {
       run.queue.clear();
       run.client.reset();
       return;
     }
+    if (!settings_.digiKeyEnabled) dropDetails(*result, "DigiKey");
     ++run.completed;
     if (result->details) {
       auto* item = store_.findById(result->itemId);

@@ -88,9 +88,17 @@ void App::handleStockKey(const KeyEvent& key) {
     return;
   }
   if (stocktake_.active) {
+    if (stocktake_.askingToStop) {
+      if (key.type == KeyType::Character && (key.ch == 'y' || key.ch == 'Y')) {
+        cancelStocktake();
+      } else {
+        keepCounting();
+      }
+      return;
+    }
     if (key.type == KeyType::Escape ||
         (key.type == KeyType::Character && (key.ch == 'q' || key.ch == 'Q'))) {
-      cancelStocktake();
+      leaveStocktake();
       return;
     }
     if (key.type == KeyType::Enter) {
@@ -134,10 +142,6 @@ void App::handleStockKey(const KeyEvent& key) {
   }
   if (key.type == KeyType::Character) {
     const auto ch = asciiToLower(static_cast<unsigned char>(key.ch));
-    if (ch == 'u') {
-      undoLastInventoryChange();
-      return;
-    }
     if (ch == 'q') {
       requestUserExit();
       return;

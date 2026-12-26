@@ -15,6 +15,7 @@
 #include <ctime>
 #include <memory>
 #include <system_error>
+#include <tuple>
 
 namespace inventatory {
 
@@ -25,7 +26,10 @@ void App::chooseInventatoryFolder() {
   filesystem::path selectedPath;
   const auto result = openFolderDialog(selectedPath, "Select Inventatory folder");
   choosePath(result, selectedPath, {PathKind::Folder, "Inventatory folder", "Inventatory folder selection cancelled",
-                                    [this](const filesystem::path& path) { openInventatoryFolder(path); }, {}});
+                                    [this](const filesystem::path& path) {
+                                      keyringRefused_ = false;  // The other folder has a pairing of its own.
+                                      openInventatoryFolder(path);
+                                    }, {}});
 }
 
 bool App::finishRestoreInto(const filesystem::path& folder, string& notice) {
@@ -45,7 +49,7 @@ bool App::finishRestoreInto(const filesystem::path& folder, string& notice) {
   return finished;
 }
 
-bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
+bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIsFine) {
   // First: a folder with half a restore in it looks like a backup, or is not there at all.
   string restoreNotice;
   if (!finishRestoreInto(resolveInventoryDatabasePath(selectedPath).parent_path(), restoreNotice)) return false;
@@ -53,7 +57,13 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
   error_code manifestError;
   const bool selectedIsBackupBundle = filesystem::exists(selectedPath / "manifest.tsv", manifestError);
   if (manifestError) {
-    setMessage("Unable to inspect the selected folder", 6);
+    setMessage(manifestError == errc::permission_denied ? "You are not allowed to open that folder"
+                                                        : "That folder cannot be read: " + manifestError.message(),
+               6, UiMessageSeverity::Error);
+    return false;
+  }
+  if (selectedIsBackupBundle && inventoryRecoveryRequired_) {
+    offerBackup(selectedPath);
     return false;
   }
   if (selectedIsBackupBundle) {
@@ -108,6 +118,10 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
     setMessage("Unable to inspect the selected inventory database", 6);
     return false;
   }
+  if (!selectedInventoryExists && inventoryRecoveryRequired_ && !newIsFine) {
+    recoveryQuestion_ = RecoveryQuestion{selectedDataDirectory, {}, -1};
+    return false;
+  }
   if (selectedInventoryExists) {
     SqliteConnection candidateConnection;
     string candidateValidationError;
@@ -121,11 +135,18 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
       return false;
     }
   }
+  const bool wasLocked = inventoryRecoveryRequired_;
+  const auto lockedBy = make_tuple(folderTrouble_, inventoryRecoveryDetail_, persistenceError_);
   const bool serviceWasRunning = server_.running();
+  // While the app was locked it did not listen to the scanner. Only one running copy of it does.
+  const bool servesScanner =
+      serviceWasRunning ||
+      (wasLocked && !(startInBackground_ ? backgroundController_.interactiveInstanceRunning()
+                                                          : backgroundController_.backgroundServiceRunning()));
   mdnsService_.stop();
   server_.stop();
   stopWorkspaceBoundWork();
-  if (inventoryRecoveryRequired_) {
+  if (wasLocked) {
     activePaths = makeInventatoryDataPaths(selectedInventoryPath.parent_path());
   } else if (!switchInventatoryDataPathsAfterSaving(activePaths, selectedInventoryPath.parent_path(),
                                                      [this] { return saveWhatWaits(); })) {
@@ -136,7 +157,8 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
   activePaths.inventory = selectedInventoryPath;
   auto candidateSettings = settings_;
   candidateSettings.dataDirectory = activePaths.dataDirectory;
-  if (!saveAppSettings(settingsPath_, candidateSettings)) {
+  // A damaged settings file can be why the app is locked. It stays as it is until the new folder works.
+  if (!wasLocked && !saveAppSettings(settingsPath_, candidateSettings)) {
     if (serviceWasRunning) restartDeviceService();
     setMessage("Unable to save the selected data folder path; the previous workspace remains active", 5);
     return false;
@@ -159,35 +181,45 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath) {
   dirty_ = true;
 
   loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
+  const bool hadScanner = inventatoryScanConfig_.setupComplete;
   loadState();
   if (inventoryRecoveryRequired_) {
+    const auto whyNot = folderSaveProblem(dataPath_);
     settings_ = oldSettings;
     settingsDraft_ = oldSettings;
-    const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
+    const bool rollbackSaved = wasLocked || saveAppSettings(settingsPath_, oldSettings);
     if (oldContext != nullptr) activateWorkspaceContext(oldContext->paths);
     else activateWorkspaceContext(oldPaths);
-    inventatoryScanConfig_ = {};
-    loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
-    loadState(true);
+    if (wasLocked) tie(folderTrouble_, inventoryRecoveryDetail_, persistenceError_) = lockedBy;
+    else reloadOldFolder();
     if (!rollbackSaved) {
       appSettingsSavePending_ = true;
       persistenceError_ = "Unable to restore the previous application settings; press R to retry saving.";
     }
     if (serviceWasRunning) restartDeviceService();
-    setMessage(rollbackSaved ? "Selected folder also contains an unreadable inventory database"
+    setMessage(rollbackSaved ? "That folder cannot be used" + (whyNot.empty() ? string() : ": " + whyNot) + ". Nothing was changed"
                              : "Selected folder failed and previous settings could not be restored; press R to retry saving",
-               7);
+               7, UiMessageSeverity::Error);
     return false;
+  }
+  folderTrouble_ = FolderTrouble::None;
+  recoveryQuestion_.reset();
+  if (wasLocked) {
+    // The settings may be new ones, because the old file was damaged. Somebody with an inventory has done the setup.
+    if (selectedInventoryExists) settings_.completedOnboardingVersion = max(1, settings_.completedOnboardingVersion);
+    appSettingsSavePending_ = true;
+    savePendingAppSettings();
   }
   if (scannerKeyringLocked_) {
     reportScannerServiceOff();
   } else if (!inventatoryScanConfig_.setupComplete) {
-    setMessage("Loaded folder; its Scan R1 pairing was not carried over. Pair the scanner again", 7);
+    setMessage((hadScanner ? "Pair the scanner again. " : "") + openedText(!selectedInventoryExists), 7,
+               hadScanner ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
   } else {
     server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
                                  inventatoryScanReplayStatePath(dataPath_));
-    if (serviceWasRunning) restartDeviceService();
-    setMessage("Loaded Inventatory folder: " + dataPath_.u8string(), 4);
+    if (servesScanner) restartDeviceService();
+    setMessage(openedText(!selectedInventoryExists), 5, UiMessageSeverity::Success);
   }
   if (!restoreNotice.empty()) setMessage(restoreNotice, 8, UiMessageSeverity::Warning);
   return true;

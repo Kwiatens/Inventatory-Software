@@ -42,18 +42,6 @@ std::optional<std::string> workspaceDigest(const filesystem::path& workspaceDire
   return hexText(digest.data(), digestSize);
 }
 
-// Whether there is an entry, readable or not. Looks without unlocking, so it never asks the user. True too
-// if the service fails to answer.
-bool mayHold(const std::string& key) {
-  GError* error = nullptr;
-  GList* found = secret_password_search_sync(&kCredentialSchema, SECRET_SEARCH_NONE, nullptr, &error,
-                                             "key", credentialAttribute(key).c_str(), nullptr);
-  const bool result = found != nullptr || error != nullptr;
-  g_list_free_full(found, g_object_unref);
-  if (error != nullptr) g_error_free(error);
-  return result;
-}
-
 // Whether this secret is stored and readable now. Never asks the user.
 bool holds(const std::string& key, const std::string& secret) {
   GList* found = secret_password_search_sync(
@@ -93,6 +81,16 @@ CredentialLookup CredentialStore::lookup(const std::string& key) {
 
 std::optional<std::string> CredentialStore::read(const std::string& key) {
   return lookup(key).secret;
+}
+
+bool CredentialStore::mayHold(const std::string& key) {
+  GError* error = nullptr;
+  GList* found = secret_password_search_sync(&kCredentialSchema, SECRET_SEARCH_NONE, nullptr, &error,
+                                             "key", credentialAttribute(key).c_str(), nullptr);
+  const bool result = found != nullptr || error != nullptr;
+  g_list_free_full(found, g_object_unref);
+  if (error != nullptr) g_error_free(error);
+  return result;
 }
 
 bool CredentialStore::write(const std::string& key, const std::string& secret) {

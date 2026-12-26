@@ -169,6 +169,9 @@ ftxui::Element App::renderOnboardingContent() const {
     case OnboardingStep::Welcome:
       rows.push_back(uiHeaderText("Welcome to Inventatory", uiTitleColor()));
       rows.push_back(styledText("Let's get your workspace ready.", uiSecondaryText()));
+      // Here and not at the end, which Esc skips.
+      rows.push_back(styledText("Once a day the app asks GitHub if there is a new version. Settings, Updates turns that off.",
+                                uiMutedText()));
       rows.push_back(onboardingPrompt("Enter continue"));
       break;
     case OnboardingStep::DataFolder:

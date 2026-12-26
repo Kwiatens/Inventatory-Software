@@ -3,6 +3,7 @@
 
 #include "core/vendor/VendorOfferStore.h"
 
+#include "core/inventory/VendorProvider.h"
 #include "core/storage/InventorySqlite.h"
 
 #include <limits>
@@ -30,6 +31,20 @@ bool bindInt64(sqlite3_stmt* statement, int index, sqlite3_int64 value) {
 
 bool bindOptional(sqlite3_stmt* statement, int index, bool present, sqlite3_int64 value) {
   return present ? bindInt64(statement, index, value) : sqliteApi().bind_null(statement, index) == SQLITE_OK;
+}
+
+VendorOffer withoutPrice(const VendorOffer& offer) {
+  VendorOffer kept;
+  kept.provider = offer.provider;
+  kept.sku = offer.sku;
+  kept.manufacturer = offer.manufacturer;
+  kept.manufacturerPartNumber = offer.manufacturerPartNumber;
+  kept.productUrl = offer.productUrl;
+  kept.minimumOrder = offer.minimumOrder;
+  kept.multiple = offer.multiple;
+  kept.orderable = offer.orderable;
+  kept.fetchedAt = offer.fetchedAt;
+  return kept;
 }
 
 bool fitsInt64(uint64_t value) { return value <= static_cast<uint64_t>((numeric_limits<sqlite3_int64>::max)()); }
@@ -127,8 +142,9 @@ bool saveVendorOffers(const filesystem::path& databasePath, const string& provid
     return fail("Unable to save the vendor prices");
   }
   for (size_t position = 0; position < offers.size(); ++position) {
-    const auto& offer = offers[position];
-    if (!isCurrencyCode(offer.currency) || offer.breaks.empty() || !fitsInt64(offer.minimumOrder) ||
+    const bool priceless = provider == kVendorProviderMouser;
+    const auto offer = priceless ? withoutPrice(offers[position]) : offers[position];
+    if (((!isCurrencyCode(offer.currency) || offer.breaks.empty()) && !priceless) || !fitsInt64(offer.minimumOrder) ||
         !fitsInt64(offer.multiple) || (offer.stock.has_value() && !fitsInt64(*offer.stock)) || offer.fetchedAt < 0) {
       return fail("A vendor price is incomplete and was not saved");
     }
@@ -235,7 +251,8 @@ bool loadVendorOffers(const filesystem::path& databasePath, const string& provid
     offer.orderable = sqliteApi().column_int64(row, 12) != 0;
     if (sqliteApi().column_type(row, 0) != SQLITE_INTEGER) continue;
     offer.breaks = breaksByPosition[sqliteApi().column_int64(row, 0)];
-    if (!isCurrencyCode(offer.currency) || offer.sku.empty() || !normalizePriceBreaks(offer.breaks) ||
+    const bool priceless = provider == kVendorProviderMouser && offer.currency.empty() && offer.breaks.empty();
+    if ((!priceless && (!isCurrencyCode(offer.currency) || !normalizePriceBreaks(offer.breaks))) || offer.sku.empty() ||
         offer.minimumOrder == 0 || offer.multiple == 0) {
       continue;
     }

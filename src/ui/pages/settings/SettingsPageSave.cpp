@@ -60,6 +60,7 @@ bool App::saveSettingsDraft() {
   uint32_t candidateQuickLabelRevision = settingsDraft_.quickLabelRevision;
   bool candidateQuickLabelsLoaded = false;
   auto candidatePaths = makeInventatoryDataPaths(settingsDraft_.dataDirectory);
+  const bool startedNew = dataChanged && !filesystem::exists(candidatePaths.inventory, error);
   if (dataChanged) {
     // Working in a backup changes its files, and then it no longer passes its own checks.
     if (filesystem::exists(settingsDraft_.dataDirectory / "manifest.tsv", error)) {
@@ -133,10 +134,14 @@ bool App::saveSettingsDraft() {
   const auto restartOldService = [&] {
     if (serviceWasRunning) restartDeviceService();
   };
-  const auto oldDigiKeySecret = CredentialStore::lookup(kDigiKeySecretCredentialName);
-  const auto oldTmeToken = CredentialStore::lookup(kTmeTokenCredentialName);
-  const auto oldTmeSecret = CredentialStore::lookup(kTmeSecretCredentialName);
-  const auto oldMouserKey = CredentialStore::lookup(kMouserApiKeyCredentialName);
+  // Only what this save replaces: a locked keyring asks for its password at every read.
+  const auto oldValue = [](bool replaced, const char* name) {
+    return replaced ? CredentialStore::lookup(name) : CredentialLookup{};
+  };
+  const auto oldDigiKeySecret = oldValue(stagedDigiKeySecretChanged_, kDigiKeySecretCredentialName);
+  const auto oldTmeToken = oldValue(stagedTmeTokenChanged_, kTmeTokenCredentialName);
+  const auto oldTmeSecret = oldValue(stagedTmeSecretChanged_, kTmeSecretCredentialName);
+  const auto oldMouserKey = oldValue(stagedMouserKeyChanged_, kMouserApiKeyCredentialName);
   bool startupChanged = false;
   bool digiKeySecretChanged = false;
   bool tmeTokenChanged = false;
@@ -248,6 +253,7 @@ bool App::saveSettingsDraft() {
     settings_.quickLabelPresets = settingsDraft_.quickLabelPresets;
     settings_.quickLabelRevision = settingsDraft_.quickLabelRevision;
     settingsDraft_ = settings_;
+    keyringRefused_ = false;  // The other folder has a pairing of its own, so one more question is fine.
     loadState();
     if (inventoryRecoveryRequired_) {
       settings_ = oldSettings;
@@ -261,9 +267,7 @@ bool App::saveSettingsDraft() {
       } else {
         activateWorkspaceContext(oldPaths);
       }
-      inventatoryScanConfig_ = {};
-      loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
-      loadState(true);
+      reloadOldFolder();
       restartOldService();
       setMessage(rollbackSaved
                      ? "The selected workspace could not be activated; the previous workspace was restored"
@@ -290,7 +294,11 @@ bool App::saveSettingsDraft() {
     }
   }
   if (!settings_.tmeEnabled) stopAsking(tmeRefresh_.queue);
-  if (!settings_.mouserEnabled) stopAsking(mouserRefresh_.queue);
+  if (!settings_.mouserEnabled) {
+    stopAsking(mouserRefresh_.queue);
+    mouserAnswers_.clear();
+  }
+  offerCacheValid_ = false;
   // The server keeps running when only labels changed, so it is told here.
   scannerLink_.setQuickLabels(settings_.quickLabelPresets, settings_.quickLabelRevision);
   applyUiAppearance(settings_.appearance);
@@ -298,6 +306,8 @@ bool App::saveSettingsDraft() {
   if (stagedTmeTokenChanged_) hasStoredTmeToken_ = !stagedTmeToken_.empty();
   if (stagedTmeSecretChanged_) hasStoredTmeSecret_ = !stagedTmeSecret_.empty();
   if (stagedMouserKeyChanged_) hasStoredMouserKey_ = !stagedMouserKey_.empty();
+  // A key was written, so the keyring is open.
+  if (stagedDigiKeySecretChanged_ || stagedTmeTokenChanged_ || stagedTmeSecretChanged_ || stagedMouserKeyChanged_) keyringRefused_ = false;
   autoPrintScannedLabels_ = settings_.autoPrintScannedLabels;
   auto bridgeRestart = DeviceServiceRestart::Restarted;
   if (portChanged || dataChanged) bridgeRestart = restartDeviceService();
@@ -332,9 +342,12 @@ bool App::saveSettingsDraft() {
       settingsDirty_ = true;
       return false;
     }
-    printerCheck_ = {false, "Checking printer queue..."};
-    if (!enqueuePrinterProbe(settings_.printerQueue)) {
-      setMessage("Settings saved, but the printer check could not be queued", 5, UiMessageSeverity::Warning);
+    // Its result would hide what the save itself has to say, such as that the new folder is empty.
+    if (settings_.printerQueue != oldSettings.printerQueue) {
+      printerCheck_ = {false, "Checking the printer..."};
+      if (!enqueuePrinterProbe(settings_.printerQueue)) {
+        setMessage("Settings saved, but the printer check could not be queued", 5, UiMessageSeverity::Warning);
+      }
     }
   }
   settingsDirty_ = false;
@@ -354,6 +367,9 @@ bool App::saveSettingsDraft() {
   }
   if (!restoreNotice.empty()) {
     setMessage(restoreNotice, 8, UiMessageSeverity::Warning);
+  } else if (dataChanged && (startedNew || bridgeRestart == DeviceServiceRestart::Restarted ||
+                             bridgeRestart == DeviceServiceRestart::DisabledUntilPaired)) {
+    setMessage(openedText(startedNew), 7, startedNew ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
   } else if (portChanged || dataChanged) {
     const auto notice = settingsBridgeNotice(bridgeRestart);
     setMessage(notice.text, 4, notice.severity);

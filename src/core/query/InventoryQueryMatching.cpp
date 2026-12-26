@@ -175,6 +175,29 @@ optional<PhysicalValueType> declaredValueType(const InventoryItem& item) {
   return classify(word);
 }
 
+// "100n", "4u7" and "4.7u" leave the unit out, because at the bench a capacitor is in farad and an
+// inductor in henry. Every other part keeps the text: "2n2" on a transistor is part of its number.
+string withTheUnitOf(const InventoryItem& item, const string& token) {
+  const auto type = declaredValueType(item);
+  if (type != PhysicalValueType::Capacitance && type != PhysicalValueType::Inductance) return token;
+  string text = token;
+  for (const char* micro : {"\xC2\xB5", "\xCE\xBC"}) {
+    if (const auto at = text.find(micro); at != string::npos) text.replace(at, 2, "u");
+  }
+  const auto prefix = text.find_first_of("pnuPNU");
+  if (prefix == string::npos || prefix == 0) return token;
+  const auto whole = text.substr(0, prefix);
+  const auto rest = text.substr(prefix + 1);
+  if (!isBareNumber(whole)) return token;
+  // 1N34 and 1N60 are diodes.
+  if (whole == "1" && rest.size() > 1 && asciiToLower(static_cast<unsigned char>(text[prefix])) == 'n') return token;
+  const string unit = baseUnitName(*type);
+  if (rest.empty()) return whole + text[prefix] + unit;
+  const bool decimals = rest.size() <= 2 && whole.find('.') == string::npos &&
+                        rest.find_first_not_of("0123456789") == string::npos;
+  return decimals ? whole + "." + rest + text[prefix] + unit : token;
+}
+
 optional<PhysicalValueComparison> tokenMatchesParameterPhysicallyList(const vector<Parameter>& parameters,
                                                                       const string& token,
                                                                       bool declaredMatch,
@@ -404,7 +427,7 @@ QueryMatchResult evaluateQueryWithRack(const InventoryItem& item, const string& 
     }
 
     // Physical comparison first, so a normalized match is ranked even if the raw text also appears.
-    const auto physicalMatch = itemPhysicalComparison(item, rawToken);
+    const auto physicalMatch = itemPhysicalComparison(item, withTheUnitOf(item, rawToken));
     if (physicalMatch.has_value()) {
       bestPhysical = bestPhysicalComparison(bestPhysical, physicalMatch);
       continue;

@@ -21,6 +21,7 @@ struct Keyring {
   std::map<std::string, std::string> secrets;
   bool locked = false;
   int refusedWrites = 0;  // A real keyring asks for its password each time.
+  int questions = 0;      // How often a locked keyring asked for its password to read something.
 };
 Keyring& keyring();
 
@@ -32,6 +33,8 @@ struct Desktop {
   // What the user picks in the next file or folder dialog. Empty means that no dialog can open, and
   // the app asks to type the path.
   std::filesystem::path pick;
+  // Typed while that dialog was open. The app has not read it from the terminal yet.
+  std::string typedBehindWindow;
   std::vector<std::string> openedPages;
 };
 Desktop& desktop();

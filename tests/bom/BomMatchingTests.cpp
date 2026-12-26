@@ -294,6 +294,92 @@ void testBomIdentityMatching() {
   assert(conflict.check == BomCheckReason::QuantityConflict);
 }
 
+// Shops sell the 1N4148W of a parts list as 1N4148W-7-F. It is offered, and never taken by itself.
+void testANumberWithAnotherEndingIsOffered() {
+  InventoryItem diode;
+  diode.id = "diode";
+  diode.partName = "DIODE GEN PURP 100V 300MA SOD123";
+  diode.sku = "1N4148W-7-F";
+  diode.quantity = 25;
+  const auto match = [](const string& number, const string& footprint, const InventoryItem& item) {
+    return analyzeBom(bomTestFile({bomTestLine(number, footprint, 2)}), {item}, 1, {}).matches.front();
+  };
+  const auto offered = match("1N4148W", "D_SOD-123", diode);
+  assert(offered.candidates.size() == 1);
+  assert(!offered.confirmed);
+  assert(offered.needsConfirmation());
+  assert(offered.check == BomCheckReason::SimilarNumber);
+
+  // The other way round, for a part that was typed in by hand.
+  InventoryItem typed;
+  typed.id = "typed";
+  typed.partName = "1N4148W";
+  typed.quantity = 25;
+  assert(match("1N4148W-7-F", "D_SOD-123", typed).needsConfirmation());
+
+  auto glass = diode;
+  glass.parameters = {{"Package", "DO-35"}};
+  assert(match("1N4148W", "D_SOD-123", glass).candidates.empty());
+  auto amplifier = diode;
+  amplifier.sku = "LM3580";
+  assert(match("LM358", "", amplifier).candidates.empty());
+  amplifier.sku = "LM358DR";
+  assert(match("LM358", "", amplifier).needsConfirmation());
+  amplifier.sku = "BC547";
+  assert(match("BC54", "", amplifier).candidates.empty());  // too short to mean anything
+
+  // The right number still wins without a question.
+  auto exact = diode;
+  exact.id = "exact";
+  exact.sku = "1N4148W";
+  const auto both = analyzeBom(bomTestFile({bomTestLine("1N4148W", "D_SOD-123", 2)}), {diode, exact}, 1, {}).matches.front();
+  assert(both.confirmed);
+  assert(both.chosenItemId() == "exact");
+}
+
+// The parts list wants RC0603FR-0710K. The same resistor on another reel is nearer than a 10k of another maker.
+void testASimilarNumberComesBeforeAnotherMaker() {
+  InventoryItem other;
+  other.id = "other";
+  other.partName = "RES 10K OHM 1% 1/10W 0603";
+  other.sku = "ERJ-3EKF1002V";
+  other.category = "Resistors";
+  other.quantity = 500;
+  other.parameters = {{"Resistance", "10 kOhms"}, {"Package / Case", "0603"}};
+  auto reel = other;
+  reel.id = "reel";
+  reel.sku = "RC0603FR-0710KL";
+  reel.quantity = 5;
+  auto line = bomTestLine("10k", "R_0603_1608Metric", 2);
+  line.manufacturerPartNumber = "RC0603FR-0710K";
+  const auto match = analyzeBom(bomTestFile({line}), {other, reel}, 1, {}).matches.front();
+  assert(match.candidates.size() == 2);
+  assert(match.candidates.front().itemId == "reel");
+  assert(match.check == BomCheckReason::SimilarNumber);
+}
+
+// A 5 W resistor and a 1/8 W one are both "axial". The value fits, and the user has a look at the size.
+void testAThroughHolePackageAloneIsNotEnough() {
+  InventoryItem small;
+  small.id = "small";
+  small.partName = "RES 10K OHM 1/8W AXIAL";
+  small.category = "Resistors";
+  small.quantity = 100;
+  small.parameters = {{"Resistance", "10 kOhms"}, {"Package / Case", "Axial"}};
+  const auto match = analyzeBom(bomTestFile({bomTestLine("10k", "R_Axial_DIN0411_L9.9mm_D3.6mm_P12.70mm_Horizontal", 1)}),
+                                {small}, 1, {}).matches.front();
+  assert(match.candidates.size() == 1);
+  assert(!match.confirmed);
+  assert(match.check == BomCheckReason::Unverified);
+
+  // MELF comes in three sizes.
+  small.partName = "RES 10K OHM 1% 1W MELF";
+  small.parameters = {{"Resistance", "10 kOhms"}, {"Package / Case", "MELF"}};
+  const auto melf = analyzeBom(bomTestFile({bomTestLine("10k", "R_MELF", 1)}), {small}, 1, {}).matches.front();
+  assert(melf.candidates.size() == 1);
+  assert(!melf.confirmed);
+}
+
 void testBomNearValueNeedsConfirmation() {
   const auto resistor = [](const string& id, const string& value, const string& package) {
     InventoryItem item;
@@ -741,5 +827,8 @@ void inventatory_test::registerBomMatchingTests(TestList& tests) {
   tests.add("bom", "BomMouserLineMatching", testBomMouserLineMatching);
   tests.add("bom", "LinesThatShareAPartNeedStockForBoth", testLinesThatShareAPartNeedStockForBoth);
   tests.add("bom", "TwoPartsWithThePartNumberOfTheLineAreAskedAbout", testTwoPartsWithThePartNumberOfTheLineAreAskedAbout);
+  tests.add("bom", "ANumberWithAnotherEndingIsOffered", testANumberWithAnotherEndingIsOffered);
   tests.add("bom", "AConfirmationEndsWhenAParameterChanges", testAConfirmationEndsWhenAParameterChanges);
+  tests.add("bom", "ASimilarNumberComesBeforeAnotherMaker", testASimilarNumberComesBeforeAnotherMaker);
+  tests.add("bom", "AThroughHolePackageAloneIsNotEnough", testAThroughHolePackageAloneIsNotEnough);
 }

@@ -226,6 +226,9 @@ void testCupsQueueLineParsing() {
   assert(disabled->name == "Zebra");
   assert(!disabled->ready);
 
+  assert(printerStatusWords(idle->status) == "idle");
+  assert(printerStatusWords(disabled->status) == "paused");
+  assert(printerStatusWords("Offline") == "offline");
   assert(!parseCupsQueueLine("system default destination: Zebra").has_value());
   assert(!parseCupsQueueLine("\treason unknown").has_value());
   assert(!parseCupsQueueLine("").has_value());

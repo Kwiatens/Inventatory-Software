@@ -461,7 +461,7 @@ id = "quit-saves-first"
 decision = "Quitting saves what is still unsaved"
 loss = "The last changes are gone after a restart"
 file = "src/app/shell/AppShell.cpp"
-old = '''  if (discardOnExit_ || saveWhatWaits()) return true;
+old = '''  if (discardOnExit_ || folderTrouble_ != FolderTrouble::None || saveWhatWaits()) return true;
 '''
 new = '''  if (discardOnExit_ || !hasPendingPersistence() || inventoryRecoveryRequired_) return true;
 '''
@@ -948,3 +948,31 @@ old = '''
 new = '''
     if (false) {'''
 run = "transfer"
+
+[[break]]
+id = "folder-missing-stops"
+decision = "A missing inventory folder stops the app instead of starting an empty inventory"
+loss = "The inventory looks gone, and new parts land in a second one"
+file = "src/app/workspace/AppRecovery.cpp"
+old = '''(mayBeNew && settings_.completedOnboardingVersion == 0)) return false;'''
+new = '''mayBeNew) return false;'''
+run = "app"
+
+[[break]]
+id = "folder-failed-switch-stays-locked"
+decision = "A folder that cannot be used leaves the missing one alone"
+loss = "An empty inventory appears in the place of the real one"
+file = "src/app/workspace/AppWorkspace.cpp"
+old = '''    if (wasLocked) tie(folderTrouble_, inventoryRecoveryDetail_, persistenceError_) = lockedBy;
+    else reloadOldFolder();'''
+new = '''    loadState(true);'''
+run = "app"
+
+[[break]]
+id = "folder-damaged-settings-stay"
+decision = "A damaged settings file stays until another folder works"
+loss = "Nobody can read any more where the inventory was"
+file = "src/app/workspace/AppWorkspace.cpp"
+old = '''if (!wasLocked && !saveAppSettings(settingsPath_, candidateSettings))'''
+new = '''if (!saveAppSettings(settingsPath_, candidateSettings))'''
+run = "app"

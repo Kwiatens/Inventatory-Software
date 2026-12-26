@@ -71,6 +71,9 @@ struct InventatoryRackLabelPlan {
   string symbolKey;
 };
 
+// The state from what the system says about a printer: "idle" of "idle.  enabled since Tue 05 Oct 2026".
+string printerStatusWords(const string& statusText);
+
 class PrinterBackend {
  public:
   virtual ~PrinterBackend() = default;

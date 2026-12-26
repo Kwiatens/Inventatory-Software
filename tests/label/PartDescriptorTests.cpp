@@ -430,6 +430,25 @@ void testCategoryHeadersAndPartDescriptors() {
   assert(customRackZpl.find("^FDSMD^FS") != string::npos);
   assert(customRackZpl.find("^FDWIDGETS^FS") != string::npos);
 
+  // A container is found by its name, so the name is the label. It used to come out as "B...".
+  InventatoryRack box;
+  box.id = "box";
+  box.code = "Blue box";
+  const auto boxZpl = service.buildRackLabelZpl(box);
+  assert(boxZpl.find("^FDBlue box^FS") != string::npos || boxZpl.find("^FDbox^FS") != string::npos);
+  assert(boxZpl.find("...") == string::npos);
+  assert(boxZpl.find("RACK") == string::npos);
+  box.code = "Second drawer under the bench";
+  box.componentType = "Connectors";
+  const auto longBoxZpl = service.buildRackLabelZpl(box);
+  assert(longBoxZpl.find("...") == string::npos);
+  assert(longBoxZpl.find("bench^FS") != string::npos);
+  assert(longBoxZpl.find("^FDCONNECTORS^FS") != string::npos);
+  box.code = "MOSFETS AND TRANSISTORS THROUGH HOLE";  // Boxes with long names often differ only at the end.
+  const auto longestBoxZpl = service.buildRackLabelZpl(box);
+  assert(longestBoxZpl.find("...") == string::npos);
+  assert(longestBoxZpl.find("THROUGH HOLE^FS") != string::npos);
+
   // The full name is used while it fits; otherwise the short form.
   InventatoryRack longRack;
   longRack.id = "rack-long-1";

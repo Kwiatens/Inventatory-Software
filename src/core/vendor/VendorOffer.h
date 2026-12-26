@@ -68,7 +68,8 @@ struct VendorOffer {
   std::string manufacturerPartNumber;
   std::string productUrl;
   std::string currency;            // ISO 4217, as the vendor reported it
-  std::vector<PriceBreak> breaks;  // Ascending quantity, no duplicates; see normalizePriceBreaks
+  // Ascending quantity, no duplicates; see normalizePriceBreaks. Empty for a saved Mouser offer.
+  std::vector<PriceBreak> breaks;
   std::optional<std::uint64_t> stock;  // Empty when the vendor did not say
   std::uint64_t minimumOrder = 1;
   std::uint64_t multiple = 1;
@@ -94,7 +95,7 @@ bool offerIsObsolete(const VendorOffer& offer);
 
 // What buying a quantity from an offer costs.
 struct OfferCost {
-  bool priced = false;             // False: no break applies or the order is too large
+  bool priced = false;             // False: no break applies, or the order is too large and has no quantity
   std::uint64_t orderQuantity = 0; // Needed, raised to the minimum and a whole multiple
   std::uint64_t extra = 0;         // orderQuantity - needed
   std::int64_t unitMicros = 0;

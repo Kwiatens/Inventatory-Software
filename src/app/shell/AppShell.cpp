@@ -156,7 +156,8 @@ bool App::stopAndSave() {
   const auto shutdownDeadline = chrono::steady_clock::now() + chrono::seconds(3);
   stopUpdateWorkUntil(shutdownDeadline);
   stopWorkspaceBoundWorkUntil(shutdownDeadline);
-  if (discardOnExit_ || saveWhatWaits()) return true;
+  // Without the folder nothing was loaded, so there is nothing to save either.
+  if (discardOnExit_ || folderTrouble_ != FolderTrouble::None || saveWhatWaits()) return true;
   // No frame is left to show this, so report on stderr and keep the state until App destruction.
   cerr << "Inventatory shutdown save failed: "
        << (persistenceError_.empty() ? "unknown persistence error" : persistenceError_) << '\n';
@@ -166,6 +167,7 @@ bool App::stopAndSave() {
 void App::processBackgroundWork() {
   if (inventoryRecoveryRequired_) {
     clearMessageIfExpired();
+    openFolderWhenItIsBack();
     return;
   }
   processDeviceRequests();
@@ -223,6 +225,8 @@ void App::runInteractiveLoop() {
   auto screen = ftxui::ScreenInteractive::Fullscreen();
   screen.ForceHandleCtrlZ(false);
   screen.TrackMouse();
+  droppingInput_ = 0;
+  setAfterWaitingInput([&screen](function<void()> task) { screen.Post(move(task)); });
   time_t drawnSecond = 0;
   bool animating = false;
   auto renderer = ftxui::Renderer([this, &drawnSecond, &animating] {
@@ -268,7 +272,7 @@ void App::runInteractiveLoop() {
         return true;
       }
       if (!held.keys.empty()) flushHeld();
-      if (held.keys.empty() && character && inputMode_ == InputMode::None &&
+      if (held.keys.empty() && character && inputMode_ == InputMode::None && droppingInput_ == 0 &&
           (typed.ch == '/' || typed.ch == '\'' || typed.ch == '"')) {
         held.keys.push_back(typed);
         held.text.push_back(typed.ch);
@@ -327,6 +331,7 @@ void App::runInteractiveLoop() {
 
   screen.Loop(component);
   running_ = false;
+  setAfterWaitingInput({});
   if (ticker.joinable()) {
     ticker.join();
   }

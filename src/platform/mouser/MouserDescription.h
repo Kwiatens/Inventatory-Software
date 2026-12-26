@@ -24,4 +24,8 @@ namespace inventatory {
 // part of this Mouser category. Empty for any other category.
 std::vector<Parameter> mouserDescriptionParameters(const std::string& category, const std::string& description);
 
+// A name for a part from its specs, "Resistor 10 kOhms 1% 0603", or its number when they do not name it.
+std::string mouserPartName(const std::string& category, const std::string& partNumber,
+                           const std::vector<Parameter>& parameters);
+
 }  // namespace inventatory

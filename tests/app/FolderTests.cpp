@@ -14,10 +14,15 @@
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
 
+#include "app/common/AppActionSupport.h"
 #include "app/settings/AppSettings.h"
 #include "core/transfer/InventoryTransfer.h"
+#include "platform/security/CredentialStore.h"
 
 #include <fstream>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -90,8 +95,13 @@ void testRestoreBringsBackTheBackup() {
   desktop().pick = backup;
   app.press("6r");
   assert(folder.count("led") == 9);  // It asks for a second press.
+  assert(app.shows("This backup has 1 part."));
   app.press("r");
   assert(folder.count("led") == 5);
+  // Messages have one line, so it names nothing that was never set up.
+  assert(app.shows("Backup restored: 1 part."));
+  assert(!app.shows("TME"));
+  assert(!app.shows("Pair the scanner"));
   // The nine are not lost: they were backed up first.
   assert(countIn(findFolder(folder.root(), "Inventatory Pre-Restore"), "led") == 9);
   // And the app goes on with the restored inventory.
@@ -242,7 +252,7 @@ void testALockedAppOpensAFolderWithAnUnfinishedRestore() {
   writeFile(other / "inventory.db", "damaged");
 
   AppDriver app(folder);
-  assert(app.shows("recovery required"));
+  assert(app.shows("Your inventory cannot be opened"));
   desktop().pick = folder.data();
   app.press("d");
   assert(app.shows("was rolled back"));
@@ -430,7 +440,8 @@ void testNothingIsWrittenWhileTheFolderNeedsHelp() {
   assert(readTextFile(folder.data() / "inventatory_scanner.conf") == "not settings");
 }
 
-void testABackupDoesNotReplaceADamagedFolder() {
+// The damaged file stays, in case somebody can still save something from it.
+void testABackupComesBackNextToADamagedFolder() {
   AppFolder folder("damaged-backup");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   filesystem::path backup;
@@ -442,9 +453,229 @@ void testABackupDoesNotReplaceADamagedFolder() {
   AppDriver app(folder);
   desktop().pick = backup;
   app.press("d");
+  assert(app.shows("backup"));
+  assert(savedDataFolder() == folder.data());  // It asks first.
+  app.press(KeyType::Escape);
+  assert(!app.closing());
+  assert(savedDataFolder() == folder.data());
+
+  desktop().pick = backup;
+  app.press("dy");
+  setTestNote(app.screen());
+  assert(app.shows("Red LED"));
+  setTestNote("");
+  const auto restored = savedDataFolder();
+  assert(restored != folder.data());
+  assert(restored.parent_path() == folder.data().parent_path());
+  assert(countIn(restored, "led") == 5);
+  assert(readTextFile(folder.database()) == "damaged");
   string error;
   assert(validateInventatoryBackup(backup, error));
+  app.press("1+");
+  assert(countIn(restored, "led") == 6);
+}
+
+// A folder that is not there
+
+void testAMissingFolderIsNotReplacedByAnEmptyInventory() {
+  AppFolder folder("missing-folder");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto unplugged = folder.root() / "unplugged";
+  filesystem::rename(folder.data(), unplugged);
+  {
+    AppDriver app(folder);
+    app.press("n+R1");
+    app.tick();
+    app.press("q");
+    assert(app.quit());
+  }
+  assert(!filesystem::exists(folder.data()));
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.printerQueue = kTestPrinterName;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  AppDriver app(folder);
+  assert(app.shows(folder.data().u8string()));  // It names the folder,
+  assert(!app.shows("printer"));                // and talks about nothing else.
+  filesystem::rename(unplugged, folder.data());  // The drive is plugged in.
+  assert(app.waitUntil([&] { return app.shows("Red LED"); }));
+  app.press("+");
+  assert(folder.count("led") == 6);
+}
+
+// The folder where a drive appears is often still there without the drive, and empty.
+void testAnEmptyFolderIsNotTakenForTheInventory() {
+  AppFolder folder("empty-mount");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto unplugged = folder.root() / "unplugged";
+  filesystem::rename(folder.data(), unplugged);
+  filesystem::create_directories(folder.data());
+  {
+    AppDriver app(folder);
+    app.press("n+");
+    app.quit();
+  }
+  assert(filesystem::is_empty(folder.data()));
+  AppDriver app(folder);
+  desktop().pick = folder.data();
+  app.press("d");
+  assert(filesystem::is_empty(folder.data()));  // It asks before it starts a new inventory.
+  app.press("y");
+  assert(app.shows("Stock"));
+  assert(filesystem::exists(folder.database()));
+}
+
+#ifndef _WIN32
+// The folder belongs to another user of this computer.
+void testAFolderWithoutAccessSaysSo() {
+  if (geteuid() == 0) return;  // Root may read everything.
+  AppFolder folder("no-access");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  for (const auto& closed : {folder.data(), folder.database()}) {
+    const auto before = filesystem::status(closed).permissions();
+    filesystem::permissions(closed, filesystem::perms::none);
+    {
+      AppDriver app(folder);
+      setTestNote(app.screen());
+      assert(app.shows("not allowed to open"));
+    }
+    filesystem::permissions(closed, before);
+  }
+  setTestNote("");
+}
+
+// The drive is not there, and the folder that the user picks instead cannot be used. Going back to the old one must not
+// make an empty inventory in its place.
+void testAFolderThatFailsLeavesTheMissingOneAlone() {
+  if (geteuid() == 0) return;
+  AppFolder folder("fails-while-missing");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto unplugged = folder.root() / "unplugged";
+  filesystem::rename(folder.data(), unplugged);
+  const auto closed = folder.root() / "closed";
+  filesystem::create_directories(closed);
+  filesystem::permissions(closed, filesystem::perms::owner_write, filesystem::perm_options::remove);
+  {
+    AppDriver app(folder);
+    desktop().pick = closed;
+    app.press("dy");
+    const auto shown = app.screen();
+    filesystem::permissions(closed, filesystem::perms::owner_write, filesystem::perm_options::add);
+    setTestNote(shown);
+    assert(shown.find("read-only") != string::npos);
+    assert(!filesystem::exists(folder.data()));
+    assert(shown.find("folder is not there") != string::npos);
+    setTestNote("");
+    filesystem::rename(unplugged, folder.data());
+    assert(app.waitUntil([&] { return app.shows("Red LED"); }));
+    app.press("+");
+  }
+  assert(folder.count("led") == 6);
+}
+
+// The app is locked because it cannot read its settings. A folder that cannot be used changes nothing about that.
+void testAFolderThatFailsKeepsTheAppLocked() {
+  if (geteuid() == 0) return;
+  AppFolder folder("fails-while-locked");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  writeFile(appSettingsPath(), "not settings");
+  const auto closed = folder.root() / "closed";
+  filesystem::create_directories(closed);
+  filesystem::permissions(closed, filesystem::perms::owner_write, filesystem::perm_options::remove);
+  AppDriver app(folder);
+  desktop().pick = closed;
+  app.press("dy");
+  const auto shown = app.screen();
+  filesystem::permissions(closed, filesystem::perms::owner_write, filesystem::perm_options::add);
+  setTestNote(shown);
+  assert(shown.find("read-only") != string::npos);
+  assert(readTextFile(appSettingsPath()) == "not settings");
+  app.press("n+");
+  for (const auto& entry : filesystem::recursive_directory_iterator(folder.root())) {
+    if (entry.path().filename() == "inventory.db") assert(entry.path() == folder.database());
+  }
+  setTestNote("");
+  // The right folder still works, and then the settings are written.
+  desktop().pick = folder.data();
+  app.press("d");
+  assert(app.shows("Red LED"));
   assert(savedDataFolder() == folder.data());
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  assert(settings.completedOnboardingVersion > 0);  // Not a new user who may get an empty inventory.
+}
+
+// Nobody can guess from "could not save" that the drive is write-protected.
+void testAReadOnlyFolderIsNamedAsTheReason() {
+  if (geteuid() == 0) return;
+  AppFolder folder("read-only");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  const auto files = {folder.database(), folder.data()};
+  for (const auto& path : files) {
+    filesystem::permissions(path, filesystem::perms::owner_write, filesystem::perm_options::remove);
+  }
+  app.press("+");
+  const auto shown = app.screen();
+  app.press("q");
+  const auto question = app.screen();
+  for (const auto& path : files) {
+    filesystem::permissions(path, filesystem::perms::owner_write, filesystem::perm_options::add);
+  }
+  setTestNote(shown);
+  assert(shown.find("read-only") != string::npos);
+  setTestNote(question);
+  assert(question.find("Unsaved settings") == string::npos);
+  setTestNote("");
+}
+#endif
+
+// The user said no to the keyring earlier. The other folder has a scanner of its own, and its key is worth one question.
+void testAnotherFolderMayAskTheKeyringAgain() {
+  AppFolder folder("folder-keyring");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  folder.setUpStores(true);
+  const auto other = makeOtherInventory(folder);
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  assert(saveInventatoryScanConfig(other / "inventatory_scanner.conf", config));
+  for (const auto& paired : {folder.data(), other}) {
+    assert(CredentialStore::writeForWorkspace(paired, app_actions::kInventatoryScanTokenCredential, string(64, 'a')));
+  }
+  keyring().locked = true;
+  AppDriver app(folder);
+  assert(keyring().questions == 1);
+  switchFolder(app, other);
+  assert(savedDataFolder() == other);
+  setTestNote(to_string(keyring().questions) + " questions");
+  assert(keyring().questions == 2);
+  setTestNote("");
+}
+
+void testAnotherFolderSaysWhatIsInIt() {
+  AppFolder folder("say-what-is-in-it");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto other = makeOtherInventory(folder);
+  const auto empty = folder.root() / "empty";
+  filesystem::create_directories(empty);
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.printerQueue = kTestPrinterName;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  AppDriver app(folder);
+  desktop().pick = empty;
+  app.press("6b");
+  assert(app.shows("No inventory in that folder"));
+  app.press("s");
+  for (int tick = 0; tick < 100; ++tick) {  // The state of the printer comes in, and it is not what matters now.
+    app.tick();
+    this_thread::sleep_for(chrono::milliseconds(1));
+  }
+  assert(app.shows("new and empty"));
+  switchFolder(app, other);
+  assert(app.shows("Opened 1 part"));
 }
 
 // Quitting
@@ -524,7 +755,7 @@ void testARestoreThatCannotBeTakenBackLocksTheApp() {
     app.press("1+");
     app.press("R");
     assert(files() == before);
-    assert(app.shows("Inventory recovery required"));
+    assert(app.shows("Your inventory cannot be opened"));
   }
 }
 
@@ -647,7 +878,17 @@ void inventatory_test::registerAppFolderTests(TestList& tests) {
   tests.add("app", "ADamagedDatabaseIsLeftAlone", testADamagedDatabaseIsLeftAlone);
   tests.add("app", "DamagedSettingsAreLeftAlone", testDamagedSettingsAreLeftAlone);
   tests.add("app", "NothingIsWrittenWhileTheFolderNeedsHelp", testNothingIsWrittenWhileTheFolderNeedsHelp);
-  tests.add("app", "ABackupDoesNotReplaceADamagedFolder", testABackupDoesNotReplaceADamagedFolder);
+  tests.add("app", "ABackupComesBackNextToADamagedFolder", testABackupComesBackNextToADamagedFolder);
+  tests.add("app", "AMissingFolderIsNotReplacedByAnEmptyInventory", testAMissingFolderIsNotReplacedByAnEmptyInventory);
+  tests.add("app", "AnEmptyFolderIsNotTakenForTheInventory", testAnEmptyFolderIsNotTakenForTheInventory);
+#ifndef _WIN32
+  tests.add("app", "AFolderWithoutAccessSaysSo", testAFolderWithoutAccessSaysSo);
+  tests.add("app", "AFolderThatFailsLeavesTheMissingOneAlone", testAFolderThatFailsLeavesTheMissingOneAlone);
+  tests.add("app", "AFolderThatFailsKeepsTheAppLocked", testAFolderThatFailsKeepsTheAppLocked);
+  tests.add("app", "AReadOnlyFolderIsNamedAsTheReason", testAReadOnlyFolderIsNamedAsTheReason);
+#endif
+  tests.add("app", "AnotherFolderMayAskTheKeyringAgain", testAnotherFolderMayAskTheKeyringAgain);
+  tests.add("app", "AnotherFolderSaysWhatIsInIt", testAnotherFolderSaysWhatIsInIt);
   tests.add("app", "QuittingAsksAboutAnUnsavedChange", testQuittingAsksAboutAnUnsavedChange);
   tests.add("app", "ClosingTheAppSavesWhatIsLeft", testClosingTheAppSavesWhatIsLeft);
   tests.add("app", "QuittingAsksAboutAnUnsavedProject", testQuittingAsksAboutAnUnsavedProject);

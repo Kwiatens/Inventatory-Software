@@ -170,6 +170,65 @@ void testAnUnsavedDeliveryLeavesTheOrderOpen() {
   assert(!orderOnDisk(folder, "10K").has_value());
 }
 
+// The pieces go out again, so the order must wait for them again. It says so, because the project is not on screen.
+void testUndoingADeliveryOpensTheOrderAgain() {
+  AppFolder folder("undo-receive");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.order("100nF", "CAP-100N", 50);
+  project.save(folder);
+  {
+    AppDriver app(folder);
+    openStep(app, Step::Receive);
+    app.press("a");
+    assert(!orderOnDisk(folder, "10K").has_value());
+    assert(folder.load().items().size() == 3);
+    app.press("1");
+    app.press("+");  // Something else in between.
+  }
+  AppDriver app(folder);
+  app.press(KeyType::CtrlZ);
+  assert(!orderOnDisk(folder, "10K").has_value());
+  app.press(KeyType::CtrlZ);
+  assert(folder.load().items().size() == 1);
+  assert(orderOnDisk(folder, "10K") == 100);
+  assert(orderOnDisk(folder, "100nF") == 50);
+  assert(app.shows("Received 2 parts for psu"));
+  assert(app.shows("open again"));
+  assert(projectsOnDisk(folder).front().overrides.empty());
+
+  // It arrives a second time.
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K").has_value());
+}
+
+// The same in the history, and back: a delivery that counts again may not be received twice.
+void testReversingADeliveryFollowsTheOrder() {
+  AppFolder folder("reverse-receive");
+  folder.save({stockPart("res", "Resistor 10k", 2, "RES-10K")});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.confirm(folder, "10K", "res");
+  const auto confirmed = project.saved.overrides;
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.count("res") == 102);
+  app.press("5v");
+  app.press(KeyType::Enter);
+  assert(folder.count("res") == 2);
+  assert(orderOnDisk(folder, "10K") == 100);
+  assert(projectsOnDisk(folder).front().overrides == confirmed);
+  app.press("1");
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("res") == 102);
+  assert(!orderOnDisk(folder, "10K").has_value());
+}
+
 // Projects
 
 void testAFailedProjectSaveIsTriedAgain() {
@@ -304,6 +363,33 @@ void testABuildTakesTheConfirmedAmounts() {
   assert(folder.count("cap") == 20);
 }
 
+// The parts list writes one capacitor in two ways. Both amounts come out of the same slot.
+void testASlotShowsWhatAllLinesTakeFromIt() {
+  AppFolder folder("build-one-slot");
+  auto capacitor = stockPart("cap", "CAP CER 100NF 50V X7R 0603", 20, "CAP-100N");
+  capacitor.category = "Capacitors";
+  folder.save({capacitor});
+  Project project;
+  project.saved.bomText =
+      "\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";\n"
+      "1;\"C1\";\"C_0603_1608Metric\";1;\"0.1uF\";;;\n"
+      "2;\"C2, C3, C4, C5\";\"C_0603_1608Metric\";4;\"100nF\";;;\n";
+  const auto store = folder.load();
+  for (const auto& line : parseBomText(project.saved.bomText, "psu").lines) {
+    project.saved.overrides[bomLineKey(line)] = encodeBomConfirmation({"cap", bomItemFingerprint(*store.findById("cap"))});
+  }
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("4");
+  app.press(KeyType::Enter);
+  app.press("f");
+  assert(app.shows("Take 5"));
+  assert(app.shows("take 5 pieces from 1 slot"));
+  app.press(KeyType::Enter);
+  assert(app.shows("20 to 19"));
+  assert(app.shows("19 to 15"));
+}
+
 void testABuildCanLeaveTheStockAlone() {
   AppFolder folder("build-keep");
   saveBuildableProject(folder);
@@ -431,6 +517,150 @@ void testTheChosenPartIsTheOneUnderTheCursor() {
   assert(chosenPart("choose-first", 0) != chosenPart("choose-second", 1));
 }
 
+// The parts are on the page, and the user turns the store off before choosing one.
+void testAPartFromAStoreThatWasTurnedOffIsNotSaved() {
+  AppFolder folder("picker-turned-off");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project().save(folder);
+  setUpDigiKey();
+  web().answer = [](const string& url, const string&) -> string {
+    return url.find("oauth2/token") != string::npos ? kDigiKeyToken : capacitorsAtDigiKey({"CAP-A", "CAP-B"});
+  };
+  AppDriver app(folder);
+  openStep(app, Step::Choose);
+  assert(app.waitUntil([&] { return app.shows("CAP-A") && app.shows("CAP-B"); }));
+  app.press("6");
+  app.press(KeyType::Right, 6);  // Vendors
+  app.press(KeyType::Enter);
+  app.press("s4");
+  app.press(KeyType::Enter);
+  assert(projectsOnDisk(folder).front().enrichment.count(lineKey("100nF")) == 0);
+  vector<VendorOffer> offers;
+  assert(!filesystem::exists(vendorOfferDatabasePath(folder.data())) ||
+         readTextFile(vendorOfferDatabasePath(folder.data())).find("CAP-A") == string::npos);
+}
+
+// The part was chosen yesterday. Its price is gone with the app, and it can still be ordered.
+void testAMouserPartCanBeOrderedTheNextDay() {
+  AppFolder folder("mouser-next-day");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.choose(folder, "10K", "RES-10K");
+  project.saved.enrichment[lineKey("100nF")] = encodeBomChoice("CAP-100N", true, kVendorProviderMouser);
+  VendorOffer offer;
+  offer.provider = kVendorProviderMouser;
+  offer.sku = "80-CAP-100N";
+  offer.productUrl = "https://www.mouser.com/ProductDetail/80-CAP-100N";
+  offer.currency = "EUR";
+  offer.breaks = {{1, 10000}};
+  offer.stock = 1000;
+  offer.minimumOrder = offer.multiple = 5;
+  assert(saveVendorOffers(vendorOfferDatabasePath(folder.data()), offer.provider, "CAP-100N", {offer}));
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Order);
+  assert(app.shows("See Mouser"));
+  assert(app.shows("EUR + Mouser"));
+  assert(!app.shows("Not buyable now"));
+  // The shopping list still names the part, without a price.
+  app.press(KeyType::Escape);
+  desktop().pick = folder.root() / "list.csv";
+  app.press("o");
+  const auto list = readTextFile(folder.root() / "list.csv");
+  assert(list.find(R"("Mouser","80-CAP-100N",5,,,,"https://www.mouser.com/ProductDetail/80-CAP-100N")") != string::npos);
+  openStep(app, Step::Order);
+  app.press("my");
+  assert(orderOnDisk(folder, "100nF") == 5);
+  assert(orderOnDisk(folder, "10K") == 3);
+}
+
+// The stock has two of the capacitors, bought at Mouser. For the rest the user has chosen another part there.
+void testTheShoppingListNamesTheChosenMouserPart() {
+  AppFolder folder("mouser-two-parts");
+  auto stocked = stockPart("cap", "CAP CER 100NF 50V X7R 0603", 1, "OTHER-100N");
+  stocked.vendorMetadata.provider = kVendorProviderMouser;
+  stocked.vendorMetadata.providerProductNumber = "80-OTHER-100N";
+  folder.save({stocked});
+  Project project;
+  project.confirm(folder, "100nF", "cap");
+  project.saved.enrichment[lineKey("100nF")] = encodeBomChoice("CAP-100N", true, kVendorProviderMouser);
+  for (const auto& [lookup, number] : {pair<string, string>{"80-OTHER-100N", "80-OTHER-100N"}, {"OTHER-100N", "80-OTHER-100N"},
+                                       {"CAP-100N", "80-CAP-100N"}}) {
+    VendorOffer offer;
+    offer.provider = kVendorProviderMouser;
+    offer.sku = number;
+    offer.productUrl = "https://www.mouser.com/ProductDetail/" + number;
+    offer.stock = 1000;
+    assert(saveVendorOffers(vendorOfferDatabasePath(folder.data()), offer.provider, lookup, {offer}));
+  }
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Order);
+  app.press(KeyType::Escape);
+  desktop().pick = folder.root() / "list.csv";
+  app.press("o");
+  const auto list = readTextFile(folder.root() / "list.csv");
+  setTestNote(list);
+  assert(list.find("80-CAP-100N") != string::npos);
+  assert(list.find("80-OTHER-100N") == string::npos);
+  setTestNote("");
+}
+
+const string kDiodeList =
+    "\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";\n"
+    "1;\"D1, D2\";\"D_SOD-123\";2;\"1N4148W\";;;\n"
+    "2;\"R1\";\"R_0603_1608Metric\";1;\"10K\";;;\n"
+    "3;\"U1\";\"SOIC-8\";1;\"LM358DR\";;;\n";
+
+string diodeKey() { return bomLineKey(parseBomText(kDiodeList, "psu").lines.front()); }
+
+// The diode waits for its order although the stock has a similar one, so it belongs to the parts that are not here.
+void testAllLinesHasEachGroupOnce() {
+  AppFolder folder("all-lines");
+  auto one = stockPart("one", "RES 10K OHM", 5, "RES-ANY");
+  one.category = "Resistors";
+  auto diodes = stockPart("diode", "DIODE GEN PURP 100V 300MA SOD123", 1, "1N4148W-7-F");
+  diodes.category = "Diodes";
+  folder.save({diodes, one});
+  Project project;
+  project.saved.bomText = kDiodeList;
+  project.saved.enrichment[bomOrderKey(diodeKey())] = encodeBomOrder({kVendorProviderDigiKey, "1N4148W", 10, 1700000000});
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("4");
+  app.press(KeyType::Enter);
+  app.press("t");
+  const auto shown = app.screen();
+  setTestNote(shown);
+  const auto toConfirm = shown.find("To confirm");
+  const auto diode = shown.find("1N4148W");
+  assert(toConfirm != string::npos && diode != string::npos);
+  assert(toConfirm < diode);
+  setTestNote("");
+}
+
+// Another project uses a bought diode for this line. This one has a similar diode in the drawer, and it is offered first.
+void testAChoiceFromAnotherProjectDoesNotHideTheDrawer() {
+  AppFolder folder("choice-elsewhere");
+  folder.save({stockPart("diode", "DIODE GEN PURP 100V 300MA SOD123", 5, "1N4148W-7-F")});
+  Project first;
+  Project second;
+  first.saved.bomText = second.saved.bomText = kDiodeList;
+  second.saved.id = second.saved.name = "older";
+  first.saved.lastOpened = 1700009000;
+  second.saved.enrichment[diodeKey()] = encodeBomChoice("1N4148W", true, kVendorProviderDigiKey);
+  second.saved.enrichment[bomLineKey(parseBomText(kDiodeList, "psu").lines.back())] = encodeBomChoice("LM358DR", true, kVendorProviderDigiKey);
+  assert(saveBomProjects(folder.database(), {first.saved, second.saved}, {first.saved.id, second.saved.id}));
+  AppDriver app(folder);
+  app.press("4");
+  app.press(KeyType::Enter);
+  for (const auto& project : projectsOnDisk(folder)) {
+    if (project.id != "psu") continue;
+    assert(project.enrichment.count(diodeKey()) == 0);
+    assert(project.enrichment.size() == 1);  // The amplifier has nothing similar here, so the choice helps.
+  }
+}
+
 // The line uses the resistors of another maker, as the user has said. The ordered ones go to the same part.
 void testADeliveryGoesToThePartConfirmedForTheLine() {
   AppFolder folder("receive-confirmed");
@@ -453,6 +683,83 @@ void saveTwoOrders(const AppFolder& folder) {
   project.order("10K", "RES-10K", 100);
   project.order("100nF", "CAP-100N", 50);
   project.save(folder);
+}
+
+// The user restores yesterday's inventory, from before the delivery. The parts are gone, so they are still to
+// come. Undoing the restore receives them again.
+void testARestoredSnapshotOpensTheOrderAgain() {
+  AppFolder folder("restore-receive");
+  saveTwoOrders(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K"));
+  app.press("5");
+  app.press(KeyType::Down);
+  app.press("s");
+  app.press(KeyType::Enter);
+  assert(folder.load().items().size() == 1);
+  assert(orderOnDisk(folder, "10K") == 100);
+  assert(orderOnDisk(folder, "100nF") == 50);
+  assert(app.shows("open again"));
+  app.press("1");
+  app.press(KeyType::CtrlZ);
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K"));
+  assert(!orderOnDisk(folder, "100nF"));
+}
+
+// Received, taken back, received again. A snapshot from the first delivery has the parts too, so nothing is on its way.
+void testAnOrderStaysClosedWhileTheStockHasIt() {
+  AppFolder folder("restore-received-twice");
+  saveTwoOrders(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  app.press("1");
+  app.press(KeyType::CtrlZ);
+  assert(orderOnDisk(folder, "10K") == 100);
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.load().items().size() == 3);
+  app.press("5");
+  app.press(KeyType::Down, 2);  // the first delivery
+  app.press("s");
+  app.press(KeyType::Enter);
+  assert(app.shows("Snapshot restored"));
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K"));
+  assert(!orderOnDisk(folder, "100nF"));
+  app.press("1");
+  app.press(KeyType::CtrlZ);
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K"));
+}
+
+// The undo of a delivery cannot be saved, and the user goes on with something else. Saved together, the history would
+// say that the parts are still there, and the order could be received twice.
+void testAnUndoOfADeliveryIsSavedOrNotDone() {
+  AppFolder folder("undo-receive-full");
+  saveTwoOrders(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  app.press("1");
+  {
+    const FailingStatement refused("INTO inventatory_inventory_commits");
+    app.press(KeyType::CtrlZ);
+    assert(refused.happened());
+  }
+  assert(app.shows("Nothing was changed"));
+  app.press("+");
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K"));
+  app.press(KeyType::CtrlZ);
+  assert(folder.load().items().size() == 3);
+  app.press(KeyType::CtrlZ);
+  assert(folder.load().items().size() == 1);
+  assert(orderOnDisk(folder, "10K") == 100);
 }
 
 void testReceivingTakesTheOrderUnderTheCursor() {
@@ -549,6 +856,8 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "ADeliveryWithoutAStoreNumberIsANewPart", testADeliveryWithoutAStoreNumberIsANewPart);
   tests.add("app", "ReceivingZeroKeepsTheOrderOpen", testReceivingZeroKeepsTheOrderOpen);
   tests.add("app", "AnUnsavedDeliveryLeavesTheOrderOpen", testAnUnsavedDeliveryLeavesTheOrderOpen);
+  tests.add("app", "UndoingADeliveryOpensTheOrderAgain", testUndoingADeliveryOpensTheOrderAgain);
+  tests.add("app", "ReversingADeliveryFollowsTheOrder", testReversingADeliveryFollowsTheOrder);
   tests.add("app", "AFailedProjectSaveIsTriedAgain", testAFailedProjectSaveIsTriedAgain);
   tests.add("app", "OpeningAProjectKeepsWhatAnotherProgramChanged", testOpeningAProjectKeepsWhatAnotherProgramChanged);
   tests.add("app", "ImportingTheSameFileAgainKeepsTheOrders", testImportingTheSameFileAgainKeepsTheOrders);
@@ -567,5 +876,14 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "TheConfirmedPartIsTheOneUnderTheCursor", testTheConfirmedPartIsTheOneUnderTheCursor);
   tests.add("app", "APartIsNotSearchedInAStoreThatIsOff", testAPartIsNotSearchedInAStoreThatIsOff);
   tests.add("app", "TheChosenPartIsTheOneUnderTheCursor", testTheChosenPartIsTheOneUnderTheCursor);
+  tests.add("app", "AMouserPartCanBeOrderedTheNextDay", testAMouserPartCanBeOrderedTheNextDay);
+  tests.add("app", "ARestoredSnapshotOpensTheOrderAgain", testARestoredSnapshotOpensTheOrderAgain);
+  tests.add("app", "ASlotShowsWhatAllLinesTakeFromIt", testASlotShowsWhatAllLinesTakeFromIt);
   tests.add("app", "RetryDoesNotSaySavedWhileTheDiskIsFull", testRetryDoesNotSaySavedWhileTheDiskIsFull);
+  tests.add("app", "AnOrderStaysClosedWhileTheStockHasIt", testAnOrderStaysClosedWhileTheStockHasIt);
+  tests.add("app", "AnUndoOfADeliveryIsSavedOrNotDone", testAnUndoOfADeliveryIsSavedOrNotDone);
+  tests.add("app", "APartFromAStoreThatWasTurnedOffIsNotSaved", testAPartFromAStoreThatWasTurnedOffIsNotSaved);
+  tests.add("app", "TheShoppingListNamesTheChosenMouserPart", testTheShoppingListNamesTheChosenMouserPart);
+  tests.add("app", "AllLinesHasEachGroupOnce", testAllLinesHasEachGroupOnce);
+  tests.add("app", "AChoiceFromAnotherProjectDoesNotHideTheDrawer", testAChoiceFromAnotherProjectDoesNotHideTheDrawer);
 }

@@ -26,14 +26,9 @@ namespace inventatory {
 using namespace std;
 
 void App::handleKey(const KeyEvent& key) {
+  if (droppingInput_ > 0) return;
   if (inventoryRecoveryRequired_) {
-    if (inputMode_ == InputMode::PathEntry) {
-      handlePathEntryKey(key);
-      return;
-    }
-    if (key.type == KeyType::Escape) running_ = false;
-    if (key.type == KeyType::Character && (key.ch == 'd' || key.ch == 'D')) chooseInventatoryFolder();
-    dirty_ = true;
+    handleRecoveryKey(key);
     return;
   }
   if (wizardTransition_.phase != WizardTransitionPhase::None) {
@@ -292,7 +287,7 @@ ftxui::Box& App::reserveSurfaceTarget(string id) const {
 }
 
 bool App::handleMouse(const ftxui::Mouse& mouse) {
-  if (workspaceBlockedByTerminalSize()) return false;
+  if (droppingInput_ > 0 || workspaceBlockedByTerminalSize()) return false;
   const auto contains = [&](const UiTarget& target) {
     return uiBoxContains(target.bounds, mouse.x, mouse.y);
   };

@@ -75,6 +75,8 @@ class AppDriver {
 
   void press(const std::string& characters);  // One key for each character.
   void press(inventatory::KeyType key, int times = 1);
+  // Presses a key that opens a file window, and types these while it is open.
+  void pressBehindFileWindow(const std::string& opens, const std::string& typed);
   // Clicks on the first place where the screen shows this text.
   void click(const std::string& text);
   // Drops a file on the terminal.

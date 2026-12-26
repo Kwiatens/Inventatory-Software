@@ -261,6 +261,8 @@ OfferCost offerCost(const VendorOffer& offer, uint64_t needed) {
   uint64_t order = std::max(needed, offer.minimumOrder);
   if (order % multiple != 0) order += multiple - order % multiple;
   if (order > kMaximumOrderQuantity) return cost;
+  cost.orderQuantity = order;
+  cost.extra = order - needed;
   const PriceBreak* applied = nullptr;
   for (const auto& entry : offer.breaks) {
     if (entry.quantity <= order && (applied == nullptr || entry.quantity > applied->quantity)) applied = &entry;
@@ -269,8 +271,6 @@ OfferCost offerCost(const VendorOffer& offer, uint64_t needed) {
   const int64_t fee = offer.reelingFeeMicros.value_or(0);
   if (fee < 0 || fee > kMaximumUnitMicros) return cost;
   cost.priced = true;
-  cost.orderQuantity = order;
-  cost.extra = order - needed;
   cost.unitMicros = applied->unitMicros;
   cost.totalMicros = static_cast<int64_t>(order) * applied->unitMicros + fee;
   return cost;

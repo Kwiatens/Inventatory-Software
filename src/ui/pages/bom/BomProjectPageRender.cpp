@@ -155,20 +155,28 @@ ftxui::Element App::renderBomProjectUi() const {
       afterColumn.fit("Stock after");
       markColumn.fit("Out");
       // "120 to 117" over "4 to 3": both numbers pad to their widest, so the "to" lines up down the column.
+      // Two lines can take the same part, and the second one starts with what the first has left.
+      map<string, int> left;
+      const auto takeFromStock = [&](const BomPick& pick) {
+        const auto* item = store_.findById(pick.itemId);
+        const int have = left.emplace(pick.itemId, item == nullptr ? 0 : item->quantity).first->second;
+        const int after = left[pick.itemId] = max(0, have - bomPickTaken(pick));
+        return make_pair(have, after);
+      };
       size_t haveDigits = 1;
       size_t afterDigits = 1;
       for (const auto& stop : plan.stops) {
         for (const auto& pick : stop.picks) {
-          const auto* item = store_.findById(pick.itemId);
-          const int have = item == nullptr ? 0 : item->quantity;
+          const auto [have, after] = takeFromStock(pick);
           partColumn.fit(pick.designation);
           packageColumn.fit(pick.package);
           fromColumn.fit(stop.rackId.empty() ? pick.slot : stop.title + "  " + pick.slot);
           tookColumn.fit(to_string(bomPickTaken(pick)));
           haveDigits = max(haveDigits, to_string(have).size());
-          afterDigits = max(afterDigits, to_string(max(0, have - bomPickTaken(pick))).size());
+          afterDigits = max(afterDigits, to_string(after).size());
         }
       }
+      left.clear();
       afterColumn.fit(string(haveDigits + 4 + afterDigits, '0'));
       const auto widths =
           fitColumns({partColumn, packageColumn, fromColumn, tookColumn, afterColumn, markColumn}, screenWidth - 5);
@@ -194,8 +202,7 @@ ftxui::Element App::renderBomProjectUi() const {
         for (const auto& pick : stop.picks) {
           const auto* item = store_.findById(pick.itemId);
           const int took = bomPickTaken(pick);
-          const int have = item == nullptr ? 0 : item->quantity;
-          const int after = max(0, have - took);
+          const auto [have, after] = takeFromStock(pick);
           planned += pick.quantity;
           taken += took;
           InventoryItem afterItem = item == nullptr ? InventoryItem{} : *item;
@@ -333,7 +340,12 @@ ftxui::Element App::renderBomProjectUi() const {
     const bool pulse = uiBlinkOn(700);
 
     map<string, const BomPick*> picksBySlot;
-    for (const auto& pick : stop.picks) picksBySlot[toUpper(trim(pick.slot))] = &pick;
+    map<string, int> takeBySlot;  // two lines of the parts list can use the same part
+    for (const auto& pick : stop.picks) {
+      const auto slot = toUpper(trim(pick.slot));
+      picksBySlot[slot] = &pick;
+      takeBySlot[slot] += pick.quantity;
+    }
 
     ftxui::Elements grid;
     int gridExactWidth = designatorWidth + columns * slotWidth2 + (columns - 1);
@@ -390,7 +402,7 @@ ftxui::Element App::renderBomProjectUi() const {
             const auto bg = pulse ? uiInteractiveColor() : uiActiveBg();
             const auto fg = pulse ? uiCanvasBg() : uiPrimaryText();
             const auto slotFg = pulse ? uiCanvasBg() : uiFocusColor();
-            const auto take = "Take " + to_string(pick->quantity);
+            const auto take = "Take " + to_string(takeBySlot[slot]);
             body = ftxui::vbox({
                        uiHeaderText(" " + slot, slotFg),
                        uiHeaderText(" " + ellipsize(value, valueWidth), fg),

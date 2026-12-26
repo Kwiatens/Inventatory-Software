@@ -16,6 +16,17 @@ using namespace std;
 
 namespace {
 
+// Every DigiKey link has "result" in it, so "res" found all parts and not just the resistors.
+void testSearchLeavesLinksOut() {
+  auto diode = mergeTestItem("diode", "Diode 1N4148W", 5);
+  diode.category = "Diodes";
+  diode.productUrl = "https://www.digikey.com/en/products/result?keywords=1N4148W-FDICT-ND";
+  diode.datasheetUrl = "https://www.diodes.com/assets/Datasheets/ds30086.pdf";
+  assert(matchesQuery(diode, "diode", 3));
+  assert(!matchesQuery(diode, "res", 3));
+  assert(!matchesQuery(diode, "assets", 3));
+}
+
 void testItemFilterQueries() {
   auto items = makeSampleInventory();
   assert(!items.empty());
@@ -95,6 +106,36 @@ void testRackQueryMatchesWholeRackCode() {
   assert(idsFor("rack:r1-a") == vector<string>{"r1-a1", "r1-a2"});
   assert(idsFor("rack:R1-A2") == vector<string>{"r1-a2"});
   assert(idsFor("rack:r3").empty());
+}
+
+// At the bench a capacitor is "100n" and an inductor "4u7". Nobody types the farad.
+void testAValueIsFoundWithoutItsUnit() {
+  const auto part = [](const char* id, const char* name, const char* category) {
+    InventoryItem item;
+    item.id = id;
+    item.partName = name;
+    item.category = category;
+    item.quantity = 1;
+    return item;
+  };
+  const vector<InventoryItem> items = {
+      part("cap", "CAP CER 0.1UF 50V X7R 0603", "Capacitors"), part("cap47", "CAP CER 4.7UF 10V X5R 0805", "Capacitors"),
+      part("ind", "FIXED IND 4.7UH 1.2A", "Inductors"), part("res", "RES 100 OHM 1% 0603", "Resistors"),
+      part("pnp", "TRANS PNP 40V 2N2907", "Transistors"), part("cap134", "CAP CER 1.34NF 50V 0603", "Capacitors"),
+      part("diode", "DIODE GERMANIUM 1N34A", "Diodes")};
+  const auto idsFor = [&](const char* query) {
+    vector<string> ids;
+    for (size_t index : filterItems(items, query, 5)) ids.push_back(items[index].id);
+    return ids;
+  };
+  for (const char* query : {"100n", "100N", "0.1u", "0.1\xC2\xB5", "0.1\xCE\xBC"}) {
+    setTestNote(query);
+    assert(idsFor(query) == vector<string>{"cap"});
+  }
+  assert((idsFor("4u7") == vector<string>{"cap47", "ind"}));
+  assert((idsFor("4.7u") == vector<string>{"cap47", "ind"}));
+  assert(idsFor("2n29") == vector<string>{"pnp"});
+  assert(idsFor("1N34") == vector<string>{"diode"});
 }
 
 // A bare free-text token that names a rack follows the same rule as rack:. "r1" finds R1-A1 but not
@@ -221,5 +262,7 @@ void inventatory_test::registerInventorySearchTests(TestList& tests) {
   tests.add("inventory", "RackQueryMatchesWholeRackCode", testRackQueryMatchesWholeRackCode);
   tests.add("inventory", "BareFreeTextRackTokenMatchesWholeRackCode", testBareFreeTextRackTokenMatchesWholeRackCode);
   tests.add("inventory", "ParameterQueryMatchesValuesNotSubstrings", testParameterQueryMatchesValuesNotSubstrings);
+  tests.add("inventory", "SearchLeavesLinksOut", testSearchLeavesLinksOut);
+  tests.add("inventory", "AValueIsFoundWithoutItsUnit", testAValueIsFoundWithoutItsUnit);
   tests.add("inventory", "LowStockClassification", testLowStockClassification);
 }

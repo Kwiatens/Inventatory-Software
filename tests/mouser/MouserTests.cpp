@@ -667,6 +667,21 @@ void testMouserLookupGuardsMakeNoRequest() {
   assert(error.find("DigiKey") == string::npos);
 }
 
+void testMouserPartNames() {
+  const auto name = [](const string& category, const string& description) {
+    return mouserPartName(category, "NUMBER-1", mouserDescriptionParameters(category, description));
+  };
+  assert(name("Thick Film Resistors - SMD", "Thick Film Resistors - SMD 10K   OHM   1% 0603") == "Resistor 10 kOhms 1% 0603");
+  const auto capacitor = name("Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+                              "Multilayer Ceramic Capacitors MLCC - SMD/SMT 50V 0.1uF X7R 0603 10%");
+  assert(capacitor.rfind("Capacitor ", 0) == 0);
+  for (const char* part : {"50", "X7R", "10%", "0603"}) assert(capacitor.find(part) != string::npos);
+  assert(capacitor.find("MLCC") == string::npos);
+  // Nothing to build a name from.
+  assert(name("MOSFETs", "MOSFETs N-Ch 30V 5.7A") == "NUMBER-1");
+  assert(mouserPartName("", "", {}).empty());
+}
+
 // One synthetic Mouser product, as a lookup returns it. Every value is made up.
 MouserProductDetails syntheticMouserProduct() {
   MouserProductDetails details;
@@ -698,7 +713,9 @@ void testMouserMergeKeepsSelectedIdentity() {
   assert(item.vendorMetadata.providerProductNumber == "999-SYN-OPA-0001");
   assert(item.vendorMetadata.manufacturerPartNumber == "SYN-OPA-0001");
   assert(item.vendorMetadata.productUrl == "https://example.invalid/mouser/999-SYN-OPA-0001");
-  assert(item.partName == "Synthetic dual amplifier");
+  // Mouser's text and prices are not stored, so the part is called by its number.
+  assert(item.partName == "SYN-OPA-0001");
+  assert(item.vendorMetadata.title.empty());
   assert(item.manufacturer == "Synthetic Parts Co");
   assert(item.category == "Synthetic Amplifiers");
   assert(item.sku == "SYN-OPA-0001");
@@ -713,8 +730,8 @@ void testMouserMergeKeepsSelectedIdentity() {
     return string();
   };
   assert(parameterValue("Number of Channels") == "2 Channel");
-  assert(parameterValue("Quantity Available") == "1234");
-  assert(parameterValue("Unit Price") == "$0.42");
+  assert(parameterValue("Quantity Available").empty());
+  assert(parameterValue("Unit Price").empty());
   assert(originProvider(item) == "mouser");
   // The same product again changes nothing.
   assert(!app_actions::mergeMouserMetadata(item, mouser));
@@ -730,6 +747,17 @@ void testMouserMergeKeepsSelectedIdentity() {
   assert(digiKeyItem.vendorSources.front().provider == "mouser");
   assert(digiKeyItem.vendorSources.front().providerProductNumber == "999-SYN-OPA-0001");
   assert(!app_actions::mergeMouserMetadata(digiKeyItem, mouser));
+  assert(digiKeyItem.vendorSources.front().title.empty());
+
+  // What an older version has saved is not thrown away by a refresh.
+  item.partName = item.vendorMetadata.title = digiKeyItem.vendorSources.front().title = "Synthetic dual amplifier";
+  item.parameters.push_back({"Unit Price", "$0.40"});
+  app_actions::mergeMouserMetadata(item, mouser);
+  app_actions::mergeMouserMetadata(digiKeyItem, mouser);
+  assert(item.partName == "Synthetic dual amplifier");
+  assert(item.vendorMetadata.title == "Synthetic dual amplifier");
+  assert(parameterValue("Unit Price") == "$0.40");
+  assert(digiKeyItem.vendorSources.front().title == "Synthetic dual amplifier");
 
   // A record without a Mouser part number is neither applied nor stored.
   MouserProductDetails unnamed;
@@ -1142,5 +1170,6 @@ void inventatory_test::registerMouserTests(TestList& tests) {
   tests.add("mouser", "MouserLimitReachedWording", testMouserLimitReachedWording);
   tests.add("mouser", "MouserKeepMatchesNeedMouserNumber", testMouserKeepMatchesNeedMouserNumber);
   tests.add("mouser", "MouserKeyRejectedWording", testMouserKeyRejectedWording);
+  tests.add("mouser", "MouserPartNames", testMouserPartNames);
   tests.add("mouser", "MouserKeyAcceptedChecksTheAnswer", testMouserKeyAcceptedChecksTheAnswer);
 }

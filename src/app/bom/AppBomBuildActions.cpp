@@ -151,6 +151,7 @@ void App::finishBomBuild(bool subtractFromStock) {
     InventoryCommitDraft draft;
     draft.source = "bom_build";
     draft.reference = projects_.activeProjectId;
+    if (project != nullptr) draft.message = (complete ? "Built " : "Partly built ") + project->name + ": " + voiceCount(parts, "part", "parts");
     if (project != nullptr && complete && pieces > 0) {
       draft.builtProjectId = project->id;
       draft.builtAt = now;
@@ -173,7 +174,11 @@ void App::finishBomBuild(bool subtractFromStock) {
 
   // Always close, saved or not: an open walkthrough could deduct the same pieces again.
   const auto shortLines = plan.shortMatches.size();
-  const auto unconfirmedLines = plan.unconfirmedMatches.size();
+  const auto unconfirmedLines = count_if(plan.unconfirmedMatches.begin(), plan.unconfirmedMatches.end(), [&](size_t index) {
+    const auto& match = projects_.analysis.matches[index];
+    const auto key = bomLineKey(projects_.analysis.lines[match.lineIndex]);
+    return project == nullptr || bomLineState(match, key, project->enrichment) == BomLineState::ToConfirm;
+  });
   projects_.deductPrompt = false;
   projects_.buildStep = 0;
   projects_.commits.clear();
