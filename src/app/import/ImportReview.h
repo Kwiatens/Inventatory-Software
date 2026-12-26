@@ -26,6 +26,11 @@ namespace inventatory {
 struct ImportReview {
   // Reviewing the rows
   std::filesystem::path sourcePath;
+  std::string reference;  // for the history, see importReference()
+  // Asked before the review: this order was imported already, on this day.
+  bool repeatPrompt = false;
+  std::string earlierImport;
+  std::vector<std::string> onBackorder;  // left out, nothing of them has arrived
   bool stageActive = false;
   std::vector<CsvImportCandidate> candidates;
   std::size_t selection = 0;

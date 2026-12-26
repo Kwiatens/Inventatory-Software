@@ -122,9 +122,122 @@ void testAnImportDoesNotAskAStoreThatIsOff() {
   openOrderFile(app, folder);
   app.press(KeyType::Enter, 2);
   app.press("y");
-  assert(app.shows("DigiKey is off"));
+  assert(app.shows("Imported 2 parts: 1 new, 1 you had already"));
   for (int tick = 0; tick < 50; ++tick) app.tick();
   assert(webRequests() == 0);
+}
+
+// Without the keys of DigiKey its question could only fail.
+void testAnImportWithoutKeysIsJustDone() {
+  AppFolder folder("import-no-keys");
+  folder.save(stockWithCapacitor());
+  AppDriver app(folder);
+  openOrderFile(app, folder);
+  app.press(KeyType::Enter, 2);
+  assert(app.shows("Imported 2 parts"));
+  assert(!app.shows("failed"));
+  app.press("+");  // Back on Stock.
+  assert(stockOnDisk(folder).first + stockOnDisk(folder).second == 78);
+}
+
+void testAnImportWithKeysOffersDigiKey() {
+  AppFolder folder("import-keys");
+  folder.save(stockWithCapacitor());
+  folder.setUpStores(true);
+  AppDriver app(folder);
+  openOrderFile(app, folder);
+  app.press(KeyType::Enter, 2);
+  app.press("y");
+  assert(app.waitUntil([] { return webRequests() > 0; }));
+}
+
+// The page only had a button for the mouse, and Enter told that the import is complete.
+void testTheImportPageOpensAFileWithTheKeyboard() {
+  AppFolder folder("import-keyboard");
+  folder.save(stockWithCapacitor());
+  for (const auto& key : {KeyEvent{KeyType::Enter, '\0', {}}, KeyEvent{KeyType::Character, 'i', "i"}}) {
+    AppDriver app(folder);
+    app.press("3");
+    desktop().pick = writeOrderFile(folder);
+    if (key.type == KeyType::Enter) app.press(KeyType::Enter);
+    else app.press("i");
+    setTestNote(app.screen());
+    assert(app.shows("CAP CER 1UF"));
+    assert(!app.shows("omplete"));
+  }
+  setTestNote("");
+}
+
+// The browser names the second download "order (1).csv".
+void testTheSameOrderTwiceAsksFirst() {
+  AppFolder folder("import-twice");
+  folder.save(stockWithCapacitor());
+  AppDriver app(folder);
+  openOrderFile(app, folder);
+  app.press(KeyType::Enter, 2);
+  assert(stockOnDisk(folder) == make_pair(57, 20));
+
+  const auto again = folder.root() / "order (1).csv";
+  filesystem::copy_file(folder.root() / "order.csv", again);
+  desktop().pick = again;
+  app.press("4i");
+  assert(app.shows("You have imported this order already"));
+  assert(app.shows("order.csv, "));
+  app.press(KeyType::Enter, 3);  // Not a yes.
+  assert(stockOnDisk(folder) == make_pair(57, 20));
+  app.press(KeyType::Escape);
+  assert(stockOnDisk(folder) == make_pair(57, 20));
+
+  desktop().pick = again;
+  app.press("4i");
+  app.press("y");
+  app.press(KeyType::Enter, 2);
+  assert(stockOnDisk(folder) == make_pair(107, 40));
+
+  // Both are taken back, so the third time is the first one again.
+  app.press(KeyType::CtrlZ, 2);
+  assert(stockOnDisk(folder) == make_pair(7, 0));
+  desktop().pick = again;
+  app.press("4i");
+  assert(!app.shows("You have imported this order already"));
+}
+
+void testBackorderedPiecesStayOut() {
+  AppFolder folder("import-backorder");
+  folder.save(stockWithCapacitor());
+  const auto path = folder.root() / "order.csv";
+  const auto write = [&](const string& capacitors, const string& leds) {
+    ofstream(path, ios::binary) << "Index,DigiKey Part #,Manufacturer Part Number,Description,Customer Reference,"
+                                   "Quantity,Backorder,Unit Price,Extended Price\n"
+                                   "1,399-CAP-ND,C0603C105K4RACTU,CAP CER 1UF 16V X7R 0603,,50," << capacitors << ",0.10,5.00\n"
+                                   "2,160-LED-ND,LTST-C190GKT,LED GREEN CLEAR 0603,,20," << leds << ",0.20,4.00\n";
+  };
+  write("10", "20");
+  AppDriver app(folder);
+  desktop().pick = path;
+  app.press("4i");
+  assert(app.shows("left out: LED GREEN CLEAR 0603"));
+  assert(app.shows("10 more on backorder"));
+  app.press(KeyType::Enter);
+  assert(stockOnDisk(folder) == make_pair(47, 0));
+  assert(app.shows("left out: LED GREEN CLEAR 0603"));
+
+  // The rest arrives, and the order is downloaded again. It is still the same order.
+  write("0", "0");
+  desktop().pick = path;
+  app.press("4i");
+  assert(app.shows("You have imported this order already"));
+}
+
+void testAnOwnSpreadsheetSaysWhatWorks() {
+  AppFolder folder("import-own-list");
+  folder.save(stockWithCapacitor());
+  const auto path = folder.root() / "parts.csv";
+  ofstream(path, ios::binary) << "Part;Count;Drawer\nResistor 10k;40;3\n";
+  AppDriver app(folder);
+  desktop().pick = path;
+  app.press("4i");
+  assert(app.shows("not a DigiKey order or a BOM"));
 }
 
 void testAScanDuringAnImportStays() {
@@ -183,6 +296,12 @@ void inventatory_test::registerAppImportTests(TestList& tests) {
   tests.add("app", "RetryingAnImportAddsItOnce", testRetryingAnImportAddsItOnce);
   tests.add("app", "CancellingAnUnsavedImportTakesItBack", testCancellingAnUnsavedImportTakesItBack);
   tests.add("app", "AnImportDoesNotAskAStoreThatIsOff", testAnImportDoesNotAskAStoreThatIsOff);
+  tests.add("app", "AnImportWithoutKeysIsJustDone", testAnImportWithoutKeysIsJustDone);
+  tests.add("app", "AnImportWithKeysOffersDigiKey", testAnImportWithKeysOffersDigiKey);
+  tests.add("app", "TheImportPageOpensAFileWithTheKeyboard", testTheImportPageOpensAFileWithTheKeyboard);
+  tests.add("app", "TheSameOrderTwiceAsksFirst", testTheSameOrderTwiceAsksFirst);
+  tests.add("app", "BackorderedPiecesStayOut", testBackorderedPiecesStayOut);
+  tests.add("app", "AnOwnSpreadsheetSaysWhatWorks", testAnOwnSpreadsheetSaysWhatWorks);
   tests.add("app", "AScanDuringAnImportStays", testAScanDuringAnImportStays);
   tests.add("app", "AnImportLeavesThePartInItsPlace", testAnImportLeavesThePartInItsPlace);
 #ifndef _WIN32

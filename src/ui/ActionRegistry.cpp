@@ -335,6 +335,9 @@ vector<App::Action> App::currentActions() const {
       if (import_.commitPending) {
         add("retry import save", "Review", "R", chr('R'), [self] { self->finishImportReview(); });
         add("cancel import", "Review", "q", chr('q'), [self] { self->leaveCancelledImport(); });
+      } else if (import_.repeatPrompt) {
+        add("import it again", "Review", "y", chr('y'), [self] { self->answerRepeatedImport(true); });
+        add("leave it", "Review", "Esc", special(KeyType::Escape), [self] { self->answerRepeatedImport(false); });
       } else if (importSyncRunning_) {
         add("cancel DigiKey sync", "Sync", "c", chr('c'), [self] {
           if (self->importSyncCancelFlag_) self->importSyncCancelFlag_->store(true);
@@ -349,7 +352,11 @@ vector<App::Action> App::currentActions() const {
       } else if (import_.syncPrompt) {
         add("sync with DigiKey", "Finish", "y", chr('y'), [self] { self->finishCsvImport(true); });
         add("finish without sync", "Finish", "n", chr('n'), [self] { self->finishCsvImport(false); });
+      } else if (!import_.stageActive) {
+        add("choose a file", "Import", "i", chr('i'), [self] { self->beginCsvImport(); });
       } else {
+        add("accept row", "Review", "Enter", special(KeyType::Enter), [self] { self->acceptImportCandidate(); });
+        add("skip row", "Review", "Backspace", special(KeyType::Backspace), [self] { self->skipImportCandidate(); });
         add("edit row", "Review", "e", chr('e'), [self] { self->beginEditImportCandidate(); });
         add("cancel import", "Review", "q", chr('q'), [self] { self->requestImportDiscard(); });
       }

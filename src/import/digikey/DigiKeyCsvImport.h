@@ -24,6 +24,7 @@ struct CsvImportCandidate {
   string existingPartName;
   string matchedField;
   int existingQuantity = 0;
+  int backordered = 0;  // ordered as well, but not in the bag
   vector<string> warnings;
 };
 
@@ -32,6 +33,10 @@ struct CsvImportResult {
   string error;
   vector<string> warnings;
   vector<CsvImportCandidate> candidates;
+  // Parts of which nothing has arrived yet. They are not among the candidates.
+  vector<string> onBackorder;
+  // The same for the same order, also when the file is downloaded again after the backorder has arrived.
+  string fingerprint;
 };
 
 CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryItem>& existingItems);

@@ -5,6 +5,7 @@
 #include "app/common/AppActionSupport.h"
 
 #include "core/inventory/InventoryMerge.h"
+#include "core/text/Voice.h"
 #include "import/csv/CsvFormat.h"
 #include "import/csv/CsvReader.h"
 #include "core/storage/InventorySqlite.h"
@@ -89,6 +90,12 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
 
   import_ = {};
   import_.sourcePath = selectedPath;
+  import_.reference = importReference(selectedPath.filename().u8string(), result.fingerprint);
+  import_.onBackorder = result.onBackorder;
+  if (const auto* earlier = earlierImport(inventoryCommits_, import_.reference); earlier != nullptr) {
+    import_.repeatPrompt = true;
+    import_.earlierImport = importFileName(earlier->reference) + ", " + nowTimestampString(earlier->timestamp);
+  }
   import_.candidates = result.candidates;
   import_.originalStore = store_;
   import_.stagedStore = store_;
@@ -98,11 +105,19 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
   inputMode_ = InputMode::None;
   page_ = Page::Import;
 
-  string summary = "Loaded " + to_string(import_.candidates.size()) + " CSV rows for review";
+  string summary = voiceCount(static_cast<int>(import_.candidates.size()), "part", "parts") + " to look through";
   if (!result.warnings.empty()) {
-    summary += ", " + to_string(result.warnings.size()) + " rows skipped";
+    summary += ". " + voiceCount(static_cast<int>(result.warnings.size()), "row", "rows") + " could not be read";
   }
-  setMessage(summary, 4);
+  if (!import_.onBackorder.empty()) summary += ". " + backorderText();
+  setMessage(summary, 6, import_.onBackorder.empty() ? UiMessageSeverity::Info : UiMessageSeverity::Warning);
+}
+
+string App::backorderText() const {
+  if (import_.onBackorder.empty()) return {};
+  const auto count = static_cast<int>(import_.onBackorder.size());
+  if (count == 1) return "On backorder, left out: " + import_.onBackorder.front();
+  return voiceCount(count, "part", "parts") + " on backorder, left out";
 }
 
 bool App::cancelImportSession() {
@@ -136,7 +151,7 @@ bool App::commitImportStage() {
     import_.before = inventorySaver_.before(move(store_));
     store_ = move(merged);
   }
-  if (!saveState("import", import_.sourcePath.filename().u8string())) {
+  if (!saveState("import", import_.reference)) {
     import_.commitPending = true;
     setMessage("Import is staged but not saved. Press R to retry or Q to cancel.", 7, UiMessageSeverity::Error);
     dirty_ = true;
@@ -261,7 +276,11 @@ void App::finishImportReview() {
     finishCsvImport(false);
     return;
   }
-  import_.syncPrompt = !import_.acceptedItemIds.empty();
+  if (!digiKeyReady()) {
+    finishCsvImport(false);
+    return;
+  }
+  import_.syncPrompt = true;
   page_ = Page::Import;
   inputMode_ = InputMode::None;
   dirty_ = true;
@@ -439,7 +458,7 @@ void App::finishCsvImport(bool syncWithDigiKey) {
 
   const auto summary = importCompletionMessage();
   logActivity("import", summary);
-  const bool syncFailed = import_.syncFailedCount > 0;
+  const bool syncFailed = import_.syncFailedCount > 0 || !import_.onBackorder.empty();
   import_ = {};
   importSyncCancelRequested_ = false;
   changePage(Page::Stock);
@@ -447,9 +466,15 @@ void App::finishCsvImport(bool syncWithDigiKey) {
 }
 
 string App::importCompletionMessage() const {
-  return "CSV import complete: " + to_string(import_.createdCount) + " new, " +
-         to_string(import_.mergedCount) + " merged, " + to_string(import_.skippedCount) + " skipped, " +
-         to_string(import_.syncedCount) + " synced, " + to_string(import_.syncFailedCount) + " sync failed";
+  const int taken = import_.createdCount + import_.mergedCount;
+  if (taken == 0) return "Nothing was imported";
+  string text = "Imported " + voiceCount(taken, "part", "parts") + ": " + to_string(import_.createdCount) + " new, " +
+                to_string(import_.mergedCount) + " you had already";
+  if (import_.skippedCount > 0) text += ", " + to_string(import_.skippedCount) + " skipped";
+  if (import_.syncedCount > 0) text += ". " + to_string(import_.syncedCount) + " filled in from DigiKey";
+  if (import_.syncFailedCount > 0) text += ". " + to_string(import_.syncFailedCount) + " not filled in";
+  if (!import_.onBackorder.empty()) text += ". " + backorderText();
+  return text;
 }
 
 }  // namespace inventatory

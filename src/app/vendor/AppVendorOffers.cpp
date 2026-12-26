@@ -146,14 +146,18 @@ void App::beginOfferRefresh() {
   dirty_ = true;
 }
 
+bool App::digiKeyReady() const {
+  return settings_.digiKeyEnabled && !trim(settings_.digiKeyClientId).empty() && hasStoredDigiKeySecret_;
+}
+
 // Refreshes every part at its own vendor: DigiKey parts at DigiKey, TME parts at TME, and so on. A vendor
 // that is off or not set up is skipped.
 void App::beginAllVendorRefresh() {
   vector<string> started;
-  const bool digiKeyReady = settings_.digiKeyEnabled && !trim(settings_.digiKeyClientId).empty() && hasStoredDigiKeySecret_;
+  const bool askDigiKey = digiKeyReady();
   const bool tmeReady = settings_.tmeEnabled && hasStoredTmeToken_ && hasStoredTmeSecret_;
   const bool mouserReady = settings_.mouserEnabled && (hasStoredMouserKey_ || mouserKeyFromEnvironment_);
-  if (digiKeyReady && !digiKeyRefresh_.running()) {
+  if (askDigiKey && !digiKeyRefresh_.running()) {
     beginDigiKeyRefresh();
     if (digiKeyRefresh_.running()) started.push_back("DigiKey");
   }
@@ -166,7 +170,7 @@ void App::beginAllVendorRefresh() {
     if (mouserRefresh_.running()) started.push_back("Mouser");
   }
   if (started.empty()) {
-    setMessage(digiKeyReady || tmeReady || mouserReady ? "No parts with a number at an enabled vendor were found"
+    setMessage(askDigiKey || tmeReady || mouserReady ? "No parts with a number at an enabled vendor were found"
                                                        : "Turn on and set up a vendor first",
                4);
   } else {
