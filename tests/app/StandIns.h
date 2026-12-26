@@ -21,6 +21,7 @@ struct Keyring {
   std::map<std::string, std::string> secrets;
   bool locked = false;
   int refusedWrites = 0;  // A real keyring asks for its password each time.
+  int questions = 0;      // How often a locked keyring asked for its password to read something.
 };
 Keyring& keyring();
 
