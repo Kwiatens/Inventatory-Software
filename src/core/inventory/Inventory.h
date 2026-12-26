@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace inventatory {
@@ -324,6 +325,9 @@ bool loadInventoryCommit(const filesystem::path& path, const string& id, Invento
 // Ctrl+Z restores the parent of the newest change that no later corrective commit has undone.
 // `commits` is newest first. Returns nullptr when nothing is left to undo.
 const InventoryCommit* latestUndoableInventoryCommit(const vector<InventoryCommit>& commits);
+// The changes that the inventory still holds after the newest of `commits`, by commit id. `commits` is newest
+// first. A change that was undone, reversed or left behind by a restored snapshot is not among them.
+std::unordered_set<string> commitsInEffect(const vector<InventoryCommit>& commits);
 // What the history keeps about an import: the file name and a fingerprint of the order in it.
 string importReference(const string& fileName, const string& fingerprint);
 string importFileName(const string& reference);

@@ -382,23 +382,31 @@ string importReference(const string& fileName, const string& fingerprint) {
 
 string importFileName(const string& reference) { return reference.substr(0, fingerprintMark(reference)); }
 
-const InventoryCommit* earlierImport(const vector<InventoryCommit>& commits, const string& reference) {
-  const auto mark = fingerprintMark(reference);
+unordered_set<string> commitsInEffect(const vector<InventoryCommit>& commits) {
   unordered_map<string, uint64_t> sequences;
   for (const auto& commit : commits) sequences.emplace(commit.id, commit.sequence);
+  unordered_set<string> inEffect;
   unordered_set<string> undone;
-  uint64_t restoredTo = numeric_limits<uint64_t>::max();  // later commits do not count any more
-  for (const auto& commit : commits) {  // newest first
-    if (commit.source == "undo" || commit.source == "revert") {
-      if (undone.count(commit.id) != 0) continue;
-      if (commit.message.rfind("Restored", 0) != 0) {
-        undone.insert(commit.revertedCommitId);
-      } else if (const auto target = sequences.find(commit.revertedCommitId); target != sequences.end()) {
-        restoredTo = min(restoredTo, target->second);
-      }
-      continue;
+  uint64_t restoredTo = numeric_limits<uint64_t>::max();
+  for (const auto& commit : commits) {
+    // What came between a snapshot and its restore is gone, also when it took something back.
+    if (commit.sequence > restoredTo || undone.count(commit.id) != 0) continue;
+    if (commit.source != "undo" && commit.source != "revert") {
+      inEffect.insert(commit.id);
+    } else if (commit.message.rfind("Restored", 0) != 0) {
+      undone.insert(commit.revertedCommitId);
+    } else if (const auto target = sequences.find(commit.revertedCommitId); target != sequences.end()) {
+      restoredTo = min(restoredTo, target->second);
     }
-    if (commit.source != "import" || commit.sequence > restoredTo || undone.count(commit.id) != 0) continue;
+  }
+  return inEffect;
+}
+
+const InventoryCommit* earlierImport(const vector<InventoryCommit>& commits, const string& reference) {
+  const auto mark = fingerprintMark(reference);
+  const auto inEffect = commitsInEffect(commits);
+  for (const auto& commit : commits) {  // newest first
+    if (commit.source != "import" || inEffect.count(commit.id) == 0) continue;
     const auto otherMark = fingerprintMark(commit.reference);
     const bool same = mark != string::npos && otherMark != string::npos
                           ? reference.compare(mark, string::npos, commit.reference, otherMark, string::npos) == 0

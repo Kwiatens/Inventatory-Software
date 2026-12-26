@@ -939,8 +939,9 @@ class App {
   int stocktakeCountFor(const InventoryItem& item) const;
   size_t stocktakeCountedItems() const;
   bool undoLastInventoryChange();
-  // When a commit is taken back: opens the orders again that it received, and returns how many.
-  int takeBackOrders(const InventoryCommit& commit);
+  // Call it with an undo, a reversal or a restore that is about to be saved. Opens the orders again whose delivery
+  // it takes out of the stock, and closes those it puts back in. Returns how many it opened.
+  int ordersFollow(const InventoryCommitDraft& draft);
   // One line of "Recent movements": when, how many, and why.
   std::string movementText(const InventoryMovement& movement) const;
   void logActivity(const std::string& kind, const std::string& message);

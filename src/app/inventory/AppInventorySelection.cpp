@@ -45,7 +45,7 @@ bool App::undoLastInventoryChange() {
   draft.corrective = true;
   draft.revertedCommitId = targetId;
   draft.message = "Undone: " + history_page_detail::historyCommitWords(detail);
-  const int openOrders = takeBackOrders(detail.commit);
+  const int openOrders = ordersFollow(draft);
   const bool saved = saveInventoryState(draft);
   syncSelectionToFilter();
   syncRackSelection();
@@ -59,21 +59,30 @@ bool App::undoLastInventoryChange() {
   return saved;
 }
 
-int App::takeBackOrders(const InventoryCommit& commit) {
-  // An undo that is taken back receives the delivery again. A restored snapshot says nothing about one delivery.
-  const bool receivesAgain = commit.source == "undo" || (commit.source == "revert" && commit.message.rfind("Restored", 0) != 0);
-  auto before = commit.parentId;
-  if (receivesAgain) {
-    const auto undone = find_if(inventoryCommits_.begin(), inventoryCommits_.end(),
-                                [&](const InventoryCommit& candidate) { return candidate.id == commit.revertedCommitId; });
-    before = undone == inventoryCommits_.end() ? string() : undone->parentId;
-  }
+int App::ordersFollow(const InventoryCommitDraft& draft) {
+  auto commits = inventoryCommits_;
+  const auto before = commitsInEffect(commits);
+  InventoryCommit next;
+  next.sequence = commits.empty() ? 1 : commits.front().sequence + 1;
+  next.source = draft.source;
+  next.message = draft.message;
+  next.revertedCommitId = draft.revertedCommitId;
+  commits.insert(commits.begin(), next);
+  const auto after = commitsInEffect(commits);
+
   int opened = 0;
-  for (auto& project : bomProjects_) {
-    const int count = receivesAgain ? closeBomOrdersAgain(project, before) : reopenBomOrders(project, before);
-    if (count == 0) continue;
-    unsavedBomProjects_.insert(project.id);
-    if (!receivesAgain) opened += count;
+  // Oldest first: a line has one order at a time, and of two deliveries that go, the first is the one that the
+  // project was waiting for back then.
+  for (const bool closing : {true, false}) {
+    for (auto commit = inventoryCommits_.rbegin(); commit != inventoryCommits_.rend(); ++commit) {
+      const bool counts = after.count(commit->id) != 0;
+      if (counts != closing || counts == (before.count(commit->id) != 0)) continue;
+      for (auto& project : bomProjects_) {
+        const int count = closing ? closeBomOrdersAgain(project, commit->parentId) : reopenBomOrders(project, commit->parentId);
+        if (count > 0) unsavedBomProjects_.insert(project.id);
+        if (!closing) opened += count;
+      }
+    }
   }
   return opened;
 }

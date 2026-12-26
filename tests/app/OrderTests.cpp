@@ -541,6 +541,31 @@ void saveTwoOrders(const AppFolder& folder) {
   project.save(folder);
 }
 
+// The user restores yesterday's inventory, from before the delivery. The parts are gone, so they are still to
+// come. Undoing the restore receives them again.
+void testARestoredSnapshotOpensTheOrderAgain() {
+  AppFolder folder("restore-receive");
+  saveTwoOrders(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K"));
+  app.press("5");
+  app.press(KeyType::Down);
+  app.press("s");
+  app.press(KeyType::Enter);
+  assert(folder.load().items().size() == 1);
+  assert(orderOnDisk(folder, "10K") == 100);
+  assert(orderOnDisk(folder, "100nF") == 50);
+  assert(app.shows("open again"));
+  app.press("1");
+  app.press(KeyType::CtrlZ);
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K"));
+  assert(!orderOnDisk(folder, "100nF"));
+}
+
 void testReceivingTakesTheOrderUnderTheCursor() {
   AppFolder folder("receive-second");
   saveTwoOrders(folder);
@@ -656,5 +681,6 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "APartIsNotSearchedInAStoreThatIsOff", testAPartIsNotSearchedInAStoreThatIsOff);
   tests.add("app", "TheChosenPartIsTheOneUnderTheCursor", testTheChosenPartIsTheOneUnderTheCursor);
   tests.add("app", "AMouserPartCanBeOrderedTheNextDay", testAMouserPartCanBeOrderedTheNextDay);
+  tests.add("app", "ARestoredSnapshotOpensTheOrderAgain", testARestoredSnapshotOpensTheOrderAgain);
   tests.add("app", "RetryDoesNotSaySavedWhileTheDiskIsFull", testRetryDoesNotSaySavedWhileTheDiskIsFull);
 }

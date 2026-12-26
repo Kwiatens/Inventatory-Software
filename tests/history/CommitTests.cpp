@@ -673,6 +673,9 @@ void testEarlierImportOfTheSameOrder() {
                                             commit(3, "import", order), commit(2, "import", other)};
   assert(earlierImport(restored, order) == nullptr);
   assert(earlierImport(restored, other)->id == "c2");
+  // The import was undone, and the restore goes back to before that.
+  assert(earlierImport({commit(4, "revert", "", "c2", "Restored snapshot from commit #2"), commit(3, "undo", "", "c2"),
+                        commit(2, "import", order)}, order)->id == "c2");
   // The undo of the restore brings the import back.
   auto undoneRestore = restored;
   undoneRestore.insert(undoneRestore.begin(), commit(5, "undo", "", "c4"));
