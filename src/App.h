@@ -1153,6 +1153,9 @@ class App {
   // An R1 has been given the token in inventatoryScanConfig_, but saveScannerPairing() has not finished.
   bool scannerPairingUnsaved_ = false;
   bool scannerKeyringLocked_ = false;
+  // For the bags that the scanner sends: false after the first refusal, and then without another question.
+  bool keyringAnswers(const char* credential);
+  void reportScanWithoutDetails();
   bool keyringRefused_ = false;  // the user said no to its password, so the app does not ask by itself again
   bool appSettingsSavePending_ = false;
   bool activityPersistenceBlocked_ = false;

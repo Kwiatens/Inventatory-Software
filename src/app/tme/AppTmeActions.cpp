@@ -7,6 +7,7 @@
 #include "app/common/AppActionSupport.h"
 #include "core/vendor/VendorRateLimits.h"
 #include "platform/security/CredentialStore.h"
+#include "platform/system/Environment.h"
 #include "platform/tme/TmeApi.h"
 
 #include <chrono>
@@ -68,6 +69,10 @@ void App::beginTmeRefresh() {
 bool App::enqueueTmeScanLookup(const string& itemId, const string& symbol) {
   if (!settings_.tmeEnabled) return false;
   if (tmeRefresh_.client == nullptr) {
+    if (environmentValue("TME_APP_TOKEN").value_or("").empty() && !keyringAnswers(kTmeTokenCredentialName)) {
+      reportScanWithoutDetails();
+      return false;
+    }
     const auto config = loadTmeConfig();
     if (!config.valid()) {
       setMessage("TME lookup skipped: TME credentials are not configured", 5, UiMessageSeverity::Warning);

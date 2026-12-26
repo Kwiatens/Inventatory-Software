@@ -598,6 +598,9 @@ void testAFolderThatFailsKeepsTheAppLocked() {
   app.press("d");
   assert(app.shows("Red LED"));
   assert(savedDataFolder() == folder.data());
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  assert(settings.completedOnboardingVersion > 0);  // Not a new user who may get an empty inventory.
 }
 
 // Nobody can guess from "could not save" that the drive is write-protected.

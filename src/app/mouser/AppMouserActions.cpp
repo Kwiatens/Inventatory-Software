@@ -77,6 +77,10 @@ void App::beginMouserRefresh() {
 bool App::enqueueMouserScanLookup(const string& itemId, const string& partNumber, const string& manufacturer) {
   if (!settings_.mouserEnabled) return false;
   if (mouserRefresh_.client == nullptr) {
+    if (!mouserKeyFromEnvironment_ && !keyringAnswers(kMouserApiKeyCredentialName)) {
+      reportScanWithoutDetails();
+      return false;
+    }
     const auto config = loadMouserConfig();
     if (!config.valid()) {
       setMessage("Mouser lookup skipped: the Mouser API key is not configured", 5, UiMessageSeverity::Warning);

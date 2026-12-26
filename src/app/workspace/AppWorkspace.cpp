@@ -202,6 +202,8 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   folderTrouble_ = FolderTrouble::None;
   recoveryQuestion_.reset();
   if (wasLocked) {
+    // The settings may be new ones, because the old file was damaged. Somebody with an inventory has done the setup.
+    if (selectedInventoryExists) settings_.completedOnboardingVersion = max(1, settings_.completedOnboardingVersion);
     appSettingsSavePending_ = true;
     savePendingAppSettings();
   }

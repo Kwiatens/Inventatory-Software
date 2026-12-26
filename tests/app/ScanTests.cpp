@@ -467,6 +467,13 @@ void testAnAnswerAfterTheStoreIsOffIsDropped() {
 
 // Three bags wait for the answers of a store, and their labels too. The user turns the store off during the
 // first answer.
+string mouserBagCode(const string& number) {
+  const string gs(1, '\x1d');
+  const string rs(1, '\x1e');
+  return "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P" + number + gs + "Q3" + gs + "11K088863023" + gs +
+         "4LTW" + gs + "1VWurth" + rs + "\x04";
+}
+
 struct WaitingStore {
   const char* name;
   int rowsDown;  // from the switch of DigiKey to the one of this store
@@ -476,17 +483,11 @@ struct WaitingStore {
 };
 
 void testAStoreTurnedOffGetsNoMoreRequests() {
-  const string gs(1, '\x1d');
-  const string rs(1, '\x1e');
-  const auto mouserBag = [&](const string& number) {
-    return "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P" + number + gs + "Q3" + gs + "11K088863023" + gs +
-           "4LTW" + gs + "1VWurth" + rs + "\x04";
-  };
   const WaitingStore stores[] = {
       {"digikey", 0, &AppSettings::digiKeyEnabled,
        {digiKeyBagCode("A-1-ND", "A-1-ND"), digiKeyBagCode("B-1-ND", "B-1-ND"), digiKeyBagCode("C-1-ND", "C-1-ND")}, "A-1"},
       {"tme", 2, &AppSettings::tmeEnabled, {"PN:A-1 MPN:MA1", "PN:B-1 MPN:MB1", "PN:C-1 MPN:MC1"}, "A-1"},
-      {"mouser", 4, &AppSettings::mouserEnabled, {mouserBag("74279226101"), mouserBag("74279226102"), mouserBag("74279226103")}, "74279226101"},
+      {"mouser", 4, &AppSettings::mouserEnabled, {mouserBagCode("74279226101"), mouserBagCode("74279226102"), mouserBagCode("74279226103")}, "74279226101"},
   };
   for (const auto& store : stores) {
     setTestNote(store.name);
@@ -536,25 +537,29 @@ void testAStoreTurnedOffGetsNoMoreRequests() {
 
 // The keyring locks itself while the app is open, and the user does not give the password. Three bags are one question.
 void testBagsAskALockedKeyringOnce() {
-  AppFolder folder("bags-locked-keyring");
-  folder.save({mergeTestItem("led", "Red LED", 5)});
-  folder.setUpStores(true);
-  AppSettings settings;
-  assert(loadAppSettings(appSettingsPath(), settings));
-  settings.autoPrintScannedLabels = true;
-  assert(saveAppSettings(appSettingsPath(), settings));
-  AppDriver app(folder);
-  keyring().locked = true;
-  for (const char* part : {"A-1-ND", "B-1-ND", "C-1-ND"}) folder.scanCode("inventory.receive", digiKeyBagCode(part, part), 10);
-  const auto finished = [&] {
-    vector<ActivityEntry> entries;
-    loadActivities(folder.data() / "activity.tsv", entries);
-    return count_if(entries.begin(), entries.end(),
-                    [](const ActivityEntry& entry) { return entry.message.find("Auto label skipped") != string::npos; });
+  const vector<vector<string>> stores = {
+      {digiKeyBagCode("A-1-ND", "A-1-ND"), digiKeyBagCode("B-1-ND", "B-1-ND"), digiKeyBagCode("C-1-ND", "C-1-ND")},
+      {"PN:A-1 MPN:MA1", "PN:B-1 MPN:MB1", "PN:C-1 MPN:MC1"},
+      {mouserBagCode("74279226101"), mouserBagCode("74279226102"), mouserBagCode("74279226103")},
   };
-  assert(app.waitUntil([&] { return finished() == 3; }));
-  setTestNote(to_string(keyring().questions) + " questions");
-  assert(keyring().questions == 1);
+  for (const auto& bags : stores) {
+    setTestNote(bags.front());
+    AppFolder folder("bags-locked-keyring-" + to_string(&bags - stores.data()));
+    folder.save({mergeTestItem("led", "Red LED", 5)});
+    folder.setUpStores(true);
+    AppDriver app(folder);
+    app.press("61");  // Settings looks which keys there are.
+    keyring().locked = true;
+    keyring().questions = 0;
+    for (const auto& bag : bags) folder.scanCode("inventory.receive", bag, 10);
+    assert(app.waitUntil([&] { return folder.load().items().size() == 4 && app.shows("the keyring is locked"); }));
+    for (int tick = 0; tick < 100; ++tick) {
+      app.tick();
+      this_thread::sleep_for(chrono::milliseconds(1));
+    }
+    assert(keyring().questions == 1);
+    keyring().locked = false;
+  }
   setTestNote("");
 }
 

@@ -46,6 +46,16 @@ void App::queueScanAutoPrint(const string& itemId) {
   scanAutoPrintPending_.push_back(itemId);
 }
 
+bool App::keyringAnswers(const char* credential) {
+  if (!keyringRefused_) keyringRefused_ = CredentialStore::lookup(credential).status == CredentialReadStatus::Unavailable;
+  return !keyringRefused_;
+}
+
+void App::reportScanWithoutDetails() {
+  setMessage("Scanned without details, the keyring is locked. Unlock it and start Inventatory again", 7,
+             UiMessageSeverity::Warning);
+}
+
 // Runs when a created part's lookup ends. A part still holding placeholder names is not printed.
 void App::finishScanAutoPrint(const string& itemId, bool detailsFound) {
   const auto pending = find(scanAutoPrintPending_.begin(), scanAutoPrintPending_.end(), itemId);
@@ -106,6 +116,7 @@ void App::processScanDigiKeyEnrichment() {
       dirty_ = true;
     }
     finishScanAutoPrint(result.itemId, result.details.has_value());
+    if (result.keyringRefused && hasStoredDigiKeySecret_) reportScanWithoutDetails();
   }
   if (scanDigiKeyEnrichmentQueue_.empty()) return;
   const auto [itemId, lookup] = scanDigiKeyEnrichmentQueue_.front();
@@ -113,6 +124,7 @@ void App::processScanDigiKeyEnrichment() {
   // Without the secret there is nothing to ask DigiKey with, and the next bag would ask for the password again.
   if (keyringRefused_) {
     finishScanAutoPrint(itemId, false);
+    if (hasStoredDigiKeySecret_) reportScanWithoutDetails();
     return;
   }
   const auto context = currentWorkspaceContext();
