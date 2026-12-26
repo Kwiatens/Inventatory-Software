@@ -98,14 +98,18 @@ run = "app"
 id = "bom-receipt-clears-order"
 decision = "A received order stops waiting so it cannot be received again"
 loss = "The same delivery is booked twice"
-file = "src/app/bom/AppBomSteps.cpp"
+file = "src/core/bom/BomProjectProgress.cpp"
 old = '''
-  project->enrichment.erase(bomOrderKey(purchase.lineKey));
-  const auto* item = store_.findById(itemId);
-'''
+  project.enrichment.erase(bomOrderKey(lineKey));
+  setValue(project.overrides, lineKey, confirmation);
+}
+
+int reopenBomOrders('''
 new = '''
-  const auto* item = store_.findById(itemId);
-'''
+  setValue(project.overrides, lineKey, confirmation);
+}
+
+int reopenBomOrders('''
 run = "app"
 
 [[break]]
@@ -115,12 +119,12 @@ loss = "The orders come back after a restart and are booked again"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
-  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
-  openBomOverview();
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId,
+                               "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " + project->name);
 '''
 new = '''
-  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
-  openBomOverview();
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId,
+                               "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " + project->name);
 '''
 run = "app"
 
@@ -170,10 +174,10 @@ decision = "A receipt books the amount the user typed"
 loss = "Stock shows the ordered amount and not what arrived"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
-  const auto place = applyBomReceipt(store_, project->overrides, purchase, received, &itemId);
+  const auto place = applyBomReceipt(store_, confirmations, purchase, received, &itemId);
 '''
 new = '''
-  const auto place = applyBomReceipt(store_, project->overrides, purchase, static_cast<int>(purchase.order->quantity), &itemId);
+  const auto place = applyBomReceipt(store_, confirmations, purchase, static_cast<int>(purchase.order->quantity), &itemId);
 '''
 run = "app"
 

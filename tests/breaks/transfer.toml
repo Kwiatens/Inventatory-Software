@@ -461,7 +461,7 @@ id = "quit-saves-first"
 decision = "Quitting saves what is still unsaved"
 loss = "The last changes are gone after a restart"
 file = "src/app/shell/AppShell.cpp"
-old = '''  if (discardOnExit_ || saveWhatWaits()) return true;
+old = '''  if (discardOnExit_ || folderTrouble_ != FolderTrouble::None || saveWhatWaits()) return true;
 '''
 new = '''  if (discardOnExit_ || !hasPendingPersistence() || inventoryRecoveryRequired_) return true;
 '''
@@ -948,3 +948,12 @@ old = '''
 new = '''
     if (false) {'''
 run = "transfer"
+
+[[break]]
+id = "folder-missing-stops"
+decision = "A missing inventory folder stops the app instead of starting an empty inventory"
+loss = "The inventory looks gone, and new parts land in a second one"
+file = "src/app.cpp"
+old = '''if (!mayBeNew || settings_.completedOnboardingVersion > 0) lockForFolder(trouble);'''
+new = '''if (!mayBeNew) lockForFolder(trouble);'''
+run = "app"

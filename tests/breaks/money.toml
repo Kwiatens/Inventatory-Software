@@ -208,10 +208,10 @@ decision = "The order is priced and sized for all the pieces still to buy"
 loss = "Only one piece or one minimum order is ordered"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
-        const auto cost = orderableOffer(offer, max<uint64_t>(1, purchase.toBuy));
+        const auto needed = max<uint64_t>(1, purchase.toBuy);
 '''
 new = '''
-        const auto cost = orderableOffer(offer, 1);
+        const uint64_t needed = 1;
 '''
 run = "app"
 
@@ -284,12 +284,18 @@ run = "app"
 id = "receive-closes-order"
 decision = "A received order is no longer waiting"
 loss = "The same delivery can be received a second time"
-file = "src/app/bom/AppBomSteps.cpp"
+file = "src/core/bom/BomProjectProgress.cpp"
 old = '''
-  project->enrichment.erase(bomOrderKey(purchase.lineKey));
-'''
+  project.enrichment.erase(bomOrderKey(lineKey));
+  setValue(project.overrides, lineKey, confirmation);
+}
+
+int reopenBomOrders('''
 new = '''
-'''
+  setValue(project.overrides, lineKey, confirmation);
+}
+
+int reopenBomOrders('''
 run = "app"
 
 [[break]]
@@ -299,12 +305,12 @@ loss = "After a restart the order waits again and is counted twice"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
-  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
-  refreshBomAnalysis();
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId,
+                               "Received " + to_string(received) + " of " + name + " for " + project->name);
 '''
 new = '''
-  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
-  refreshBomAnalysis();
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId,
+                               "Received " + to_string(received) + " of " + name + " for " + project->name);
 '''
 run = "app"
 
@@ -802,6 +808,50 @@ decision = "Turning Mouser off drops the requests that wait for it"
 loss = "The app keeps asking a store that the user has just turned off"
 file = "src/ui/pages/settings/SettingsPageSave.cpp"
 old = '''
-  if (!settings_.mouserEnabled) stopAsking(mouserRefresh_.queue);'''
+    stopAsking(mouserRefresh_.queue);
+'''
 new = ''''''
 run = "app"
+
+[[break]]
+id = "import-same-order-asks"
+decision = "An order that was imported before is not imported again without a question"
+loss = "The same delivery is counted twice"
+file = "src/app/import/AppImportActions.cpp"
+old = '''    import_.repeatPrompt = true;
+'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "import-leaves-backorder-out"
+decision = "Pieces on backorder are not added to the stock"
+loss = "The stock has parts that are still at the store"
+file = "src/import/digikey/DigiKeyCsvImport.cpp"
+old = '''  const auto quantity = ordered - candidate.backordered;'''
+new = '''  const auto quantity = ordered;'''
+run = "digikey"
+
+[[break]]
+id = "undo-opens-order"
+decision = "Taking a delivery back opens its order again"
+loss = "The parts are gone from the stock and nobody waits for them"
+file = "src/app/inventory/AppInventorySelection.cpp"
+old = '''  const int openOrders = ordersFollow(draft);
+  const bool saved = saveInventoryState(draft);
+  syncSelectionToFilter();'''
+new = '''  const int openOrders = 0;
+  const bool saved = saveInventoryState(draft);
+  syncSelectionToFilter();'''
+run = "app"
+
+[[break]]
+id = "mouser-price-not-saved"
+decision = "Prices from Mouser are not written to the disk"
+loss = "The app keeps what the terms of the store forbid to keep"
+file = "src/core/vendor/VendorOfferStore.cpp"
+old = '''    const bool priceless = provider == kVendorProviderMouser;
+'''
+new = '''    const bool priceless = false;
+'''
+run = "vendor"

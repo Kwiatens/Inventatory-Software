@@ -225,10 +225,10 @@ decision = "Quitting saves waiting changes unless the user chose to discard"
 loss = "Unsaved stock is lost on quit"
 file = "src/app/shell/AppShell.cpp"
 old = '''
-  if (discardOnExit_ || saveWhatWaits()) return true;'''
+  if (discardOnExit_ || folderTrouble_ != FolderTrouble::None || saveWhatWaits()) return true;'''
 new = '''
   return true;
-  if (discardOnExit_ || saveWhatWaits()) return true;'''
+  if (discardOnExit_ || folderTrouble_ != FolderTrouble::None || saveWhatWaits()) return true;'''
 run = "app"
 
 [[break]]
@@ -379,9 +379,9 @@ decision = "Undo steps past commits already undone"
 loss = "Repeated undo stops going back and moves counts to the wrong state"
 file = "src/core/history/InventoryVersionHistory.cpp"
 old = '''
- || undone.count(commit.id) != 0) continue;'''
+ commit.parentId.empty() || undone.count(commit.id) != 0) continue;'''
 new = '''
-) continue;'''
+ commit.parentId.empty()) continue;'''
 run = "history"
 
 [[break]]
@@ -443,9 +443,9 @@ decision = "A stocktake finishes only when every part is counted"
 loss = "Uncounted parts are taken as checked"
 file = "src/ui/pages/stock/StockPageStocktake.cpp"
 old = '''
-  if (stocktakeCountedItems() != store_.items().size()) {'''
+  if (left > 0) {'''
 new = '''
-  if (stocktakeCountedItems() > store_.items().size()) {'''
+  if (left > static_cast<ptrdiff_t>(items.size())) {'''
 run = "app"
 
 [[break]]
@@ -836,4 +836,16 @@ loss = "A save that failed asks for the password again every few seconds, and th
 file = "src/app/persistence/AppPersistence.cpp"
 old = '''if (!scannerCredentialSaved && !byItself) {'''
 new = '''if (!scannerCredentialSaved) {'''
+run = "app"
+
+[[break]]
+id = "save-stocktake-esc-asks"
+decision = "Leaving a stocktake asks before it drops the counts"
+loss = "An hour of counting is gone with one key"
+file = "src/ui/pages/stock/StockPageStocktake.cpp"
+old = '''  stocktake_.askingToStop = true;
+'''
+new = '''  cancelStocktake();
+  return;
+'''
 run = "app"
