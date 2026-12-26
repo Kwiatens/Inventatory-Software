@@ -26,6 +26,10 @@ PrinterJobResult runPrinterJob(const PrinterJob& job) {
       result.success = result.check.ok;
       result.error = result.check.message;
       break;
+    case PrinterJobKind::PrintTest:
+      result.check = printer.probeConfiguredPrinter();
+      result.success = printer.printWireLabel("TEST", &result.error);
+      break;
     case PrinterJobKind::PrintItem:
       result.success = printer.printItemLabel(job.item, &result.error, job.rackLocation);
       break;

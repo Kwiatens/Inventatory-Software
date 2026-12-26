@@ -33,7 +33,7 @@
 
 namespace inventatory {
 
-enum class PrinterJobKind { Refresh, Probe, PrintItem, PrintWire, PrintRack };
+enum class PrinterJobKind { Refresh, Probe, PrintItem, PrintWire, PrintRack, PrintTest };
 
 struct PrinterJob {
   PrinterJobKind kind = PrinterJobKind::Refresh;

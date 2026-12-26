@@ -110,12 +110,11 @@ bool App::testStagedPrinter() {
   }
   settingsDraft_.printerQueue = printerQueues_[printerSelection_].name;
   settingsDirty_ = settingsDraft_.printerQueue != settings_.printerQueue || settingsDirty_;
-  printerCheck_ = {false, "Testing printer queue..."};
-  if (!enqueuePrinterProbe(settingsDraft_.printerQueue)) {
-    setMessage("Printer request queue is full; try again shortly", 4);
+  if (!enqueuePrinterJob(PrinterJobKind::PrintTest, settingsDraft_.printerQueue)) {
+    setMessage("The printer is still busy, try again in a moment", 4);
     return false;
   }
-  setMessage("Testing printer queue...", 4);
+  setMessage("Printing a test label...", 4);
   return false;  // The result is published by the UI tick.
 }
 

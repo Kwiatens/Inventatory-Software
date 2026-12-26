@@ -63,12 +63,6 @@ ftxui::Color toneColor(VoiceTone tone) {
 
 string onOff(bool value) { return value ? "On" : "Off"; }
 
-string queueStatusWord(const string& statusText) {
-  // CUPS status reads "idle.  enabled since ..."; only the first clause is the state.
-  auto word = statusText.substr(0, statusText.find('.'));
-  return trim(word);
-}
-
 }  // namespace
 
 bool App::settingsCategoryDirty(SettingsCategory category) const {
@@ -367,7 +361,7 @@ App::SettingsPageModel App::settingsPageModel() const {
       } else if (configured == nullptr) {
         model.status = {{draft.printerQueue, VoiceTone::Strong}, {" was not found.", VoiceTone::Warning}};
       } else {
-        model.status = {{draft.printerQueue, VoiceTone::Strong}, {" is " + toLower(queueStatusWord(configured->statusText)) + "."}};
+        model.status = {{draft.printerQueue, VoiceTone::Strong}, {" is " + printerStatusWords(configured->statusText) + "."}};
       }
 
       auto queue = infoRow("Printing", "Print to", draft.printerQueue.empty() ? "None" : draft.printerQueue,

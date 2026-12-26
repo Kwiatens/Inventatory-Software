@@ -90,8 +90,8 @@ void testTheAppClosesItsOwnFolders() {
   assert(access(own) == perms::owner_all);
 }
 
-// The setup does not say that the app asks GitHub for updates, so it waits for the next start: until then
-// the user can turn it off. Not on Windows, where the test would really go online.
+// The setup says that the app asks GitHub for updates, and it waits for the next start: until then the user
+// can turn it off. Not on Windows, where the test would really go online.
 void testTheFirstStartStaysOffline() {
   AppFolder folder("first-start");
   AppSettings settings;
@@ -101,6 +101,7 @@ void testTheFirstStartStaysOffline() {
   assert(saveAppSettings(appSettingsPath(), settings));
   {
     AppDriver app(folder);
+    assert(app.shows("asks GitHub if there is a new version"));
     app.press(KeyType::Escape);  // Ends the setup.
     app.press("6");
     app.press(KeyType::Right, 2);  // Updates

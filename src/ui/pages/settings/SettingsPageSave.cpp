@@ -337,7 +337,7 @@ bool App::saveSettingsDraft() {
       settingsDirty_ = true;
       return false;
     }
-    printerCheck_ = {false, "Checking printer queue..."};
+    printerCheck_ = {false, "Checking the printer..."};
     if (!enqueuePrinterProbe(settings_.printerQueue)) {
       setMessage("Settings saved, but the printer check could not be queued", 5, UiMessageSeverity::Warning);
     }

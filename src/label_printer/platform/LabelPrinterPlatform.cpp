@@ -183,6 +183,12 @@ bool LabelPrinterService::hasConfiguredPrinter() const {
   return !trim(configuredPrinter_).empty();
 }
 
+string printerStatusWords(const string& statusText) {
+  const auto words = toLower(trim(statusText.substr(0, statusText.find('.'))));
+  // CUPS says "disabled since <date> -" for a printer that somebody paused.
+  return words.rfind("disabled", 0) == 0 ? string("paused") : words;
+}
+
 PrinterCheckResult LabelPrinterService::probeConfiguredPrinter() const {
   if (backend_ == nullptr) {
     return {false, "Printer backend unavailable"};
