@@ -10,6 +10,7 @@
 #include "platform/digikey/DigiKeyApi.h"
 #include "core/parts/PhysicalValue.h"
 #include "platform/mouser/MouserApi.h"
+#include "platform/mouser/MouserDescription.h"
 #include "platform/tme/TmeApi.h"
 #include "platform/tme/TmeVocabulary.h"
 #include "ui/shared/AppUiShared.h"
@@ -378,8 +379,32 @@ inline std::string tmeRecordConflict(const InventoryItem& item, const TmeProduct
   return {};
 }
 
+// Mouser's terms do not let its prices and texts be stored, so the part keeps the specs, the numbers and the
+// links. Its name is made from the specs. What an older version has saved stays as it is.
 inline bool mergeMouserMetadata(InventoryItem& item, const MouserProductDetails& details) {
-  return mergeCatalogueMetadata(item, details, kVendorProviderMouser, "Scanned Mouser Item");
+  auto kept = details;
+  // The value of a passive part is in the text only, so it is read out before the text goes.
+  for (auto& parameter : mouserDescriptionParameters(details.categoryName, details.productDescription)) {
+    if (std::none_of(kept.parameters.begin(), kept.parameters.end(),
+                     [&](const Parameter& known) { return isSameParameterName(known.name, parameter.name); })) {
+      kept.parameters.push_back(std::move(parameter));
+    }
+  }
+  kept.productDescription = mouserPartName(details.categoryName, details.vendorMetadata.manufacturerPartNumber, kept.parameters);
+  kept.quantityAvailable.clear();
+  kept.unitPrice.clear();
+  kept.vendorMetadata.title.clear();
+  for (const auto& source : item.vendorSources) {
+    if (toLower(trim(source.provider)) == kVendorProviderMouser) kept.vendorMetadata.title = source.title;
+  }
+  return mergeCatalogueMetadata(item, kept, kVendorProviderMouser, "Scanned Mouser Item");
+}
+
+// The answer to a request that was on its way when the user turned the store off.
+template <typename Result>
+void dropDetails(Result& result, const std::string& store) {
+  result.details.reset();
+  result.error = store + " is turned off";
 }
 
 // Lookup order: Mouser part number, manufacturer part number, then SKU.

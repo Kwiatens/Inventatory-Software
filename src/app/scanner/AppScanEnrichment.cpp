@@ -75,9 +75,13 @@ void App::finishScanAutoPrint(const string& itemId, bool detailsFound) {
 void App::processScanDigiKeyEnrichment() {
   if (scanDigiKeyEnrichmentFuture_.valid()) {
     if (scanDigiKeyEnrichmentFuture_.wait_for(chrono::seconds(0)) != future_status::ready) return;
-    const auto result = scanDigiKeyEnrichmentFuture_.get();
+    auto result = scanDigiKeyEnrichmentFuture_.get();
     if (!workspaceIsCurrent(result.workspaceGeneration)) {
       return;
+    }
+    if (!settings_.digiKeyEnabled) {
+      result.details.reset();
+      result.error.clear();
     }
     if (result.details) {
       if (auto* item = store_.findById(result.itemId); item != nullptr) {
@@ -147,13 +151,14 @@ void App::beginDigiKeyRefresh() {
 void App::processDigiKeyRefresh() {
   auto& run = digiKeyRefresh_;
   if (run.future.valid()) {
-    const auto result = run.takeResult();
+    auto result = run.takeResult();
     if (!result) return;
     if (!workspaceIsCurrent(result->workspaceGeneration)) {
       run.queue.clear();
       run.client.reset();
       return;
     }
+    if (!settings_.digiKeyEnabled) dropDetails(*result, "DigiKey");
     ++run.completed;
     if (result->details) {
       auto* item = store_.findById(result->itemId);

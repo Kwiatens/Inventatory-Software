@@ -88,13 +88,14 @@ bool App::enqueueTmeScanLookup(const string& itemId, const string& symbol) {
 void App::processTmeRefresh() {
   auto& run = tmeRefresh_;
   if (run.future.valid()) {
-    const auto result = run.takeResult();
+    auto result = run.takeResult();
     if (!result) return;
     if (!workspaceIsCurrent(result->workspaceGeneration)) {
       run.queue.clear();
       run.client.reset();
       return;
     }
+    if (!settings_.tmeEnabled) app_actions::dropDetails(*result, "TME");
     ++run.completed;
     applyCatalogueResult(run, *result, "TME", app_actions::tmeRecordConflict, app_actions::mergeTmeMetadata);
     // The lookup already carried the price, so it is saved without another request.

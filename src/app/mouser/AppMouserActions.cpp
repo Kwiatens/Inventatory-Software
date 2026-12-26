@@ -97,13 +97,14 @@ bool App::enqueueMouserScanLookup(const string& itemId, const string& partNumber
 void App::processMouserRefresh() {
   auto& run = mouserRefresh_;
   if (run.future.valid()) {
-    const auto result = run.takeResult();
+    auto result = run.takeResult();
     if (!result) return;
     if (!workspaceIsCurrent(result->workspaceGeneration)) {
       run.queue.clear();
       run.client.reset();
       return;
     }
+    if (!settings_.mouserEnabled) app_actions::dropDetails(*result, "Mouser");
     ++run.completed;
     applyCatalogueResult(run, *result, "Mouser", app_actions::mouserRecordConflict,
                          app_actions::mergeMouserMetadata);

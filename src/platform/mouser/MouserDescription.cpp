@@ -279,4 +279,34 @@ vector<Parameter> mouserDescriptionParameters(const string& category, const stri
   return out;
 }
 
+string mouserPartName(const string& category, const string& partNumber, const vector<Parameter>& parameters) {
+  const auto valueOf = [&](const char* name) {
+    for (const auto& parameter : parameters) {
+      if (parameter.name != name) continue;
+      // "0603 (1608 Metric)" and a plus-minus sign are for a table, not for a name.
+      auto value = trim(parameter.value.substr(0, parameter.value.find(" (")));
+      if (value.rfind("\xC2\xB1", 0) == 0) value.erase(0, 2);
+      return value;
+    }
+    return string();
+  };
+  struct Kind {
+    const char* category;
+    const char* name;
+    const char* value;
+  };
+  for (const auto& kind : {Kind{"resistors", "Resistor", "Resistance"}, Kind{"capacitors", "Capacitor", "Capacitance"},
+                           Kind{"inductors", "Inductor", "Inductance"}, Kind{"crystals", "Crystal", "Frequency"},
+                           Kind{"fuses", "Fuse", "Current Rating (Amps)"}, Kind{"led", "LED", "Color"}}) {
+    const auto value = valueOf(kind.value);
+    if (value.empty() || !categoryHas(category, kind.category)) continue;
+    string name = string(kind.name) + " " + value;
+    for (const char* detail : {"Voltage - Rated", "Temperature Coefficient", "Tolerance", "Package / Case"}) {
+      if (const auto text = valueOf(detail); !text.empty()) name += " " + text;
+    }
+    return name;
+  }
+  return trim(partNumber);
+}
+
 }  // namespace inventatory

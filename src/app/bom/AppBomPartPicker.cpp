@@ -301,9 +301,7 @@ void App::useBomPickerSelection() {
   if (part.empty() || part == "-") return;  // nothing to order it by
   project->enrichment[projects_.picker.lineKey] = encodeBomChoice(part, entry.fits, projects_.picker.store);
   // The search already carried the part's prices, so they are saved without another request.
-  if (saveVendorOffers(vendorOfferDatabasePath(dataPath_), projects_.picker.store, part, entry.candidate.offers)) {
-    offerCacheValid_ = false;
-  }
+  keepOffers(projects_.picker.store, part, entry.candidate.offers);
   saveBomProject(project->id);
   refreshBomProgress();
   setMessage("Chose " + part + " for " + projects_.picker.designation, 3, UiMessageSeverity::Success);

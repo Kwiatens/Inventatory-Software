@@ -295,7 +295,11 @@ bool App::saveSettingsDraft() {
     }
   }
   if (!settings_.tmeEnabled) stopAsking(tmeRefresh_.queue);
-  if (!settings_.mouserEnabled) stopAsking(mouserRefresh_.queue);
+  if (!settings_.mouserEnabled) {
+    stopAsking(mouserRefresh_.queue);
+    mouserAnswers_.clear();
+  }
+  offerCacheValid_ = false;
   // The server keeps running when only labels changed, so it is told here.
   scannerLink_.setQuickLabels(settings_.quickLabelPresets, settings_.quickLabelRevision);
   applyUiAppearance(settings_.appearance);

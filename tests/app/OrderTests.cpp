@@ -490,6 +490,33 @@ void testTheChosenPartIsTheOneUnderTheCursor() {
   assert(chosenPart("choose-first", 0) != chosenPart("choose-second", 1));
 }
 
+// The part was chosen yesterday. Its price is gone with the app, and it can still be ordered.
+void testAMouserPartCanBeOrderedTheNextDay() {
+  AppFolder folder("mouser-next-day");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.choose(folder, "10K", "RES-10K");
+  project.saved.enrichment[lineKey("100nF")] = encodeBomChoice("CAP-100N", true, kVendorProviderMouser);
+  VendorOffer offer;
+  offer.provider = kVendorProviderMouser;
+  offer.sku = "80-CAP-100N";
+  offer.productUrl = "https://www.mouser.com/ProductDetail/80-CAP-100N";
+  offer.currency = "EUR";
+  offer.breaks = {{1, 10000}};
+  offer.stock = 1000;
+  offer.minimumOrder = offer.multiple = 5;
+  assert(saveVendorOffers(vendorOfferDatabasePath(folder.data()), offer.provider, "CAP-100N", {offer}));
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Order);
+  assert(app.shows("See Mouser"));
+  assert(app.shows("EUR + Mouser"));
+  assert(!app.shows("Not buyable now"));
+  app.press("my");
+  assert(orderOnDisk(folder, "100nF") == 5);
+  assert(orderOnDisk(folder, "10K") == 3);
+}
+
 // The line uses the resistors of another maker, as the user has said. The ordered ones go to the same part.
 void testADeliveryGoesToThePartConfirmedForTheLine() {
   AppFolder folder("receive-confirmed");
@@ -628,5 +655,6 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "TheConfirmedPartIsTheOneUnderTheCursor", testTheConfirmedPartIsTheOneUnderTheCursor);
   tests.add("app", "APartIsNotSearchedInAStoreThatIsOff", testAPartIsNotSearchedInAStoreThatIsOff);
   tests.add("app", "TheChosenPartIsTheOneUnderTheCursor", testTheChosenPartIsTheOneUnderTheCursor);
+  tests.add("app", "AMouserPartCanBeOrderedTheNextDay", testAMouserPartCanBeOrderedTheNextDay);
   tests.add("app", "RetryDoesNotSaySavedWhileTheDiskIsFull", testRetryDoesNotSaySavedWhileTheDiskIsFull);
 }

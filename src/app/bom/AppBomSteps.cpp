@@ -80,8 +80,8 @@ void App::refreshBomProgress() {
   if (project == nullptr || !projects_.analysisValid) return;
   projects_.progress = bomProjectProgress(projects_.analysis, project->enrichment, store_);
 
-  const auto databasePath = vendorOfferDatabasePath(dataPath_);
   map<string, int64_t> totals;
+  set<string> withoutPrice;
   set<string> stores;
   for (size_t index = 0; index < projects_.analysis.matches.size(); ++index) {
     const auto& match = projects_.analysis.matches[index];
@@ -103,12 +103,14 @@ void App::refreshBomProgress() {
       purchase.part = bomEnrichmentPart(stored);
     }
     if (!purchase.provider.empty() && !purchase.part.empty()) {
-      vector<VendorOffer> offers;
-      loadVendorOffers(databasePath, purchase.provider, purchase.part, offers);
+      const auto offers = knownOffers(purchase.provider, purchase.part);
       // The cheapest order that can be bought now, by the same rule the part was chosen with.
       for (const auto& offer : offers) {
-        const auto cost = orderableOffer(offer, max<uint64_t>(1, purchase.toBuy));
-        if (!cost.has_value()) continue;
+        const auto needed = max<uint64_t>(1, purchase.toBuy);
+        auto cost = orderableOffer(offer, needed);
+        // Mouser's price is not saved, so after a restart the pieces are known and the price is not.
+        if (purchase.provider == kVendorProviderMouser && offer.breaks.empty() && offer.orderable) cost = offerCost(offer, needed);
+        if (!cost.has_value() || cost->orderQuantity == 0) continue;
         if (!purchase.cost.has_value() || orderBeats(offer, *cost, *purchase.offer, *purchase.cost)) {
           purchase.offer = offer;
           purchase.cost = cost;
@@ -119,12 +121,19 @@ void App::refreshBomProgress() {
     }
     if (state == BomLineState::Chosen) {
       stores.insert(purchase.provider);
-      if (purchase.cost.has_value()) totals[purchase.offer->currency] += purchase.cost->totalMicros;
+      if (purchase.cost.has_value() && purchase.cost->priced) {
+        totals[purchase.offer->currency] += purchase.cost->totalMicros;
+      } else if (purchase.cost.has_value()) {
+        withoutPrice.insert(vendorDisplayName(purchase.provider));
+      }
     }
     projects_.purchases.push_back(move(purchase));
   }
   for (const auto& [currency, total] : totals) {
     projects_.orderCost += (projects_.orderCost.empty() ? "" : " + ") + formatMicros(total) + " " + currency;
+  }
+  if (!projects_.orderCost.empty()) {
+    for (const auto& store : withoutPrice) projects_.orderCost += " + " + store;
   }
   projects_.orderStores = storeList(stores);
 

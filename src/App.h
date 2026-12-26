@@ -63,6 +63,7 @@
 #include <functional>
 #include <future>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -688,6 +689,10 @@ class App {
   // worker, then saves the answers on the UI thread. The detail panel reads them through the cache.
   void beginOfferRefresh();
   // Saves the prices an enrichment lookup already returned, under the number the item is priced by.
+  // Keeps a store's answer: on disk, and Mouser's prices only here, until the app closes.
+  bool keepOffers(const std::string& provider, const std::string& number, const std::vector<VendorOffer>& offers,
+                  std::string* error = nullptr);
+  std::vector<VendorOffer> knownOffers(const std::string& provider, const std::string& number) const;
   void saveItemOffers(const InventoryItem& item, const std::string& provider, const std::vector<VendorOffer>& offers);
   // The offers saved for a BOM line: its chosen stock part's, and its supplier suggestion's.
   std::vector<VendorOffer> offersForBomLine(const BomLine& line, const BomMatch& match) const;
@@ -1200,6 +1205,7 @@ class App {
   mutable bool stockMatchCountValid_ = false;
   // Saved offers of one item, read when the selection changes or a check finishes. UI thread only.
   mutable std::string offerCacheItemId_;
+  std::map<std::string, std::vector<VendorOffer>> mouserAnswers_;  // by the number that was asked for
   mutable std::vector<VendorOffer> offerCache_;
   mutable bool offerCacheValid_ = false;
   std::vector<VendorLookupCandidate> vendorCandidates_;
