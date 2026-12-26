@@ -16,6 +16,17 @@ using namespace std;
 
 namespace {
 
+// Every DigiKey link has "result" in it, so "res" found all parts and not just the resistors.
+void testSearchLeavesLinksOut() {
+  auto diode = mergeTestItem("diode", "Diode 1N4148W", 5);
+  diode.category = "Diodes";
+  diode.productUrl = "https://www.digikey.com/en/products/result?keywords=1N4148W-FDICT-ND";
+  diode.datasheetUrl = "https://www.diodes.com/assets/Datasheets/ds30086.pdf";
+  assert(matchesQuery(diode, "diode", 3));
+  assert(!matchesQuery(diode, "res", 3));
+  assert(!matchesQuery(diode, "assets", 3));
+}
+
 void testItemFilterQueries() {
   auto items = makeSampleInventory();
   assert(!items.empty());
@@ -221,5 +232,6 @@ void inventatory_test::registerInventorySearchTests(TestList& tests) {
   tests.add("inventory", "RackQueryMatchesWholeRackCode", testRackQueryMatchesWholeRackCode);
   tests.add("inventory", "BareFreeTextRackTokenMatchesWholeRackCode", testBareFreeTextRackTokenMatchesWholeRackCode);
   tests.add("inventory", "ParameterQueryMatchesValuesNotSubstrings", testParameterQueryMatchesValuesNotSubstrings);
+  tests.add("inventory", "SearchLeavesLinksOut", testSearchLeavesLinksOut);
   tests.add("inventory", "LowStockClassification", testLowStockClassification);
 }

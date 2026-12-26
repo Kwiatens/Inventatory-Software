@@ -98,9 +98,10 @@ bool hasVendorRecord(const InventoryItem& item) {
 }
 
 string InventoryItem::searchableText() const {
+  // Without the links: "res" is in every one of them ("/products/result?keywords=").
   ostringstream out;
   out << partName << ' ' << manufacturer << ' ' << category << ' ' << location << ' ' << notes << ' '
-      << digikeyPartNumber << ' ' << datasheetUrl << ' ' << productUrl << ' ' << sku << ' ' << machineCode << ' '
+      << digikeyPartNumber << ' ' << sku << ' ' << machineCode << ' '
       << inventatoryId << ' ' << syncStatus << ' ' << labelOverride << ' ' << vendorMetadata.provider << ' '
       << vendorMetadata.providerProductNumber << ' ' << vendorMetadata.manufacturerPartNumber << ' '
       << vendorMetadata.title << ' ' << vendorMetadata.detailedDescription;
