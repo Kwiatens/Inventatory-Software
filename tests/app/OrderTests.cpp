@@ -170,6 +170,65 @@ void testAnUnsavedDeliveryLeavesTheOrderOpen() {
   assert(!orderOnDisk(folder, "10K").has_value());
 }
 
+// The pieces go out again, so the order must wait for them again. It says so, because the project is not on screen.
+void testUndoingADeliveryOpensTheOrderAgain() {
+  AppFolder folder("undo-receive");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.order("100nF", "CAP-100N", 50);
+  project.save(folder);
+  {
+    AppDriver app(folder);
+    openStep(app, Step::Receive);
+    app.press("a");
+    assert(!orderOnDisk(folder, "10K").has_value());
+    assert(folder.load().items().size() == 3);
+    app.press("1");
+    app.press("+");  // Something else in between.
+  }
+  AppDriver app(folder);
+  app.press(KeyType::CtrlZ);
+  assert(!orderOnDisk(folder, "10K").has_value());
+  app.press(KeyType::CtrlZ);
+  assert(folder.load().items().size() == 1);
+  assert(orderOnDisk(folder, "10K") == 100);
+  assert(orderOnDisk(folder, "100nF") == 50);
+  assert(app.shows("Received 2 parts for psu"));
+  assert(app.shows("open again"));
+  assert(projectsOnDisk(folder).front().overrides.empty());
+
+  // It arrives a second time.
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K").has_value());
+}
+
+// The same in the history, and back: a delivery that counts again may not be received twice.
+void testReversingADeliveryFollowsTheOrder() {
+  AppFolder folder("reverse-receive");
+  folder.save({stockPart("res", "Resistor 10k", 2, "RES-10K")});
+  Project project;
+  project.order("10K", "RES-10K", 100);
+  project.confirm(folder, "10K", "res");
+  const auto confirmed = project.saved.overrides;
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.count("res") == 102);
+  app.press("5v");
+  app.press(KeyType::Enter);
+  assert(folder.count("res") == 2);
+  assert(orderOnDisk(folder, "10K") == 100);
+  assert(projectsOnDisk(folder).front().overrides == confirmed);
+  app.press("1");
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("res") == 102);
+  assert(!orderOnDisk(folder, "10K").has_value());
+}
+
 // Projects
 
 void testAFailedProjectSaveIsTriedAgain() {
@@ -549,6 +608,8 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "ADeliveryWithoutAStoreNumberIsANewPart", testADeliveryWithoutAStoreNumberIsANewPart);
   tests.add("app", "ReceivingZeroKeepsTheOrderOpen", testReceivingZeroKeepsTheOrderOpen);
   tests.add("app", "AnUnsavedDeliveryLeavesTheOrderOpen", testAnUnsavedDeliveryLeavesTheOrderOpen);
+  tests.add("app", "UndoingADeliveryOpensTheOrderAgain", testUndoingADeliveryOpensTheOrderAgain);
+  tests.add("app", "ReversingADeliveryFollowsTheOrder", testReversingADeliveryFollowsTheOrder);
   tests.add("app", "AFailedProjectSaveIsTriedAgain", testAFailedProjectSaveIsTriedAgain);
   tests.add("app", "OpeningAProjectKeepsWhatAnotherProgramChanged", testOpeningAProjectKeepsWhatAnotherProgramChanged);
   tests.add("app", "ImportingTheSameFileAgainKeepsTheOrders", testImportingTheSameFileAgainKeepsTheOrders);

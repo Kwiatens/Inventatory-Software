@@ -725,13 +725,15 @@ void App::handleBomReceiveKey(const KeyEvent& key) {
   }
   const auto purchase = *found;
   string itemId;
-  const auto place = applyBomReceipt(store_, project->overrides, purchase, received, &itemId);
-  project->enrichment.erase(bomOrderKey(purchase.lineKey));
+  auto confirmations = project->overrides;
+  const auto place = applyBomReceipt(store_, confirmations, purchase, received, &itemId);
+  closeBomOrder(*project, purchase.lineKey, confirmations[purchase.lineKey], store_.revision.id);
   const auto* item = store_.findById(itemId);
   const auto name = item == nullptr ? purchase.part : item->partName;
   logActivity("receipt", name + " received " + to_string(received) + " for " + project->name);
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
-  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId,
+                               "Received " + to_string(received) + " of " + name + " for " + project->name);
   refreshBomAnalysis();
   if (saved) {
     setMessage("Received " + to_string(received) + " of " + name + (place.empty() ? "." : ". Put them in " + place + "."),
@@ -752,15 +754,17 @@ void App::receiveAllBomOrders() {
   for (const auto& row : rows) {
     const auto quantity = static_cast<int>(min<uint64_t>(row.order->quantity, numeric_limits<int>::max()));
     string itemId;
-    const auto place = applyBomReceipt(store_, project->overrides, row, quantity, &itemId);
-    project->enrichment.erase(bomOrderKey(row.lineKey));
+    auto confirmations = project->overrides;
+    const auto place = applyBomReceipt(store_, confirmations, row, quantity, &itemId);
+    closeBomOrder(*project, row.lineKey, confirmations[row.lineKey], store_.revision.id);
     const auto* item = store_.findById(itemId);
     const auto name = item == nullptr ? row.part : item->partName;
     logActivity("receipt", name + " received " + to_string(quantity) + " for " + project->name);
     if (!place.empty()) places += (places.empty() ? "" : ", ") + name + " in " + place;
   }
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
-  const bool saved = saveState("stock_receipt", projects_.activeProjectId);
+  const bool saved = saveState("stock_receipt", projects_.activeProjectId,
+                               "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " + project->name);
   openBomOverview();
   if (saved) {
     setMessage("Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + "." +

@@ -151,6 +151,7 @@ void App::finishBomBuild(bool subtractFromStock) {
     InventoryCommitDraft draft;
     draft.source = "bom_build";
     draft.reference = projects_.activeProjectId;
+    if (project != nullptr) draft.message = (complete ? "Built " : "Partly built ") + project->name + ": " + voiceCount(parts, "part", "parts");
     if (project != nullptr && complete && pieces > 0) {
       draft.builtProjectId = project->id;
       draft.builtAt = now;

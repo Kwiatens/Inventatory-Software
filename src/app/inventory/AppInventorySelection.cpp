@@ -4,7 +4,9 @@
 #include "App.h"
 #include "app/common/AppActionSupport.h"
 
+#include "core/bom/BomProjectProgress.h"
 #include "core/storage/InventorySqlite.h"
+#include "ui/pages/history/HistoryPagePrivate.h"
 #include "ui/shared/AppUiShared.h"
 
 #include <algorithm>
@@ -30,7 +32,6 @@ bool App::undoLastInventoryChange() {
   }
   // Copied before saving, since saving reloads the commit list and would dangle the pointer.
   const auto targetId = latest->id;
-  const auto targetSequence = latest->sequence;
 
   InventoryCommitDetail detail;
   if (!loadInventoryCommit(inventoryPath_, targetId, detail) || !detail.hasParent) {
@@ -43,16 +44,38 @@ bool App::undoLastInventoryChange() {
   draft.reference = targetId;
   draft.corrective = true;
   draft.revertedCommitId = targetId;
-  draft.message = "Undid commit #" + to_string(targetSequence);
+  draft.message = "Undone: " + history_page_detail::historyCommitWords(detail);
+  const int openOrders = takeBackOrders(detail.commit);
   const bool saved = saveInventoryState(draft);
   syncSelectionToFilter();
   syncRackSelection();
   // Stock changed, so the open BOM project is compared again.
   if (projects_.analysisValid) refreshBomAnalysis();
   if (saved) {
-    setMessage("Undid commit #" + to_string(targetSequence), 4, UiMessageSeverity::Success);
+    setMessage(ellipsize(draft.message, 66) +
+                   (openOrders == 0 ? "" : openOrders == 1 ? ". The order is open again" : ". The orders are open again"),
+               6, UiMessageSeverity::Success);
   }
   return saved;
+}
+
+int App::takeBackOrders(const InventoryCommit& commit) {
+  // An undo that is taken back receives the delivery again. A restored snapshot says nothing about one delivery.
+  const bool receivesAgain = commit.source == "undo" || (commit.source == "revert" && commit.message.rfind("Restored", 0) != 0);
+  auto before = commit.parentId;
+  if (receivesAgain) {
+    const auto undone = find_if(inventoryCommits_.begin(), inventoryCommits_.end(),
+                                [&](const InventoryCommit& candidate) { return candidate.id == commit.revertedCommitId; });
+    before = undone == inventoryCommits_.end() ? string() : undone->parentId;
+  }
+  int opened = 0;
+  for (auto& project : bomProjects_) {
+    const int count = receivesAgain ? closeBomOrdersAgain(project, before) : reopenBomOrders(project, before);
+    if (count == 0) continue;
+    unsavedBomProjects_.insert(project.id);
+    if (!receivesAgain) opened += count;
+  }
+  return opened;
 }
 
 string App::stockDateFilterName(StockDateFilter filter) const {

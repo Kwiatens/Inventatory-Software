@@ -15,17 +15,49 @@ using namespace std;
 namespace {
 
 constexpr char kOrderSeparator = '\x1f';
+constexpr char kReceiptSeparator = '\x1d';  // between fields that hold the other separators
 
-vector<string> splitFields(const string& value) {
+vector<string> splitFields(const string& value, char separator = kOrderSeparator) {
   vector<string> fields;
   size_t start = 0;
   while (true) {
-    const auto end = value.find(kOrderSeparator, start);
+    const auto end = value.find(separator, start);
     fields.push_back(value.substr(start, end == string::npos ? string::npos : end - start));
     if (end == string::npos) break;
     start = end + 1;
   }
   return fields;
+}
+
+string receiptPrefix(const string& commitBefore) { return "@received:" + commitBefore + ":"; }
+
+struct Receipt {
+  string lineKey;
+  string order;               // as it was stored
+  string confirmationBefore;  // empty for none
+  string confirmation;
+};
+
+vector<Receipt> receiptsAfter(const BomProject& project, const string& commitBefore) {
+  vector<Receipt> receipts;
+  if (commitBefore.empty()) return receipts;
+  const auto prefix = receiptPrefix(commitBefore);
+  for (auto entry = project.enrichment.lower_bound(prefix);
+       entry != project.enrichment.end() && entry->first.compare(0, prefix.size(), prefix) == 0; ++entry) {
+    const auto fields = splitFields(entry->second, kReceiptSeparator);
+    if (fields.size() == 3) receipts.push_back({entry->first.substr(prefix.size()), fields[0], fields[1], fields[2]});
+  }
+  return receipts;
+}
+
+string valueOf(const map<string, string>& values, const string& key) {
+  const auto found = values.find(key);
+  return found == values.end() ? string() : found->second;
+}
+
+void setValue(map<string, string>& values, const string& key, const string& value) {
+  if (value.empty()) values.erase(key);
+  else values[key] = value;
 }
 
 // "1 part", "3 parts": every count on the project page counts BOM lines.
@@ -62,6 +94,40 @@ optional<BomOrder> bomLineOrder(const map<string, string>& enrichment, const str
   const auto found = enrichment.find(bomOrderKey(lineKey));
   if (found == enrichment.end()) return nullopt;
   return decodeBomOrder(found->second);
+}
+
+void closeBomOrder(BomProject& project, const string& lineKey, const string& confirmation, const string& commitBefore) {
+  const auto order = valueOf(project.enrichment, bomOrderKey(lineKey));
+  if (!order.empty() && !commitBefore.empty()) {
+    project.enrichment[receiptPrefix(commitBefore) + lineKey] =
+        order + kReceiptSeparator + valueOf(project.overrides, lineKey) + kReceiptSeparator + confirmation;
+  }
+  project.enrichment.erase(bomOrderKey(lineKey));
+  setValue(project.overrides, lineKey, confirmation);
+}
+
+int reopenBomOrders(BomProject& project, const string& commitBefore) {
+  int opened = 0;
+  for (const auto& receipt : receiptsAfter(project, commitBefore)) {
+    if (!valueOf(project.enrichment, bomOrderKey(receipt.lineKey)).empty()) continue;
+    project.enrichment[bomOrderKey(receipt.lineKey)] = receipt.order;
+    if (valueOf(project.overrides, receipt.lineKey) == receipt.confirmation) {
+      setValue(project.overrides, receipt.lineKey, receipt.confirmationBefore);
+    }
+    ++opened;
+  }
+  return opened;
+}
+
+int closeBomOrdersAgain(BomProject& project, const string& commitBefore) {
+  int closed = 0;
+  for (const auto& receipt : receiptsAfter(project, commitBefore)) {
+    if (valueOf(project.enrichment, bomOrderKey(receipt.lineKey)) != receipt.order) continue;
+    project.enrichment.erase(bomOrderKey(receipt.lineKey));
+    setValue(project.overrides, receipt.lineKey, receipt.confirmation);
+    ++closed;
+  }
+  return closed;
 }
 
 uint64_t bomQuantityToBuy(const BomMatch& match) {

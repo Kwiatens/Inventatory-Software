@@ -43,6 +43,16 @@ std::string encodeBomOrder(const BomOrder& order);
 std::optional<BomOrder> decodeBomOrder(const std::string& value);
 std::optional<BomOrder> bomLineOrder(const std::map<std::string, std::string>& enrichment, const std::string& lineKey);
 
+// Receiving an order closes it. What it changed in the project stays in the enrichment map, with the commit that
+// the inventory had before: whoever takes that delivery back opens the order again.
+struct BomProject;
+void closeBomOrder(BomProject& project, const std::string& lineKey, const std::string& confirmation,
+                   const std::string& commitBefore);
+// The deliveries that were received on top of this commit are taken back, or received again. Returns how many
+// orders are open (or closed) by that. An order that the user has touched since stays as it is.
+int reopenBomOrders(BomProject& project, const std::string& commitBefore);
+int closeBomOrdersAgain(BomProject& project, const std::string& commitBefore);
+
 // Pieces to buy for the line: what confirmed stock does not cover.
 std::uint64_t bomQuantityToBuy(const BomMatch& match);
 
