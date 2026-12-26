@@ -69,7 +69,7 @@ void App::beginTmeRefresh() {
 bool App::enqueueTmeScanLookup(const string& itemId, const string& symbol) {
   if (!settings_.tmeEnabled) return false;
   if (tmeRefresh_.client == nullptr) {
-    if (environmentValue("TME_APP_TOKEN").value_or("").empty() && !keyringAnswers(kTmeTokenCredentialName)) {
+    if (hasStoredTmeToken_ && environmentValue("TME_APP_TOKEN").value_or("").empty() && !keyringAnswers(kTmeTokenCredentialName)) {
       reportScanWithoutDetails();
       return false;
     }

@@ -253,6 +253,7 @@ bool App::saveSettingsDraft() {
     settings_.quickLabelPresets = settingsDraft_.quickLabelPresets;
     settings_.quickLabelRevision = settingsDraft_.quickLabelRevision;
     settingsDraft_ = settings_;
+    keyringRefused_ = false;  // The other folder has a pairing of its own, so one more question is fine.
     loadState();
     if (inventoryRecoveryRequired_) {
       settings_ = oldSettings;

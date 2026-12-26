@@ -77,7 +77,7 @@ void App::beginMouserRefresh() {
 bool App::enqueueMouserScanLookup(const string& itemId, const string& partNumber, const string& manufacturer) {
   if (!settings_.mouserEnabled) return false;
   if (mouserRefresh_.client == nullptr) {
-    if (!mouserKeyFromEnvironment_ && !keyringAnswers(kMouserApiKeyCredentialName)) {
+    if (hasStoredMouserKey_ && !mouserKeyFromEnvironment_ && !keyringAnswers(kMouserApiKeyCredentialName)) {
       reportScanWithoutDetails();
       return false;
     }

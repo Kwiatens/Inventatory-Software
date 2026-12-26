@@ -26,7 +26,10 @@ void App::chooseInventatoryFolder() {
   filesystem::path selectedPath;
   const auto result = openFolderDialog(selectedPath, "Select Inventatory folder");
   choosePath(result, selectedPath, {PathKind::Folder, "Inventatory folder", "Inventatory folder selection cancelled",
-                                    [this](const filesystem::path& path) { openInventatoryFolder(path); }, {}});
+                                    [this](const filesystem::path& path) {
+                                      keyringRefused_ = false;  // The other folder has a pairing of its own.
+                                      openInventatoryFolder(path);
+                                    }, {}});
 }
 
 bool App::finishRestoreInto(const filesystem::path& folder, string& notice) {

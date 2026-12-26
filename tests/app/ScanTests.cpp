@@ -378,7 +378,7 @@ void testABagOfAStoreThatIsOffIsNotLookedUp() {
 constexpr const char* kMouserResistor = R"({"Errors":[],"SearchResults":{"NumberOfResult":1,"Parts":[{
     "Description":"Thick Film Resistors - SMD Secret sales text 10K OHM 1% 0603","Category":"Thick Film Resistors - SMD",
     "Manufacturer":"Wurth","ManufacturerPartNumber":"74279226101","Min":"1","Mult":"1","MouserPartNumber":"710-74279226101",
-    "PriceBreaks":[{"Quantity":1,"Price":"$7.77","Currency":"USD"}],"AvailabilityInStock":"4321",
+    "PriceBreaks":[{"Quantity":1,"Price":"$7.7391","Currency":"USD"}],"AvailabilityInStock":"987654321",
     "ProductDetailUrl":"https://www.mouser.com/ProductDetail/710-74279226101"}]}})";
 
 string wurthBagFromMouser() {
@@ -409,18 +409,19 @@ void testMousersPriceAndTextAreNotSaved() {
     AppDriver app(folder);
     folder.scanCode("inventory.receive", wurthBagFromMouser(), 3);
     assert(app.waitUntil([&] { return app.shows("Resistor 10 kOhms 1% 0603"); }));
-    assert(app.shows("7.77 USD"));
+    assert(app.shows("7.7391 USD"));
     assert(app.quit());
   }
   const auto bytes = filesOf(folder);
   assert(bytes.find("710-74279226101") != string::npos);
-  for (const char* secret : {"Secret sales text", "7.77", "4321"}) {
+  // Long numbers: a short one can be in a random id by chance.
+  for (const char* secret : {"Secret sales text", "7.7391", "7739100", "987654321"}) {
     setTestNote(secret);
     assert(bytes.find(secret) == string::npos);
   }
   AppDriver app(folder);
   assert(app.shows("Resistor 10 kOhms 1% 0603"));
-  assert(!app.shows("7.77 USD"));
+  assert(!app.shows("7.7391 USD"));
   // The value is known without the text.
   app.press("/");
   app.press("10k");
@@ -548,7 +549,6 @@ void testBagsAskALockedKeyringOnce() {
     folder.save({mergeTestItem("led", "Red LED", 5)});
     folder.setUpStores(true);
     AppDriver app(folder);
-    app.press("61");  // Settings looks which keys there are.
     keyring().locked = true;
     keyring().questions = 0;
     for (const auto& bag : bags) folder.scanCode("inventory.receive", bag, 10);
@@ -561,6 +561,21 @@ void testBagsAskALockedKeyringOnce() {
     keyring().locked = false;
   }
   setTestNote("");
+}
+
+// The user never set up TME. A locked keyring is not the reason then.
+void testABagOfAStoreWithoutKeysDoesNotBlameTheKeyring() {
+  AppFolder folder("bag-no-keys");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.tmeEnabled = true;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  keyring().locked = true;
+  AppDriver app(folder);
+  folder.scanCode("inventory.receive", "PN:A-1 MPN:MA1", 10);
+  assert(app.waitUntil([&] { return folder.load().items().size() == 2; }));
+  assert(app.shows("TME credentials are not configured"));
 }
 
 // Scans from before a new token or a restore. The user decides about each of them.
@@ -702,6 +717,7 @@ void inventatory_test::registerAppScanTests(TestList& tests) {
   tests.add("app", "TheAppDoesNotAskForThePasswordByItself", testTheAppDoesNotAskForThePasswordByItself);
   tests.add("app", "APairingThatIsNotStoredStaysWithItsInventory", testAPairingThatIsNotStoredStaysWithItsInventory);
   tests.add("app", "ALockedKeyringIsNotAMissingPairing", testALockedKeyringIsNotAMissingPairing);
+  tests.add("app", "ABagOfAStoreWithoutKeysDoesNotBlameTheKeyring", testABagOfAStoreWithoutKeysDoesNotBlameTheKeyring);
   tests.add("app", "BagsAskALockedKeyringOnce", testBagsAskALockedKeyringOnce);
   tests.add("app", "AStoreTurnedOffGetsNoMoreRequests", testAStoreTurnedOffGetsNoMoreRequests);
   tests.add("app", "AnOlderScanIsAppliedAlone", testAnOlderScanIsAppliedAlone);
