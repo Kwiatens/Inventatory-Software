@@ -3,11 +3,11 @@
 
 #pragma once
 
-// One physical count of the whole stock, from T until S has saved it or Q gave it up.
+// One physical count of the whole stock, from T until S has saved it or the user gave it up.
 //
 // Counting changes nothing. S puts the counts into the stock and saves. Scans go on in the meantime, so what
 // comes in after a part was counted is added to its count. If the save fails, the count stays open: S tries
-// again, also with parts counted anew, and Q takes the counts back out.
+// again, also with parts counted anew, and giving it up takes the counts back out.
 // Main loop only.
 
 #include "app/persistence/InventorySaver.h"
@@ -31,10 +31,11 @@ struct StocktakeCount {
 struct Stocktake {
   bool active = false;
   bool commitPending = false;  // S was pressed and not everything was saved
+  bool askingToStop = false;   // Esc was pressed with counts in it: Y drops them
   std::string sessionId;
   std::unordered_map<std::string, StocktakeCount> counts;  // by item id
 
-  // What Q goes back to, as long as the counts are not on disk.
+  // What giving it up goes back to, as long as the counts are not on disk.
   std::optional<InventoryBefore> before;
   std::vector<ActivityEntry> activitiesBefore;
 };

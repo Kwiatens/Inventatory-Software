@@ -731,6 +731,7 @@ class App {
   static constexpr const char* kPrinterCheckMessage = "Checking printer queues...";
   void refreshPrinterState();
   void publishConfiguredPrinter();
+  bool enqueuePrinterJob(PrinterJobKind kind, const std::string& printerName);
   bool enqueuePrinterProbe(const std::string& printerName);
   std::optional<PrinterJob> beginPrinterJob(PrinterJobKind kind);
   bool queuePrinterJob(PrinterJob job);
@@ -923,7 +924,11 @@ class App {
   void beginQuantityPrompt();
   void setQuantityFromInput(const std::string& value);
   void beginStocktake();
+  // Asks first when something was counted.
+  void leaveStocktake();
+  void keepCounting();
   void cancelStocktake();
+  bool selectNextUncounted();
   void finishStocktake();
   void beginStocktakeCount();
   int stocktakeCountFor(const InventoryItem& item) const;

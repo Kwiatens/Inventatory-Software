@@ -102,11 +102,17 @@ vector<App::Action> App::currentActions() const {
       break;
 
     case Page::Stock: {
+      if (stocktake_.active && stocktake_.askingToStop) {
+        add("drop the counts", "Stocktake", "y", chr('y'), [self] { self->cancelStocktake(); });
+        add("keep counting", "Stocktake", "Esc", special(KeyType::Escape),
+            [self] { self->keepCounting(); });
+        break;
+      }
       if (stocktake_.active) {
         add("count selected part", "Stocktake", "Enter", special(KeyType::Enter),
             [self] { self->beginStocktakeCount(); });
         add("finish stocktake", "Stocktake", "s", chr('s'), [self] { self->finishStocktake(); });
-        add("cancel stocktake", "Stocktake", "q", chr('q'), [self] { self->cancelStocktake(); });
+        add("cancel stocktake", "Stocktake", "q", chr('q'), [self] { self->leaveStocktake(); });
         break;
       }
       // Asked once: finding the selected part searches and sorts the whole inventory.

@@ -277,14 +277,13 @@ ftxui::Element App::renderRackManagementUi() const {
 
   ftxui::Elements gridRows;
   if (rack == nullptr) {
-    const auto emptyState = inventoryHasNoRacks ? "Add or import an eligible component to create racks automatically, or press New storage."
-                                                : "No racks match filter.";
+    const auto emptyState = inventoryHasNoRacks ? vector<string>{"No storage yet.", "Racks for small parts appear when you add parts.",
+                                                                 "Press c for a rack or a box of your own."}
+                                                : vector<string>{"No racks match filter."};
     gridRows.push_back(ftxui::filler());
-    gridRows.push_back(ftxui::hbox({
-        ftxui::filler(),
-        styledText(emptyState, uiMutedColor()),
-        ftxui::filler(),
-    }));
+    for (const auto& line : emptyState) {
+      gridRows.push_back(ftxui::hbox({ftxui::filler(), styledText(line, uiMutedColor()), ftxui::filler()}));
+    }
     gridRows.push_back(ftxui::filler());
   } else {
     if (!rackFilter_.empty()) {

@@ -349,16 +349,12 @@ ftxui::Elements App::renderStockDetailRows(const vector<InventorySearchMatch>& s
       detailRows.push_back(uiDivider());
       detailRows.push_back(fullLine("Stocktake count", uiAccentColor(), uiSurfaceBg()));
       detailRows.push_back(ftxui::hbox({
-          styledText(" System ", uiSecondaryText()),
+          styledText(" In the app ", uiSecondaryText()),
           uiBodyText(to_string(item->quantity), uiPrimaryText()),
-          styledText("     Count ", uiSecondaryText()),
-          uiBodyText(to_string(physicalCount), alreadyCounted ? uiFocusColor() : uiWarnColor()),
+          styledText("     Counted ", uiSecondaryText()),
+          uiBodyText(alreadyCounted ? to_string(physicalCount) : string("not yet"), alreadyCounted ? uiFocusColor() : uiWarnColor()),
           ftxui::filler(),
       }));
-      detailRows.push_back(fullLine(inputMode_ == InputMode::StocktakeCount
-                                        ? "Enter the physical count, then press Enter"
-                                        : "Press Enter to count this part, s to finish, q to cancel",
-                                    uiMutedColor(), uiSurfaceBg()));
       if (inputMode_ == InputMode::StocktakeCount) {
         detailRows.push_back(fullLine(" Count: " + inputBuffer_ + "_", uiLinkColor(), uiSelectionBg()));
       }

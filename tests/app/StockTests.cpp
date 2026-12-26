@@ -248,7 +248,7 @@ void testDiscardedStocktakeGoesBackToTheCountsBefore() {
     const DiskFaults faults(DiskFaults::Kind::DiskFull);
     app.press("ss");  // Two tries.
   }
-  app.press("q");
+  app.press("qy");
   app.press("+");
   assert(folder.count("led") == 6);
 }
@@ -299,10 +299,83 @@ void testAStocktakeThatCannotBeSavedCanBeDiscarded() {
       app.press("s");
     }
     assert(faults.happened());
-    app.press("q");
+    app.press("qy");
   }
   app.press("+");
   assert(folder.count("led") == 6);
+}
+
+// Counting a cupboard takes an hour, and Esc is what everybody presses to close something.
+void testLeavingAStocktakeAsksFirst() {
+  AppFolder folder("stocktake-leave");
+  folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 10)});
+  AppDriver app(folder);
+  app.press("t");
+  app.press(KeyType::Enter);
+  app.press("4");
+  app.press(KeyType::Enter);
+  app.press(KeyType::Escape);
+  assert(app.shows("1/2 counted"));
+  assert(app.shows("Drop 1 count?"));
+  app.press(KeyType::Escape);
+  assert(app.shows("1/2 counted"));
+  app.press("q");
+  app.press("y");
+  assert(!app.shows("counted"));
+  assert(folder.count("led") == 5);
+  // Nothing is lost when nothing was counted.
+  app.press("t");
+  app.press(KeyType::Escape);
+  assert(!app.shows("0/2 counted"));
+}
+
+void testAStocktakeGoesToThePartThatIsNotCounted() {
+  AppFolder folder("stocktake-next");
+  folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 10), mergeTestItem("wire", "C wire", 7)});
+  AppDriver app(folder);
+  app.press("t");
+  app.press(KeyType::Down);
+  for (int part = 0; part < 2; ++part) {  // the fuse and the wire
+    app.press(KeyType::Enter);
+    app.press("3");
+    app.press(KeyType::Enter);
+  }
+  app.press("s");
+  assert(app.shows("1 part still to count"));
+  app.press(KeyType::Enter);
+  app.press("5");
+  app.press(KeyType::Enter);
+  app.press("s");
+  assert(app.shows("3 parts counted, 2 different"));
+  assert(folder.count("led") == 5);
+  assert(folder.count("fuse") == 3);
+  assert(folder.count("wire") == 3);
+}
+
+// A new user sees an empty app first.
+void testAnEmptyInventorySaysHowToStart() {
+  AppFolder folder("empty");
+  folder.save({});
+  AppDriver app(folder);
+  assert(app.shows("No parts yet"));
+  assert(!app.shows("match"));
+  app.press("2");
+  assert(app.shows("No storage yet"));
+  assert(app.shows("a box of your own"));
+}
+
+void testATestPrintPrints() {
+  AppFolder folder("test-print");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  app.press("p");  // no printer yet, so it opens the settings of the printer
+  assert(app.waitUntil([&] { return app.shows("No printer is selected"); }));
+  app.press(KeyType::Enter);
+  assert(app.shows(kTestPrinterName));
+  app.press("t");
+  assert(app.waitUntil([&] { return printedLabels().size() == 1; }));
+  assert(printedLabels().front().find("TEST") != string::npos);
+  assert(app.waitUntil([&] { return app.shows("Test label sent"); }));
 }
 
 // Racks
@@ -527,5 +600,9 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "AScanAfterTheCountIsAdded", testAScanAfterTheCountIsAdded);
   tests.add("app", "AScanEndsTheQuestionAboutARestore", testAScanEndsTheQuestionAboutARestore);
   tests.add("app", "ATypedCountGoesToAPartThatLeftTheList", testATypedCountGoesToAPartThatLeftTheList);
+  tests.add("app", "LeavingAStocktakeAsksFirst", testLeavingAStocktakeAsksFirst);
+  tests.add("app", "AStocktakeGoesToThePartThatIsNotCounted", testAStocktakeGoesToThePartThatIsNotCounted);
+  tests.add("app", "AnEmptyInventorySaysHowToStart", testAnEmptyInventorySaysHowToStart);
+  tests.add("app", "ATestPrintPrints", testATestPrintPrints);
   tests.add("app", "TheAskedPartIsDeletedAlsoAfterItLeftTheList", testTheAskedPartIsDeletedAlsoAfterItLeftTheList);
 }

@@ -43,12 +43,13 @@ void App::beginStocktake() {
   inputMode_ = InputMode::None;
   focusedTargetId_.clear();
   syncSelectionToFilter();
-  setMessage("Stocktake started. Count every part, then press S to finish.", 5);
+  setMessage("Count every part, then press s. Your stock changes only then", 6);
   dirty_ = true;
 }
 
 void App::beginStocktakeCount() {
   if (!stocktake_.active) return;
+  stocktake_.askingToStop = false;
   const auto* item = selectedItem();
   if (item == nullptr) {
     setMessage("No part selected for counting", 2);
@@ -58,7 +59,7 @@ void App::beginStocktakeCount() {
   inputBuffer_.clear();
   inputReplaceOnType_ = false;
   inputMode_ = InputMode::StocktakeCount;
-  setMessage("Enter the physical count for " + item->partName, 4);
+  setMessage("How many are there? " + item->partName, 4);
   dirty_ = true;
 }
 
@@ -113,6 +114,38 @@ void App::handleStocktakeCountKey(const KeyEvent& key) {
   dirty_ = true;
 }
 
+void App::leaveStocktake() {
+  if (!stocktake_.active) return;
+  if (stocktake_.counts.empty()) {
+    cancelStocktake();
+    return;
+  }
+  stocktake_.askingToStop = true;
+  const auto counts = stocktake_.counts.size();
+  setMessage("Drop " + to_string(counts) + (counts == 1 ? " count" : " counts") + "? Press y to drop, Esc to keep counting", 10,
+             UiMessageSeverity::Warning);
+  dirty_ = true;
+}
+
+void App::keepCounting() {
+  stocktake_.askingToStop = false;
+  setMessage("Your counts are still here", 3);
+  dirty_ = true;
+}
+
+// The next part without a count, from the selected one on and around the end. False if all are counted.
+bool App::selectNextUncounted() {
+  const auto shown = filteredIndices();
+  for (size_t step = 0; step < shown.size(); ++step) {
+    const auto position = (selectedPosition_ + step) % shown.size();
+    if (stocktake_.counts.count(store_.items()[shown[position]].id) != 0) continue;
+    selectedPosition_ = position;
+    dirty_ = true;
+    return true;
+  }
+  return false;
+}
+
 void App::cancelStocktake() {
   if (!stocktake_.active) return;
   const bool hadPendingCommit = stocktake_.commitPending;
@@ -130,18 +163,23 @@ void App::cancelStocktake() {
   inputBuffer_.clear();
   inputMode_ = InputMode::None;
   setMessage(activitySaveFailed
-                 ? "Stocktake cancelled; inventory changes were discarded, but activity history was not saved; press R to retry"
-                 : revertedUnsavedChanges ? "Stocktake cancelled; unsaved inventory changes were discarded"
-                                          : hadPendingCommit ? "Stocktake closed; inventory changes were already saved"
-                                                             : "Stocktake cancelled; inventory was not changed",
+                 ? "Counts dropped, but the activity history is not saved. Press R to retry"
+                 : revertedUnsavedChanges || !hadPendingCommit ? "Stocktake stopped. Your stock is as it was"
+                                                               : "Stocktake closed. The counts were saved already",
              activitySaveFailed ? 6 : 4);
   dirty_ = true;
 }
 
 void App::finishStocktake() {
   if (!stocktake_.active) return;
-  if (stocktakeCountedItems() != store_.items().size()) {
-    setMessage("Count every part before finishing the stocktake", 4);
+  stocktake_.askingToStop = false;
+  // Counted in the store, not in the counts: a part that was counted can be deleted by a scan since.
+  const auto& items = store_.items();
+  const auto left = count_if(items.begin(), items.end(),
+                             [&](const InventoryItem& item) { return stocktake_.counts.count(item.id) == 0; });
+  if (left > 0) {
+    selectNextUncounted();
+    setMessage(to_string(left) + (left == 1 ? " part" : " parts") + " still to count. This is the next one", 5);
     return;
   }
 
@@ -157,14 +195,16 @@ void App::finishStocktake() {
 
   if (!saveState("stocktake", stocktake_.sessionId)) {
     stocktake_.commitPending = true;
-    setMessage("Stocktake changes are in memory; press R to retry saving or Q to discard", 6);
+    setMessage("Not saved, the counts are only in memory. Press s to retry, or q to drop them", 6);
     dirty_ = true;
     return;
   }
   const auto countedParts = stocktakeCountedItems();
   stocktake_ = {};
   inputMode_ = InputMode::None;
-  setMessage("Stocktake saved; " + to_string(countedParts) + " parts counted", 5);
+  setMessage("Stocktake saved: " + to_string(countedParts) + (countedParts == 1 ? " part" : " parts") + " counted, " +
+                 (changed == 0 ? string("nothing was different") : to_string(changed) + " different"),
+             6);
   dirty_ = true;
 }
 
