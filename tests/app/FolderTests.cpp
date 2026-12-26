@@ -605,30 +605,6 @@ void testAFolderThatFailsKeepsTheAppLocked() {
   assert(settings.completedOnboardingVersion > 0);  // Not a new user who may get an empty inventory.
 }
 
-// The user said no to the keyring earlier. The other folder has a scanner of its own, and its key is worth one question.
-void testAnotherFolderMayAskTheKeyringAgain() {
-  AppFolder folder("folder-keyring");
-  folder.save({mergeTestItem("led", "Red LED", 5)});
-  folder.setUpStores(true);
-  const auto other = makeOtherInventory(folder);
-  InventatoryScanConfig config;
-  config.setupComplete = true;
-  config.deviceId = "device-a";
-  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
-  assert(saveInventatoryScanConfig(other / "inventatory_scanner.conf", config));
-  for (const auto& paired : {folder.data(), other}) {
-    assert(CredentialStore::writeForWorkspace(paired, app_actions::kInventatoryScanTokenCredential, string(64, 'a')));
-  }
-  keyring().locked = true;
-  AppDriver app(folder);
-  assert(keyring().questions == 1);
-  switchFolder(app, other);
-  assert(savedDataFolder() == other);
-  setTestNote(to_string(keyring().questions) + " questions");
-  assert(keyring().questions == 2);
-  setTestNote("");
-}
-
 // Nobody can guess from "could not save" that the drive is write-protected.
 void testAReadOnlyFolderIsNamedAsTheReason() {
   if (geteuid() == 0) return;
@@ -653,6 +629,30 @@ void testAReadOnlyFolderIsNamedAsTheReason() {
   setTestNote("");
 }
 #endif
+
+// The user said no to the keyring earlier. The other folder has a scanner of its own, and its key is worth one question.
+void testAnotherFolderMayAskTheKeyringAgain() {
+  AppFolder folder("folder-keyring");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  folder.setUpStores(true);
+  const auto other = makeOtherInventory(folder);
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  assert(saveInventatoryScanConfig(other / "inventatory_scanner.conf", config));
+  for (const auto& paired : {folder.data(), other}) {
+    assert(CredentialStore::writeForWorkspace(paired, app_actions::kInventatoryScanTokenCredential, string(64, 'a')));
+  }
+  keyring().locked = true;
+  AppDriver app(folder);
+  assert(keyring().questions == 1);
+  switchFolder(app, other);
+  assert(savedDataFolder() == other);
+  setTestNote(to_string(keyring().questions) + " questions");
+  assert(keyring().questions == 2);
+  setTestNote("");
+}
 
 void testAnotherFolderSaysWhatIsInIt() {
   AppFolder folder("say-what-is-in-it");

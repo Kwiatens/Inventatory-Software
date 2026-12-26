@@ -419,9 +419,9 @@ void inventatory_test::registerAppImportTests(TestList& tests) {
   tests.add("app", "AnOwnSpreadsheetSaysWhatWorks", testAnOwnSpreadsheetSaysWhatWorks);
   tests.add("app", "AScanDuringAnImportStays", testAScanDuringAnImportStays);
   tests.add("app", "AnImportLeavesThePartInItsPlace", testAnImportLeavesThePartInItsPlace);
-#ifndef _WIN32
-  tests.add("app", "ADroppedFileDoesNotReplaceTheReview", testADroppedFileDoesNotReplaceTheReview);
   tests.add("app", "ARowCorrectedInTheReviewIsNotCountedTwice", testARowCorrectedInTheReviewIsNotCountedTwice);
   tests.add("app", "TheRestOfAnOrderKnowsWhatHasArrived", testTheRestOfAnOrderKnowsWhatHasArrived);
+#ifndef _WIN32
+  tests.add("app", "ADroppedFileDoesNotReplaceTheReview", testADroppedFileDoesNotReplaceTheReview);
 #endif
 }
