@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "HistoryPagePrivate.h"
+#include "core/history/InventoryChangeText.h"
 #include "core/text/AsciiText.h"
 
 #include "core/inventory/VendorProvider.h"
@@ -165,6 +166,7 @@ string historyCommitType(const InventoryCommit& commit) {
   if (commit.checkpoint) return "CHECKPOINT";
   if (commit.corrective) return "CORRECTIVE";
   const auto source = toLower(trim(commit.source));
+  if (source == "bom_build" || source == "stock_receipt") return "PROJECT";
   return source.empty() || source == "manual" ? "MANUAL" : toUpper(source);
 }
 
@@ -175,6 +177,14 @@ string historyCommitDisplayMessage(const InventoryCommit& commit) {
     return message.substr(0, separator);
   }
   return message;
+}
+
+string historyCommitWords(const InventoryCommitDetail& detail) {
+  const auto message = historyCommitDisplayMessage(detail.commit);
+  // Only the old standard messages end in counts, and they say nothing more.
+  if (!detail.commit.message.empty() && message == detail.commit.message) return message;
+  const auto words = inventoryCommitText(detail.commit.source, detail.commit.reference, detail.changes);
+  return words.empty() ? message : words;
 }
 
 string historyCommitImpactSummary(const InventoryCommit& commit) {

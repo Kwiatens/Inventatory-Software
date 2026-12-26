@@ -20,6 +20,27 @@ namespace inventatory {
 
 using namespace std;
 
+string App::movementText(const InventoryMovement& movement) const {
+  const auto project = [&] {
+    const auto found = find_if(bomProjects_.begin(), bomProjects_.end(),
+                               [&](const BomProject& candidate) { return candidate.id == movement.reference; });
+    return found == bomProjects_.end() ? string("a project") : found->name;
+  };
+  const auto& source = movement.source;
+  const auto why = source.empty() || source == "manual" ? string("by hand")
+                   : source == "scanner"               ? string("scanned")
+                   : source == "stocktake"             ? string("stocktake")
+                   : source == "import"                ? "import " + importFileName(movement.reference)
+                   : source == "stock_receipt"         ? "received for " + project()
+                   : source == "bom_build"             ? "built " + project()
+                   : source == "undo"                  ? string("undone")
+                   : source == "revert"                ? string("put back in History")
+                   : vendorDisplayName(source).empty()  ? source
+                                                       : vendorDisplayName(source);
+  return nowTimestampString(movement.occurredAt) + "  " + (movement.delta > 0 ? "+" : "") + to_string(movement.delta) +
+         ", " + to_string(movement.quantityBefore) + " to " + to_string(movement.quantityAfter) + ", " + why;
+}
+
 ftxui::Elements App::renderStockDetailRows(const vector<InventorySearchMatch>& searchMatches,
                                             bool rankedView, size_t activeSelection,
                                             int detailInnerWidth) const {
@@ -354,12 +375,7 @@ ftxui::Elements App::renderStockDetailRows(const vector<InventorySearchMatch>& s
       detailRows.push_back(uiDivider());
       detailRows.push_back(fullLine("Recent movements", uiSecondaryText(), uiSurfaceBg()));
       for (const auto* movement : recentMovements) {
-        const auto delta = movement->delta > 0 ? "+" + to_string(movement->delta) : to_string(movement->delta);
-        auto reference = movement->reference.empty() ? string() : ", " + movement->reference;
-        const auto summary = delta + ", " + movement->source + reference + ", " +
-                             to_string(movement->quantityBefore) + " to " + to_string(movement->quantityAfter) +
-                             ", " + nowTimestampString(movement->occurredAt);
-        detailRows.push_back(fullLine(ellipsize(summary, static_cast<size_t>(detailInnerWidth)),
+        detailRows.push_back(fullLine(ellipsize(movementText(*movement), static_cast<size_t>(detailInnerWidth)),
                                       movement->delta < 0 ? uiWarnColor() : uiFocusColor(), uiSurfaceBg()));
       }
     }

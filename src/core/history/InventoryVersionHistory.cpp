@@ -5,6 +5,7 @@
 #include "core/history/InventoryVersionRows.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
@@ -355,6 +356,54 @@ const InventoryCommit* latestUndoableInventoryCommit(const vector<InventoryCommi
     if (commit.checkpoint || commit.parentId.empty() || undone.count(commit.id) != 0) continue;
     if (commit.changedItemCount == 0 && commit.changedRackCount == 0) continue;
     return &commit;
+  }
+  return nullptr;
+}
+
+namespace {
+
+constexpr const char* kFingerprintMark = " #";
+
+// Where the fingerprint starts, or npos for a plain file name. A name may hold the mark itself.
+size_t fingerprintMark(const string& reference) {
+  const auto mark = reference.rfind(kFingerprintMark);
+  if (mark == string::npos || reference.size() - mark != 18U ||
+      reference.find_first_not_of("0123456789abcdef", mark + 2) != string::npos) {
+    return string::npos;
+  }
+  return mark;
+}
+
+}  // namespace
+
+string importReference(const string& fileName, const string& fingerprint) {
+  return fingerprint.empty() ? fileName : fileName + kFingerprintMark + fingerprint;
+}
+
+string importFileName(const string& reference) { return reference.substr(0, fingerprintMark(reference)); }
+
+const InventoryCommit* earlierImport(const vector<InventoryCommit>& commits, const string& reference) {
+  const auto mark = fingerprintMark(reference);
+  unordered_map<string, uint64_t> sequences;
+  for (const auto& commit : commits) sequences.emplace(commit.id, commit.sequence);
+  unordered_set<string> undone;
+  uint64_t restoredTo = numeric_limits<uint64_t>::max();  // later commits do not count any more
+  for (const auto& commit : commits) {  // newest first
+    if (commit.source == "undo" || commit.source == "revert") {
+      if (undone.count(commit.id) != 0) continue;
+      if (commit.message.rfind("Restored", 0) != 0) {
+        undone.insert(commit.revertedCommitId);
+      } else if (const auto target = sequences.find(commit.revertedCommitId); target != sequences.end()) {
+        restoredTo = min(restoredTo, target->second);
+      }
+      continue;
+    }
+    if (commit.source != "import" || commit.sequence > restoredTo || undone.count(commit.id) != 0) continue;
+    const auto otherMark = fingerprintMark(commit.reference);
+    const bool same = mark != string::npos && otherMark != string::npos
+                          ? reference.compare(mark, string::npos, commit.reference, otherMark, string::npos) == 0
+                          : reference.substr(0, mark) == commit.reference.substr(0, otherMark);
+    if (same) return &commit;
   }
   return nullptr;
 }

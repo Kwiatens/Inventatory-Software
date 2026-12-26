@@ -929,6 +929,10 @@ class App {
   int stocktakeCountFor(const InventoryItem& item) const;
   size_t stocktakeCountedItems() const;
   bool undoLastInventoryChange();
+  // When a commit is taken back: opens the orders again that it received, and returns how many.
+  int takeBackOrders(const InventoryCommit& commit);
+  // One line of "Recent movements": when, how many, and why.
+  std::string movementText(const InventoryMovement& movement) const;
   void logActivity(const std::string& kind, const std::string& message);
   void beginCsvImport();
   // True, with a message, if another import or a stocktake has to be finished first.
@@ -940,6 +944,7 @@ class App {
   void leaveCancelledImport();
   bool confirmImportDiscard();
   void requestImportDiscard();
+  void answerRepeatedImport(bool importAgain);
   bool commitImportStage();
   void moveImportSelection(int delta);
   void acceptImportCandidate();
@@ -956,6 +961,9 @@ class App {
   CsvImportCandidate* currentImportCandidate();
   const CsvImportCandidate* currentImportCandidate() const;
   std::string importCompletionMessage() const;
+  std::string backorderText() const;
+  // On, with its keys saved, so a question to DigiKey can be answered.
+  bool digiKeyReady() const;
 
   // KiCad BOM workflow; analysis always runs against live stock.
   void beginBomProject(const std::string& bomText, const std::string& name,

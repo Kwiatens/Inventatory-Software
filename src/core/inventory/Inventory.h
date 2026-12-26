@@ -324,6 +324,12 @@ bool loadInventoryCommit(const filesystem::path& path, const string& id, Invento
 // Ctrl+Z restores the parent of the newest change that no later corrective commit has undone.
 // `commits` is newest first. Returns nullptr when nothing is left to undo.
 const InventoryCommit* latestUndoableInventoryCommit(const vector<InventoryCommit>& commits);
+// What the history keeps about an import: the file name and a fingerprint of the order in it.
+string importReference(const string& fileName, const string& fingerprint);
+string importFileName(const string& reference);
+// The commit that imported this order, or nullptr. One that was undone does not count. From before imports had a
+// fingerprint only the file name is known.
+const InventoryCommit* earlierImport(const vector<InventoryCommit>& commits, const string& reference);
 
 vector<InventoryMovement> inventoryMovementDiff(const InventoryStore& before, const InventoryStore& after,
                                                const string& source, const string& reference = {},
