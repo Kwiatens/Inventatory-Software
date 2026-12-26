@@ -140,8 +140,8 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   } else if (!settings_.printerQueue.empty()) {
     printerService_.setConfiguredPrinter(settings_.printerQueue);
     publishConfiguredPrinter();
-    // Queue the slow spooler probe so startup stays responsive.
-    refreshPrinterState();
+    // Queue the slow spooler probe so startup stays responsive. While the inventory is not open it can wait.
+    if (!inventoryRecoveryRequired_) refreshPrinterState();
   }
   loadUpdateCompletionMarker();
   // Remove update folders left behind by an interrupted run.

@@ -341,9 +341,12 @@ bool App::saveSettingsDraft() {
       settingsDirty_ = true;
       return false;
     }
-    printerCheck_ = {false, "Checking the printer..."};
-    if (!enqueuePrinterProbe(settings_.printerQueue)) {
-      setMessage("Settings saved, but the printer check could not be queued", 5, UiMessageSeverity::Warning);
+    // Its result would hide what the save itself has to say, such as that the new folder is empty.
+    if (settings_.printerQueue != oldSettings.printerQueue) {
+      printerCheck_ = {false, "Checking the printer..."};
+      if (!enqueuePrinterProbe(settings_.printerQueue)) {
+        setMessage("Settings saved, but the printer check could not be queued", 5, UiMessageSeverity::Warning);
+      }
     }
   }
   settingsDirty_ = false;

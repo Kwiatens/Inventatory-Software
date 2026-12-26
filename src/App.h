@@ -733,7 +733,7 @@ class App {
   bool hasPendingPersistence() const;
   // Names the folder as the reason when it is the reason: write-protected, full or gone.
   std::string saveFailureText(const std::vector<std::string>& notSaved) const;
-  static constexpr const char* kPrinterCheckMessage = "Checking printer queues...";
+  static constexpr const char* kPrinterCheckMessage = "Checking the printer...";
   void refreshPrinterState();
   void publishConfiguredPrinter();
   bool enqueuePrinterJob(PrinterJobKind kind, const std::string& printerName);

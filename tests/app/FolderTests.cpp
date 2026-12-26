@@ -488,8 +488,13 @@ void testAMissingFolderIsNotReplacedByAnEmptyInventory() {
     assert(app.quit());
   }
   assert(!filesystem::exists(folder.data()));
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.printerQueue = kTestPrinterName;
+  assert(saveAppSettings(appSettingsPath(), settings));
   AppDriver app(folder);
-  assert(app.shows(folder.data().u8string()));  // It names the folder.
+  assert(app.shows(folder.data().u8string()));  // It names the folder,
+  assert(!app.shows("printer"));                // and talks about nothing else.
   filesystem::rename(unplugged, folder.data());  // The drive is plugged in.
   assert(app.waitUntil([&] { return app.shows("Red LED"); }));
   app.press("+");
@@ -568,11 +573,19 @@ void testAnotherFolderSaysWhatIsInIt() {
   const auto other = makeOtherInventory(folder);
   const auto empty = folder.root() / "empty";
   filesystem::create_directories(empty);
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.printerQueue = kTestPrinterName;
+  assert(saveAppSettings(appSettingsPath(), settings));
   AppDriver app(folder);
   desktop().pick = empty;
   app.press("6b");
   assert(app.shows("No inventory in that folder"));
   app.press("s");
+  for (int tick = 0; tick < 100; ++tick) {  // The state of the printer comes in, and it is not what matters now.
+    app.tick();
+    this_thread::sleep_for(chrono::milliseconds(1));
+  }
   assert(app.shows("new and empty"));
   switchFolder(app, other);
   assert(app.shows("Opened 1 part"));
