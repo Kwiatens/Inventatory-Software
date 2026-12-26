@@ -137,6 +137,15 @@ void AppDriver::press(KeyType key, int times) {
   for (int count = 0; count < times; ++count) app_->handleKey({key, '\0', {}});
 }
 
+void AppDriver::pressBehindFileWindow(const string& opens, const string& typed) {
+  vector<function<void()>> waiting;
+  app_->setAfterWaitingInput([&](function<void()> task) { waiting.push_back(move(task)); });
+  press(opens);
+  press(typed);  // They were in the queue first, then comes what the app put behind them.
+  for (const auto& task : waiting) task();
+  app_->setAfterWaitingInput({});
+}
+
 void AppDriver::click(const string& text) {
   const auto lines = screen();
   const auto found = lines.find(text);

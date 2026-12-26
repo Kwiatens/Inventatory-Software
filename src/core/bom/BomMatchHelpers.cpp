@@ -297,7 +297,7 @@ constexpr double kNearValue = 0.01;
 //   100  a part number of the line is one of the item's own
 //    85  a part number of the line is a word in the item's name
 //    90  same value, same package
-//    70  same value, one of the packages unknown
+//    70  same value, one of the packages unknown or without a size ("Axial")
 //    69  the same part number with another ending, unless the packages differ
 //    68  near value, same package
 //    62  near value, one of the packages unknown
@@ -321,6 +321,9 @@ CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& 
     return {same ? 70 : 62, false, difference};
   }
   if (!packageMatches(bomPackage, *package)) return {30, false, difference};
+  // "Axial" is a 1/8 W resistor and a 5 W one, so the user has a look.
+  const auto kind = normalizeKey(bomPackage);
+  if (kind == "axial" || kind == "disc" || kind == "rect") return {same ? 70 : 62, false, difference};
   return {same ? 90 : 68, false, difference};
 }
 

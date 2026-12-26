@@ -177,22 +177,26 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   const bool hadScanner = inventatoryScanConfig_.setupComplete;
   loadState();
   if (inventoryRecoveryRequired_) {
+    const auto whyNot = folderSaveProblem(dataPath_);
     settings_ = oldSettings;
     settingsDraft_ = oldSettings;
     const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
     if (oldContext != nullptr) activateWorkspaceContext(oldContext->paths);
     else activateWorkspaceContext(oldPaths);
     inventatoryScanConfig_ = {};
-    loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
-    loadState(true);
+    // loadState() takes a folder without a file for a new inventory, and makes one there.
+    if (!lockIfFolderIsGone()) {
+      loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
+      loadState(true);
+    }
     if (!rollbackSaved) {
       appSettingsSavePending_ = true;
       persistenceError_ = "Unable to restore the previous application settings; press R to retry saving.";
     }
     if (serviceWasRunning) restartDeviceService();
-    setMessage(rollbackSaved ? "Selected folder also contains an unreadable inventory database"
+    setMessage(rollbackSaved ? "That folder cannot be used" + (whyNot.empty() ? string() : ": " + whyNot) + ". Nothing was changed"
                              : "Selected folder failed and previous settings could not be restored; press R to retry saving",
-               7);
+               7, UiMessageSeverity::Error);
     return false;
   }
   folderTrouble_ = FolderTrouble::None;

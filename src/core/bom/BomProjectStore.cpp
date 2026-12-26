@@ -134,6 +134,7 @@ namespace {
 // "TME 1.20 EUR (12% less)" for an offer cheaper than the chosen one; empty when there is none.
 string cheaperElsewhereNote(const PurchaseChoice& choice) {
   if (!choice.cheaperElsewhere || choice.cost.totalMicros <= 0) return {};
+  if (choice.cheaperOffer.provider == kVendorProviderMouser) return {};
   const auto saved = choice.cost.totalMicros - choice.cheaperCost.totalMicros;
   const auto percent = static_cast<int>(saved * 100 / choice.cost.totalMicros);
   return vendorDisplayName(choice.cheaperOffer.provider) + " " + formatMicros(choice.cheaperCost.totalMicros) + " " +
@@ -170,14 +171,21 @@ BomShortageExport buildBomShortageCsv(const BomAnalysis& analysis, const map<str
       const auto choice = purchase(line, match, toBuy);
       if (choice.has_value()) {
         const auto& offer = choice->offer;
+        // Mouser's terms do not let its prices be stored, and a file is storage.
+        const bool priced = choice->cost.priced && offer.provider != kVendorProviderMouser;
         result.text += ',' + csvTextCell(vendorDisplayName(offer.provider)) + ',' + csvTextCell(offer.sku) + ',' +
-                       to_string(choice->cost.orderQuantity) + ',' + formatPriceMicros(choice->cost.unitMicros) + ',' +
-                       formatMicros(choice->cost.totalMicros) + ',' + csvTextCell(offer.currency) + ',' +
-                       csvTextCell(vendorPurchaseUrl(offer)) + ',' + csvTextCell(cheaperElsewhereNote(*choice));
-        ++result.pricedRows;
-        // One currency per list; offers in another currency are not added up.
-        if (result.purchaseCurrency.empty()) result.purchaseCurrency = offer.currency;
-        if (offer.currency == result.purchaseCurrency) result.totalMicros += choice->cost.totalMicros;
+                       to_string(choice->cost.orderQuantity) + ',' +
+                       (priced ? formatPriceMicros(choice->cost.unitMicros) + ',' + formatMicros(choice->cost.totalMicros) + ',' +
+                                     csvTextCell(offer.currency)
+                               : string(",,")) +
+                       ',' + csvTextCell(vendorPurchaseUrl(offer)) + ',' +
+                       csvTextCell(priced ? cheaperElsewhereNote(*choice) : string());
+        if (priced) {
+          ++result.pricedRows;
+          // One currency per list; offers in another currency are not added up.
+          if (result.purchaseCurrency.empty()) result.purchaseCurrency = offer.currency;
+          if (offer.currency == result.purchaseCurrency) result.totalMicros += choice->cost.totalMicros;
+        }
       } else {
         result.text += ",,,,,,,,";
       }

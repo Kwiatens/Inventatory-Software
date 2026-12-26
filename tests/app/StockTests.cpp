@@ -392,6 +392,46 @@ void testARackThatHoldsAPartIsNotDeleted() {
   assert(!folder.load().findById("fuse")->rackSlot.empty());
 }
 
+// The app stands still while a file window is open. What is typed then was not meant for the stock.
+void testKeysTypedBehindAFileWindowAreDropped() {
+  AppFolder folder("file-window");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  desktop().pick = folder.root() / "stock.csv";
+  app.pressBehindFileWindow("x", "---");
+  assert(filesystem::exists(folder.root() / "stock.csv"));
+  assert(folder.count("led") == 5);
+  app.press("-");
+  assert(folder.count("led") == 4);
+}
+
+// Ctrl+Z takes back the last change of anybody. One from last week is not what the hand just did.
+void testUndoingAnOldChangeAsksFirst() {
+  AppFolder folder("old-undo");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  {
+    AppDriver app(folder);
+    app.press("+");
+    app.press("+");
+    assert(app.quit());
+  }
+  {
+    SqliteConnection connection;
+    assert(openDatabase(folder.database(), connection));
+    assert(execSql(connection, "UPDATE inventatory_inventory_commits SET committed_at = committed_at - 7200"));
+  }
+  AppDriver app(folder);
+  app.press("u");  // Not a key for undo, and nothing on the screen ever said that it was.
+  assert(folder.count("led") == 7);
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("led") == 7);
+  assert(app.shows("Press Ctrl+Z again"));
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("led") == 6);
+  app.press(KeyType::CtrlZ);  // The one before it is another change, so it asks again.
+  assert(folder.count("led") == 6);
+}
+
 void testALongBoxNameKeepsItsSlot() {
   AppFolder folder("long-box");
   auto resistor = mergeTestItem("res", "RES 10K OHM 1% 1/10W 0603", 5);
@@ -429,9 +469,8 @@ void testAPickedUpPartGoesToAnotherRack() {
   assert(first->rackSlot != other->rackSlot);
 }
 
-// An undo could not be saved, and the user quits. What is saved at the end is still that undo,
-// so the next Ctrl+Z does not put the change back in.
-void testAnUndoSavedWhileQuittingIsStillAnUndo() {
+// An undo that cannot be saved is not done at all, so there is nothing left of it to save when the user quits.
+void testAnUndoThatCannotBeSavedIsNotDone() {
   AppFolder folder("quit-undo");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   {
@@ -442,12 +481,15 @@ void testAnUndoSavedWhileQuittingIsStillAnUndo() {
       app.press(KeyType::CtrlZ);
       assert(refused.happened());
     }
+    assert(app.shows("Nothing was changed"));
     assert(folder.count("led") == 6);
     assert(app.quit());
   }
-  assert(folder.count("led") == 5);
-  assert(newestCommit(folder).corrective);
+  assert(folder.count("led") == 6);
+  assert(!newestCommit(folder).corrective);
   AppDriver app(folder);
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("led") == 5);
   app.press(KeyType::CtrlZ);
   assert(folder.count("led") == 5);
 }
@@ -629,7 +671,7 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "AScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted", testAScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted);
   tests.add("app", "AStocktakeThatCannotBeSavedCanBeDiscarded", testAStocktakeThatCannotBeSavedCanBeDiscarded);
   tests.add("app", "ARackThatHoldsAPartIsNotDeleted", testARackThatHoldsAPartIsNotDeleted);
-  tests.add("app", "AnUndoSavedWhileQuittingIsStillAnUndo", testAnUndoSavedWhileQuittingIsStillAnUndo);
+  tests.add("app", "AnUndoThatCannotBeSavedIsNotDone", testAnUndoThatCannotBeSavedIsNotDone);
   tests.add("app", "NothingIsCalledSavedWhenItIsNot", testNothingIsCalledSavedWhenItIsNot);
   tests.add("app", "ANewPartAboveDoesNotTakeTheTypedCount", testANewPartAboveDoesNotTakeTheTypedCount);
   tests.add("app", "TheSelectionStaysOnItsPart", testTheSelectionStaysOnItsPart);
@@ -643,5 +685,7 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "ATestPrintPrints", testATestPrintPrints);
   tests.add("app", "APickedUpPartGoesToAnotherRack", testAPickedUpPartGoesToAnotherRack);
   tests.add("app", "ALongBoxNameKeepsItsSlot", testALongBoxNameKeepsItsSlot);
+  tests.add("app", "KeysTypedBehindAFileWindowAreDropped", testKeysTypedBehindAFileWindowAreDropped);
+  tests.add("app", "UndoingAnOldChangeAsksFirst", testUndoingAnOldChangeAsksFirst);
   tests.add("app", "TheAskedPartIsDeletedAlsoAfterItLeftTheList", testTheAskedPartIsDeletedAlsoAfterItLeftTheList);
 }

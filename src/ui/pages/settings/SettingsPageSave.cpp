@@ -307,6 +307,8 @@ bool App::saveSettingsDraft() {
   if (stagedTmeTokenChanged_) hasStoredTmeToken_ = !stagedTmeToken_.empty();
   if (stagedTmeSecretChanged_) hasStoredTmeSecret_ = !stagedTmeSecret_.empty();
   if (stagedMouserKeyChanged_) hasStoredMouserKey_ = !stagedMouserKey_.empty();
+  // A key was written, so the keyring is open.
+  if (stagedDigiKeySecretChanged_ || stagedTmeTokenChanged_ || stagedTmeSecretChanged_ || stagedMouserKeyChanged_) keyringRefused_ = false;
   autoPrintScannedLabels_ = settings_.autoPrintScannedLabels;
   auto bridgeRestart = DeviceServiceRestart::Restarted;
   if (portChanged || dataChanged) bridgeRestart = restartDeviceService();

@@ -31,6 +31,10 @@ string visibleTail(const string& text) {
 }  // namespace
 
 void App::choosePath(PathDialogResult result, const filesystem::path& selected, PathPrompt prompt) {
+  if (result != PathDialogResult::Unavailable && afterWaitingInput_) {
+    ++droppingInput_;
+    afterWaitingInput_([this] { --droppingInput_; });
+  }
   if (result == PathDialogResult::Chosen && !selected.empty()) {
     prompt.chosen(selected);
     return;

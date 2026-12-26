@@ -156,6 +156,12 @@ string nowTimestampString(time_t value) {
   return buffer;
 }
 
+string shortTimestampString(time_t value) {
+  const auto stamp = nowTimestampString(value);
+  const bool thisYear = stamp.substr(0, 4) == nowTimestampString(time(nullptr)).substr(0, 4);
+  return thisYear ? stamp.substr(5) : stamp.substr(0, 10);
+}
+
 string makeId() {
   const auto stamp = chrono::system_clock::now().time_since_epoch().count();
   mt19937_64 rng(static_cast<mt19937_64::result_type>(stamp));

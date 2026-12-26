@@ -104,12 +104,12 @@ old = '''
   setValue(project.overrides, lineKey, confirmation);
 }
 
-int reopenBomOrders('''
+ReopenedOrders reopenBomOrders('''
 new = '''
   setValue(project.overrides, lineKey, confirmation);
 }
 
-int reopenBomOrders('''
+ReopenedOrders reopenBomOrders('''
 run = "app"
 
 [[break]]
@@ -810,3 +810,49 @@ old = '''
 new = '''
   if (trim(description).empty() || category.size() > kMaximumText) return out;'''
 run = "mouser"
+
+[[break]]
+id = "pick-slot-adds-up"
+decision = "A slot in Find in racks shows what all lines take from it"
+loss = "The user takes too few parts out of the drawer"
+file = "src/ui/pages/bom/BomProjectPageRender.cpp"
+old = '''takeBySlot[slot] += pick.quantity;'''
+new = '''takeBySlot[slot] = pick.quantity;'''
+run = "app"
+
+[[break]]
+id = "search-value-without-unit"
+decision = "100n finds a 100 nF capacitor"
+loss = "The user thinks that the part is not there and buys it again"
+file = "src/core/query/InventoryQueryMatching.cpp"
+old = '''itemPhysicalComparison(item, withTheUnitOf(item, rawToken));'''
+new = '''itemPhysicalComparison(item, rawToken);'''
+run = "inventory"
+
+[[break]]
+id = "order-not-hidden-by-similar"
+decision = "A part with a similar number does not hide an order"
+loss = "The order is not on the page, and the delivery cannot be received"
+file = "src/core/bom/BomProjectProgress.cpp"
+old = '''  const bool hint = match.check == BomCheckReason::SimilarNumber;'''
+new = '''  const bool hint = false;'''
+run = "bom"
+
+[[break]]
+id = "axial-is-not-a-size"
+decision = "A through-hole package without a size waits for the user"
+loss = "A small resistor is taken where the board needs a big one"
+file = "src/core/bom/BomMatchHelpers.cpp"
+old = '''if (kind == "axial" || kind == "disc" || kind == "rect")'''
+new = '''if (kind == "disc" || kind == "rect")'''
+run = "bom"
+
+[[break]]
+id = "similar-number-first"
+decision = "The nearest part number is offered before another maker"
+loss = "Enter confirms the part of another maker"
+file = "src/core/bom/BomMatch.cpp"
+old = '''                  if (lhs.similarNumber != rhs.similarNumber) return lhs.similarNumber;
+'''
+new = ''''''
+run = "bom"

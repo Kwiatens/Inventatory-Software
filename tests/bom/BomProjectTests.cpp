@@ -26,6 +26,56 @@ using namespace std;
 namespace {
 
 // Rack 1 is another place than the box: whoever goes there takes the wrong part.
+// One line, delivered twice. It can wait for one order only, and an order that the stock still holds is not open.
+void testTakingDeliveriesBackOpensTheRightOrders() {
+  const string line = "line";
+  const auto first = encodeBomOrder({kVendorProviderDigiKey, "RES-10K", 100, 1700000000});
+  const auto second = encodeBomOrder({kVendorProviderDigiKey, "RES-10K", 50, 1700005000});
+  BomProject project;
+  const auto receive = [&](const string& order, const string& commitBefore) {
+    project.enrichment[bomOrderKey(line)] = order;
+    closeBomOrder(project, line, {}, commitBefore);
+  };
+  receive(first, "c1");
+  receive(second, "c2");
+  auto reopened = reopenBomOrders(project, "c1", {});
+  assert(reopened.opened == 1);
+  assert(project.enrichment.at(bomOrderKey(line)) == first);
+  reopened = reopenBomOrders(project, "c2", {});
+  assert(reopened.opened == 0);
+  assert(reopened.noRoom == 1);
+
+  // The first order was received again on top of c5, and that delivery goes. The one on top of c1 counts.
+  receive(first, "c5");
+  reopened = reopenBomOrders(project, "c5", {"c1"});
+  assert(reopened.opened == 0);
+  assert(reopened.noRoom == 0);
+  assert(project.enrichment.count(bomOrderKey(line)) == 0);
+  assert(reopenBomOrders(project, "c5", {"c2", "c4"}).opened == 1);
+}
+
+// The stock has 1N4148W-7-F, and the user has ordered the 1N4148W of the parts list. The hint does not hide the order.
+void testASimilarNumberDoesNotHideAnOrder() {
+  InventoryItem diode;
+  diode.id = "diode";
+  diode.partName = "DIODE GEN PURP 100V 300MA SOD123";
+  diode.sku = "1N4148W-7-F";
+  diode.quantity = 1;
+  const auto analysis = analyzeBom(bomTestFile({bomTestLine("1N4148W", "D_SOD-123", 2)}), {diode}, 1, {});
+  const auto& match = analysis.matches.front();
+  assert(match.check == BomCheckReason::SimilarNumber);
+  map<string, string> enrichment;
+  assert(bomLineState(match, "line", enrichment) == BomLineState::ToConfirm);
+  enrichment["line"] = encodeBomChoice("1N4148W", true, kVendorProviderDigiKey);
+  assert(bomLineState(match, "line", enrichment) == BomLineState::Chosen);
+  enrichment[bomOrderKey("line")] = encodeBomOrder({kVendorProviderDigiKey, "1N4148W", 10, 1700000000});
+  assert(bomLineState(match, "line", enrichment) == BomLineState::Ordered);
+  // Any other question still comes first.
+  auto open = match;
+  open.check = BomCheckReason::Ambiguous;
+  assert(bomLineState(open, "line", enrichment) == BomLineState::ToConfirm);
+}
+
 void testAPlaceNamesItsContainer() {
   vector<InventatoryRack> racks(3);
   racks[0].id = "r12";
@@ -584,4 +634,6 @@ void inventatory_test::registerBomProjectTests(TestList& tests) {
   tests.add("bom", "ProjectChangesAreSavedTogetherOrNotAtAll", testProjectChangesAreSavedTogetherOrNotAtAll);
   tests.add("bom", "APlaceNamesItsContainer", testAPlaceNamesItsContainer);
   tests.add("bom", "ADatabaseWithDamagedProjectDataIsNotAccepted", testADatabaseWithDamagedProjectDataIsNotAccepted);
+  tests.add("bom", "TakingDeliveriesBackOpensTheRightOrders", testTakingDeliveriesBackOpensTheRightOrders);
+  tests.add("bom", "ASimilarNumberDoesNotHideAnOrder", testASimilarNumberDoesNotHideAnOrder);
 }

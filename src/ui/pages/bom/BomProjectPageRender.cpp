@@ -333,7 +333,12 @@ ftxui::Element App::renderBomProjectUi() const {
     const bool pulse = uiBlinkOn(700);
 
     map<string, const BomPick*> picksBySlot;
-    for (const auto& pick : stop.picks) picksBySlot[toUpper(trim(pick.slot))] = &pick;
+    map<string, int> takeBySlot;  // two lines of the parts list can use the same part
+    for (const auto& pick : stop.picks) {
+      const auto slot = toUpper(trim(pick.slot));
+      picksBySlot[slot] = &pick;
+      takeBySlot[slot] += pick.quantity;
+    }
 
     ftxui::Elements grid;
     int gridExactWidth = designatorWidth + columns * slotWidth2 + (columns - 1);
@@ -390,7 +395,7 @@ ftxui::Element App::renderBomProjectUi() const {
             const auto bg = pulse ? uiInteractiveColor() : uiActiveBg();
             const auto fg = pulse ? uiCanvasBg() : uiPrimaryText();
             const auto slotFg = pulse ? uiCanvasBg() : uiFocusColor();
-            const auto take = "Take " + to_string(pick->quantity);
+            const auto take = "Take " + to_string(takeBySlot[slot]);
             body = ftxui::vbox({
                        uiHeaderText(" " + slot, slotFg),
                        uiHeaderText(" " + ellipsize(value, valueWidth), fg),

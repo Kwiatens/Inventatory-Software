@@ -158,6 +158,28 @@ void testALockedKeyringAsksOnce() {
   setTestNote("");
 }
 
+// The drive with the inventory comes back later. Somebody who said no to the keyring is not asked again for that.
+void testAKeyringThatWasRefusedStaysQuiet() {
+  AppFolder folder("asks-once-later");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  folder.setUpStores(true);
+  InventatoryScanConfig config;
+  config.setupComplete = true;
+  config.deviceId = "device-a";
+  assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
+  const auto unplugged = folder.root() / "unplugged";
+  filesystem::rename(folder.data(), unplugged);
+  keyring().locked = true;
+  AppDriver app(folder);
+  assert(keyring().questions == 1);
+  filesystem::rename(unplugged, folder.data());
+  assert(app.waitUntil([&] { return app.shows("Red LED"); }));
+  app.press("616161");
+  setTestNote(to_string(keyring().questions) + " questions");
+  assert(keyring().questions == 1);
+  setTestNote("");
+}
+
 }  // namespace
 
 void inventatory_test::registerStartTests(TestList& tests) {
@@ -170,4 +192,5 @@ void inventatory_test::registerStartTests(TestList& tests) {
 #endif
   tests.add("app", "StartShowsTheInventory", testStartShowsTheInventory);
   tests.add("app", "ALockedKeyringAsksOnce", testALockedKeyringAsksOnce);
+  tests.add("app", "AKeyringThatWasRefusedStaysQuiet", testAKeyringThatWasRefusedStaysQuiet);
 }

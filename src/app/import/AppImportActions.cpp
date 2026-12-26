@@ -19,7 +19,9 @@
 #include <fstream>
 #include <future>
 #include <limits>
+#include <map>
 #include <memory>
+#include <numeric>
 #include <sstream>
 #include <system_error>
 
@@ -92,11 +94,17 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
   import_.sourcePath = selectedPath;
   import_.reference = importReference(selectedPath.filename().u8string(), result.fingerprint);
   import_.onBackorder = result.onBackorder;
-  if (const auto* earlier = earlierImport(inventoryCommits_, import_.reference); earlier != nullptr) {
-    import_.repeatPrompt = true;
-    import_.earlierImport = importFileName(earlier->reference) + ", " + nowTimestampString(earlier->timestamp);
-  }
   import_.candidates = result.candidates;
+  if (const auto earlier = earlierImports(inventoryCommits_, import_.reference); !earlier.empty()) {
+    const auto pieces = [](const vector<CsvImportCandidate>& rows) {
+      return accumulate(rows.begin(), rows.end(), 0, [](int sum, const CsvImportCandidate& row) { return sum + row.item.quantity; });
+    };
+    import_.repeatPrompt = true;
+    import_.earlierImport = importFileName(earlier.front()->reference) + ", " + nowTimestampString(earlier.front()->timestamp);
+    import_.notImportedThen = rowsWithoutPieces(import_.candidates, earlier);
+    import_.piecesNotImportedThen = pieces(import_.notImportedThen);
+    if (import_.piecesNotImportedThen == pieces(import_.candidates)) import_.piecesNotImportedThen = 0;
+  }
   import_.originalStore = store_;
   import_.stagedStore = store_;
   import_.stageActive = true;
@@ -113,10 +121,30 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
   setMessage(summary, 6, import_.onBackorder.empty() ? UiMessageSeverity::Info : UiMessageSeverity::Warning);
 }
 
+vector<CsvImportCandidate> App::rowsWithoutPieces(vector<CsvImportCandidate> rows,
+                                                  const vector<const InventoryCommit*>& imports) const {
+  map<string, int> arrived;
+  for (const auto* commit : imports) {
+    InventoryCommitDetail detail;
+    if (!loadInventoryCommit(inventoryPath_, commit->id, detail)) return rows;
+    map<string, int> before;
+    for (const auto& item : detail.parentSnapshot.items()) before[item.id] = item.quantity;
+    for (const auto& item : detail.snapshot.items()) arrived[item.id] += max(0, item.quantity - before[item.id]);
+  }
+  for (auto& row : rows) {
+    auto& pieces = arrived[arrived.count(row.existingItemId) != 0 ? row.existingItemId : row.item.id];
+    const int known = min(pieces, row.item.quantity);
+    pieces -= known;
+    row.item.quantity -= known;
+  }
+  rows.erase(remove_if(rows.begin(), rows.end(), [](const CsvImportCandidate& row) { return row.item.quantity <= 0; }), rows.end());
+  return rows;
+}
+
 string App::backorderText() const {
   if (import_.onBackorder.empty()) return {};
   const auto count = static_cast<int>(import_.onBackorder.size());
-  if (count == 1) return "On backorder, left out: " + import_.onBackorder.front();
+  if (count == 1) return "On backorder, left out: " + ellipsize(import_.onBackorder.front(), 36);
   return voiceCount(count, "part", "parts") + " on backorder, left out";
 }
 
@@ -474,10 +502,11 @@ string App::importCompletionMessage() const {
   } else {
     text += voiceCount(taken, "part", "parts") + ", " + (import_.createdCount == 0 ? string("none") : to_string(import_.createdCount)) + " of them new";
   }
-  if (import_.skippedCount > 0) text += ", " + to_string(import_.skippedCount) + " skipped";
+  // What is missing from the bag comes first, the end of the line can be cut.
+  if (!import_.onBackorder.empty()) text += ". " + backorderText();
+  if (import_.skippedCount > 0) text += ". " + to_string(import_.skippedCount) + " skipped";
   if (import_.syncedCount > 0) text += ". " + to_string(import_.syncedCount) + " filled in from DigiKey";
   if (import_.syncFailedCount > 0) text += ". " + to_string(import_.syncFailedCount) + " not filled in";
-  if (!import_.onBackorder.empty()) text += ". " + backorderText();
   return text;
 }
 

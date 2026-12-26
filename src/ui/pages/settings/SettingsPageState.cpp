@@ -210,14 +210,13 @@ void App::clearStagedVendorCredentials() {
 
 void App::refreshStoredCredentials() {
   // Every read of a locked keyring asks for its password. Somebody who said no is not asked again for the next key.
-  bool mayAsk = !scannerKeyringLocked_;
-  const auto refresh = [&mayAsk](bool& stored, const char* name) {
-    if (mayAsk) {
+  const auto refresh = [this](bool& stored, const char* name) {
+    if (!keyringRefused_) {
       const auto lookup = CredentialStore::lookup(name);
-      mayAsk = lookup.status != CredentialReadStatus::Unavailable;
+      keyringRefused_ = lookup.status == CredentialReadStatus::Unavailable;
       stored = credentialPresence(lookup, stored);
     }
-    if (!mayAsk) stored = CredentialStore::mayHold(name);
+    if (keyringRefused_) stored = CredentialStore::mayHold(name);
   };
   refresh(hasStoredDigiKeySecret_, kDigiKeySecretCredentialName);
   refresh(hasStoredTmeToken_, kTmeTokenCredentialName);

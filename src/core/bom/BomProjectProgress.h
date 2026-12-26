@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace inventatory {
@@ -48,9 +49,16 @@ std::optional<BomOrder> bomLineOrder(const std::map<std::string, std::string>& e
 struct BomProject;
 void closeBomOrder(BomProject& project, const std::string& lineKey, const std::string& confirmation,
                    const std::string& commitBefore);
-// The deliveries that were received on top of this commit are taken back, or received again. Returns how many
-// orders are open (or closed) by that. An order that the user has touched since stays as it is.
-int reopenBomOrders(BomProject& project, const std::string& commitBefore);
+// The deliveries that were received on top of this commit are taken back, or received again. An order that the
+// user has touched since stays as it is. `counting` has the commits under the deliveries that the stock still
+// holds: an order can be received, taken back and received again, and then it stays closed.
+struct ReopenedOrders {
+  int opened = 0;
+  int noRoom = 0;  // the line waits for another order already, and it can have only one
+};
+ReopenedOrders reopenBomOrders(BomProject& project, const std::string& commitBefore,
+                               const std::unordered_set<std::string>& counting);
+// Returns how many orders are closed by that.
 int closeBomOrdersAgain(BomProject& project, const std::string& commitBefore);
 
 // Pieces to buy for the line: what confirmed stock does not cover.

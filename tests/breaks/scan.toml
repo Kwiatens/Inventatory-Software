@@ -831,3 +831,12 @@ new = '''
 '''
 run = "app"
 accepted = "A test cannot see if the service runs: the message of the backup replaces the one of the service. Nothing is lost, the next start opens the service."
+
+[[break]]
+id = "scan-keyring-asks-once"
+decision = "A keyring that was refused is not asked again"
+loss = "The app asks for the password again and again"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''    if (!keyringRefused_) resolution = '''
+new = '''    resolution = '''
+run = "app"

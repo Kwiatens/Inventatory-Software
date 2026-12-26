@@ -108,6 +108,34 @@ void testRackQueryMatchesWholeRackCode() {
   assert(idsFor("rack:r3").empty());
 }
 
+// At the bench a capacitor is "100n" and an inductor "4u7". Nobody types the farad.
+void testAValueIsFoundWithoutItsUnit() {
+  const auto part = [](const char* id, const char* name, const char* category) {
+    InventoryItem item;
+    item.id = id;
+    item.partName = name;
+    item.category = category;
+    item.quantity = 1;
+    return item;
+  };
+  const vector<InventoryItem> items = {
+      part("cap", "CAP CER 0.1UF 50V X7R 0603", "Capacitors"), part("cap47", "CAP CER 4.7UF 10V X5R 0805", "Capacitors"),
+      part("ind", "FIXED IND 4.7UH 1.2A", "Inductors"), part("res", "RES 100 OHM 1% 0603", "Resistors"),
+      part("pnp", "TRANS PNP 40V 2N2907", "Transistors")};
+  const auto idsFor = [&](const char* query) {
+    vector<string> ids;
+    for (size_t index : filterItems(items, query, 5)) ids.push_back(items[index].id);
+    return ids;
+  };
+  for (const char* query : {"100n", "100N", "0.1u", "0.1\xC2\xB5", "0.1\xCE\xBC"}) {
+    setTestNote(query);
+    assert(idsFor(query) == vector<string>{"cap"});
+  }
+  assert((idsFor("4u7") == vector<string>{"cap47", "ind"}));
+  assert((idsFor("4.7u") == vector<string>{"cap47", "ind"}));
+  assert(idsFor("2n29") == vector<string>{"pnp"});
+}
+
 // A bare free-text token that names a rack follows the same rule as rack:. "r1" finds R1-A1 but not
 // R10-A1, a dashed token still finds its location, and a part name such as "10k" still matches.
 void testBareFreeTextRackTokenMatchesWholeRackCode() {
@@ -233,5 +261,6 @@ void inventatory_test::registerInventorySearchTests(TestList& tests) {
   tests.add("inventory", "BareFreeTextRackTokenMatchesWholeRackCode", testBareFreeTextRackTokenMatchesWholeRackCode);
   tests.add("inventory", "ParameterQueryMatchesValuesNotSubstrings", testParameterQueryMatchesValuesNotSubstrings);
   tests.add("inventory", "SearchLeavesLinksOut", testSearchLeavesLinksOut);
+  tests.add("inventory", "AValueIsFoundWithoutItsUnit", testAValueIsFoundWithoutItsUnit);
   tests.add("inventory", "LowStockClassification", testLowStockClassification);
 }

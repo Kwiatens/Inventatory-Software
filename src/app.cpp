@@ -89,12 +89,7 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   if (!restoreRecoveryNotice.empty() && loadAppSettings(settingsPath_, settingsAfterRecovery)) {
     settings_ = settingsAfterRecovery;
   }
-  // Once the setup is done there was an inventory here. A new one in its place would look like lost data.
-  if (!inventoryRecoveryRequired_) {
-    const auto trouble = folderTrouble(dataPath_);
-    const bool mayBeNew = trouble == FolderTrouble::Missing || trouble == FolderTrouble::NoInventory;
-    if (!mayBeNew || settings_.completedOnboardingVersion > 0) lockForFolder(trouble);
-  }
+  if (!inventoryRecoveryRequired_) lockIfFolderIsGone();
   closeFolderToOthers(appSettingsDirectory());
   // Only the folder that the app made itself. One that the user chose keeps the access they gave it.
   if (dataPath_ == documentsInventatoryPath()) closeFolderToOthers(dataPath_);

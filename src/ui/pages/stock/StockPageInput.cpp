@@ -142,10 +142,6 @@ void App::handleStockKey(const KeyEvent& key) {
   }
   if (key.type == KeyType::Character) {
     const auto ch = asciiToLower(static_cast<unsigned char>(key.ch));
-    if (ch == 'u') {
-      undoLastInventoryChange();
-      return;
-    }
     if (ch == 'q') {
       requestUserExit();
       return;

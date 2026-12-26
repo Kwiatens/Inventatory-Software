@@ -5,14 +5,18 @@
 #include "app/common/AppActionSupport.h"
 
 #include "core/bom/BomProjectProgress.h"
+#include "app/workspace/FolderAccess.h"
 #include "core/storage/InventorySqlite.h"
 #include "ui/pages/history/HistoryPagePrivate.h"
 #include "ui/shared/AppUiShared.h"
 
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <limits>
 #include <string>
+#include <unordered_set>
+#include <utility>
 
 namespace inventatory {
 
@@ -38,28 +42,59 @@ bool App::undoLastInventoryChange() {
     setMessage("The latest inventory commit could not be loaded", 5, UiMessageSeverity::Error);
     return false;
   }
-  store_ = detail.parentSnapshot;
+  if (asksAboutOldUndo(detail)) return false;
   InventoryCommitDraft draft;
   draft.source = "undo";
   draft.reference = targetId;
   draft.corrective = true;
   draft.revertedCommitId = targetId;
   draft.message = "Undone: " + history_page_detail::historyCommitWords(detail);
-  const int openOrders = ordersFollow(draft);
-  const bool saved = saveInventoryState(draft);
+  string aboutOrders;
+  const bool saved = saveOldState(move(detail.parentSnapshot), draft, aboutOrders);
   syncSelectionToFilter();
   syncRackSelection();
   // Stock changed, so the open BOM project is compared again.
   if (projects_.analysisValid) refreshBomAnalysis();
   if (saved) {
-    setMessage(ellipsize(draft.message, 66) +
-                   (openOrders == 0 ? "" : openOrders == 1 ? ". The order is open again" : ". The orders are open again"),
-               6, UiMessageSeverity::Success);
+    setMessage(ellipsize(draft.message, 66) + aboutOrders, 6, UiMessageSeverity::Success);
   }
   return saved;
 }
 
-int App::ordersFollow(const InventoryCommitDraft& draft) {
+bool App::asksAboutOldUndo(const InventoryCommitDetail& detail) {
+  constexpr time_t kRecent = 60 * 60;
+  const auto now = chrono::steady_clock::now();
+  const auto& commit = detail.commit;
+  if (time(nullptr) - commit.timestamp <= kRecent) return false;
+  if (exchange(oldUndoAsked_, commit.id) == commit.id && now < oldUndoUntil_) {
+    oldUndoAsked_.clear();
+    return false;
+  }
+  oldUndoUntil_ = now + chrono::seconds(10);
+  setMessage("Undo \"" + ellipsize(history_page_detail::historyCommitWords(detail), 40) + "\" from " +
+                 shortTimestampString(commit.timestamp) + "? Press Ctrl+Z again",
+             10, UiMessageSeverity::Warning);
+  return true;
+}
+
+bool App::saveOldState(InventoryStore state, const InventoryCommitDraft& draft, string& aboutOrders) {
+  auto before = inventorySaver_.before(move(store_));
+  const auto projectsBefore = bomProjects_;
+  const auto unsavedBefore = unsavedBomProjects_;
+  store_ = move(state);
+  aboutOrders = ordersFollow(draft);
+  if (saveInventoryState(draft)) return true;
+  if (!inventorySaver_.waiting() || !inventorySaver_.takeBack(move(before), store_, chrono::steady_clock::now())) return false;
+  bomProjects_ = projectsBefore;
+  unsavedBomProjects_ = unsavedBefore;
+  const auto why = folderSaveProblem(dataPath_);
+  setMessage("Nothing was changed, it could not be saved" + (why.empty() ? string() : ": " + why) + ". Try again", 8,
+             UiMessageSeverity::Error);
+  if (unsavedBomProjects_.empty()) persistenceError_.clear();
+  return false;
+}
+
+string App::ordersFollow(const InventoryCommitDraft& draft) {
   auto commits = inventoryCommits_;
   const auto before = commitsInEffect(commits);
   InventoryCommit next;
@@ -70,7 +105,12 @@ int App::ordersFollow(const InventoryCommitDraft& draft) {
   commits.insert(commits.begin(), next);
   const auto after = commitsInEffect(commits);
 
-  int opened = 0;
+  unordered_set<string> counting;
+  for (const auto& commit : inventoryCommits_) {
+    if (after.count(commit.id) != 0) counting.insert(commit.parentId);
+  }
+
+  ReopenedOrders all;
   // Oldest first: a line has one order at a time, and of two deliveries that go, the first is the one that the
   // project was waiting for back then.
   for (const bool closing : {true, false}) {
@@ -78,13 +118,21 @@ int App::ordersFollow(const InventoryCommitDraft& draft) {
       const bool counts = after.count(commit->id) != 0;
       if (counts != closing || counts == (before.count(commit->id) != 0)) continue;
       for (auto& project : bomProjects_) {
-        const int count = closing ? closeBomOrdersAgain(project, commit->parentId) : reopenBomOrders(project, commit->parentId);
-        if (count > 0) unsavedBomProjects_.insert(project.id);
-        if (!closing) opened += count;
+        ReopenedOrders reopened;
+        const int closed = closing ? closeBomOrdersAgain(project, commit->parentId) : 0;
+        if (!closing) reopened = reopenBomOrders(project, commit->parentId, counting);
+        if (closed + reopened.opened > 0) unsavedBomProjects_.insert(project.id);
+        all.opened += reopened.opened;
+        all.noRoom += reopened.noRoom;
       }
     }
   }
-  return opened;
+  string about = all.opened == 0 ? "" : all.opened == 1 ? ". The order is open again" : ". The orders are open again";
+  if (all.noRoom > 0) {
+    about += ". " + to_string(all.noRoom) + (all.noRoom == 1 ? " stays closed, its line has" : " stay closed, their lines have") +
+             " another order";
+  }
+  return about;
 }
 
 string App::stockDateFilterName(StockDateFilter filter) const {

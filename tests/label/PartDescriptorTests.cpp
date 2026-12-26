@@ -444,6 +444,10 @@ void testCategoryHeadersAndPartDescriptors() {
   assert(longBoxZpl.find("...") == string::npos);
   assert(longBoxZpl.find("bench^FS") != string::npos);
   assert(longBoxZpl.find("^FDCONNECTORS^FS") != string::npos);
+  box.code = "MOSFETS AND TRANSISTORS THROUGH HOLE";  // Boxes with long names often differ only at the end.
+  const auto longestBoxZpl = service.buildRackLabelZpl(box);
+  assert(longestBoxZpl.find("...") == string::npos);
+  assert(longestBoxZpl.find("THROUGH HOLE^FS") != string::npos);
 
   // The full name is used while it fits; otherwise the short form.
   InventatoryRack longRack;

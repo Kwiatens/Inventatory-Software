@@ -74,8 +74,12 @@ struct Model {
     for (const auto delivery : deliveriesNow) {
       if (old.count(delivery) == 0 && ordered == deliveries[delivery]) ordered.reset();
     }
+    // An order that was received, taken back and received again is two deliveries. One of them is enough.
+    const auto held = [&](const string& order) {
+      return any_of(deliveriesNow.begin(), deliveriesNow.end(), [&](size_t delivery) { return deliveries[delivery] == order; });
+    };
     for (const auto delivery : old) {
-      if (deliveriesNow.count(delivery) == 0 && !ordered) ordered = deliveries[delivery];
+      if (deliveriesNow.count(delivery) == 0 && !ordered && !held(deliveries[delivery])) ordered = deliveries[delivery];
     }
   }
 };

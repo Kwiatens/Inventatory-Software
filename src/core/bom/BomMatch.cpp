@@ -454,6 +454,8 @@ BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& ite
     // and never authorises a match.
     stable_sort(match.candidates.begin(), match.candidates.end(),
                 [&](const BomMatchCandidate& lhs, const BomMatchCandidate& rhs) {
+                  // RC0603FR-0710KL is nearer to RC0603FR-0710K than a 10k of another maker.
+                  if (lhs.similarNumber != rhs.similarNumber) return lhs.similarNumber;
                   if (lhs.score != rhs.score) {
                     return lhs.score > rhs.score;
                   }

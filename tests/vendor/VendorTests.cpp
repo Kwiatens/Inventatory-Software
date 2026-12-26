@@ -10,6 +10,7 @@
 #include "core/bom/BomMatch.h"
 #include "core/bom/BomProjectStore.h"
 #include "core/inventory/Inventory.h"
+#include "core/inventory/VendorProvider.h"
 #include "core/storage/InventorySqlite.h"
 #include "core/vendor/VendorOffer.h"
 #include "core/vendor/VendorOfferStore.h"
@@ -442,6 +443,14 @@ void testBomShortageCsvWithOffers() {
          string::npos);
   assert(csv.totalMicros == 7 * 90000);
   assert(csv.purchaseCurrency == "EUR");
+
+  // Mouser's price is shown and not stored, and a file is storage.
+  offer.provider = kVendorProviderMouser;
+  const auto unpriced = buildBomShortageCsv(analysis, {}, finder);
+  assert(unpriced.pricedRows == 0);
+  assert(unpriced.totalMicros == 0);
+  assert(unpriced.text.find(",\"Mouser\",\"490-3261-1-ND\",7,,,,\"https://www.digikey.de/en/products/detail/x/490-3261-1-ND\",\"\"\r\n") !=
+         string::npos);
 
   // A line without an offer keeps empty cells in the same columns.
   const auto none = buildBomShortageCsv(analysis, {}, [](const BomLine&, const BomMatch&, uint64_t) { return optional<PurchaseChoice>(); });

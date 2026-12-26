@@ -849,3 +849,35 @@ new = '''  cancelStocktake();
   return;
 '''
 run = "app"
+
+[[break]]
+id = "save-keys-behind-file-window"
+decision = "Keys that were typed behind a file window are dropped"
+loss = "The stock changes while the user looks at something else"
+file = "src/app/shell/AppInput.cpp"
+old = '''  if (droppingInput_ > 0) return;
+'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "save-old-undo-asks"
+decision = "Undo asks before it takes back an old change"
+loss = "A change from last week is gone, and nobody notices"
+file = "src/app/inventory/AppInventorySelection.cpp"
+old = '''  if (asksAboutOldUndo(detail)) return false;
+'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "save-undo-all-or-nothing"
+decision = "An undo that cannot be saved is not done"
+loss = "It is saved together with the next edit, and the history does not know that it was an undo"
+file = "src/app/inventory/AppInventorySelection.cpp"
+old = '''  if (saveInventoryState(draft)) return true;
+'''
+new = '''  if (saveInventoryState(draft)) return true;
+  if (inventorySaver_.waiting()) return false;
+'''
+run = "app"

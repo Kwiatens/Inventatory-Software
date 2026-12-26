@@ -363,6 +363,29 @@ void testABuildTakesTheConfirmedAmounts() {
   assert(folder.count("cap") == 20);
 }
 
+// The parts list writes one capacitor in two ways. Both amounts come out of the same slot.
+void testASlotShowsWhatAllLinesTakeFromIt() {
+  AppFolder folder("build-one-slot");
+  auto capacitor = stockPart("cap", "CAP CER 100NF 50V X7R 0603", 20, "CAP-100N");
+  capacitor.category = "Capacitors";
+  folder.save({capacitor});
+  Project project;
+  project.saved.bomText =
+      "\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";\n"
+      "1;\"C1\";\"C_0603_1608Metric\";1;\"0.1uF\";;;\n"
+      "2;\"C2, C3, C4, C5\";\"C_0603_1608Metric\";4;\"100nF\";;;\n";
+  const auto store = folder.load();
+  for (const auto& line : parseBomText(project.saved.bomText, "psu").lines) {
+    project.saved.overrides[bomLineKey(line)] = encodeBomConfirmation({"cap", bomItemFingerprint(*store.findById("cap"))});
+  }
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("4");
+  app.press(KeyType::Enter);
+  app.press("f");
+  assert(app.shows("Take 5"));
+}
+
 void testABuildCanLeaveTheStockAlone() {
   AppFolder folder("build-keep");
   saveBuildableProject(folder);
@@ -490,6 +513,29 @@ void testTheChosenPartIsTheOneUnderTheCursor() {
   assert(chosenPart("choose-first", 0) != chosenPart("choose-second", 1));
 }
 
+// The parts are on the page, and the user turns the store off before choosing one.
+void testAPartFromAStoreThatWasTurnedOffIsNotSaved() {
+  AppFolder folder("picker-turned-off");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project().save(folder);
+  setUpDigiKey();
+  web().answer = [](const string& url, const string&) -> string {
+    return url.find("oauth2/token") != string::npos ? kDigiKeyToken : capacitorsAtDigiKey({"CAP-A", "CAP-B"});
+  };
+  AppDriver app(folder);
+  openStep(app, Step::Choose);
+  assert(app.waitUntil([&] { return app.shows("CAP-A") && app.shows("CAP-B"); }));
+  app.press("6");
+  app.press(KeyType::Right, 6);  // Vendors
+  app.press(KeyType::Enter);
+  app.press("s4");
+  app.press(KeyType::Enter);
+  assert(projectsOnDisk(folder).front().enrichment.count(lineKey("100nF")) == 0);
+  vector<VendorOffer> offers;
+  assert(!filesystem::exists(vendorOfferDatabasePath(folder.data())) ||
+         readTextFile(vendorOfferDatabasePath(folder.data())).find("CAP-A") == string::npos);
+}
+
 // The part was chosen yesterday. Its price is gone with the app, and it can still be ordered.
 void testAMouserPartCanBeOrderedTheNextDay() {
   AppFolder folder("mouser-next-day");
@@ -512,6 +558,13 @@ void testAMouserPartCanBeOrderedTheNextDay() {
   assert(app.shows("See Mouser"));
   assert(app.shows("EUR + Mouser"));
   assert(!app.shows("Not buyable now"));
+  // The shopping list still names the part, without a price.
+  app.press(KeyType::Escape);
+  desktop().pick = folder.root() / "list.csv";
+  app.press("o");
+  const auto list = readTextFile(folder.root() / "list.csv");
+  assert(list.find(R"("Mouser","80-CAP-100N",5,,,,"https://www.mouser.com/ProductDetail/80-CAP-100N")") != string::npos);
+  openStep(app, Step::Order);
   app.press("my");
   assert(orderOnDisk(folder, "100nF") == 5);
   assert(orderOnDisk(folder, "10K") == 3);
@@ -564,6 +617,58 @@ void testARestoredSnapshotOpensTheOrderAgain() {
   assert(folder.load().items().size() == 3);
   assert(!orderOnDisk(folder, "10K"));
   assert(!orderOnDisk(folder, "100nF"));
+}
+
+// Received, taken back, received again. A snapshot from the first delivery has the parts too, so nothing is on its way.
+void testAnOrderStaysClosedWhileTheStockHasIt() {
+  AppFolder folder("restore-received-twice");
+  saveTwoOrders(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  app.press("1");
+  app.press(KeyType::CtrlZ);
+  assert(orderOnDisk(folder, "10K") == 100);
+  openStep(app, Step::Receive);
+  app.press("a");
+  assert(folder.load().items().size() == 3);
+  app.press("5");
+  app.press(KeyType::Down, 2);  // the first delivery
+  app.press("s");
+  app.press(KeyType::Enter);
+  assert(app.shows("Snapshot restored"));
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K"));
+  assert(!orderOnDisk(folder, "100nF"));
+  app.press("1");
+  app.press(KeyType::CtrlZ);
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K"));
+}
+
+// The undo of a delivery cannot be saved, and the user goes on with something else. Saved together, the history would
+// say that the parts are still there, and the order could be received twice.
+void testAnUndoOfADeliveryIsSavedOrNotDone() {
+  AppFolder folder("undo-receive-full");
+  saveTwoOrders(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Receive);
+  app.press("a");
+  app.press("1");
+  {
+    const FailingStatement refused("INTO inventatory_inventory_commits");
+    app.press(KeyType::CtrlZ);
+    assert(refused.happened());
+  }
+  assert(app.shows("Nothing was changed"));
+  app.press("+");
+  assert(folder.load().items().size() == 3);
+  assert(!orderOnDisk(folder, "10K"));
+  app.press(KeyType::CtrlZ);
+  assert(folder.load().items().size() == 3);
+  app.press(KeyType::CtrlZ);
+  assert(folder.load().items().size() == 1);
+  assert(orderOnDisk(folder, "10K") == 100);
 }
 
 void testReceivingTakesTheOrderUnderTheCursor() {
@@ -682,5 +787,9 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "TheChosenPartIsTheOneUnderTheCursor", testTheChosenPartIsTheOneUnderTheCursor);
   tests.add("app", "AMouserPartCanBeOrderedTheNextDay", testAMouserPartCanBeOrderedTheNextDay);
   tests.add("app", "ARestoredSnapshotOpensTheOrderAgain", testARestoredSnapshotOpensTheOrderAgain);
+  tests.add("app", "ASlotShowsWhatAllLinesTakeFromIt", testASlotShowsWhatAllLinesTakeFromIt);
   tests.add("app", "RetryDoesNotSaySavedWhileTheDiskIsFull", testRetryDoesNotSaySavedWhileTheDiskIsFull);
+  tests.add("app", "AnOrderStaysClosedWhileTheStockHasIt", testAnOrderStaysClosedWhileTheStockHasIt);
+  tests.add("app", "AnUndoOfADeliveryIsSavedOrNotDone", testAnUndoOfADeliveryIsSavedOrNotDone);
+  tests.add("app", "APartFromAStoreThatWasTurnedOffIsNotSaved", testAPartFromAStoreThatWasTurnedOffIsNotSaved);
 }

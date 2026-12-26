@@ -141,7 +141,10 @@ void App::loadState(bool sameInventory) {
     activities_.push_back(makeActivity("system", "Terminal initialized"));
   }
   if (trim(inventatoryScanConfig_.token).empty()) {
-    const auto resolution = resolveWorkspaceScannerCredential(dataPath_, inventatoryScanConfig_);
+    WorkspaceScannerCredentialResolution resolution;
+    resolution.credentialStoreUnavailable = true;
+    if (!keyringRefused_) resolution = resolveWorkspaceScannerCredential(dataPath_, inventatoryScanConfig_);
+    keyringRefused_ = resolution.credentialStoreUnavailable;
     switch (resolution.status) {
       case WorkspaceScannerCredentialStatus::Loaded:
         inventatoryScanConfig_.token = resolution.token.value_or(string());

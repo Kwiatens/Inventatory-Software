@@ -657,29 +657,29 @@ void testEarlierImportOfTheSameOrder() {
   const auto other = importReference("order.csv", "ffffffffffffffff");
   const auto renamed = importReference("order (1).csv", "0123456789abcdef");
   // Newest first, as the history lists them.
-  assert(earlierImport({}, order) == nullptr);
-  assert(earlierImport({commit(2, "import", order)}, order)->id == "c2");
-  assert(earlierImport({commit(2, "import", order)}, renamed)->id == "c2");
-  assert(earlierImport({commit(2, "import", other)}, order) == nullptr);  // the same name, another order
-  assert(earlierImport({commit(2, "manual", order)}, order) == nullptr);
+  assert(earlierImports({}, order).empty());
+  assert(earlierImports({commit(2, "import", order)}, order).front()->id == "c2");
+  assert(earlierImports({commit(2, "import", order)}, renamed).front()->id == "c2");
+  assert(earlierImports({commit(2, "import", other)}, order).empty());  // the same name, another order
+  assert(earlierImports({commit(2, "manual", order)}, order).empty());
   // An older version kept the name only.
-  assert(earlierImport({commit(2, "import", "order.csv")}, order)->id == "c2");
-  assert(earlierImport({commit(2, "import", "order.csv")}, renamed) == nullptr);
+  assert(earlierImports({commit(2, "import", "order.csv")}, order).front()->id == "c2");
+  assert(earlierImports({commit(2, "import", "order.csv")}, renamed).empty());
   // Undone, or from after the snapshot that was restored.
-  assert(earlierImport({commit(3, "undo", "", "c2"), commit(2, "import", order)}, order) == nullptr);
-  assert(earlierImport({commit(3, "revert", "", "c2", "Reversed changes from commit #2"), commit(2, "import", order)},
-                       order) == nullptr);
+  assert(earlierImports({commit(3, "undo", "", "c2"), commit(2, "import", order)}, order).empty());
+  assert(earlierImports({commit(3, "revert", "", "c2", "Reversed changes from commit #2"), commit(2, "import", order)},
+                       order).empty());
   const vector<InventoryCommit> restored = {commit(4, "revert", "", "c2", "Restored snapshot from commit #2"),
                                             commit(3, "import", order), commit(2, "import", other)};
-  assert(earlierImport(restored, order) == nullptr);
-  assert(earlierImport(restored, other)->id == "c2");
+  assert(earlierImports(restored, order).empty());
+  assert(earlierImports(restored, other).front()->id == "c2");
   // The import was undone, and the restore goes back to before that.
-  assert(earlierImport({commit(4, "revert", "", "c2", "Restored snapshot from commit #2"), commit(3, "undo", "", "c2"),
-                        commit(2, "import", order)}, order)->id == "c2");
+  assert(earlierImports({commit(4, "revert", "", "c2", "Restored snapshot from commit #2"), commit(3, "undo", "", "c2"),
+                        commit(2, "import", order)}, order).front()->id == "c2");
   // The undo of the restore brings the import back.
   auto undoneRestore = restored;
   undoneRestore.insert(undoneRestore.begin(), commit(5, "undo", "", "c4"));
-  assert(earlierImport(undoneRestore, order)->id == "c3");
+  assert(earlierImports(undoneRestore, order).front()->id == "c3");
 }
 
 void testMovementDiffBetweenStores() {

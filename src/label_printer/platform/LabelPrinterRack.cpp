@@ -194,8 +194,8 @@ string containerLabelZpl(const InventatoryRack& rack) {
   constexpr int kTypeSize = 22;
   const auto maxWidth = kLabelWidth - 2 * kMargin;
   const auto text = sanitizeLabelText(trim(rack.code));
-  const auto oneLine = fitFont0Text(text, maxWidth, {88, 80, 72, 64, 56, 48, 42, 36, 32, 28, 24, 20});
-  auto name = twoLineName(text, maxWidth, {72, 64, 56, 48, 42, 36, 32, 28, 24, 20});
+  const auto oneLine = fitFont0Text(text, maxWidth, {88, 80, 72, 64, 56, 48, 42, 36, 32, 28, 24, 20, 18, 16, 14});
+  auto name = twoLineName(text, maxWidth, {72, 64, 56, 48, 42, 36, 32, 28, 24, 20, 18, 16, 14});
   if (oneLine.text == text && oneLine.size >= name.size) name = {{oneLine.text}, oneLine.size};
   if (name.size == 0) name = {{oneLine.text}, oneLine.size};
   const auto type = trim(rack.componentType).empty() ? FittedLabelText{}

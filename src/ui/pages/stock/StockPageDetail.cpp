@@ -31,16 +31,14 @@ string App::movementText(const InventoryMovement& movement) const {
                    : source == "scanner"               ? string("scanned")
                    : source == "stocktake"             ? string("stocktake")
                    : source == "import"                ? "import " + importFileName(movement.reference)
-                   : source == "stock_receipt"         ? "received for " + project()
+                   : source == "stock_receipt"         ? "received, " + project()
                    : source == "bom_build"             ? "built " + project()
                    : source == "undo"                  ? string("undone")
                    : source == "revert"                ? string("put back in History")
                    : vendorDisplayName(source).empty()  ? source
                                                        : vendorDisplayName(source);
-  // The panel is 41 columns wide in the smallest window. An older year is worth more than the hour.
-  const auto stamp = nowTimestampString(movement.occurredAt);
-  const bool thisYear = stamp.substr(0, 4) == nowTimestampString(time(nullptr)).substr(0, 4);
-  return (thisYear ? stamp.substr(5) : stamp.substr(0, 10)) + "  " + (movement.delta > 0 ? "+" : "") + to_string(movement.delta) +
+  // The panel is 41 columns wide in the smallest window.
+  return shortTimestampString(movement.occurredAt) + "  " + (movement.delta > 0 ? "+" : "") + to_string(movement.delta) +
          ", " + to_string(movement.quantityBefore) + " to " + to_string(movement.quantityAfter) + ", " + why;
 }
 

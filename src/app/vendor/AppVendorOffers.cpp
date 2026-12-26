@@ -286,9 +286,21 @@ vector<VendorOffer> App::offersForBomLine(const BomLine& line, const BomMatch& m
 optional<PurchaseChoice> App::bestOfferForBomLine(const BomLine& line, const BomMatch& match, uint64_t toBuy) const {
   const auto* project = activeBomProject();
   const auto preferred = project == nullptr ? string() : bomPreferredProvider(project->enrichment);
+  const auto offers = offersForBomLine(line, match);
+  // Mouser's price is not saved. The part that the user chose there stays the choice, without a price.
+  const auto stored = project == nullptr ? map<string, string>::const_iterator{} : project->enrichment.find(bomLineKey(line));
+  if (project != nullptr && stored != project->enrichment.end() && bomEnrichmentProvider(stored->second) == kVendorProviderMouser) {
+    for (const auto& offer : offers) {
+      if (offer.provider != kVendorProviderMouser || !offer.breaks.empty() || !offer.orderable) continue;
+      PurchaseChoice choice;
+      choice.offer = offer;
+      choice.cost = offerCost(offer, toBuy);
+      return choice;
+    }
+  }
   // An offer that cannot be bought now (out of stock, or priced out of proportion) is not a choice at all.
   vector<VendorOffer> buyable;
-  for (const auto& offer : offersForBomLine(line, match)) {
+  for (const auto& offer : offers) {
     if (orderableOffer(offer, toBuy).has_value()) buyable.push_back(offer);
   }
   return chooseBestOffer(buyable, toBuy, sharedVendorCurrency(settings_), time(nullptr), preferred);

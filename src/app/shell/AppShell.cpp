@@ -225,6 +225,8 @@ void App::runInteractiveLoop() {
   auto screen = ftxui::ScreenInteractive::Fullscreen();
   screen.ForceHandleCtrlZ(false);
   screen.TrackMouse();
+  droppingInput_ = 0;
+  setAfterWaitingInput([&screen](function<void()> task) { screen.Post(move(task)); });
   time_t drawnSecond = 0;
   bool animating = false;
   auto renderer = ftxui::Renderer([this, &drawnSecond, &animating] {
@@ -270,7 +272,7 @@ void App::runInteractiveLoop() {
         return true;
       }
       if (!held.keys.empty()) flushHeld();
-      if (held.keys.empty() && character && inputMode_ == InputMode::None &&
+      if (held.keys.empty() && character && inputMode_ == InputMode::None && droppingInput_ == 0 &&
           (typed.ch == '/' || typed.ch == '\'' || typed.ch == '"')) {
         held.keys.push_back(typed);
         held.text.push_back(typed.ch);
@@ -329,6 +331,7 @@ void App::runInteractiveLoop() {
 
   screen.Loop(component);
   running_ = false;
+  setAfterWaitingInput({});
   if (ticker.joinable()) {
     ticker.join();
   }

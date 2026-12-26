@@ -402,7 +402,8 @@ unordered_set<string> commitsInEffect(const vector<InventoryCommit>& commits) {
   return inEffect;
 }
 
-const InventoryCommit* earlierImport(const vector<InventoryCommit>& commits, const string& reference) {
+vector<const InventoryCommit*> earlierImports(const vector<InventoryCommit>& commits, const string& reference) {
+  vector<const InventoryCommit*> imports;
   const auto mark = fingerprintMark(reference);
   const auto inEffect = commitsInEffect(commits);
   for (const auto& commit : commits) {  // newest first
@@ -411,9 +412,9 @@ const InventoryCommit* earlierImport(const vector<InventoryCommit>& commits, con
     const bool same = mark != string::npos && otherMark != string::npos
                           ? reference.compare(mark, string::npos, commit.reference, otherMark, string::npos) == 0
                           : reference.substr(0, mark) == commit.reference.substr(0, otherMark);
-    if (same) return &commit;
+    if (same) imports.push_back(&commit);
   }
-  return nullptr;
+  return imports;
 }
 
 }  // namespace inventatory

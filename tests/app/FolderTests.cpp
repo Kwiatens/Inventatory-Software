@@ -542,6 +542,35 @@ void testAFolderWithoutAccessSaysSo() {
   setTestNote("");
 }
 
+// The drive is not there, and the folder that the user picks instead cannot be used. Going back to the old one must not
+// make an empty inventory in its place.
+void testAFolderThatFailsLeavesTheMissingOneAlone() {
+  if (geteuid() == 0) return;
+  AppFolder folder("fails-while-missing");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto unplugged = folder.root() / "unplugged";
+  filesystem::rename(folder.data(), unplugged);
+  const auto closed = folder.root() / "closed";
+  filesystem::create_directories(closed);
+  filesystem::permissions(closed, filesystem::perms::owner_write, filesystem::perm_options::remove);
+  {
+    AppDriver app(folder);
+    desktop().pick = closed;
+    app.press("dy");
+    const auto shown = app.screen();
+    filesystem::permissions(closed, filesystem::perms::owner_write, filesystem::perm_options::add);
+    setTestNote(shown);
+    assert(shown.find("read-only") != string::npos);
+    assert(!filesystem::exists(folder.data()));
+    assert(shown.find("folder is not there") != string::npos);
+    setTestNote("");
+    filesystem::rename(unplugged, folder.data());
+    assert(app.waitUntil([&] { return app.shows("Red LED"); }));
+    app.press("+");
+  }
+  assert(folder.count("led") == 6);
+}
+
 // Nobody can guess from "could not save" that the drive is write-protected.
 void testAReadOnlyFolderIsNamedAsTheReason() {
   if (geteuid() == 0) return;
@@ -796,6 +825,7 @@ void inventatory_test::registerAppFolderTests(TestList& tests) {
   tests.add("app", "AnEmptyFolderIsNotTakenForTheInventory", testAnEmptyFolderIsNotTakenForTheInventory);
 #ifndef _WIN32
   tests.add("app", "AFolderWithoutAccessSaysSo", testAFolderWithoutAccessSaysSo);
+  tests.add("app", "AFolderThatFailsLeavesTheMissingOneAlone", testAFolderThatFailsLeavesTheMissingOneAlone);
   tests.add("app", "AReadOnlyFolderIsNamedAsTheReason", testAReadOnlyFolderIsNamedAsTheReason);
 #endif
   tests.add("app", "AnotherFolderSaysWhatIsInIt", testAnotherFolderSaysWhatIsInIt);

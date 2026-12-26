@@ -772,6 +772,13 @@ void testBackorderedPiecesAreNotInTheBag() {
   assert(all.fingerprint.size() == 16);
   assert(all.fingerprint == part.fingerprint);  // the same order, downloaded again later
 
+  // A number that cannot be read is no reason to take all 100. The row is reported, the other one is fine.
+  const auto unreadable = order("\"1,000\"", "0");
+  assert(unreadable.candidates.size() == 1);
+  assert(unreadable.candidates.front().item.partName == "KNOB RED PLASTIC");
+  assert(unreadable.warnings.size() == 1);
+  assert(order("-", "").candidates.size() == 2);
+
   const auto nothing = order("100", "5");  // more than ordered makes no sense, but never a negative count
   assert(!nothing.ok);
   assert(nothing.error.find("backorder") != string::npos);

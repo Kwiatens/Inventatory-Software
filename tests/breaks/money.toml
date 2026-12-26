@@ -290,12 +290,12 @@ old = '''
   setValue(project.overrides, lineKey, confirmation);
 }
 
-int reopenBomOrders('''
+ReopenedOrders reopenBomOrders('''
 new = '''
   setValue(project.overrides, lineKey, confirmation);
 }
 
-int reopenBomOrders('''
+ReopenedOrders reopenBomOrders('''
 run = "app"
 
 [[break]]
@@ -756,8 +756,10 @@ decision = "A part to buy is not searched in a store that is off"
 loss = "The app asks a store that the user has turned off"
 file = "src/app/bom/AppBomPartPicker.cpp"
 old = '''
+  if (queries.empty()) return;
   if (!providerEnabled(settings_, projects_.picker.store)) {'''
 new = '''
+  if (queries.empty()) return;
   if (projects_.picker.store.empty()) {'''
 run = "app"
 
@@ -837,12 +839,8 @@ id = "undo-opens-order"
 decision = "Taking a delivery back opens its order again"
 loss = "The parts are gone from the stock and nobody waits for them"
 file = "src/app/inventory/AppInventorySelection.cpp"
-old = '''  const int openOrders = ordersFollow(draft);
-  const bool saved = saveInventoryState(draft);
-  syncSelectionToFilter();'''
-new = '''  const int openOrders = 0;
-  const bool saved = saveInventoryState(draft);
-  syncSelectionToFilter();'''
+old = '''  aboutOrders = ordersFollow(draft);'''
+new = '''  aboutOrders = {};'''
 run = "app"
 
 [[break]]
@@ -855,3 +853,52 @@ old = '''    const bool priceless = provider == kVendorProviderMouser;
 new = '''    const bool priceless = false;
 '''
 run = "vendor"
+
+[[break]]
+id = "order-closed-while-stock-has-it"
+decision = "An order is not opened while the stock still has its delivery"
+loss = "The same delivery is received twice"
+file = "src/core/bom/BomProjectProgress.cpp"
+old = '''    if (stockHolds(project, receipt, counting)) continue;
+'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "import-only-the-rest"
+decision = "When a backorder arrives only the missing pieces are added"
+loss = "The pieces of the first delivery are counted twice"
+file = "src/app/import/AppImportActions.cpp"
+old = '''    row.item.quantity -= known;
+'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "import-unreadable-backorder"
+decision = "A backorder amount that cannot be read is reported"
+loss = "Pieces that are still at the store are added to the stock"
+file = "src/import/digikey/DigiKeyCsvImport.cpp"
+old = ''' && !unreadableCount(csvCell(row, columns.backorderQuantity))'''
+new = ''''''
+run = "digikey"
+
+[[break]]
+id = "mouser-price-not-in-list"
+decision = "The shopping list has no price from Mouser"
+loss = "The app keeps what the terms of the store forbid to keep"
+file = "src/core/bom/BomProjectStore.cpp"
+old = '''choice->cost.priced && offer.provider != kVendorProviderMouser;'''
+new = '''choice->cost.priced;'''
+run = "vendor"
+
+[[break]]
+id = "picker-store-turned-off"
+decision = "A part from a store that was turned off is not saved"
+loss = "The app keeps data of a store that the user has turned off"
+file = "src/app/bom/AppBomPartPicker.cpp"
+old = '''  if (!providerEnabled(settings_, projects_.picker.store)) {
+    setMessage('''
+new = '''  if (false) {
+    setMessage('''
+run = "app"

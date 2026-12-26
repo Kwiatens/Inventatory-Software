@@ -342,8 +342,11 @@ vector<App::Action> App::currentActions() const {
         add("retry import save", "Review", "R", chr('R'), [self] { self->finishImportReview(); });
         add("cancel import", "Review", "q", chr('q'), [self] { self->leaveCancelledImport(); });
       } else if (import_.repeatPrompt) {
-        add("import it again", "Review", "y", chr('y'), [self] { self->answerRepeatedImport(true); });
-        add("leave it", "Review", "Esc", special(KeyType::Escape), [self] { self->answerRepeatedImport(false); });
+        if (import_.piecesNotImportedThen > 0) {
+          add("add only the rest", "Review", "a", chr('a'), [self] { self->answerRepeatedImport(RepeatedImport::OnlyTheRest); });
+        }
+        add("import it again", "Review", "y", chr('y'), [self] { self->answerRepeatedImport(RepeatedImport::All); });
+        add("leave it", "Review", "Esc", special(KeyType::Escape), [self] { self->answerRepeatedImport(RepeatedImport::None); });
       } else if (importSyncRunning_) {
         add("cancel DigiKey sync", "Sync", "c", chr('c'), [self] {
           if (self->importSyncCancelFlag_) self->importSyncCancelFlag_->store(true);

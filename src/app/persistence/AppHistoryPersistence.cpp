@@ -153,7 +153,6 @@ bool App::applyHistoryRevert(InventoryRevertMode mode) {
     return false;
   }
 
-  store_ = move(target);
   InventoryCommitDraft draft;
   draft.source = "revert";
   draft.reference = historyDetail_.commit.id;
@@ -162,16 +161,14 @@ bool App::applyHistoryRevert(InventoryRevertMode mode) {
   draft.message = mode == InventoryRevertMode::Snapshot
                       ? "Restored snapshot from commit #" + to_string(historyDetail_.commit.sequence)
                       : "Reversed changes from commit #" + to_string(historyDetail_.commit.sequence);
-  const int openOrders = ordersFollow(draft);
-  const bool saved = saveInventoryState(draft);
+  string aboutOrders;
+  const bool saved = saveOldState(move(target), draft, aboutOrders);
   cancelHistoryAction();
   syncSelectionToFilter();
   syncRackSelection();
   if (projects_.analysisValid) refreshBomAnalysis();
   if (saved) {
-    setMessage(string(mode == InventoryRevertMode::Snapshot ? "Snapshot restored" : "Changes reversed") +
-                   (openOrders == 0 ? "" : openOrders == 1 ? ". The order is open again" : ". The orders are open again"),
-               4);
+    setMessage((mode == InventoryRevertMode::Snapshot ? "Snapshot restored" : "Changes reversed") + aboutOrders, 6);
   }
   return saved;
 }

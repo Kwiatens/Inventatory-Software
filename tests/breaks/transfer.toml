@@ -953,7 +953,16 @@ run = "transfer"
 id = "folder-missing-stops"
 decision = "A missing inventory folder stops the app instead of starting an empty inventory"
 loss = "The inventory looks gone, and new parts land in a second one"
-file = "src/app.cpp"
-old = '''if (!mayBeNew || settings_.completedOnboardingVersion > 0) lockForFolder(trouble);'''
-new = '''if (!mayBeNew) lockForFolder(trouble);'''
+file = "src/app/workspace/AppRecovery.cpp"
+old = '''(mayBeNew && settings_.completedOnboardingVersion == 0)) return false;'''
+new = '''mayBeNew) return false;'''
+run = "app"
+
+[[break]]
+id = "folder-failed-switch-stays-locked"
+decision = "A folder that cannot be used leaves the missing one alone"
+loss = "An empty inventory appears in the place of the real one"
+file = "src/app/workspace/AppWorkspace.cpp"
+old = '''    if (!lockIfFolderIsGone()) {'''
+new = '''    if (true) {'''
 run = "app"

@@ -217,6 +217,8 @@ struct ScanResolution {
 
 string trim(const string& value);
 string nowTimestampString(time_t value);
+// "12-26 17:04". A date of another year is "2025-12-26", because there the year says more than the hour.
+string shortTimestampString(time_t value);
 string makeId();
 string inventatoryCategoryPrefix(const string& category);
 string makeInventatoryId(const string& category, size_t sequence);
@@ -331,9 +333,9 @@ std::unordered_set<string> commitsInEffect(const vector<InventoryCommit>& commit
 // What the history keeps about an import: the file name and a fingerprint of the order in it.
 string importReference(const string& fileName, const string& fingerprint);
 string importFileName(const string& reference);
-// The commit that imported this order, or nullptr. One that was undone does not count. From before imports had a
-// fingerprint only the file name is known.
-const InventoryCommit* earlierImport(const vector<InventoryCommit>& commits, const string& reference);
+// The commits that imported this order, the newest first. One that was undone does not count. From before imports
+// had a fingerprint only the file name is known.
+vector<const InventoryCommit*> earlierImports(const vector<InventoryCommit>& commits, const string& reference);
 
 vector<InventoryMovement> inventoryMovementDiff(const InventoryStore& before, const InventoryStore& after,
                                                const string& source, const string& reference = {},

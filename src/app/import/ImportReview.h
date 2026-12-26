@@ -30,6 +30,9 @@ struct ImportReview {
   // Asked before the review: this order was imported already, on this day.
   bool repeatPrompt = false;
   std::string earlierImport;
+  // What that import did not bring: pieces that were on backorder then, and rows that were skipped.
+  std::vector<CsvImportCandidate> notImportedThen;
+  int piecesNotImportedThen = 0;
   std::vector<std::string> onBackorder;  // left out, nothing of them has arrived
   bool stageActive = false;
   std::vector<CsvImportCandidate> candidates;

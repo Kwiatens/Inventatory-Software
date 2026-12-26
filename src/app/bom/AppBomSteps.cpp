@@ -204,9 +204,8 @@ void App::openBomStep(size_t step, const string& atLineKey) {
 
   if (step == 0) {
     for (const auto& match : projects_.analysis.matches) {
-      if (match.needsConfirmation()) {
-        projects_.stepKeys.push_back(bomLineKey(projects_.analysis.lines[match.lineIndex]));
-      }
+      const auto key = bomLineKey(projects_.analysis.lines[match.lineIndex]);
+      if (bomLineState(match, key, project->enrichment) == BomLineState::ToConfirm) projects_.stepKeys.push_back(key);
     }
     if (projects_.stepKeys.empty()) {
       setMessage("Nothing to confirm", 2);

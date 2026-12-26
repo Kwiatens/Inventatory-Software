@@ -26,6 +26,7 @@ namespace inventatory {
 using namespace std;
 
 void App::handleKey(const KeyEvent& key) {
+  if (droppingInput_ > 0) return;
   if (inventoryRecoveryRequired_) {
     handleRecoveryKey(key);
     return;
@@ -286,7 +287,7 @@ ftxui::Box& App::reserveSurfaceTarget(string id) const {
 }
 
 bool App::handleMouse(const ftxui::Mouse& mouse) {
-  if (workspaceBlockedByTerminalSize()) return false;
+  if (droppingInput_ > 0 || workspaceBlockedByTerminalSize()) return false;
   const auto contains = [&](const UiTarget& target) {
     return uiBoxContains(target.bounds, mouse.x, mouse.y);
   };

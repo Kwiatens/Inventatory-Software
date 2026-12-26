@@ -181,6 +181,8 @@ class App {
   void handleKey(const KeyEvent& key);
   bool handleMouse(const ftxui::Mouse& mouse);
   bool importDroppedText(const std::string& text);
+  // How to run something after the input that already waits. The event loop sets it.
+  void setAfterWaitingInput(std::function<void(std::function<void()>)> post) { afterWaitingInput_ = std::move(post); }
   void processBackgroundWork();
   ftxui::Element renderUi() const;
   bool running() const { return running_; }
@@ -820,6 +822,8 @@ class App {
   bool openInventatoryFolder(const std::filesystem::path& selectedPath, bool newIsFine = false);
   // The recovery screen. lockForFolder() opens it, and openFolderWhenItIsBack() looks for the folder now and then.
   void lockForFolder(FolderTrouble trouble);
+  // Locks if the folder in use cannot be opened, or has lost its inventory. False if it is all right.
+  bool lockIfFolderIsGone();
   void openFolderWhenItIsBack();
   void handleRecoveryKey(const KeyEvent& key);
   ftxui::Element renderRecoveryUi() const;
@@ -939,9 +943,15 @@ class App {
   int stocktakeCountFor(const InventoryItem& item) const;
   size_t stocktakeCountedItems() const;
   bool undoLastInventoryChange();
+  // True if the change is so old that the first Ctrl+Z only asks.
+  bool asksAboutOldUndo(const InventoryCommitDetail& detail);
   // Call it with an undo, a reversal or a restore that is about to be saved. Opens the orders again whose delivery
   // it takes out of the stock, and closes those it puts back in. Returns how many it opened.
-  int ordersFollow(const InventoryCommitDraft& draft);
+  // Returns what a message about the draft has to say about them, or nothing.
+  std::string ordersFollow(const InventoryCommitDraft& draft);
+  // Puts a state of the history into the stock and saves it. If that fails, nothing has changed: a half undo that
+  // waits in memory would be saved together with the next edit, and then nobody knows that it was one.
+  bool saveOldState(InventoryStore state, const InventoryCommitDraft& draft, std::string& aboutOrders);
   // One line of "Recent movements": when, how many, and why.
   std::string movementText(const InventoryMovement& movement) const;
   void logActivity(const std::string& kind, const std::string& message);
@@ -955,7 +965,11 @@ class App {
   void leaveCancelledImport();
   bool confirmImportDiscard();
   void requestImportDiscard();
-  void answerRepeatedImport(bool importAgain);
+  enum class RepeatedImport { All, OnlyTheRest, None };
+  void answerRepeatedImport(RepeatedImport answer);
+  // The rows without the pieces that these commits have brought.
+  std::vector<CsvImportCandidate> rowsWithoutPieces(std::vector<CsvImportCandidate> rows,
+                                                    const std::vector<const InventoryCommit*>& imports) const;
   bool commitImportStage();
   void moveImportSelection(int delta);
   void acceptImportCandidate();
@@ -1094,6 +1108,10 @@ class App {
   std::string closestSearchQuery_;
   std::string inputBuffer_;
   PathPrompt pathPrompt_;
+  // While a file window is open the app stands still, and keys pressed then wait. They were not meant for
+  // the page that comes back, so they are dropped. Above zero while such keys can still arrive.
+  std::function<void(std::function<void()>)> afterWaitingInput_;
+  int droppingInput_ = 0;
   std::filesystem::path pathPromptConfirm_;  // waiting for a second Enter to create or replace it
   StockDateFilter stockDateFilter_ = StockDateFilter::All;
   StockSortOrder stockSortOrder_ = StockSortOrder::Az;
@@ -1130,6 +1148,7 @@ class App {
   // An R1 has been given the token in inventatoryScanConfig_, but saveScannerPairing() has not finished.
   bool scannerPairingUnsaved_ = false;
   bool scannerKeyringLocked_ = false;
+  bool keyringRefused_ = false;  // the user said no to its password, so the app does not ask by itself again
   bool appSettingsSavePending_ = false;
   bool activityPersistenceBlocked_ = false;
   bool exitSavePending_ = false;
@@ -1149,6 +1168,8 @@ class App {
   // The last slot used in each rack or organizer, by id, so switching back returns there.
   std::unordered_map<std::string, std::pair<int, int>> rackCursorMemory_;
   std::string movingRackItemId_;
+  std::string oldUndoAsked_;  // the commit that the question of asksAboutOldUndo() is about
+  std::chrono::steady_clock::time_point oldUndoUntil_{};
   std::string movingRackSource_;
   std::string rackFilter_;
   ImportReview import_;

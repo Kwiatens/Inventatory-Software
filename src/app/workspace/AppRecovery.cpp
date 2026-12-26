@@ -11,6 +11,7 @@
 #include "platform/security/CredentialStore.h"
 #include "ui/shared/AppUiShared.h"
 
+#include <algorithm>
 #include <chrono>
 #include <system_error>
 #include <utility>
@@ -52,12 +53,23 @@ void App::lockForFolder(FolderTrouble trouble) {
   persistenceError_ = "The inventory folder cannot be opened. Nothing was changed.";
 }
 
+bool App::lockIfFolderIsGone() {
+  const auto trouble = folderTrouble(dataPath_);
+  // Once the setup is done there was an inventory here. A new one in its place would look like lost data.
+  const bool mayBeNew = trouble == FolderTrouble::Missing || trouble == FolderTrouble::NoInventory;
+  if (trouble == FolderTrouble::None || (mayBeNew && settings_.completedOnboardingVersion == 0)) return false;
+  lockForFolder(trouble);
+  return true;
+}
+
 void App::openFolderWhenItIsBack() {
   constexpr auto kLookEvery = chrono::seconds(2);
   const auto now = chrono::steady_clock::now();
   if (folderTrouble_ == FolderTrouble::None || recoveryQuestion_ || inputMode_ != InputMode::None || now < nextFolderLook_) return;
-  nextFolderLook_ = now + kLookEvery;
   const auto trouble = folderTrouble(dataPath_);
+  // A network folder that is gone can take seconds to say so, and nothing moves on the screen meanwhile.
+  const auto looked = chrono::steady_clock::now();
+  nextFolderLook_ = looked + max<chrono::steady_clock::duration>(kLookEvery, 5 * (looked - now));
   if (trouble == FolderTrouble::None) {
     folderTrouble_ = FolderTrouble::None;  // One try. If the file is damaged, it has to say so.
     if (!openInventatoryFolder(dataPath_)) inventoryRecoveryDetail_ = "It is back, but it cannot be read: " + inventoryPath_.u8string();

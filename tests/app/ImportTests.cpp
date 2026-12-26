@@ -181,7 +181,7 @@ void testTheSameOrderTwiceAsksFirst() {
   filesystem::copy_file(folder.root() / "order.csv", again);
   desktop().pick = again;
   app.press("4i");
-  assert(app.shows("You have imported this order already"));
+  assert(app.shows("that you have imported already"));
   assert(app.shows("order.csv, "));
   app.press(KeyType::Enter, 3);  // Not a yes.
   assert(stockOnDisk(folder) == make_pair(57, 20));
@@ -199,7 +199,7 @@ void testTheSameOrderTwiceAsksFirst() {
   assert(stockOnDisk(folder) == make_pair(7, 0));
   desktop().pick = again;
   app.press("4i");
-  assert(!app.shows("You have imported this order already"));
+  assert(!app.shows("that you have imported already"));
 }
 
 void testBackorderedPiecesStayOut() {
@@ -220,13 +220,25 @@ void testBackorderedPiecesStayOut() {
   assert(app.shows("10 more on backorder"));
   app.press(KeyType::Enter);
   assert(stockOnDisk(folder) == make_pair(47, 0));
-  assert(app.shows("left out: LED GREEN CLEAR 0603"));
+  assert(app.shows("of them new. On backorder, left out: LED GREEN CLEAR 0603"));
 
   // The rest arrives, and the order is downloaded again. It is still the same order.
   write("0", "0");
   desktop().pick = path;
   app.press("4i");
-  assert(app.shows("You have imported this order already"));
+  assert(app.shows("that you have imported already"));
+  assert(app.shows("30 pieces were not imported then"));
+  app.press("a");
+  app.press(KeyType::Enter, 2);
+  assert(stockOnDisk(folder) == make_pair(57, 20));
+
+  // Now all of it is there, from two imports together.
+  desktop().pick = path;
+  app.press("4i");
+  assert(app.shows("that you have imported already"));
+  assert(!app.shows("not imported then"));
+  app.press("a");  // Not an answer now.
+  assert(app.shows("that you have imported already"));
 }
 
 void testAnOwnSpreadsheetSaysWhatWorks() {

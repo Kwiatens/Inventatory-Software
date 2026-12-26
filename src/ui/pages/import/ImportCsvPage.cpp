@@ -3,6 +3,7 @@
 
 #include "App.h"
 #include "core/text/AsciiText.h"
+#include "core/text/Voice.h"
 
 #include "ui/shared/AppUiShared.h"
 #include "ui/shared/ConfirmGuard.h"
@@ -53,18 +54,26 @@ ftxui::Element App::renderImportCsvUi() const {
   if (import_.repeatPrompt) {
     auto self = const_cast<App*>(this);
     ftxui::Elements rows;
-    rows.push_back(fullLine("You have imported this order already.", uiWarnColor(), uiPanelRightBg()));
+    rows.push_back(fullLine("This looks like an order that you have imported already.", uiWarnColor(), uiPanelRightBg()));
     rows.push_back(uiDivider());
     rows.push_back(fullLine(import_.earlierImport, uiTitleColor(), uiPanelRightBg()));
     rows.push_back(fullLine("Importing it again adds its pieces a second time.", uiMutedText(), uiPanelRightBg()));
+    const int rest = import_.piecesNotImportedThen;
+    ftxui::Elements buttons;
+    if (rest > 0) {
+      const auto pieces = voiceCount(rest, "piece", "pieces");
+      rows.push_back(fullLine(pieces + (rest == 1 ? " was" : " were") + " not imported then.", uiSecondaryText(), uiPanelRightBg()));
+      buttons.push_back(target(styledText(" A Add only " + pieces + " ", uiInteractiveColor(), uiRaisedSurfaceBg()), "import.repeat.rest",
+                               UiTargetKind::Button, [self] { self->answerRepeatedImport(RepeatedImport::OnlyTheRest); }));
+      buttons.push_back(ftxui::text("  "));
+    }
+    buttons.push_back(target(styledText(" Y Import again ", rest > 0 ? uiSecondaryText() : uiInteractiveColor(), uiRaisedSurfaceBg()),
+                             "import.repeat.yes", UiTargetKind::Button, [self] { self->answerRepeatedImport(RepeatedImport::All); }));
+    buttons.push_back(ftxui::text("  "));
+    buttons.push_back(target(styledText(" Esc Leave it ", uiSecondaryText(), uiRaisedSurfaceBg()), "import.repeat.no",
+                             UiTargetKind::Button, [self] { self->answerRepeatedImport(RepeatedImport::None); }));
     rows.push_back(uiDivider());
-    rows.push_back(ftxui::hbox({
-        target(styledText(" Y Import again ", uiInteractiveColor(), uiRaisedSurfaceBg()), "import.repeat.yes",
-               UiTargetKind::Button, [self] { self->answerRepeatedImport(true); }),
-        ftxui::text("  "),
-        target(styledText(" Esc Leave it ", uiSecondaryText(), uiRaisedSurfaceBg()), "import.repeat.no",
-               UiTargetKind::Button, [self] { self->answerRepeatedImport(false); }),
-    }));
+    rows.push_back(ftxui::hbox(move(buttons)));
     auto question = ftxui::vbox(move(rows)) | ftxui::bgcolor(uiPanelRightBg()) |
                     ftxui::size(ftxui::WIDTH, ftxui::LESS_THAN, max(64, min(screenWidth - 8, 96)));
     return ftxui::vbox({ftxui::filler(), centered(question), ftxui::filler()});
@@ -331,8 +340,9 @@ void App::handleImportCsvKey(const KeyEvent& key) {
 
   if (import_.repeatPrompt) {
     const auto ch = key.type == KeyType::Character ? asciiToLower(static_cast<unsigned char>(key.ch)) : 0;
-    if (ch == 'y') answerRepeatedImport(true);
-    else if (ch == 'n' || key.type == KeyType::Escape) answerRepeatedImport(false);
+    if (ch == 'y') answerRepeatedImport(RepeatedImport::All);
+    else if (ch == 'a' && import_.piecesNotImportedThen > 0) answerRepeatedImport(RepeatedImport::OnlyTheRest);
+    else if (ch == 'n' || key.type == KeyType::Escape) answerRepeatedImport(RepeatedImport::None);
     return;
   }
 
@@ -423,10 +433,11 @@ void App::handleImportCsvKey(const KeyEvent& key) {
   }
 }
 
-void App::answerRepeatedImport(bool importAgain) {
+void App::answerRepeatedImport(RepeatedImport answer) {
   import_.repeatPrompt = false;
   dirty_ = true;
-  if (!importAgain) leaveCancelledImport();
+  if (answer == RepeatedImport::None) leaveCancelledImport();
+  if (answer == RepeatedImport::OnlyTheRest) import_.candidates = move(import_.notImportedThen);
 }
 
 // Reviewed rows exist only in memory until the import finishes, so leaving asks once first.

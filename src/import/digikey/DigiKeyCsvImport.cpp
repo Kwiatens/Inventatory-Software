@@ -255,6 +255,11 @@ string orderFingerprint(const vector<string>& lines) {
   return text.str();
 }
 
+// "1,000" is a number that we do not understand. An empty cell, 0 or "-" is none.
+bool unreadableCount(const string& cell) {
+  return !parsePositiveInt(cell).has_value() && cell.find_first_of("123456789") != string::npos;
+}
+
 CsvImportCandidate candidateFromRow(const vector<string>& row, const ColumnMap& columns, size_t sourceRow,
                                     const InventoryIndex& index) {
   CsvImportCandidate candidate;
@@ -330,7 +335,7 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
   vector<string> orderLines;
   for (size_t rowIndex = 1; rowIndex < rows.size(); ++rowIndex) {
     const auto& row = rows[rowIndex];
-    if (rowLooksLikeDigiKeyOrderLine(row, columns)) {
+    if (rowLooksLikeDigiKeyOrderLine(row, columns) && !unreadableCount(csvCell(row, columns.backorderQuantity))) {
       ++compatibleRows;
       orderLines.push_back(toLower(csvCell(row, columns.digikeyPart)) + '\t' + toLower(csvCell(row, columns.manufacturerPart)) +
                            '\t' + csvCell(row, columns.quantity) + '\t' + csvCell(row, columns.unitPrice));

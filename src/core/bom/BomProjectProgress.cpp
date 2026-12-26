@@ -29,7 +29,8 @@ vector<string> splitFields(const string& value, char separator = kOrderSeparator
   return fields;
 }
 
-string receiptPrefix(const string& commitBefore) { return "@received:" + commitBefore + ":"; }
+constexpr const char* kReceived = "@received:";
+string receiptPrefix(const string& commitBefore) { return kReceived + commitBefore + ":"; }
 
 struct Receipt {
   string lineKey;
@@ -48,6 +49,18 @@ vector<Receipt> receiptsAfter(const BomProject& project, const string& commitBef
     if (fields.size() == 3) receipts.push_back({entry->first.substr(prefix.size()), fields[0], fields[1], fields[2]});
   }
   return receipts;
+}
+
+bool stockHolds(const BomProject& project, const Receipt& receipt, const unordered_set<string>& counting) {
+  const string received = kReceived;
+  for (auto entry = project.enrichment.lower_bound(received);
+       entry != project.enrichment.end() && entry->first.compare(0, received.size(), received) == 0; ++entry) {
+    const auto colon = entry->first.find(':', received.size());
+    if (colon == string::npos || entry->first.compare(colon + 1, string::npos, receipt.lineKey) != 0) continue;
+    if (counting.count(entry->first.substr(received.size(), colon - received.size())) == 0) continue;
+    if (splitFields(entry->second, kReceiptSeparator).front() == receipt.order) return true;
+  }
+  return false;
 }
 
 string valueOf(const map<string, string>& values, const string& key) {
@@ -106,17 +119,21 @@ void closeBomOrder(BomProject& project, const string& lineKey, const string& con
   setValue(project.overrides, lineKey, confirmation);
 }
 
-int reopenBomOrders(BomProject& project, const string& commitBefore) {
-  int opened = 0;
+ReopenedOrders reopenBomOrders(BomProject& project, const string& commitBefore, const unordered_set<string>& counting) {
+  ReopenedOrders result;
   for (const auto& receipt : receiptsAfter(project, commitBefore)) {
-    if (!valueOf(project.enrichment, bomOrderKey(receipt.lineKey)).empty()) continue;
+    if (stockHolds(project, receipt, counting)) continue;
+    if (const auto open = valueOf(project.enrichment, bomOrderKey(receipt.lineKey)); !open.empty()) {
+      if (open != receipt.order) ++result.noRoom;
+      continue;
+    }
     project.enrichment[bomOrderKey(receipt.lineKey)] = receipt.order;
     if (valueOf(project.overrides, receipt.lineKey) == receipt.confirmation) {
       setValue(project.overrides, receipt.lineKey, receipt.confirmationBefore);
     }
-    ++opened;
+    ++result.opened;
   }
-  return opened;
+  return result;
 }
 
 int closeBomOrdersAgain(BomProject& project, const string& commitBefore) {
@@ -143,13 +160,15 @@ string bomItemPlace(const InventoryItem& item, const vector<InventatoryRack>& ra
 
 BomLineState bomLineState(const BomMatch& match, const string& lineKey, const map<string, string>& enrichment) {
   if (match.sufficient) return BomLineState::InStock;
-  if (match.needsConfirmation()) return BomLineState::ToConfirm;
+  // A part whose number is only similar is a hint. What the user has ordered or chosen is not undone by it.
+  const bool hint = match.check == BomCheckReason::SimilarNumber;
+  if (match.needsConfirmation() && !hint) return BomLineState::ToConfirm;
   if (bomLineOrder(enrichment, lineKey).has_value()) return BomLineState::Ordered;
   const auto found = enrichment.find(lineKey);
   if (found != enrichment.end() && bomEnrichmentChosen(found->second) && !bomEnrichmentPart(found->second).empty()) {
     return BomLineState::Chosen;
   }
-  return BomLineState::ToChoose;
+  return match.needsConfirmation() ? BomLineState::ToConfirm : BomLineState::ToChoose;
 }
 
 BomProjectProgress bomProjectProgress(const BomAnalysis& analysis, const map<string, string>& enrichment,
