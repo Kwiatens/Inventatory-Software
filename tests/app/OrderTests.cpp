@@ -384,6 +384,10 @@ void testASlotShowsWhatAllLinesTakeFromIt() {
   app.press(KeyType::Enter);
   app.press("f");
   assert(app.shows("Take 5"));
+  assert(app.shows("take 5 pieces from 1 slot"));
+  app.press(KeyType::Enter);
+  assert(app.shows("20 to 19"));
+  assert(app.shows("19 to 15"));
 }
 
 void testABuildCanLeaveTheStockAlone() {

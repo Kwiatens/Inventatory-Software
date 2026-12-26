@@ -178,10 +178,20 @@ vector<string> bomPickProblems(const vector<BomPickCommit>& commits, const vecto
   return problems;
 }
 
+namespace {
+
+// Two lines of the parts list can take from the same slot.
+int slotCount(const BomPickStop& stop) {
+  set<string> slots;
+  for (const auto& pick : stop.picks) slots.insert(pick.slot);
+  return static_cast<int>(slots.size());
+}
+
+}  // namespace
+
 VoiceLine bomPickStopTitle(const BomPickStop& stop) {
   const auto parts = voiceCount(stop.pieces(), "piece", "pieces");
-  const auto slots = voiceCount(static_cast<int>(stop.picks.size()), stop.rackId.empty() ? "place" : "slot",
-                                stop.rackId.empty() ? "places" : "slots");
+  const auto slots = voiceCount(slotCount(stop), "slot", "slots");
   if (stop.rackId.empty()) return {{"Collect "}, {parts, VoiceTone::Strong}, {" kept outside racks"}};
   return {{stop.title, VoiceTone::Slot}, {": take "}, {parts, VoiceTone::Strong}, {" from "},
           {slots, VoiceTone::Strong}};
@@ -194,7 +204,7 @@ VoiceLine bomPickNextStop(const BomPickPlan& plan, size_t stopIndex) {
   if (next.rackId.empty()) return {{"Then "}, {parts, VoiceTone::Strong}, {" kept outside racks."}};
   return {{"Then "},
           {next.title, VoiceTone::Slot},
-          {": " + parts + " from " + voiceCount(static_cast<int>(next.picks.size()), "slot.", "slots.")}};
+          {": " + parts + " from " + voiceCount(slotCount(next), "slot.", "slots.")}};
 }
 
 VoiceLine bomPickFinishTitle(int taken, int planned) {
