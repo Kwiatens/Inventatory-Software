@@ -277,7 +277,7 @@ ftxui::Element App::renderRackManagementUi() const {
 
   ftxui::Elements gridRows;
   if (rack == nullptr) {
-    const auto emptyState = inventoryHasNoRacks ? vector<string>{"No storage yet.", "Racks for small parts appear when you add parts.",
+    const auto emptyState = inventoryHasNoRacks ? vector<string>{"No storage yet.", "Racks appear when you add small parts.",
                                                                  "Press c for a rack or a box of your own."}
                                                 : vector<string>{"No racks match filter."};
     gridRows.push_back(ftxui::filler());

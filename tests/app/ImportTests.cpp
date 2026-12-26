@@ -122,7 +122,7 @@ void testAnImportDoesNotAskAStoreThatIsOff() {
   openOrderFile(app, folder);
   app.press(KeyType::Enter, 2);
   app.press("y");
-  assert(app.shows("Imported 2 parts: 1 new, 1 you had already"));
+  assert(app.shows("Imported 2 parts, 1 of them new"));
   for (int tick = 0; tick < 50; ++tick) app.tick();
   assert(webRequests() == 0);
 }
@@ -134,7 +134,7 @@ void testAnImportWithoutKeysIsJustDone() {
   AppDriver app(folder);
   openOrderFile(app, folder);
   app.press(KeyType::Enter, 2);
-  assert(app.shows("Imported 2 parts"));
+  assert(app.shows("Imported 2 parts, 1 of them new"));
   assert(!app.shows("failed"));
   app.press("+");  // Back on Stock.
   assert(stockOnDisk(folder).first + stockOnDisk(folder).second == 78);

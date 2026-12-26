@@ -37,7 +37,10 @@ string App::movementText(const InventoryMovement& movement) const {
                    : source == "revert"                ? string("put back in History")
                    : vendorDisplayName(source).empty()  ? source
                                                        : vendorDisplayName(source);
-  return nowTimestampString(movement.occurredAt) + "  " + (movement.delta > 0 ? "+" : "") + to_string(movement.delta) +
+  // The panel is 41 columns wide in the smallest window. An older year is worth more than the hour.
+  const auto stamp = nowTimestampString(movement.occurredAt);
+  const bool thisYear = stamp.substr(0, 4) == nowTimestampString(time(nullptr)).substr(0, 4);
+  return (thisYear ? stamp.substr(5) : stamp.substr(0, 10)) + "  " + (movement.delta > 0 ? "+" : "") + to_string(movement.delta) +
          ", " + to_string(movement.quantityBefore) + " to " + to_string(movement.quantityAfter) + ", " + why;
 }
 
@@ -298,7 +301,13 @@ ftxui::Elements App::renderStockDetailRows(const vector<InventorySearchMatch>& s
     }
 
     // Qty and rack sit under the summary, not in the details list.
-    const auto rack = storageLocation(*item, store_.racks());
+    auto rack = storageLocation(*item, store_.racks());
+    // A long box name gives way, its slot does not. The rest of the row is " Qty 120  LOW     Storage ".
+    const auto rackWidth = static_cast<size_t>(max(12, detailInnerWidth - 19 - 5 - static_cast<int>(to_string(item->quantity).size())));
+    if (displayWidth(rack) > rackWidth) {
+      const auto slot = item->rackSlot.empty() ? string() : "-" + item->rackSlot;
+      rack = ellipsize(rack.substr(0, rack.size() - slot.size()), rackWidth - slot.size()) + slot;
+    }
     const auto quantityColor = uiQuantityColor(*item, settings_.lowStockThreshold);
     const bool outOfStock = item->quantity <= 0;
     const bool lowStock = !outOfStock && isLowStock(*item, settings_.lowStockThreshold);

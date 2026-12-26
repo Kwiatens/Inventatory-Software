@@ -14,7 +14,7 @@ namespace inventatory {
 // did nothing.
 std::string inventoryChangeText(const std::vector<InventoryFieldChange>& changes);
 
-// The same with where it came from, for the history: "Stocktake: 10k 0603 from 120 to 117".
+// The same for the history. An import names its file: "Added 5 parts, order.csv".
 std::string inventoryCommitText(const std::string& source, const std::string& reference,
                                 const std::vector<InventoryFieldChange>& changes);
 

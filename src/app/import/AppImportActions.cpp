@@ -468,8 +468,12 @@ void App::finishCsvImport(bool syncWithDigiKey) {
 string App::importCompletionMessage() const {
   const int taken = import_.createdCount + import_.mergedCount;
   if (taken == 0) return "Nothing was imported";
-  string text = "Imported " + voiceCount(taken, "part", "parts") + ": " + to_string(import_.createdCount) + " new, " +
-                to_string(import_.mergedCount) + " you had already";
+  string text = "Imported ";
+  if (import_.mergedCount == 0) {
+    text += voiceCount(taken, "new part", "new parts");
+  } else {
+    text += voiceCount(taken, "part", "parts") + ", " + (import_.createdCount == 0 ? string("none") : to_string(import_.createdCount)) + " of them new";
+  }
   if (import_.skippedCount > 0) text += ", " + to_string(import_.skippedCount) + " skipped";
   if (import_.syncedCount > 0) text += ". " + to_string(import_.syncedCount) + " filled in from DigiKey";
   if (import_.syncFailedCount > 0) text += ". " + to_string(import_.syncFailedCount) + " not filled in";

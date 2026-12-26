@@ -207,7 +207,7 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
                    UiMessageSeverity::Error);
       } else if (!result.check.ok) {
         // The system takes the label and keeps it until the printer is back.
-        setMessage("The test label waits, the printer is not ready: " + printerStatusWords(result.check.message), 7,
+        setMessage("The printer is " + printerStatusWords(result.check.message) + ", so the test label waits", 7,
                    UiMessageSeverity::Warning);
       } else {
         setMessage("Test label sent to " + result.job.printerName, 4);
@@ -251,7 +251,7 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
       if (result.success) {
         logActivity("print", result.job.rack.code + " rack label printed");
         const bool saved = saveState();
-        const auto message = result.job.rack.code + " rack label sent";
+        const auto message = "Label sent for " + result.job.rack.code;
         setMessage(saved ? message : message + "; activity not saved, press R to retry", saved ? 3 : 6);
       } else {
         setMessage("Print failed: " + (result.error.empty() ? string("Printer failed") : result.error), 4);

@@ -608,11 +608,11 @@ void testCommitTextNamesTheChange() {
   fewer.quantity = 117;
   fewer.lastUpdated += 60;
   assert(text({fewer, led}) == "10k 0603 from 120 to 117");
-  assert(text({fewer, led}, "stocktake", "id") == "Stocktake: 10k 0603 from 120 to 117");
-  assert(text({fewer, led}, "scanner", "id") == "Scan: 10k 0603 from 120 to 117");
+  assert(text({fewer, led}, "stocktake", "id") == "10k 0603 from 120 to 117");
+  assert(text({fewer, led}, "scanner", "id") == "10k 0603 from 120 to 117");
   assert(text({led}) == "Deleted 10k 0603");
   assert(text({resistor, led, mergeTestItem("new", "Fuse", 1)}, "import", "order.csv #0123456789abcdef") ==
-         "Import order.csv: Added Fuse");
+         "Added Fuse, order.csv");
   auto moved = resistor;
   moved.location = "Drawer 4";
   assert(text({moved, led}) == "Moved 10k 0603");

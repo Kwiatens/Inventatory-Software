@@ -36,8 +36,10 @@ void App::moveRackPage(int delta) {
   }
   const auto current = static_cast<int>(min(rackSelection_, indices.size() - 1));
   selectRackAt(static_cast<size_t>(clamp(current + delta, 0, static_cast<int>(indices.size() - 1))));
-  movingRackItemId_.clear();
-  movingRackSource_.clear();
+  // A part that is picked up comes along: that is how it gets into another rack.
+  if (const auto* moving = store_.findById(movingRackItemId_)) {
+    setMessage("Moving " + moving->partName + "; choose an empty slot and press v", 4);
+  }
   dirty_ = true;
 }
 

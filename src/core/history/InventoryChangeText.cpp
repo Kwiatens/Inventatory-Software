@@ -103,11 +103,8 @@ string inventoryChangeText(const vector<InventoryFieldChange>& changes) {
 
 string inventoryCommitText(const string& source, const string& reference, const vector<InventoryFieldChange>& changes) {
   const auto what = inventoryChangeText(changes);
-  if (what.empty()) return {};
-  if (source == "import") return "Import " + importFileName(reference) + ": " + what;
-  if (source == "stocktake") return "Stocktake: " + what;
-  if (source == "scanner") return "Scan: " + what;
-  return what;
+  // The history shows the source of a change next to its text.
+  return source == "import" && !what.empty() ? what + ", " + importFileName(reference) : what;
 }
 
 }  // namespace inventatory

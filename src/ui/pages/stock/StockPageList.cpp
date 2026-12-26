@@ -135,9 +135,9 @@ ftxui::Elements App::renderStockListRows(const vector<InventorySearchMatch>& sea
     } else {
       message = "No parts match \"" + searchQuery_ + "\".";
     }
-    listRows.push_back(fullLine(message, uiMutedColor(), uiPanelLeftBg()));
+    listRows.push_back(fullLine(" " + message, uiMutedColor(), uiPanelLeftBg()));
     if (store_.items().empty() && !closestSearchActive_) {
-      for (const char* way : {"Press n to add one,", "or 3 to import an order from DigiKey."}) {
+      for (const char* way : {" Press n to add one,", " or 3 to import an order from DigiKey."}) {
         listRows.push_back(fullLine(way, uiMutedColor(), uiPanelLeftBg()));
       }
     }

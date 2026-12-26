@@ -392,6 +392,43 @@ void testARackThatHoldsAPartIsNotDeleted() {
   assert(!folder.load().findById("fuse")->rackSlot.empty());
 }
 
+void testALongBoxNameKeepsItsSlot() {
+  AppFolder folder("long-box");
+  auto resistor = mergeTestItem("res", "RES 10K OHM 1% 1/10W 0603", 5);
+  folder.save({resistor});
+  AppDriver app(folder);
+  app.press("2c");
+  app.press(KeyType::Enter);
+  for (const char* field : {"Second drawer under the bench", "2", "3"}) {
+    app.press(field);
+    app.press(KeyType::Enter);
+  }
+  app.press(KeyType::Enter);
+  app.press("]v");
+  app.click("Second");
+  app.press("v1");
+  assert(app.shows("Storage Second"));
+  assert(app.shows("-A1"));
+}
+
+void testAPickedUpPartGoesToAnotherRack() {
+  AppFolder folder("rack-move");
+  auto capacitor = mergeTestItem("cap", "CAP CER 100NF 50V X7R 0603", 5);
+  capacitor.category = "Capacitors";
+  folder.save({mergeTestItem("res", "RES 10K OHM 1% 1/10W 0603", 5), capacitor});
+  AppDriver app(folder);
+  const auto before = folder.load();
+  assert(before.racks().size() == 2);
+  app.press("2v]");
+  app.press(KeyType::Down);
+  app.press("v");
+  const auto after = folder.load();
+  const auto* first = after.findById(before.racks().front().componentType == "Resistors" ? "res" : "cap");
+  const auto* other = after.findById(first->id == "res" ? "cap" : "res");
+  assert(first->rackId == other->rackId);
+  assert(first->rackSlot != other->rackSlot);
+}
+
 // An undo could not be saved, and the user quits. What is saved at the end is still that undo,
 // so the next Ctrl+Z does not put the change back in.
 void testAnUndoSavedWhileQuittingIsStillAnUndo() {
@@ -604,5 +641,7 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "AStocktakeGoesToThePartThatIsNotCounted", testAStocktakeGoesToThePartThatIsNotCounted);
   tests.add("app", "AnEmptyInventorySaysHowToStart", testAnEmptyInventorySaysHowToStart);
   tests.add("app", "ATestPrintPrints", testATestPrintPrints);
+  tests.add("app", "APickedUpPartGoesToAnotherRack", testAPickedUpPartGoesToAnotherRack);
+  tests.add("app", "ALongBoxNameKeepsItsSlot", testALongBoxNameKeepsItsSlot);
   tests.add("app", "TheAskedPartIsDeletedAlsoAfterItLeftTheList", testTheAskedPartIsDeletedAlsoAfterItLeftTheList);
 }
