@@ -33,6 +33,8 @@ struct Desktop {
   // What the user picks in the next file or folder dialog. Empty means that no dialog can open, and
   // the app asks to type the path.
   std::filesystem::path pick;
+  // Typed while that dialog was open. The app has not read it from the terminal yet.
+  std::string typedBehindWindow;
   std::vector<std::string> openedPages;
 };
 Desktop& desktop();

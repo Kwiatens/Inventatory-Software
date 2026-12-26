@@ -163,7 +163,8 @@ void App::applyBomChoicesFromOtherProjects() {
   // A part the user chose for the same line in another project is the choice here too.
   bool reused = false;
   for (const auto& match : projects_.analysis.matches) {
-    if (match.sufficient) continue;
+    // A similar part in the stock is offered first. A choice made elsewhere would hide it.
+    if (match.sufficient || (match.needsConfirmation() && match.check == BomCheckReason::SimilarNumber)) continue;
     const auto key = bomLineKey(projects_.analysis.lines[match.lineIndex]);
     const auto current = project->enrichment.find(key);
     if (current != project->enrichment.end() && bomEnrichmentChosen(current->second)) continue;

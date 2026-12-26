@@ -902,3 +902,33 @@ old = '''  if (!providerEnabled(settings_, projects_.picker.store)) {
 new = '''  if (false) {
     setMessage('''
 run = "app"
+
+[[break]]
+id = "import-rest-needs-fingerprint"
+decision = "Only the same order can bring only the rest"
+loss = "Pieces of another order with the same file name are left out"
+file = "src/app/import/AppImportActions.cpp"
+old = '''return !importFingerprint(commit->reference).empty();'''
+new = '''return !commit->reference.empty();'''
+run = "app"
+
+[[break]]
+id = "import-rest-all-or-nothing"
+decision = "The rest is only offered if every part that arrived has a row"
+loss = "Pieces that are in the stock already are added again"
+file = "src/app/import/AppImportActions.cpp"
+old = '''  if (any_of(arrived.begin(), arrived.end(), [](const Arrived& part) { return !part.hasRow; })) return {};
+'''
+new = ''''''
+run = "app"
+
+[[break]]
+id = "order-wins-over-question"
+decision = "An order can be received whatever turned up in the stock"
+loss = "The delivery is not on the page"
+file = "src/core/bom/BomProjectProgress.cpp"
+old = '''  if (bomLineOrder(enrichment, lineKey).has_value()) return BomLineState::Ordered;
+  // A part'''
+new = '''  if (!match.needsConfirmation() && bomLineOrder(enrichment, lineKey).has_value()) return BomLineState::Ordered;
+  // A part'''
+run = "bom"

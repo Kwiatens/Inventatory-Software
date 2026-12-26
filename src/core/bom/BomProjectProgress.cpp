@@ -160,10 +160,11 @@ string bomItemPlace(const InventoryItem& item, const vector<InventatoryRack>& ra
 
 BomLineState bomLineState(const BomMatch& match, const string& lineKey, const map<string, string>& enrichment) {
   if (match.sufficient) return BomLineState::InStock;
-  // A part whose number is only similar is a hint. What the user has ordered or chosen is not undone by it.
+  // An order is on its way and has to be received, whatever else turns up in the stock.
+  if (bomLineOrder(enrichment, lineKey).has_value()) return BomLineState::Ordered;
+  // A part whose number is only similar is a hint. What the user has chosen is not undone by it.
   const bool hint = match.check == BomCheckReason::SimilarNumber;
   if (match.needsConfirmation() && !hint) return BomLineState::ToConfirm;
-  if (bomLineOrder(enrichment, lineKey).has_value()) return BomLineState::Ordered;
   const auto found = enrichment.find(lineKey);
   if (found != enrichment.end() && bomEnrichmentChosen(found->second) && !bomEnrichmentPart(found->second).empty()) {
     return BomLineState::Chosen;

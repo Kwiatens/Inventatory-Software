@@ -416,6 +416,7 @@ class App {
     std::string itemId;
     std::optional<DigiKeyProductDetails> details;
     std::string error;
+    bool keyringRefused = false;
     WorkspaceGeneration workspaceGeneration = 0;
   };
 
@@ -824,6 +825,8 @@ class App {
   void lockForFolder(FolderTrouble trouble);
   // Locks if the folder in use cannot be opened, or has lost its inventory. False if it is all right.
   bool lockIfFolderIsGone();
+  // After another folder could not be opened. The settings and the paths are the old ones again.
+  void reloadOldFolder();
   void openFolderWhenItIsBack();
   void handleRecoveryKey(const KeyEvent& key);
   ftxui::Element renderRecoveryUi() const;
@@ -967,7 +970,7 @@ class App {
   void requestImportDiscard();
   enum class RepeatedImport { All, OnlyTheRest, None };
   void answerRepeatedImport(RepeatedImport answer);
-  // The rows without the pieces that these commits have brought.
+  // The rows without the pieces that these commits have brought. Empty if that cannot be said for sure.
   std::vector<CsvImportCandidate> rowsWithoutPieces(std::vector<CsvImportCandidate> rows,
                                                     const std::vector<const InventoryCommit*>& imports) const;
   bool commitImportStage();
@@ -996,7 +999,8 @@ class App {
   void refreshBomAnalysis();
   static std::string bomComparisonCategory(const BomLine& line, const BomMatch& match,
                                            const std::vector<InventoryItem>& items);
-  static void sortBomAnalysisForProject(BomAnalysis& analysis, const std::vector<InventoryItem>& items);
+  static void sortBomAnalysisForProject(BomAnalysis& analysis, const std::vector<InventoryItem>& items,
+                                        const std::map<std::string, std::string>& enrichment);
   void adjustBomBoards(int delta);
   void deleteSelectedBomProject();
   void openSelectedBomProject();
@@ -1109,7 +1113,8 @@ class App {
   std::string inputBuffer_;
   PathPrompt pathPrompt_;
   // While a file window is open the app stands still, and keys pressed then wait. They were not meant for
-  // the page that comes back, so they are dropped. Above zero while such keys can still arrive.
+  // the page that comes back, so they are dropped: discardTypedInput() for those in the terminal, and this for
+  // those that the event loop has read already. Above zero while such keys can still arrive.
   std::function<void(std::function<void()>)> afterWaitingInput_;
   int droppingInput_ = 0;
   std::filesystem::path pathPromptConfirm_;  // waiting for a second Enter to create or replace it

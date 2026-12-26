@@ -534,6 +534,30 @@ void testAStoreTurnedOffGetsNoMoreRequests() {
   setTestNote("");
 }
 
+// The keyring locks itself while the app is open, and the user does not give the password. Three bags are one question.
+void testBagsAskALockedKeyringOnce() {
+  AppFolder folder("bags-locked-keyring");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  folder.setUpStores(true);
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.autoPrintScannedLabels = true;
+  assert(saveAppSettings(appSettingsPath(), settings));
+  AppDriver app(folder);
+  keyring().locked = true;
+  for (const char* part : {"A-1-ND", "B-1-ND", "C-1-ND"}) folder.scanCode("inventory.receive", digiKeyBagCode(part, part), 10);
+  const auto finished = [&] {
+    vector<ActivityEntry> entries;
+    loadActivities(folder.data() / "activity.tsv", entries);
+    return count_if(entries.begin(), entries.end(),
+                    [](const ActivityEntry& entry) { return entry.message.find("Auto label skipped") != string::npos; });
+  };
+  assert(app.waitUntil([&] { return finished() == 3; }));
+  setTestNote(to_string(keyring().questions) + " questions");
+  assert(keyring().questions == 1);
+  setTestNote("");
+}
+
 // Scans from before a new token or a restore. The user decides about each of them.
 vector<string> heldScans(const AppFolder& folder) {
   vector<string> held;
@@ -673,6 +697,7 @@ void inventatory_test::registerAppScanTests(TestList& tests) {
   tests.add("app", "TheAppDoesNotAskForThePasswordByItself", testTheAppDoesNotAskForThePasswordByItself);
   tests.add("app", "APairingThatIsNotStoredStaysWithItsInventory", testAPairingThatIsNotStoredStaysWithItsInventory);
   tests.add("app", "ALockedKeyringIsNotAMissingPairing", testALockedKeyringIsNotAMissingPairing);
+  tests.add("app", "BagsAskALockedKeyringOnce", testBagsAskALockedKeyringOnce);
   tests.add("app", "AStoreTurnedOffGetsNoMoreRequests", testAStoreTurnedOffGetsNoMoreRequests);
   tests.add("app", "AnOlderScanIsAppliedAlone", testAnOlderScanIsAppliedAlone);
   tests.add("app", "AnOlderScanIsDroppedAloneAndOnTheSecondPress", testAnOlderScanIsDroppedAloneAndOnTheSecondPress);

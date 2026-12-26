@@ -430,6 +430,15 @@ void testUndoingAnOldChangeAsksFirst() {
   assert(folder.count("led") == 6);
   app.press(KeyType::CtrlZ);  // The one before it is another change, so it asks again.
   assert(folder.count("led") == 6);
+
+  // A scan comes in before the answer. The answer was not about the scan.
+  folder.scan("led", 3);
+  assert(app.waitUntil([&] { return folder.count("led") == 9; }));
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("led") == 9);
+  assert(app.shows("Press Ctrl+Z again"));
+  app.press(KeyType::CtrlZ);
+  assert(folder.count("led") == 6);
 }
 
 void testALongBoxNameKeepsItsSlot() {

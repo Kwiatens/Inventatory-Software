@@ -333,6 +333,7 @@ std::unordered_set<string> commitsInEffect(const vector<InventoryCommit>& commit
 // What the history keeps about an import: the file name and a fingerprint of the order in it.
 string importReference(const string& fileName, const string& fingerprint);
 string importFileName(const string& reference);
+string importFingerprint(const string& reference);  // empty for an import from before there was one
 // The commits that imported this order, the newest first. One that was undone does not count. From before imports
 // had a fingerprint only the file name is known.
 vector<const InventoryCommit*> earlierImports(const vector<InventoryCommit>& commits, const string& reference);

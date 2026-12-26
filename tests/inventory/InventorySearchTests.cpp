@@ -121,7 +121,8 @@ void testAValueIsFoundWithoutItsUnit() {
   const vector<InventoryItem> items = {
       part("cap", "CAP CER 0.1UF 50V X7R 0603", "Capacitors"), part("cap47", "CAP CER 4.7UF 10V X5R 0805", "Capacitors"),
       part("ind", "FIXED IND 4.7UH 1.2A", "Inductors"), part("res", "RES 100 OHM 1% 0603", "Resistors"),
-      part("pnp", "TRANS PNP 40V 2N2907", "Transistors")};
+      part("pnp", "TRANS PNP 40V 2N2907", "Transistors"), part("cap134", "CAP CER 1.34NF 50V 0603", "Capacitors"),
+      part("diode", "DIODE GERMANIUM 1N34A", "Diodes")};
   const auto idsFor = [&](const char* query) {
     vector<string> ids;
     for (size_t index : filterItems(items, query, 5)) ids.push_back(items[index].id);
@@ -134,6 +135,7 @@ void testAValueIsFoundWithoutItsUnit() {
   assert((idsFor("4u7") == vector<string>{"cap47", "ind"}));
   assert((idsFor("4.7u") == vector<string>{"cap47", "ind"}));
   assert(idsFor("2n29") == vector<string>{"pnp"});
+  assert(idsFor("1N34") == vector<string>{"diode"});
 }
 
 // A bare free-text token that names a rack follows the same rule as rack:. "r1" finds R1-A1 but not

@@ -15,6 +15,7 @@
 #include <ctime>
 #include <memory>
 #include <system_error>
+#include <tuple>
 
 namespace inventatory {
 
@@ -131,16 +132,18 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
       return false;
     }
   }
+  const bool wasLocked = inventoryRecoveryRequired_;
+  const auto lockedBy = make_tuple(folderTrouble_, inventoryRecoveryDetail_, persistenceError_);
   const bool serviceWasRunning = server_.running();
   // While the app was locked it did not listen to the scanner. Only one running copy of it does.
   const bool servesScanner =
       serviceWasRunning ||
-      (inventoryRecoveryRequired_ && !(startInBackground_ ? backgroundController_.interactiveInstanceRunning()
+      (wasLocked && !(startInBackground_ ? backgroundController_.interactiveInstanceRunning()
                                                           : backgroundController_.backgroundServiceRunning()));
   mdnsService_.stop();
   server_.stop();
   stopWorkspaceBoundWork();
-  if (inventoryRecoveryRequired_) {
+  if (wasLocked) {
     activePaths = makeInventatoryDataPaths(selectedInventoryPath.parent_path());
   } else if (!switchInventatoryDataPathsAfterSaving(activePaths, selectedInventoryPath.parent_path(),
                                                      [this] { return saveWhatWaits(); })) {
@@ -151,7 +154,8 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   activePaths.inventory = selectedInventoryPath;
   auto candidateSettings = settings_;
   candidateSettings.dataDirectory = activePaths.dataDirectory;
-  if (!saveAppSettings(settingsPath_, candidateSettings)) {
+  // A damaged settings file can be why the app is locked. It stays as it is until the new folder works.
+  if (!wasLocked && !saveAppSettings(settingsPath_, candidateSettings)) {
     if (serviceWasRunning) restartDeviceService();
     setMessage("Unable to save the selected data folder path; the previous workspace remains active", 5);
     return false;
@@ -180,15 +184,11 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
     const auto whyNot = folderSaveProblem(dataPath_);
     settings_ = oldSettings;
     settingsDraft_ = oldSettings;
-    const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
+    const bool rollbackSaved = wasLocked || saveAppSettings(settingsPath_, oldSettings);
     if (oldContext != nullptr) activateWorkspaceContext(oldContext->paths);
     else activateWorkspaceContext(oldPaths);
-    inventatoryScanConfig_ = {};
-    // loadState() takes a folder without a file for a new inventory, and makes one there.
-    if (!lockIfFolderIsGone()) {
-      loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
-      loadState(true);
-    }
+    if (wasLocked) tie(folderTrouble_, inventoryRecoveryDetail_, persistenceError_) = lockedBy;
+    else reloadOldFolder();
     if (!rollbackSaved) {
       appSettingsSavePending_ = true;
       persistenceError_ = "Unable to restore the previous application settings; press R to retry saving.";
@@ -201,6 +201,10 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   }
   folderTrouble_ = FolderTrouble::None;
   recoveryQuestion_.reset();
+  if (wasLocked) {
+    appSettingsSavePending_ = true;
+    savePendingAppSettings();
+  }
   if (scannerKeyringLocked_) {
     reportScannerServiceOff();
   } else if (!inventatoryScanConfig_.setupComplete) {

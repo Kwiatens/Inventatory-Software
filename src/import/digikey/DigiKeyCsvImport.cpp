@@ -335,10 +335,14 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
   vector<string> orderLines;
   for (size_t rowIndex = 1; rowIndex < rows.size(); ++rowIndex) {
     const auto& row = rows[rowIndex];
-    if (rowLooksLikeDigiKeyOrderLine(row, columns) && !unreadableCount(csvCell(row, columns.backorderQuantity))) {
-      ++compatibleRows;
+    const bool orderLine = rowLooksLikeDigiKeyOrderLine(row, columns);
+    // Also for a row that cannot be used: a later download of this order may have it right.
+    if (orderLine) {
       orderLines.push_back(toLower(csvCell(row, columns.digikeyPart)) + '\t' + toLower(csvCell(row, columns.manufacturerPart)) +
                            '\t' + csvCell(row, columns.quantity) + '\t' + csvCell(row, columns.unitPrice));
+    }
+    if (orderLine && !unreadableCount(csvCell(row, columns.backorderQuantity))) {
+      ++compatibleRows;
       auto candidate = candidateFromRow(row, columns, rowIndex + 1, index);
       if (candidate.item.quantity > 0) result.candidates.push_back(move(candidate));
       else result.onBackorder.push_back(candidate.item.partName);

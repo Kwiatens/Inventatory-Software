@@ -60,6 +60,8 @@ inline void eraseLastCharacter(string& buffer) {
 
 void setConsoleTitle(const string& title);
 void initializeConsoleWindow();
+// Forgets what was typed and not read yet.
+void discardTypedInput();
 bool ensureTerminalAttached(int argc, char* argv[]);
 // Asks the desktop to draw attention to this terminal window (bell / taskbar urgency).
 void requestTerminalAttention();

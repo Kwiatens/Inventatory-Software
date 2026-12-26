@@ -101,7 +101,10 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
     };
     import_.repeatPrompt = true;
     import_.earlierImport = importFileName(earlier.front()->reference) + ", " + nowTimestampString(earlier.front()->timestamp);
-    import_.notImportedThen = rowsWithoutPieces(import_.candidates, earlier);
+    // Another order can have the same file name, so only the fingerprint says that the rest belongs to this one.
+    if (all_of(earlier.begin(), earlier.end(), [](const InventoryCommit* commit) { return !importFingerprint(commit->reference).empty(); })) {
+      import_.notImportedThen = rowsWithoutPieces(import_.candidates, earlier);
+    }
     import_.piecesNotImportedThen = pieces(import_.notImportedThen);
     if (import_.piecesNotImportedThen == pieces(import_.candidates)) import_.piecesNotImportedThen = 0;
   }
@@ -123,20 +126,43 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
 
 vector<CsvImportCandidate> App::rowsWithoutPieces(vector<CsvImportCandidate> rows,
                                                   const vector<const InventoryCommit*>& imports) const {
-  map<string, int> arrived;
+  // By the numbers that the parts had at that time. Since then they may have been changed or deleted.
+  struct Arrived {
+    string digiKey;
+    string manufacturer;
+    int pieces;
+    bool hasRow = false;
+  };
+  const auto key = [](const string& number) { return toLower(trim(number)); };
+  vector<Arrived> arrived;
   for (const auto* commit : imports) {
     InventoryCommitDetail detail;
-    if (!loadInventoryCommit(inventoryPath_, commit->id, detail)) return rows;
+    if (!loadInventoryCommit(inventoryPath_, commit->id, detail)) return {};
     map<string, int> before;
     for (const auto& item : detail.parentSnapshot.items()) before[item.id] = item.quantity;
-    for (const auto& item : detail.snapshot.items()) arrived[item.id] += max(0, item.quantity - before[item.id]);
+    for (const auto& item : detail.snapshot.items()) {
+      const int pieces = item.quantity - before[item.id];
+      if (pieces > 0) arrived.push_back({key(item.digikeyPartNumber), key(item.sku), pieces});
+    }
   }
-  for (auto& row : rows) {
-    auto& pieces = arrived[arrived.count(row.existingItemId) != 0 ? row.existingItemId : row.item.id];
-    const int known = min(pieces, row.item.quantity);
-    pieces -= known;
-    row.item.quantity -= known;
-  }
+  const auto take = [&](string Arrived::*number, string InventoryItem::*rowNumber) {
+    for (auto& row : rows) {
+      const auto wanted = key(row.item.*rowNumber);
+      if (wanted.empty()) continue;
+      for (auto& part : arrived) {
+        if (part.*number != wanted) continue;
+        part.hasRow = true;
+        const int known = min(part.pieces, row.item.quantity);
+        part.pieces -= known;
+        row.item.quantity -= known;
+      }
+    }
+  };
+  // All rows by the store's number first: a reel and its cut tape share the number of the maker.
+  take(&Arrived::digiKey, &InventoryItem::digikeyPartNumber);
+  take(&Arrived::manufacturer, &InventoryItem::sku);
+  // A number that was typed in during the review. Its row would look as if nothing had arrived.
+  if (any_of(arrived.begin(), arrived.end(), [](const Arrived& part) { return !part.hasRow; })) return {};
   rows.erase(remove_if(rows.begin(), rows.end(), [](const CsvImportCandidate& row) { return row.item.quantity <= 0; }), rows.end());
   return rows;
 }

@@ -843,8 +843,8 @@ id = "axial-is-not-a-size"
 decision = "A through-hole package without a size waits for the user"
 loss = "A small resistor is taken where the board needs a big one"
 file = "src/core/bom/BomMatchHelpers.cpp"
-old = '''if (kind == "axial" || kind == "disc" || kind == "rect")'''
-new = '''if (kind == "disc" || kind == "rect")'''
+old = '''if (kind == "axial" || kind == "disc" || kind == "rect" || kind == "melf")'''
+new = '''if (kind == "disc" || kind == "rect" || kind == "melf")'''
 run = "bom"
 
 [[break]]
@@ -856,3 +856,12 @@ old = '''                  if (lhs.similarNumber != rhs.similarNumber) return lh
 '''
 new = ''''''
 run = "bom"
+
+[[break]]
+id = "choice-elsewhere-hides-nothing"
+decision = "A choice from another project does not hide a similar part in the drawer"
+loss = "The user buys what is in the drawer"
+file = "src/app/bom/AppBomSteps.cpp"
+old = '''if (match.sufficient || (match.needsConfirmation() && match.check == BomCheckReason::SimilarNumber)) continue;'''
+new = '''if (match.sufficient) continue;'''
+run = "app"

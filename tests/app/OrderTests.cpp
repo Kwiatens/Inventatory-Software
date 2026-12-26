@@ -570,6 +570,93 @@ void testAMouserPartCanBeOrderedTheNextDay() {
   assert(orderOnDisk(folder, "10K") == 3);
 }
 
+// The stock has two of the capacitors, bought at Mouser. For the rest the user has chosen another part there.
+void testTheShoppingListNamesTheChosenMouserPart() {
+  AppFolder folder("mouser-two-parts");
+  auto stocked = stockPart("cap", "CAP CER 100NF 50V X7R 0603", 1, "OTHER-100N");
+  stocked.vendorMetadata.provider = kVendorProviderMouser;
+  stocked.vendorMetadata.providerProductNumber = "80-OTHER-100N";
+  folder.save({stocked});
+  Project project;
+  project.confirm(folder, "100nF", "cap");
+  project.saved.enrichment[lineKey("100nF")] = encodeBomChoice("CAP-100N", true, kVendorProviderMouser);
+  for (const auto& [lookup, number] : {pair<string, string>{"80-OTHER-100N", "80-OTHER-100N"}, {"OTHER-100N", "80-OTHER-100N"},
+                                       {"CAP-100N", "80-CAP-100N"}}) {
+    VendorOffer offer;
+    offer.provider = kVendorProviderMouser;
+    offer.sku = number;
+    offer.productUrl = "https://www.mouser.com/ProductDetail/" + number;
+    offer.stock = 1000;
+    assert(saveVendorOffers(vendorOfferDatabasePath(folder.data()), offer.provider, lookup, {offer}));
+  }
+  project.save(folder);
+  AppDriver app(folder);
+  openStep(app, Step::Order);
+  app.press(KeyType::Escape);
+  desktop().pick = folder.root() / "list.csv";
+  app.press("o");
+  const auto list = readTextFile(folder.root() / "list.csv");
+  setTestNote(list);
+  assert(list.find("80-CAP-100N") != string::npos);
+  assert(list.find("80-OTHER-100N") == string::npos);
+  setTestNote("");
+}
+
+const string kDiodeList =
+    "\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";\n"
+    "1;\"D1, D2\";\"D_SOD-123\";2;\"1N4148W\";;;\n"
+    "2;\"R1\";\"R_0603_1608Metric\";1;\"10K\";;;\n"
+    "3;\"U1\";\"SOIC-8\";1;\"LM358DR\";;;\n";
+
+string diodeKey() { return bomLineKey(parseBomText(kDiodeList, "psu").lines.front()); }
+
+// The diode waits for its order although the stock has a similar one, so it belongs to the parts that are not here.
+void testAllLinesHasEachGroupOnce() {
+  AppFolder folder("all-lines");
+  auto one = stockPart("one", "RES 10K OHM", 5, "RES-ANY");
+  one.category = "Resistors";
+  auto diodes = stockPart("diode", "DIODE GEN PURP 100V 300MA SOD123", 1, "1N4148W-7-F");
+  diodes.category = "Diodes";
+  folder.save({diodes, one});
+  Project project;
+  project.saved.bomText = kDiodeList;
+  project.saved.enrichment[bomOrderKey(diodeKey())] = encodeBomOrder({kVendorProviderDigiKey, "1N4148W", 10, 1700000000});
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("4");
+  app.press(KeyType::Enter);
+  app.press("t");
+  const auto shown = app.screen();
+  setTestNote(shown);
+  const auto toConfirm = shown.find("To confirm");
+  const auto diode = shown.find("1N4148W");
+  assert(toConfirm != string::npos && diode != string::npos);
+  assert(toConfirm < diode);
+  setTestNote("");
+}
+
+// Another project uses a bought diode for this line. This one has a similar diode in the drawer, and it is offered first.
+void testAChoiceFromAnotherProjectDoesNotHideTheDrawer() {
+  AppFolder folder("choice-elsewhere");
+  folder.save({stockPart("diode", "DIODE GEN PURP 100V 300MA SOD123", 5, "1N4148W-7-F")});
+  Project first;
+  Project second;
+  first.saved.bomText = second.saved.bomText = kDiodeList;
+  second.saved.id = second.saved.name = "older";
+  first.saved.lastOpened = 1700009000;
+  second.saved.enrichment[diodeKey()] = encodeBomChoice("1N4148W", true, kVendorProviderDigiKey);
+  second.saved.enrichment[bomLineKey(parseBomText(kDiodeList, "psu").lines.back())] = encodeBomChoice("LM358DR", true, kVendorProviderDigiKey);
+  assert(saveBomProjects(folder.database(), {first.saved, second.saved}, {first.saved.id, second.saved.id}));
+  AppDriver app(folder);
+  app.press("4");
+  app.press(KeyType::Enter);
+  for (const auto& project : projectsOnDisk(folder)) {
+    if (project.id != "psu") continue;
+    assert(project.enrichment.count(diodeKey()) == 0);
+    assert(project.enrichment.size() == 1);  // The amplifier has nothing similar here, so the choice helps.
+  }
+}
+
 // The line uses the resistors of another maker, as the user has said. The ordered ones go to the same part.
 void testADeliveryGoesToThePartConfirmedForTheLine() {
   AppFolder folder("receive-confirmed");
@@ -792,4 +879,7 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "AnOrderStaysClosedWhileTheStockHasIt", testAnOrderStaysClosedWhileTheStockHasIt);
   tests.add("app", "AnUndoOfADeliveryIsSavedOrNotDone", testAnUndoOfADeliveryIsSavedOrNotDone);
   tests.add("app", "APartFromAStoreThatWasTurnedOffIsNotSaved", testAPartFromAStoreThatWasTurnedOffIsNotSaved);
+  tests.add("app", "TheShoppingListNamesTheChosenMouserPart", testTheShoppingListNamesTheChosenMouserPart);
+  tests.add("app", "AllLinesHasEachGroupOnce", testAllLinesHasEachGroupOnce);
+  tests.add("app", "AChoiceFromAnotherProjectDoesNotHideTheDrawer", testAChoiceFromAnotherProjectDoesNotHideTheDrawer);
 }

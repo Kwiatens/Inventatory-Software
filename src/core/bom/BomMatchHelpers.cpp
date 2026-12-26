@@ -321,9 +321,9 @@ CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& 
     return {same ? 70 : 62, false, difference};
   }
   if (!packageMatches(bomPackage, *package)) return {30, false, difference};
-  // "Axial" is a 1/8 W resistor and a 5 W one, so the user has a look.
+  // "Axial" is a 1/8 W resistor and a 5 W one, and MELF comes in three sizes, so the user has a look.
   const auto kind = normalizeKey(bomPackage);
-  if (kind == "axial" || kind == "disc" || kind == "rect") return {same ? 70 : 62, false, difference};
+  if (kind == "axial" || kind == "disc" || kind == "rect" || kind == "melf") return {same ? 70 : 62, false, difference};
   return {same ? 90 : 68, false, difference};
 }
 

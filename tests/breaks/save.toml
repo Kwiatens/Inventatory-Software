@@ -881,3 +881,12 @@ new = '''  if (saveInventoryState(draft)) return true;
   if (inventorySaver_.waiting()) return false;
 '''
 run = "app"
+
+[[break]]
+id = "save-undo-not-of-a-scan"
+decision = "The answer about an old change does not undo a new scan"
+loss = "A scan is taken back without a question"
+file = "src/app/inventory/AppInventorySelection.cpp"
+old = '''if (!asking && time(nullptr)'''
+new = '''if (time(nullptr)'''
+run = "app"

@@ -60,14 +60,18 @@ string App::bomComparisonCategory(const BomLine& line, const BomMatch& match,
   return "Other";
 }
 
-void App::sortBomAnalysisForProject(BomAnalysis& analysis, const vector<InventoryItem>& items) {
+void App::sortBomAnalysisForProject(BomAnalysis& analysis, const vector<InventoryItem>& items,
+                                    const map<string, string>& enrichment) {
   vector<size_t> order(analysis.matches.size());
   iota(order.begin(), order.end(), 0);
   stable_sort(order.begin(), order.end(), [&](size_t lhs, size_t rhs) {
     const auto& leftMatch = analysis.matches[lhs];
     const auto& rightMatch = analysis.matches[rhs];
-    // Order: in stock, then awaiting confirmation, then missing.
-    const auto rank = [](const BomMatch& match) { return match.sufficient ? 0 : match.needsConfirmation() ? 1 : 2; };
+    // Order: in stock, then awaiting confirmation, then missing. The page puts a heading where this changes.
+    const auto rank = [&](const BomMatch& match) {
+      const auto state = bomLineState(match, bomLineKey(analysis.lines[match.lineIndex]), enrichment);
+      return state == BomLineState::InStock ? 0 : state == BomLineState::ToConfirm ? 1 : 2;
+    };
     if (rank(leftMatch) != rank(rightMatch)) return rank(leftMatch) < rank(rightMatch);
 
     const auto leftCategory = bomComparisonCategory(analysis.lines[leftMatch.lineIndex], leftMatch, items);
@@ -213,7 +217,7 @@ void App::refreshBomAnalysis() {
 
   projects_.analysis =
       analyzeBom(projects_.file, store_.items(), project->boards, project->overrides, projects_.suggestions);
-  sortBomAnalysisForProject(projects_.analysis, store_.items());
+  sortBomAnalysisForProject(projects_.analysis, store_.items(), project->enrichment);
   projects_.analysisValid = true;
   if (!projects_.analysis.matches.empty()) {
     projects_.splitSelection = 0;

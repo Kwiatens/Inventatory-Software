@@ -62,6 +62,14 @@ bool App::lockIfFolderIsGone() {
   return true;
 }
 
+void App::reloadOldFolder() {
+  inventatoryScanConfig_ = {};
+  // loadState() takes a folder without a file for a new inventory, and makes one there.
+  if (lockIfFolderIsGone()) return;
+  loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
+  loadState(true);
+}
+
 void App::openFolderWhenItIsBack() {
   constexpr auto kLookEvery = chrono::seconds(2);
   const auto now = chrono::steady_clock::now();

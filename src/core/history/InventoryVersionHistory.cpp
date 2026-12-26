@@ -382,6 +382,11 @@ string importReference(const string& fileName, const string& fingerprint) {
 
 string importFileName(const string& reference) { return reference.substr(0, fingerprintMark(reference)); }
 
+string importFingerprint(const string& reference) {
+  const auto mark = fingerprintMark(reference);
+  return mark == string::npos ? string() : reference.substr(mark + 2);
+}
+
 unordered_set<string> commitsInEffect(const vector<InventoryCommit>& commits) {
   unordered_map<string, uint64_t> sequences;
   for (const auto& commit : commits) sequences.emplace(commit.id, commit.sequence);
@@ -404,14 +409,13 @@ unordered_set<string> commitsInEffect(const vector<InventoryCommit>& commits) {
 
 vector<const InventoryCommit*> earlierImports(const vector<InventoryCommit>& commits, const string& reference) {
   vector<const InventoryCommit*> imports;
-  const auto mark = fingerprintMark(reference);
+  const auto fingerprint = importFingerprint(reference);
   const auto inEffect = commitsInEffect(commits);
   for (const auto& commit : commits) {  // newest first
     if (commit.source != "import" || inEffect.count(commit.id) == 0) continue;
-    const auto otherMark = fingerprintMark(commit.reference);
-    const bool same = mark != string::npos && otherMark != string::npos
-                          ? reference.compare(mark, string::npos, commit.reference, otherMark, string::npos) == 0
-                          : reference.substr(0, mark) == commit.reference.substr(0, otherMark);
+    const auto other = importFingerprint(commit.reference);
+    const bool same = !fingerprint.empty() && !other.empty() ? fingerprint == other
+                                                             : importFileName(reference) == importFileName(commit.reference);
     if (same) imports.push_back(&commit);
   }
   return imports;

@@ -777,6 +777,7 @@ void testBackorderedPiecesAreNotInTheBag() {
   assert(unreadable.candidates.size() == 1);
   assert(unreadable.candidates.front().item.partName == "KNOB RED PLASTIC");
   assert(unreadable.warnings.size() == 1);
+  assert(unreadable.fingerprint == order("0", "0").fingerprint);  // a better download later is still the same order
   assert(order("-", "").candidates.size() == 2);
 
   const auto nothing = order("100", "5");  // more than ordered makes no sense, but never a negative count

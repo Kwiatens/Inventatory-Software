@@ -571,6 +571,35 @@ void testAFolderThatFailsLeavesTheMissingOneAlone() {
   assert(folder.count("led") == 6);
 }
 
+// The app is locked because it cannot read its settings. A folder that cannot be used changes nothing about that.
+void testAFolderThatFailsKeepsTheAppLocked() {
+  if (geteuid() == 0) return;
+  AppFolder folder("fails-while-locked");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  writeFile(appSettingsPath(), "not settings");
+  const auto closed = folder.root() / "closed";
+  filesystem::create_directories(closed);
+  filesystem::permissions(closed, filesystem::perms::owner_write, filesystem::perm_options::remove);
+  AppDriver app(folder);
+  desktop().pick = closed;
+  app.press("dy");
+  const auto shown = app.screen();
+  filesystem::permissions(closed, filesystem::perms::owner_write, filesystem::perm_options::add);
+  setTestNote(shown);
+  assert(shown.find("read-only") != string::npos);
+  assert(readTextFile(appSettingsPath()) == "not settings");
+  app.press("n+");
+  for (const auto& entry : filesystem::recursive_directory_iterator(folder.root())) {
+    if (entry.path().filename() == "inventory.db") assert(entry.path() == folder.database());
+  }
+  setTestNote("");
+  // The right folder still works, and then the settings are written.
+  desktop().pick = folder.data();
+  app.press("d");
+  assert(app.shows("Red LED"));
+  assert(savedDataFolder() == folder.data());
+}
+
 // Nobody can guess from "could not save" that the drive is write-protected.
 void testAReadOnlyFolderIsNamedAsTheReason() {
   if (geteuid() == 0) return;
@@ -826,6 +855,7 @@ void inventatory_test::registerAppFolderTests(TestList& tests) {
 #ifndef _WIN32
   tests.add("app", "AFolderWithoutAccessSaysSo", testAFolderWithoutAccessSaysSo);
   tests.add("app", "AFolderThatFailsLeavesTheMissingOneAlone", testAFolderThatFailsLeavesTheMissingOneAlone);
+  tests.add("app", "AFolderThatFailsKeepsTheAppLocked", testAFolderThatFailsKeepsTheAppLocked);
   tests.add("app", "AReadOnlyFolderIsNamedAsTheReason", testAReadOnlyFolderIsNamedAsTheReason);
 #endif
   tests.add("app", "AnotherFolderSaysWhatIsInIt", testAnotherFolderSaysWhatIsInIt);

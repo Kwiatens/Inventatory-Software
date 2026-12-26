@@ -65,11 +65,14 @@ bool App::asksAboutOldUndo(const InventoryCommitDetail& detail) {
   constexpr time_t kRecent = 60 * 60;
   const auto now = chrono::steady_clock::now();
   const auto& commit = detail.commit;
-  if (time(nullptr) - commit.timestamp <= kRecent) return false;
-  if (exchange(oldUndoAsked_, commit.id) == commit.id && now < oldUndoUntil_) {
+  const bool asking = !oldUndoAsked_.empty() && now < oldUndoUntil_;
+  if (asking && oldUndoAsked_ == commit.id) {
     oldUndoAsked_.clear();
     return false;
   }
+  // A scan can arrive while the question is open. The answer was not about that scan.
+  if (!asking && time(nullptr) - commit.timestamp <= kRecent) return false;
+  oldUndoAsked_ = commit.id;
   oldUndoUntil_ = now + chrono::seconds(10);
   setMessage("Undo \"" + ellipsize(history_page_detail::historyCommitWords(detail), 40) + "\" from " +
                  shortTimestampString(commit.timestamp) + "? Press Ctrl+Z again",
@@ -78,6 +81,7 @@ bool App::asksAboutOldUndo(const InventoryCommitDetail& detail) {
 }
 
 bool App::saveOldState(InventoryStore state, const InventoryCommitDraft& draft, string& aboutOrders) {
+  const auto errorBefore = persistenceError_;
   auto before = inventorySaver_.before(move(store_));
   const auto projectsBefore = bomProjects_;
   const auto unsavedBefore = unsavedBomProjects_;
@@ -90,7 +94,7 @@ bool App::saveOldState(InventoryStore state, const InventoryCommitDraft& draft, 
   const auto why = folderSaveProblem(dataPath_);
   setMessage("Nothing was changed, it could not be saved" + (why.empty() ? string() : ": " + why) + ". Try again", 8,
              UiMessageSeverity::Error);
-  if (unsavedBomProjects_.empty()) persistenceError_.clear();
+  persistenceError_ = errorBefore;  // Nothing of this waits, so there is nothing to retry.
   return false;
 }
 

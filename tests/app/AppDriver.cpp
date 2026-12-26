@@ -140,9 +140,11 @@ void AppDriver::press(KeyType key, int times) {
 void AppDriver::pressBehindFileWindow(const string& opens, const string& typed) {
   vector<function<void()>> waiting;
   app_->setAfterWaitingInput([&](function<void()> task) { waiting.push_back(move(task)); });
+  desktop().typedBehindWindow = typed;
   press(opens);
-  press(typed);  // They were in the queue first, then comes what the app put behind them.
-  for (const auto& task : waiting) task();
+  press(typed);  // As if these were read just before the window opened, so they wait in the queue of the loop,
+  for (const auto& task : waiting) task();       // and behind them is what the app has put there.
+  press(exchange(desktop().typedBehindWindow, {}));  // Then the loop reads the terminal.
   app_->setAfterWaitingInput({});
 }
 

@@ -7,6 +7,7 @@
 #include "core/storage/PrivateFiles.h"
 
 #include "import/csv/CsvFormat.h"
+#include "platform/system/Console.h"
 #include "platform/system/Environment.h"
 #include "ui/shared/AppUiShared.h"
 
@@ -32,6 +33,7 @@ string visibleTail(const string& text) {
 
 void App::choosePath(PathDialogResult result, const filesystem::path& selected, PathPrompt prompt) {
   if (result != PathDialogResult::Unavailable && afterWaitingInput_) {
+    discardTypedInput();
     ++droppingInput_;
     afterWaitingInput_([this] { --droppingInput_; });
   }

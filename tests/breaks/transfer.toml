@@ -963,6 +963,16 @@ id = "folder-failed-switch-stays-locked"
 decision = "A folder that cannot be used leaves the missing one alone"
 loss = "An empty inventory appears in the place of the real one"
 file = "src/app/workspace/AppWorkspace.cpp"
-old = '''    if (!lockIfFolderIsGone()) {'''
-new = '''    if (true) {'''
+old = '''    if (wasLocked) tie(folderTrouble_, inventoryRecoveryDetail_, persistenceError_) = lockedBy;
+    else reloadOldFolder();'''
+new = '''    loadState(true);'''
+run = "app"
+
+[[break]]
+id = "folder-damaged-settings-stay"
+decision = "A damaged settings file stays until another folder works"
+loss = "Nobody can read any more where the inventory was"
+file = "src/app/workspace/AppWorkspace.cpp"
+old = '''if (!wasLocked && !saveAppSettings(settingsPath_, candidateSettings))'''
+new = '''if (!saveAppSettings(settingsPath_, candidateSettings))'''
 run = "app"

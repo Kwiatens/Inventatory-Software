@@ -215,6 +215,7 @@ bool openUrl(const std::string& url) {
 bool copyToClipboard(const std::string&) { return true; }
 void setConsoleTitle(const std::string&) {}
 void requestTerminalAttention() {}
+void discardTypedInput() { desktop().typedBehindWindow.clear(); }
 void waitForAcknowledgement(int) {}
 void initializeConsoleWindow() {}
 bool ensureTerminalAttached(int, char*[]) { return true; }

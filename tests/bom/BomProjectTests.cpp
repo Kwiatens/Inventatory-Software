@@ -70,9 +70,11 @@ void testASimilarNumberDoesNotHideAnOrder() {
   assert(bomLineState(match, "line", enrichment) == BomLineState::Chosen);
   enrichment[bomOrderKey("line")] = encodeBomOrder({kVendorProviderDigiKey, "1N4148W", 10, 1700000000});
   assert(bomLineState(match, "line", enrichment) == BomLineState::Ordered);
-  // Any other question still comes first.
+  // An order has to be received, whatever turned up in the stock since. A choice can wait for the question.
   auto open = match;
   open.check = BomCheckReason::Ambiguous;
+  assert(bomLineState(open, "line", enrichment) == BomLineState::Ordered);
+  enrichment.erase(bomOrderKey("line"));
   assert(bomLineState(open, "line", enrichment) == BomLineState::ToConfirm);
 }
 

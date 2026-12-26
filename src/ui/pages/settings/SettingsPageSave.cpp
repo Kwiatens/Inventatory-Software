@@ -266,9 +266,7 @@ bool App::saveSettingsDraft() {
       } else {
         activateWorkspaceContext(oldPaths);
       }
-      inventatoryScanConfig_ = {};
-      loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
-      loadState(true);
+      reloadOldFolder();
       restartOldService();
       setMessage(rollbackSaved
                      ? "The selected workspace could not be activated; the previous workspace was restored"

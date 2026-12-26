@@ -371,6 +371,13 @@ void testAThroughHolePackageAloneIsNotEnough() {
   assert(match.candidates.size() == 1);
   assert(!match.confirmed);
   assert(match.check == BomCheckReason::Unverified);
+
+  // MELF comes in three sizes.
+  small.partName = "RES 10K OHM 1% 1W MELF";
+  small.parameters = {{"Resistance", "10 kOhms"}, {"Package / Case", "MELF"}};
+  const auto melf = analyzeBom(bomTestFile({bomTestLine("10k", "R_MELF", 1)}), {small}, 1, {}).matches.front();
+  assert(melf.candidates.size() == 1);
+  assert(!melf.confirmed);
 }
 
 void testBomNearValueNeedsConfirmation() {

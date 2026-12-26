@@ -189,6 +189,8 @@ string withTheUnitOf(const InventoryItem& item, const string& token) {
   const auto whole = text.substr(0, prefix);
   const auto rest = text.substr(prefix + 1);
   if (!isBareNumber(whole)) return token;
+  // 1N34 and 1N60 are diodes.
+  if (whole == "1" && rest.size() > 1 && asciiToLower(static_cast<unsigned char>(text[prefix])) == 'n') return token;
   const string unit = baseUnitName(*type);
   if (rest.empty()) return whole + text[prefix] + unit;
   const bool decimals = rest.size() <= 2 && whole.find('.') == string::npos &&

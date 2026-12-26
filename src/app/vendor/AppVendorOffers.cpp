@@ -289,9 +289,10 @@ optional<PurchaseChoice> App::bestOfferForBomLine(const BomLine& line, const Bom
   const auto offers = offersForBomLine(line, match);
   // Mouser's price is not saved. The part that the user chose there stays the choice, without a price.
   const auto stored = project == nullptr ? map<string, string>::const_iterator{} : project->enrichment.find(bomLineKey(line));
-  if (project != nullptr && stored != project->enrichment.end() && bomEnrichmentProvider(stored->second) == kVendorProviderMouser) {
-    for (const auto& offer : offers) {
-      if (offer.provider != kVendorProviderMouser || !offer.breaks.empty() || !offer.orderable) continue;
+  if (project != nullptr && settings_.mouserEnabled && stored != project->enrichment.end() &&
+      bomEnrichmentProvider(stored->second) == kVendorProviderMouser) {
+    for (const auto& offer : knownOffers(kVendorProviderMouser, bomEnrichmentPart(stored->second))) {
+      if (!offer.breaks.empty() || !offer.orderable) continue;
       PurchaseChoice choice;
       choice.offer = offer;
       choice.cost = offerCost(offer, toBuy);
