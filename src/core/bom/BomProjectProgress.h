@@ -56,7 +56,7 @@ int closeBomOrdersAgain(BomProject& project, const std::string& commitBefore);
 // Pieces to buy for the line: what confirmed stock does not cover.
 std::uint64_t bomQuantityToBuy(const BomMatch& match);
 
-// Where a stock part is: "Rack 1  A3", its location text, or empty when it has neither.
+// Where a stock part is: "Rack 1  A3", "Blue box  A3", its location text, or empty when it has neither.
 std::string bomItemPlace(const InventoryItem& item, const std::vector<InventatoryRack>& racks);
 
 BomLineState bomLineState(const BomMatch& match, const std::string& lineKey,

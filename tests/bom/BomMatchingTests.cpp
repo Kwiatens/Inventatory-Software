@@ -294,6 +294,49 @@ void testBomIdentityMatching() {
   assert(conflict.check == BomCheckReason::QuantityConflict);
 }
 
+// Shops sell the 1N4148W of a parts list as 1N4148W-7-F. It is offered, and never taken by itself.
+void testANumberWithAnotherEndingIsOffered() {
+  InventoryItem diode;
+  diode.id = "diode";
+  diode.partName = "DIODE GEN PURP 100V 300MA SOD123";
+  diode.sku = "1N4148W-7-F";
+  diode.quantity = 25;
+  const auto match = [](const string& number, const string& footprint, const InventoryItem& item) {
+    return analyzeBom(bomTestFile({bomTestLine(number, footprint, 2)}), {item}, 1, {}).matches.front();
+  };
+  const auto offered = match("1N4148W", "D_SOD-123", diode);
+  assert(offered.candidates.size() == 1);
+  assert(!offered.confirmed);
+  assert(offered.needsConfirmation());
+  assert(offered.check == BomCheckReason::SimilarNumber);
+
+  // The other way round, for a part that was typed in by hand.
+  InventoryItem typed;
+  typed.id = "typed";
+  typed.partName = "1N4148W";
+  typed.quantity = 25;
+  assert(match("1N4148W-7-F", "D_SOD-123", typed).needsConfirmation());
+
+  auto glass = diode;
+  glass.parameters = {{"Package", "DO-35"}};
+  assert(match("1N4148W", "D_SOD-123", glass).candidates.empty());
+  auto amplifier = diode;
+  amplifier.sku = "LM3580";
+  assert(match("LM358", "", amplifier).candidates.empty());
+  amplifier.sku = "LM358DR";
+  assert(match("LM358", "", amplifier).needsConfirmation());
+  amplifier.sku = "BC547";
+  assert(match("BC54", "", amplifier).candidates.empty());  // too short to mean anything
+
+  // The right number still wins without a question.
+  auto exact = diode;
+  exact.id = "exact";
+  exact.sku = "1N4148W";
+  const auto both = analyzeBom(bomTestFile({bomTestLine("1N4148W", "D_SOD-123", 2)}), {diode, exact}, 1, {}).matches.front();
+  assert(both.confirmed);
+  assert(both.chosenItemId() == "exact");
+}
+
 void testBomNearValueNeedsConfirmation() {
   const auto resistor = [](const string& id, const string& value, const string& package) {
     InventoryItem item;
@@ -741,5 +784,6 @@ void inventatory_test::registerBomMatchingTests(TestList& tests) {
   tests.add("bom", "BomMouserLineMatching", testBomMouserLineMatching);
   tests.add("bom", "LinesThatShareAPartNeedStockForBoth", testLinesThatShareAPartNeedStockForBoth);
   tests.add("bom", "TwoPartsWithThePartNumberOfTheLineAreAskedAbout", testTwoPartsWithThePartNumberOfTheLineAreAskedAbout);
+  tests.add("bom", "ANumberWithAnotherEndingIsOffered", testANumberWithAnotherEndingIsOffered);
   tests.add("bom", "AConfirmationEndsWhenAParameterChanges", testAConfirmationEndsWhenAParameterChanges);
 }

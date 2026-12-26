@@ -100,7 +100,7 @@ BomPickPlan planBomPicks(const BomAnalysis& analysis, const InventoryStore& stor
   };
   for (const auto* rack : racks) {
     auto stop = move(rackStops[rack->id]);
-    stop.title = isOrganizer(*rack) ? rack->code : "Rack " + to_string(max(1, rackNumberFromCode(rack->code)));
+    stop.title = rackTitle(*rack);
     stop.componentType = rack->componentType;
     sort(stop.picks.begin(), stop.picks.end(), bySlot);
     plan.stops.push_back(move(stop));

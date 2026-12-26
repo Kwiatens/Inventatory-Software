@@ -361,6 +361,8 @@ constexpr int kOrganizerMaxRows = 10;
 constexpr int kOrganizerMaxColumns = 10;
 constexpr size_t kStorageNameMaxLength = 40;
 bool isOrganizer(const InventatoryRack& rack);
+// "Rack 1", or the name that the user gave a container.
+string rackTitle(const InventatoryRack& rack);
 int storageGridRows(const InventatoryRack& rack);
 int storageGridColumns(const InventatoryRack& rack);
 bool storageHasSlot(const InventatoryRack& rack, const string& slot);

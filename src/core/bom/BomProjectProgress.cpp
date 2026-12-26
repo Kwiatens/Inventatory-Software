@@ -136,12 +136,9 @@ uint64_t bomQuantityToBuy(const BomMatch& match) {
 }
 
 string bomItemPlace(const InventoryItem& item, const vector<InventatoryRack>& racks) {
-  const auto rack = rackLocation(item, racks);
-  if (rack.empty()) return trim(item.location);
-  // rackLocation gives "R1-E3"; the rack is spelled out as the pick route does.
-  const auto dash = rack.find('-');
-  if (dash == string::npos) return rack;
-  return "Rack " + to_string(max(1, rackNumberFromCode(rack.substr(0, dash)))) + "  " + rack.substr(dash + 1);
+  if (rackLocation(item, racks).empty()) return trim(item.location);
+  const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
+  return rackTitle(*rack) + "  " + item.rackSlot;
 }
 
 BomLineState bomLineState(const BomMatch& match, const string& lineKey, const map<string, string>& enrichment) {

@@ -18,6 +18,10 @@ bool isOrganizer(const InventatoryRack& rack) {
   return rackNumberFromCode(rack.code) == 0;
 }
 
+string rackTitle(const InventatoryRack& rack) {
+  return isOrganizer(rack) ? rack.code : "Rack " + to_string(rackNumberFromCode(rack.code));
+}
+
 int storageGridRows(const InventatoryRack& rack) {
   return clamp(rack.rows, 0, isOrganizer(rack) ? kOrganizerMaxRows : kRackGridSize);
 }

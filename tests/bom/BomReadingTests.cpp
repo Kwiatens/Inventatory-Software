@@ -215,6 +215,9 @@ void testPackageFromFootprint() {
   assert(packageFromFootprint("LED_0603_1608Metric_Pad1.05x0.95mm_HandSolder") == "0603");
   assert(packageFromFootprint("Fuse_1206_3216Metric") == "1206");
   assert(packageFromFootprint("TSOT-23-6") == "TSOT-23-6");
+  assert(packageFromFootprint("D_SOD-123") == "SOD-123");
+  assert(packageFromFootprint("D_SMA_Handsoldering") == "SMA");
+  assert(packageFromFootprint("R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal") == "Axial");
   assert(packageFromFootprint("SOIC-8_3.9x4.9mm_P1.27mm") == "SOIC-8");
   assert(packageFromFootprint("HTSSOP-16-1EP_4.4x5mm_P0.65mm_EP3.4x5mm") == "HTSSOP-16-1EP");
   assert(packageFromFootprint("CP_Radial_D5.0mm_P2.50mm") == "Radial 5.0mm");

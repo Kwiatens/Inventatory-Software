@@ -57,6 +57,7 @@ string valueDifferenceText(double difference) {
 string checkReasonText(BomCheckReason reason) {
   switch (reason) {
     case BomCheckReason::Ambiguous: return "Several stock parts fit this line.";
+    case BomCheckReason::SimilarNumber: return "Almost the same part number. Look at its ending before you use it.";
     case BomCheckReason::IdentityNotInStock: return "The BOM names a part number that no stock part carries.";
     case BomCheckReason::QuantityConflict: return "The BOM's quantity and its designators disagree.";
     case BomCheckReason::NearValue: return "The value is close to the BOM's, but not the same.";
@@ -295,6 +296,7 @@ ftxui::Element App::renderBomConfirm(int screenWidth) const {
   haveColumn.fit("Have");
   const auto nameDetails = sameNameDetails(store_.items(), store_.racks());
   const auto nameDetail = [&](const InventoryItem& item) {
+    if (match.check == BomCheckReason::SimilarNumber) return item.sku;
     const auto found = nameDetails.find(item.id);
     return found == nameDetails.end() ? string() : found->second;
   };

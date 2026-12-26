@@ -25,6 +25,28 @@ using namespace std;
 
 namespace {
 
+// Rack 1 is another place than the box: whoever goes there takes the wrong part.
+void testAPlaceNamesItsContainer() {
+  vector<InventatoryRack> racks(3);
+  racks[0].id = "r12";
+  racks[0].code = "R12";
+  racks[1].id = "green";
+  racks[1].code = "Green box";
+  racks[2].id = "smd";
+  racks[2].code = "SMD-small";
+  InventoryItem item;
+  item.rackSlot = "A2";
+  item.rackId = "r12";
+  assert(bomItemPlace(item, racks) == "Rack 12  A2");
+  item.rackId = "green";
+  assert(bomItemPlace(item, racks) == "Green box  A2");
+  item.rackId = "smd";
+  assert(bomItemPlace(item, racks) == "SMD-small  A2");
+  item.rackId = "gone";
+  item.location = "Drawer 4";
+  assert(bomItemPlace(item, racks) == "Drawer 4");
+}
+
 void testBomPickCommitsAndProblems() {
   InventoryStore store;
   InventoryItem dk;
@@ -560,5 +582,6 @@ void inventatory_test::registerBomProjectTests(TestList& tests) {
   tests.add("bom", "APlanForAnotherPartIsNotTheSamePlan", testAPlanForAnotherPartIsNotTheSamePlan);
   tests.add("bom", "TheAmountToBuyIgnoresStockThatIsNotConfirmed", testTheAmountToBuyIgnoresStockThatIsNotConfirmed);
   tests.add("bom", "ProjectChangesAreSavedTogetherOrNotAtAll", testProjectChangesAreSavedTogetherOrNotAtAll);
+  tests.add("bom", "APlaceNamesItsContainer", testAPlaceNamesItsContainer);
   tests.add("bom", "ADatabaseWithDamagedProjectDataIsNotAccepted", testADatabaseWithDamagedProjectDataIsNotAccepted);
 }
