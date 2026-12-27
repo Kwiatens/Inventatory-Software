@@ -34,6 +34,7 @@ struct ImportReview {
   std::vector<CsvImportCandidate> notImportedThen;
   int piecesNotImportedThen = 0;
   std::vector<std::string> onBackorder;  // left out, nothing of them has arrived
+  std::vector<std::string> unreadRows;   // why each row that could not be read is not here
   bool stageActive = false;
   std::vector<CsvImportCandidate> candidates;
   std::size_t selection = 0;

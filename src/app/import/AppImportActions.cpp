@@ -47,6 +47,7 @@ bool App::importDroppedText(const string& text) {
 
 // A file can be dropped on any page at any time, so it has to ask what changePage() asks.
 bool App::finishBeforeImport() {
+  if (look_.on && page_ != Page::Import && lookIsBusy()) return true;
   if (stocktake_.active) {
     setMessage("Finish or cancel the stocktake before leaving Stock", 5);
     return true;
@@ -86,11 +87,16 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
 
   const auto result = parseDigiKeyCsvText(text, store_.items());
   if (!result.ok) {
-    setMessage("CSV import failed: " + result.error, 6);
+    if (look_.on) beginLookColumns(text, selectedPath);
+    else setMessage("CSV import failed: " + result.error, 6);
     return;
   }
+  startImportReview(result, selectedPath);
+}
 
+void App::startImportReview(const CsvImportResult& result, const filesystem::path& selectedPath) {
   import_ = {};
+  import_.unreadRows = result.warnings;
   import_.sourcePath = selectedPath;
   import_.reference = importReference(selectedPath.filename().u8string(), result.fingerprint);
   import_.onBackorder = result.onBackorder;
@@ -122,6 +128,11 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
   }
   if (!import_.onBackorder.empty()) summary += ". " + backorderText();
   setMessage(summary, 6, import_.onBackorder.empty() ? UiMessageSeverity::Info : UiMessageSeverity::Warning);
+  if (!look_.on) return;
+  look_.mode = NewLook::Mode::Browse;
+  look_.arrived.clear();
+  sortLookImport();
+  if (import_.onBackorder.empty()) message_.clear();
 }
 
 vector<CsvImportCandidate> App::rowsWithoutPieces(vector<CsvImportCandidate> rows,
@@ -254,6 +265,32 @@ void App::moveImportSelection(int delta) {
   dirty_ = true;
 }
 
+// Puts one row into `store` and returns the id of its part. `merged`: it went to a part that was there already.
+string App::putImportRow(InventoryStore& store, const CsvImportCandidate& row, bool& merged) const {
+  merged = false;
+  if (row.hasConflict) {
+    if (auto* existing = store.findById(row.existingItemId)) {
+      existing->quantity = row.item.quantity > 0 && existing->quantity > numeric_limits<int>::max() - row.item.quantity
+                               ? numeric_limits<int>::max()
+                               : max(0, existing->quantity + row.item.quantity);
+      existing->lastUpdated = time(nullptr);
+      mergeImportedMetadata(*existing, row.item);
+      if (row.item.rackAssignment != RackAssignmentMode::Automatic) {
+        existing->rackId = row.item.rackId;
+        existing->rackSlot = row.item.rackSlot;
+        existing->rackAssignment = row.item.rackAssignment;
+        existing->location = row.item.location;
+      }
+      reconcileRackAssignment(store, *existing);
+      merged = true;
+      return existing->id;
+    }
+  }
+  store.items().push_back(row.item);
+  reconcileRackAssignment(store, store.items().back());
+  return store.items().back().id;
+}
+
 void App::acceptImportCandidate() {
   auto* candidate = currentImportCandidate();
   if (candidate == nullptr) {
@@ -261,33 +298,10 @@ void App::acceptImportCandidate() {
     return;
   }
 
-  string acceptedId;
-  if (candidate->hasConflict) {
-      auto* existing = import_.stagedStore.findById(candidate->existingItemId);
-    if (existing != nullptr) {
-      existing->quantity = candidate->item.quantity > 0 &&
-                                  existing->quantity > numeric_limits<int>::max() - candidate->item.quantity
-                              ? numeric_limits<int>::max()
-                              : max(0, existing->quantity + candidate->item.quantity);
-      existing->lastUpdated = time(nullptr);
-      mergeImportedMetadata(*existing, candidate->item);
-      if (candidate->item.rackAssignment != RackAssignmentMode::Automatic) {
-        existing->rackId = candidate->item.rackId;
-        existing->rackSlot = candidate->item.rackSlot;
-        existing->rackAssignment = candidate->item.rackAssignment;
-      }
-      reconcileRackAssignment(import_.stagedStore, *existing);
-      acceptedId = existing->id;
-      ++import_.mergedCount;
-    }
-  }
-
-  if (acceptedId.empty()) {
-    import_.stagedStore.items().push_back(candidate->item);
-    reconcileRackAssignment(import_.stagedStore, import_.stagedStore.items().back());
-    acceptedId = import_.stagedStore.items().back().id;
-    ++import_.createdCount;
-  }
+  bool merged = false;
+  const auto acceptedId = putImportRow(import_.stagedStore, *candidate, merged);
+  if (merged) ++import_.mergedCount;
+  else ++import_.createdCount;
 
   import_.acceptedItemIds.push_back(acceptedId);
   import_.candidates.erase(import_.candidates.begin() + static_cast<ptrdiff_t>(import_.selection));
@@ -297,7 +311,7 @@ void App::acceptImportCandidate() {
 
   if (import_.candidates.empty()) {
     finishImportReview();
-  } else {
+  } else if (!look_.on) {
     setMessage("Accepted import row", 2, UiMessageSeverity::Success);
   }
   dirty_ = true;
@@ -330,7 +344,8 @@ void App::finishImportReview() {
     finishCsvImport(false);
     return;
   }
-  if (!digiKeyReady()) {
+  // The new look shows where everything goes, also when there is nothing to ask DigiKey.
+  if (!digiKeyReady() && !look_.on) {
     finishCsvImport(false);
     return;
   }

@@ -61,6 +61,8 @@ class AppFolder {
 
   // The keys of all three stores are there, and the stores are on or off.
   void setUpStores(bool enabled);
+  // The app starts with the redesigned pages.
+  void useNewLook();
 
  private:
   std::filesystem::path root_;

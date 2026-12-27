@@ -169,8 +169,9 @@ void App::refreshFieldOptions() {
   fieldMenuIndex_ = clamp(fieldMenuIndex_, 0, max(0, static_cast<int>(menuOptions_.size()) - 1));
 }
 
-string App::currentFieldValue(const FieldOption& option) const {
-  const auto& item = workingCopy_.item;
+string App::currentFieldValue(const FieldOption& option) const { return partFieldValue(workingCopy_.item, option); }
+
+string App::partFieldValue(const InventoryItem& item, const FieldOption& option) const {
   switch (option.field) {
     case EditField::PartName: return item.partName;
     case EditField::Manufacturer: return item.manufacturer;
@@ -215,10 +216,22 @@ string App::currentFieldValue(const FieldOption& option) const {
 }
 
 bool App::commitEditField(const FieldOption& option, const string& value) {
-  const auto trimmed = trim(value);
-  auto& item = workingCopy_.item;
+  string error;
   string notice;
+  if (!setPartField(workingCopy_.item, option, value, error, notice)) {
+    if (!error.empty()) setMessage(error, 5, UiMessageSeverity::Warning);
+    return false;
+  }
+  workingCopy_.item.lastUpdated = time(nullptr);
+  editDiscardArmed_ = false;
+  if (option.field == EditField::Category) refreshFieldOptions();
+  if (!notice.empty()) setMessage(notice, 4, UiMessageSeverity::Success);
+  dirty_ = true;
+  return true;
+}
 
+bool App::setPartField(InventoryItem& item, const FieldOption& option, const string& value, string& error, string& notice) const {
+  const auto trimmed = trim(value);
   switch (option.field) {
     case EditField::PartName: item.partName = trimmed; break;
     case EditField::Manufacturer: item.manufacturer = trimmed; break;
@@ -227,7 +240,7 @@ bool App::commitEditField(const FieldOption& option, const string& value) {
       if (trimmed.empty()) {
         item.quantity = 0;
       } else if (!parseIntegerInRange(trimmed, 0, (numeric_limits<int>::max)(), item.quantity)) {
-        setMessage("Quantity is a whole number, such as 12", 4, UiMessageSeverity::Warning);
+        error = "Quantity is a whole number, such as 12";
         return false;
       }
       break;
@@ -235,8 +248,7 @@ bool App::commitEditField(const FieldOption& option, const string& value) {
       if (trimmed.empty()) {
         item.reorderThreshold = 0;
       } else if (!parseIntegerInRange(trimmed, 0, (numeric_limits<int>::max)(), item.reorderThreshold)) {
-        setMessage("Reorder at is a whole number.", 4,
-                   UiMessageSeverity::Warning);
+        error = "Reorder at is a whole number.";
         return false;
       }
       break;
@@ -248,8 +260,7 @@ bool App::commitEditField(const FieldOption& option, const string& value) {
     case EditField::DigiKeyPart: item.digikeyPartNumber = trimmed; break;
     case EditField::TmeSymbol:
       if (!setTmeSymbol(item, trimmed)) {
-        setMessage("A TME part number is letters, digits and - _ . / + # only, up to 64 characters", 4,
-                   UiMessageSeverity::Warning);
+        error = "A TME part number is letters, digits and - _ . / + # only, up to 64 characters";
         return false;
       }
       break;
@@ -261,11 +272,7 @@ bool App::commitEditField(const FieldOption& option, const string& value) {
     case EditField::RackLocation:
     case EditField::Storage: {
       StorageChoice choice;
-      string error;
-      if (!resolveStorageInput(store_, item, trimmed, choice, error)) {
-        setMessage(error, 5, UiMessageSeverity::Warning);
-        return false;
-      }
+      if (!resolveStorageInput(store_, item, trimmed, choice, error)) return false;
       applyStorageChoice(item, choice);
       if (choice.pickedFreeSlot) notice = "Storage: " + choice.display + ", the first free slot";
       else if (choice.newPlace) notice = "New place: " + choice.place;
@@ -275,12 +282,6 @@ bool App::commitEditField(const FieldOption& option, const string& value) {
     case EditField::MoreDetails:
       return false;  // not typed
   }
-
-  item.lastUpdated = time(nullptr);
-  editDiscardArmed_ = false;
-  if (option.field == EditField::Category) refreshFieldOptions();
-  if (!notice.empty()) setMessage(notice, 4, UiMessageSeverity::Success);
-  dirty_ = true;
   return true;
 }
 
@@ -520,10 +521,13 @@ void App::saveWorkingCopy() {
   logActivity(workingCopy_.isNew ? "add" : "edit",
               workingCopy_.item.partName + (workingCopy_.isNew ? " added" : " updated"));
   for (const auto& notice : mergeNotices) logActivity("edit conflict", notice);
-  saveState();
+  InventoryCommitDraft draft;
+  draft.message = workingCopy_.forHistory;
+  saveInventoryState(draft);
   inputMode_ = InputMode::None;
   editMoreDetails_ = false;
   leavePartFormPage(workingCopy_.isNew ? store_.findById(workingCopy_.item.id) : nullptr);
+  if (look_.on && page_ == Page::Stock) selectLookPart(workingCopy_.item.id, true);
   syncSelectionToFilter();
   if (!addedSummary.empty()) {
     setMessage(addedSummary, 6, UiMessageSeverity::Success);

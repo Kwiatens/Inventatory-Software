@@ -373,7 +373,7 @@ bool App::saveSettingsDraft() {
   } else if (portChanged || dataChanged) {
     const auto notice = settingsBridgeNotice(bridgeRestart);
     setMessage(notice.text, 4, notice.severity);
-  } else {
+  } else if (!look_.on || page_ != Page::Onboarding) {
     setMessage("Settings saved", 4, UiMessageSeverity::Success);
   }
   return true;

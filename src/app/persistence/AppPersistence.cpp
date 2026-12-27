@@ -43,6 +43,7 @@ void App::startPagesOver() {
   movingRackSource_.clear();
 
   historySelection_ = 0;
+  resetLook();
 }
 
 void App::loadState(bool sameInventory) {

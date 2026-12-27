@@ -131,6 +131,12 @@ void App::handleKey(const KeyEvent& key) {
       break;
   }
 
+  // A setup is drawn in the new look, and the pages below still handle its keys.
+  if (lookShown() && !lookGuide()) {
+    handleLookKey(key);
+    return;
+  }
+
   // The staged settings editor owns all keys, including 1-5 and Enter, so they do not navigate.
   if (page_ == Page::Settings && (settingsEditingField_ || appearancePickerOpen_)) {
     handleSettingsKey(key);
@@ -174,6 +180,10 @@ void App::handleKey(const KeyEvent& key) {
     return;
   }
 
+  if (look_.on && key.type == KeyType::Character && key.ch >= '1' && key.ch <= '5') {
+    openLookPage(key.ch - '1');
+    return;
+  }
   if (key.type == KeyType::Character) {
     if (const auto* entry = app_navigation::primaryNavigationEntryForShortcut(key.ch)) {
       changePage(pageFor(entry->page));
@@ -308,7 +318,10 @@ bool App::handleMouse(const ftxui::Mouse& mouse) {
   if (mouse.button == ftxui::Mouse::WheelUp || mouse.button == ftxui::Mouse::WheelDown) {
     const int delta = mouse.button == ftxui::Mouse::WheelUp ? -1 : 1;
     focusedTargetId_.clear();
-    if (inputMode_ == InputMode::ActionSheet) {
+    if (lookShown()) {
+      moveLookCursor(delta);
+    }
+    else if (inputMode_ == InputMode::ActionSheet) {
       // The open sheet is topmost, so the wheel scrolls it, not the page behind.
       const int count = static_cast<int>(sheetActions_.size());
       sheetIndex_ = max(0, min(count - 1, sheetIndex_ + delta));

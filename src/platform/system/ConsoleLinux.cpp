@@ -303,7 +303,7 @@ bool copyToClipboard(const string& text) {
 }
 
 PathDialogResult openCsvFileDialog(filesystem::path& selectedPath) {
-  const string title = "Select a DigiKey order CSV or BOM export";
+  const string title = "Choose an order file or a parts list";
   return runFileChooser({{"zenity", "--file-selection", "--title=" + title,
                           "--file-filter=CSV and text files | *.csv *.tsv *.txt", "--file-filter=All files | *"},
                          {"kdialog", "--title", title, "--getopenfilename", homeDirectory().string(),

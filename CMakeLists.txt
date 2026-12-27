@@ -164,6 +164,23 @@ add_library(inventatory_app OBJECT
   src/app/bom/AppBomProjectActions.cpp
   src/app/bom/AppBomBuildActions.cpp
   src/ui/ActionRegistry.cpp
+  src/ui/look/Canvas.cpp
+  src/ui/look/PartFacts.cpp
+  src/ui/look/Pieces.cpp
+  src/ui/look/TextEdit.cpp
+  src/ui/pages/look/LookShell.cpp
+  src/ui/pages/look/LookParts.cpp
+  src/ui/pages/look/LookAdd.cpp
+  src/ui/pages/look/LookForm.cpp
+  src/ui/pages/look/LookCount.cpp
+  src/ui/pages/look/LookImport.cpp
+  src/ui/pages/look/LookStorage.cpp
+  src/ui/pages/look/LookBuy.cpp
+  src/ui/pages/look/LookSettings.cpp
+  src/ui/pages/look/LookGuide.cpp
+  src/ui/pages/look/LookRacks.cpp
+  src/ui/pages/look/LookProjects.cpp
+  src/ui/pages/look/LookHistory.cpp
   src/ui/pages/stock/StockPage.cpp
   src/ui/pages/stock/StockPageList.cpp
   src/ui/pages/stock/StockPageDetail.cpp
@@ -264,6 +281,7 @@ add_library(inventatory_shared OBJECT
   src/import/easyeda/EasyEdaBom.cpp
   src/import/altium/AltiumBom.cpp
   src/import/digikey/DigiKeyCsvImport.cpp
+  src/import/stock/StockCsvImport.cpp
   src/core/bom/BomMatch.cpp
   src/core/bom/BomPickPlan.cpp
   src/core/bom/BomProjectProgress.cpp
@@ -398,6 +416,7 @@ add_executable(inventatory_tests
   tests/history/HistoryRowsTests.cpp
   tests/import/CsvReaderTests.cpp
   tests/import/DigiKeyImportTests.cpp
+  tests/import/StockCsvTests.cpp
   tests/inventory/InventorySearchTests.cpp
   tests/inventory/InventoryTests.cpp
   tests/inventory/PhysicalValueTests.cpp
@@ -444,6 +463,7 @@ add_executable(inventatory_app_tests
   tests/app/DiskFaultTests.cpp
   tests/app/FolderTests.cpp
   tests/app/ImportTests.cpp
+  tests/app/LookTests.cpp
   tests/app/OrderTests.cpp
   tests/app/ProjectFixtures.cpp
   tests/app/RandomWorkTests.cpp

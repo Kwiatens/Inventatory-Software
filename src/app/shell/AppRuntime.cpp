@@ -180,6 +180,8 @@ DeviceServiceRestart App::reportScannerServiceOff() {
     setMessage(kScannerKeyringLocked, 8, UiMessageSeverity::Warning);
     return DeviceServiceRestart::KeyringLocked;
   }
+  // Most people have no scanner, so there is nothing to tell them.
+  if (look_.on && !inventatoryScanConfig_.setupComplete) return DeviceServiceRestart::DisabledUntilPaired;
   setMessage(!inventatoryScanConfig_.setupComplete
                  ? "Scan R1 service is disabled until this workspace is paired"
                  : "Scan R1 service is disabled until its pairing token is stored securely",

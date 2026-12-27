@@ -101,7 +101,7 @@ void App::handleRecoveryKey(const KeyEvent& key) {
       const auto question = *exchange(recoveryQuestion_, nullopt);
       if (question.target.empty()) openInventatoryFolder(question.folder, true);
       else restoreIntoNewFolder(question.folder, question.target);
-    } else if (ch == 'n' || key.type == KeyType::Escape) {
+    } else if (ch == 'n' || ch == 'x' || key.type == KeyType::Escape) {
       recoveryQuestion_.reset();
     }
     return;

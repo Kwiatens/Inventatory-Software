@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdint>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -33,6 +35,26 @@ inline std::string updatePreviewVersionLine(const std::string& installedVersion,
 
 inline bool updatePreviewStartsOnKey(const KeyEvent& key) {
   return key.type == KeyType::Enter;
+}
+
+// "2m 5s remaining"
+inline std::string formatEta(double seconds) {
+  if (!(seconds > 0.0) || !std::isfinite(seconds)) return "calculating ETA";
+  const auto rounded = static_cast<std::uint64_t>(std::max(1.0, std::ceil(seconds)));
+  const auto minutes = rounded / 60U;
+  const auto remaining = rounded % 60U;
+  if (minutes == 0) return std::to_string(remaining) + "s remaining";
+  return std::to_string(minutes) + "m " + std::to_string(remaining) + "s remaining";
+}
+
+inline std::string previewNotes(const std::string& notes) {
+  if (notes.empty()) return "No release notes were provided for this release.";
+  constexpr std::size_t kPreviewCharacters = 1800U;
+  if (notes.size() <= kPreviewCharacters) return notes;
+  // Back up to a UTF-8 character boundary so no multi-byte character is split.
+  std::size_t cut = kPreviewCharacters;
+  while (cut > 0 && (static_cast<unsigned char>(notes[cut]) & 0xC0U) == 0x80U) --cut;
+  return notes.substr(0, cut) + "\n\n... release notes continue after the update";
 }
 
 enum class UpdateNoteLineKind {

@@ -85,14 +85,15 @@ ftxui::Element App::renderUi() const {
       }
     }
   } frameMatches(*this);
+  if (!workspaceBlockedByTerminalSize() && lookGuide()) return renderLook();
   if (inventoryRecoveryRequired_) {
     return renderRecoveryUi();
   }
   // Setup is a dedicated surface and must not inherit workspace navigation or chrome.
-  if (page_ == Page::Update) {
+  if (page_ == Page::Update && !look_.on) {
     return renderUpdateUi() | ftxui::flex | ftxui::bgcolor(uiCanvasBg());
   }
-  if (page_ == Page::Onboarding || (page_ == Page::ScanSetup && returnToOnboardingAfterScan_)) {
+  if (!look_.on && (page_ == Page::Onboarding || (page_ == Page::ScanSetup && returnToOnboardingAfterScan_))) {
     return renderWizardUi() | ftxui::flex | ftxui::bgcolor(uiCanvasBg());
   }
   if (workspaceBlockedByTerminalSize()) {
@@ -111,6 +112,7 @@ ftxui::Element App::renderUi() const {
            }) |
            ftxui::bgcolor(uiCanvasBg());
   }
+  if (lookShown()) return renderLook();
   ftxui::Elements body;
   body.push_back(renderHeaderUi());
   body.push_back(uiDivider());
@@ -126,8 +128,9 @@ ftxui::Element App::renderUi() const {
 
 // True while the resize notice replaces the workspace. Recovery and the wizards are exempt.
 bool App::workspaceBlockedByTerminalSize() const {
-  if (inventoryRecoveryRequired_ || page_ == Page::Update || page_ == Page::Onboarding ||
-      (page_ == Page::ScanSetup && returnToOnboardingAfterScan_)) {
+  // The new look draws all of them on the same grid, which needs the room.
+  if (!look_.on && (inventoryRecoveryRequired_ || page_ == Page::Update || page_ == Page::Onboarding ||
+                    (page_ == Page::ScanSetup && returnToOnboardingAfterScan_))) {
     return false;
   }
   const auto* active = ftxui::ScreenInteractive::Active();
@@ -173,7 +176,13 @@ ftxui::Element App::renderHeaderUi() const {
 
   ftxui::Elements navigation;
   navigation.push_back(uiHeaderText(" Inventatory ", uiPrimaryText()));
+  static constexpr const char* kLookPages[] = {"1 Parts", "2 Racks", "3 Projects", "4 History", "5 Settings"};
+  for (int number = 0; look_.on && number < 5; ++number) {
+    navigation.push_back(target(uiBodyText(" " + string(kLookPages[number]) + " ", uiSecondaryText(), uiSurfaceBg()),
+                                "nav.look." + to_string(number), UiTargetKind::Navigation, [self, number] { self->openLookPage(number); }));
+  }
   for (const auto& entry : app_navigation::primaryNavigationEntries()) {
+    if (look_.on) break;
     const auto page = pageFor(entry.page);
     navigation.push_back(nav(page, "nav." + string(entry.id),
                              string(1, entry.shortcut) + " " + entry.label));

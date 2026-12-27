@@ -281,14 +281,14 @@ void App::openInventatoryScanSetup() {
   } else {
     changePage(Page::ScanSetup);
   }
-  if (inputMode_ != InputMode::ExitConfirmation) setMessage("Scan R1 setup wizard started", 3);
+  if (inputMode_ != InputMode::ExitConfirmation && !look_.on) setMessage("Scan R1 setup wizard started", 3);
 }
 
 void App::refreshBleSetupDiscovery() {
   bleProvisioning_.startDiscovery();
   bleSetupSelection_ = 0;
   bleSetupMessage_ = "Searching for nearby unconfigured Scan R1 devices";
-  setMessage(bleSetupMessage_, 4);
+  if (!look_.on) setMessage(bleSetupMessage_, 4);
   dirty_ = true;
 }
 
@@ -340,7 +340,7 @@ bool App::provisionSelectedBleSetupDevice() {
     return r;
   });
   bleSetupMessage_ = "Sending the setup to the Scan R1; this can take up to a minute";
-  setMessage(bleSetupMessage_, 6);
+  if (!look_.on) setMessage(bleSetupMessage_, 6);
   dirty_ = true;
   return true;
 }
@@ -438,7 +438,8 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
       wipeSecret(bleWifiPassword_);
       blePairingCode_.clear();
       inputBuffer_.clear();
-      changePage(Page::Stock);
+      if (look_.on) openSettings(SettingsCategory::InventatoryScan);
+      else changePage(Page::Stock);
     }
   };
 

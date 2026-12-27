@@ -16,6 +16,7 @@ std::vector<inventatory_test::RegisterTests> inventatory_test::testFiles() {
       registerCommitTests,
       registerHistoryTests,
       registerCsvReaderTests,
+      registerStockCsvTests,
       registerDigiKeyImportTests,
       registerInventorySearchTests,
       registerInventoryTests,

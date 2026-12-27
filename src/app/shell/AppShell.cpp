@@ -180,6 +180,7 @@ void App::processBackgroundWork() {
   }
   processDeviceSyncEvents();
   clearMessageIfExpired();
+  processLook();
   processUpdateCheck();
   processSoftwareUpdate();
   processScanFirmwareCheck();
@@ -272,7 +273,7 @@ void App::runInteractiveLoop() {
         return true;
       }
       if (!held.keys.empty()) flushHeld();
-      if (held.keys.empty() && character && inputMode_ == InputMode::None && droppingInput_ == 0 &&
+      if (held.keys.empty() && character && inputMode_ == InputMode::None && !lookFormOpen() && droppingInput_ == 0 &&
           (typed.ch == '/' || typed.ch == '\'' || typed.ch == '"')) {
         held.keys.push_back(typed);
         held.text.push_back(typed.ch);

@@ -68,26 +68,6 @@ string sanitizeMarkerValue(string value, size_t maximum) {
   return value;
 }
 
-string formatEta(double seconds) {
-  if (!(seconds > 0.0) || !isfinite(seconds)) return "calculating ETA";
-  const auto rounded = static_cast<uint64_t>(max(1.0, ceil(seconds)));
-  const auto minutes = rounded / 60U;
-  const auto remaining = rounded % 60U;
-  if (minutes == 0) return to_string(remaining) + "s remaining";
-  return to_string(minutes) + "m " + to_string(remaining) + "s remaining";
-}
-
-string previewNotes(const string& notes) {
-  if (notes.empty()) return "No release notes were provided for this release.";
-  constexpr size_t kPreviewCharacters = 1800U;
-  if (notes.size() <= kPreviewCharacters) return notes;
-  // Back up to a UTF-8 character boundary so no multi-byte character is split.
-  size_t cut = kPreviewCharacters;
-  while (cut > 0 && (static_cast<unsigned char>(notes[cut]) & 0xC0U) == 0x80U) --cut;
-  return notes.substr(0, cut) + "\n\n... release notes continue after the update";
-}
-
-
 void removeUpdateDownloadDirectory(const filesystem::path& directory) {
   if (directory.empty()) return;
   error_code ignored;

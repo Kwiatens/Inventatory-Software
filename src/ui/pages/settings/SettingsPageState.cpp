@@ -58,6 +58,14 @@ void App::openSettings(SettingsCategory category) {
   applyUiAppearance(settings_.appearance);
   changePage(Page::Settings);
   selectSettingsCategory(category);
+  if (!look_.on) return;
+  refreshPrinterState();
+  refreshDeviceEventRecords();
+  openLookSetting(category == SettingsCategory::Printer           ? "printer"
+                  : category == SettingsCategory::InventatoryScan ? "scanner"
+                  : category == SettingsCategory::Vendors         ? "digikey"
+                  : category == SettingsCategory::Updates         ? "version"
+                                                                  : string());
 }
 
 bool App::settingsDraftHasChanges() const {

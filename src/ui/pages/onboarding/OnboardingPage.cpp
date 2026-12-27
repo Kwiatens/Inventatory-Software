@@ -156,6 +156,10 @@ void App::finishOnboarding() {
   string shortcutError;
   const bool shortcutCreated = createDesktopShortcut(shortcutError);
   changePage(Page::Stock);
+  if (look_.on && shortcutCreated) {
+    message_.clear();
+    return;
+  }
   setMessage(shortcutCreated ? "Setup complete."
                              : "Setup complete; application launcher could not be created: " + shortcutError,
              shortcutCreated ? 5 : 7);
@@ -242,6 +246,17 @@ void App::beginWizardTransition(Page targetPage, OnboardingStep targetOnboarding
                                  ScanSetupStep targetScanSetupStep,
                                  bool targetReturnToOnboardingAfterScan) {
   if (wizardTransition_.phase != WizardTransitionPhase::None) return;
+  if (look_.on) {
+    wizardTransition_.targetPage = targetPage;
+    wizardTransition_.targetOnboardingStep = targetOnboardingStep;
+    wizardTransition_.targetScanSetupStep = targetScanSetupStep;
+    wizardTransition_.targetReturnToOnboardingAfterScan = targetReturnToOnboardingAfterScan;
+    wizardSelectedOption_.reset();
+    applyWizardTransitionTarget();
+    // An empty Parts page says what to do next, so there is no page for the end.
+    if (page_ == Page::Onboarding && onboardingStep_ == OnboardingStep::Complete) finishOnboarding();
+    return;
+  }
   wizardTransition_.phase = wizardSelectedOption_.has_value() ? WizardTransitionPhase::SelectionHold
                                                                 : WizardTransitionPhase::Blank;
   wizardTransition_.startedAt = uiAnimationTicks();
@@ -300,7 +315,9 @@ void App::updateWizardTransition() {
 }
 
 void App::handleOnboardingKey(const KeyEvent& key) {
-  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
+  char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
+  if (look_.on && ch == 'x') ch = 'n';
+  if (look_.on && onboardingStep_ == OnboardingStep::Currency && key.type == KeyType::Enter && sharedVendorCurrency(settings_).empty()) ch = 'e';
   if (key.type == KeyType::Escape) {
     finishOnboarding();
     return;

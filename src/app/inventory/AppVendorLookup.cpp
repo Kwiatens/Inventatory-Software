@@ -167,7 +167,7 @@ void App::processVendorLookup() {
     return;
   }
   const bool formOpen = page_ == Page::Stock &&
-                        (inputMode_ == InputMode::EditFieldMenu || inputMode_ == InputMode::EditValue ||
+                        (lookFormOpen() || inputMode_ == InputMode::EditFieldMenu || inputMode_ == InputMode::EditValue ||
                          inputMode_ == InputMode::StorageKindChoice || inputMode_ == InputMode::StorageGridSize || inputMode_ == InputMode::StorageGridType);
   if (!formOpen) {
     setMessage("Vendor lookup finished after the edit was closed; nothing was changed", 4, UiMessageSeverity::Warning);
@@ -187,7 +187,12 @@ void App::processVendorLookup() {
     dirty_ = true;
     return;
   }
-  inputMode_ = InputMode::VendorPick;
+  if (lookFormOpen()) {
+    look_.form.asking = false;
+    look_.form.answers = true;
+  } else {
+    inputMode_ = InputMode::VendorPick;
+  }
   setMessage(to_string(vendorCandidates_.size()) +
                  (vendorCandidates_.size() == 1 ? " vendor lists " : " vendors list ") + batch.query +
                  ": choose the one this part came from",

@@ -5,6 +5,7 @@
 
 #include "core/storage/PrivateFiles.h"
 #include "core/vendor/VendorRateLimits.h"
+#include "platform/system/Environment.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/mouser/MouserApi.h"
 #include "platform/security/CredentialStore.h"
@@ -51,6 +52,7 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
     persistenceError_ = inventoryRecoveryDetail_ + ". The existing workspace was not changed.";
   }
   applyUiAppearance(settings_.appearance);
+  look_.on = environmentValue("INVENTATORY_LOOK").value_or("") == "new";
   if (loadedSettings && !settings_.dataDirectory.empty()) {
     // Relative paths resolve against the working directory, so the app and service could differ.
     if (!settings_.dataDirectory.is_absolute()) {

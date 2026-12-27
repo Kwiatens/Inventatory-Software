@@ -432,4 +432,6 @@ void mergeImportedMetadata(InventoryItem& target, const InventoryItem& source) {
   }
 }
 
+string inferCategoryFromDescription(const string& description) { return inferCategory(description); }
+
 }  // namespace inventatory

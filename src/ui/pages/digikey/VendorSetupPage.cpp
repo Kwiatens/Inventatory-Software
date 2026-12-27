@@ -63,7 +63,7 @@ void App::openVendorSetup(VendorSetupVendor vendor) {
   settingsEditingField_ = false;
   clearStagedVendorCredentials();
   wipeSecret(inputBuffer_);
-  setMessage(string(setupInfo(static_cast<int>(vendor)).name) + " setup started", 3);
+  if (!look_.on) setMessage(string(setupInfo(static_cast<int>(vendor)).name) + " setup started", 3);
 }
 
 ftxui::Element App::renderVendorSetupUi() const {
@@ -120,6 +120,7 @@ void App::handleVendorSetupKey(const KeyEvent& key) {
     settingsCategory_ = SettingsCategory::Vendors;
     changePage(Page::Settings);
     focusVendorRow(vendor);
+    if (look_.on) openLookSetting(vendor == VendorSetupVendor::DigiKey ? "digikey" : vendor == VendorSetupVendor::Tme ? "tme" : "mouser");
   };
 
   if (key.type == KeyType::Escape) {
@@ -129,7 +130,7 @@ void App::handleVendorSetupKey(const KeyEvent& key) {
     clearStagedVendorCredentials();
     wipeSecret(inputBuffer_);
     leave();
-    setMessage(string(info.name) + " setup cancelled", 3);
+    if (!look_.on) setMessage(string(info.name) + " setup cancelled", 3);
     return;
   }
 

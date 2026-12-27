@@ -47,6 +47,7 @@ AppFolder::AppFolder(const string& name) : root_(testTempRoot() / ("app-" + name
       {"XDG_CONFIG_HOME", (root_ / "config").u8string()}, {"XDG_DATA_HOME", (root_ / "share").u8string()},
       {"LOCALAPPDATA", (root_ / "config").u8string()},    {"DISPLAY", nullopt},
       {"WAYLAND_DISPLAY", nullopt},
+      {"INVENTATORY_LOOK", nullopt},
       // Nothing listens there, so an update check that a test starts ends on this computer.
       {"https_proxy", string("http://127.0.0.1:1")},
   };
@@ -65,6 +66,13 @@ AppFolder::AppFolder(const string& name) : root_(testTempRoot() / ("app-" + name
   resetStandIns();
   assert(CredentialStore::writeForWorkspace(data(), app_actions::kInventatoryScanTokenCredential, string(64, 'a')));
   DiskFaults::install();  // so a test can break the disk while the app runs
+}
+
+void AppFolder::useNewLook() {
+  constexpr const char* kVariable = "INVENTATORY_LOOK";
+  const char* before = getenv(kVariable);
+  environment_.emplace_back(kVariable, before == nullptr ? nullopt : optional<string>(before));
+  setVariable(kVariable, string("new"));
 }
 
 AppFolder::~AppFolder() {

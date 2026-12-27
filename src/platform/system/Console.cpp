@@ -158,7 +158,7 @@ PathDialogResult openCsvFileDialog(filesystem::path& selectedPath) {
   dialog.lpstrFilter = filter;
   dialog.lpstrFile = fileName.data();
   dialog.nMaxFile = static_cast<DWORD>(fileName.size());
-  dialog.lpstrTitle = L"Select a DigiKey order CSV or BOM export";
+  dialog.lpstrTitle = L"Choose an order file or a parts list";
   dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
   dialog.lpstrDefExt = L"csv";
 

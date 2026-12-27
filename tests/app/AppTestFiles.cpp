@@ -10,6 +10,7 @@ std::vector<inventatory_test::RegisterTests> inventatory_test::testFiles() {
       registerAppDiskFaultTests,
       registerAppFolderTests,
       registerAppImportTests,
+      registerAppLookTests,
       registerAppOrderTests,
       registerAppRandomWorkTests,
       registerAppScanTests,

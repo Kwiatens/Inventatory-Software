@@ -20,6 +20,7 @@
 #include "app/settings/AppSettings.h"
 #include "app/shell/AppBootstrap.h"
 #include "app/shell/AppNavigation.h"
+#include "app/shell/NewLook.h"
 #include "app/bom/ProjectsPage.h"
 #include "app/common/SupplierRefresh.h"
 #include "app/import/ImportReview.h"
@@ -46,6 +47,7 @@
 #include "platform/scanner/ScanFirmwareCourier.h"
 #include "platform/scanner/MdnsService.h"
 #include "platform/system/UpdateService.h"
+#include "ui/look/Pieces.h"
 #include "ui/pages/history/HistoryPagePrivate.h"
 #include "ui/pages/stock/StockFilterState.h"
 
@@ -370,6 +372,7 @@ class App {
     bool isNew = false;
     size_t originalIndex = 0;
     std::string copiedFrom;  // name of the part a copy started from
+    std::string forHistory;  // what the History page says about it
   };
 
   // Settings rows; one model per category drives rendering, input and mouse targets.
@@ -606,6 +609,224 @@ class App {
   ftxui::Element renderActionSheetUi() const;
   ftxui::Element renderMessageUi() const;
   ftxui::Element renderPageUi() const;
+
+  // The redesigned pages (src/ui/pages/look). They draw and take the keys while lookShown() is true. What has no
+  // new page yet opens in the old look and comes back here when it is closed.
+  bool lookShown() const;
+  ftxui::Element renderLook() const;
+  void handleLookKey(const KeyEvent& key);
+  void moveLookCursor(int delta);
+  void openLookPage(int number);
+  // True, with a message, while the user walks past the racks.
+  bool lookIsBusy();
+  void processLook();
+  void resetLook();
+  struct LookAction {
+    std::string group;
+    std::string label;
+    std::string key;
+    std::function<void()> run;
+  };
+  std::vector<LookAction> lookActions() const;
+  // Closes the list or prompt that is open, and presses this key on the page.
+  void lookPress(const std::string& key);
+  void drawLookActions(look::PageCanvas& page, look::FrameText& about) const;
+  void handleLookActionKey(const KeyEvent& key);
+  look::FrameText lookFrameText(int number) const;
+  void lookSaid(const std::string& words, bool canUndo = true);
+  void lookUndo();
+  bool handleLookLine(const KeyEvent& key, std::string& typed);
+  void leaveToOldPage(const std::function<void()>& open);
+
+  // Changes with everything that the redesigned pages show about the parts.
+  std::string lookStamp() const;
+  const NewLook::Found& lookFound() const;
+  NewLook::Found findLookParts(const std::string& query) const;
+  std::vector<std::size_t> lookPartOrder() const;
+  const InventoryItem* lookPart() const;
+  look::PartRow lookRow(std::size_t itemIndex) const;
+  look::PartFacts lookFactsOf(const std::string& itemId, const std::string& nameThen) const;
+  std::string lookUsedIn(const InventoryItem& item) const;
+  void drawLookParts(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookOpenPart(look::PageCanvas& page, int y, const InventoryItem& item) const;
+  int lookOpenPartRows(bool small) const;
+  void drawLookAmount(look::PageCanvas& page, int x, int y, bool buttonRight) const;
+  void handleLookPartsKey(const KeyEvent& key);
+  bool handleLookPartKey(const KeyEvent& key);
+  void selectLookPart(const std::string& itemId, bool opened);
+  void beginLookAmount(NewLook::Amount kind);
+  int lookAmountResult(bool& valid) const;
+  void handleLookAmountKey(const KeyEvent& key);
+  bool setLookCount(const std::string& itemId, int count, const std::string& said, const std::string& forHistory);
+  void beginLookAdd();
+  const InventoryItem* lookPartToAddTo() const;
+  void drawLookAdd(look::PageCanvas& page, look::FrameText& about) const;
+  // The form for a part, in LookForm.cpp. It edits workingCopy_, and menuOptions_ are its fields.
+  void beginLookPartForm();
+  void beginLookNewPart(const std::string& typed);
+  void readLookForm();
+  bool lookFormOpen() const { return look_.on && look_.mode == NewLook::Mode::Form; }
+  bool lookFormChanged() const;
+  int lookFormChanges() const;
+  InventoryItem lookFormItem() const;
+  std::vector<std::string> lookFormSuggestions() const;
+  bool leaveLookField();
+  void enterLookField(size_t index);
+  void moveLookField(int delta);
+  bool makeLookStorage();
+  void saveLookForm();
+  void closeLookForm();
+  void handleLookFormKey(const KeyEvent& key);
+  void drawLookForm(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookFormSide(look::PageCanvas& page, int top, int bottom, const InventoryItem& item) const;
+  void drawLookStoreAnswers(look::PageCanvas& page, look::FrameText& about) const;
+  // Counting, in LookCount.cpp: a rack on the Racks page, or the parts outside racks on the Parts page.
+  bool lookHasSlot(const InventoryItem& item) const;
+  std::vector<size_t> lookCountList() const;
+  const InventoryItem* lookCountedPart() const;
+  void beginLookCount(bool inRacks);
+  void leaveLookCount();
+  bool nextLookCount();
+  void keepLookCount();
+  void saveLookCounts();
+  void handleLookCountKey(const KeyEvent& key);
+  void drawLookCount(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookCountLine(look::PageCanvas& page, int x, int y, const InventoryItem& item) const;
+  void drawLookCountReview(look::PageCanvas& page, look::FrameText& about) const;
+  // Racks and organizers, and deleting, in LookStorage.cpp.
+  std::string nextRackCode() const;
+  std::vector<std::string> lookKinds(const std::string& typed) const;
+  void beginLookStorage(const InventatoryRack* existing);
+  std::vector<int> lookStorageFields() const;
+  std::string lookStorageProblem(int field) const;
+  void saveLookStorage();
+  void handleLookStorageKey(const KeyEvent& key);
+  void drawLookStorage(look::PageCanvas& page, look::FrameText& about) const;
+  void askLookDelete(const std::string& id);
+  void askLookRackDelete();
+  void handleLookDeleteKey(const KeyEvent& key);
+  // Getting the parts for a project, in LookBuy.cpp.
+  bool lookBuyingPage() const;
+  // A store counts as switched on before it has a key, so ask for both.
+  bool lookStoreConnected(const std::string& provider) const;
+  bool lookAnyStoreConnected() const;
+  void askLookBuying(NewLook::Buying::Asking question);
+  void beginLookOwnPart(const std::string& lineKey);
+  std::vector<std::size_t> lookOwnParts() const;
+  void useLookOwnPart();
+  void receiveLookOrder();
+  void dropLookChoice();
+  void handleLookBuyingAnswer(const KeyEvent& key);
+  void handleLookBuyingKey(const KeyEvent& key);
+  void handleLookLinesKey(const KeyEvent& key);
+  void drawLookBuying(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookChoose(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookOwnPart(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookOrder(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookReceive(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookLines(look::PageCanvas& page, look::FrameText& about) const;
+  // The settings, in LookSettings.cpp.
+  struct LookSettingButton {
+    std::string label;
+    std::function<void()> run;
+  };
+  struct LookSetting {
+    std::string group;
+    std::string id;
+    std::string name;
+    std::string value;
+    look::Ink ink = look::Ink::Second;
+    // Enter does the first of these that is there; Left and Right only `change`.
+    std::function<std::string(const std::string&)> save;  // takes what was typed and says what is wrong with it
+    std::function<void(int)> change;
+    std::function<void()> enter;
+    std::vector<LookSettingButton> buttons;  // the setting opens in place
+    std::vector<std::pair<std::string, std::string>> facts;
+    std::string text;   // what the field starts with
+    std::string hint;
+    std::string print;  // `p` prints this as a label
+  };
+  struct LookQuestion {
+    std::string words;
+    std::string more;
+    std::function<void()> yes;
+  };
+  bool changeLookSetting(const std::function<void(AppSettings&)>& change, const std::string& said);
+  void dropLookSettingDraft();
+  std::vector<LookSetting> lookSettings() const;
+  std::string saveLookQuickLabel(std::size_t index, const std::string& typed);
+  std::optional<LookQuestion> lookSettingQuestion() const;
+  void openLookSetting(const std::string& id);
+  void moveLookSetting(int by);
+  void handleLookSettingsKey(const KeyEvent& key);
+  void drawLookSettings(look::PageCanvas& page, look::FrameText& about) const;
+  // One question at a time, in LookGuide.cpp.
+  struct LookGuide {
+    std::string job;    // in the line on top
+    std::string note;   // "2 of 5"
+    std::string title;
+    bool warns = false;
+    std::vector<std::pair<std::string, look::Ink>> lines;
+    std::vector<std::pair<std::string, std::string>> rows;
+    int row = -1;       // the chosen one, when the user chooses
+    std::string label;  // of the field, when there is one
+    std::string typed;
+    bool typing = false;
+    std::optional<double> progress;
+    std::vector<look::Button> buttons;
+    std::string notes;  // of a release
+    std::string leave;  // what Esc does
+  };
+  std::optional<LookGuide> lookGuide() const;
+  LookGuide firstStartLookGuide() const;
+  LookGuide scannerLookGuide() const;
+  LookGuide storeLookGuide() const;
+  LookGuide updateLookGuide() const;
+  LookGuide recoveryLookGuide() const;
+  void drawLookGuide(look::PageCanvas& page, look::FrameText& about, const LookGuide& guide) const;
+  // An order file, in LookImport.cpp.
+  const std::vector<std::string>& lookArrivalPlaces() const;
+  void sortLookImport();
+  void startImportReview(const CsvImportResult& result, const std::filesystem::path& path);
+  void beginLookColumns(const std::string& text, const std::filesystem::path& path);
+  void handleLookColumnsKey(const KeyEvent& key);
+  void drawLookColumns(look::PageCanvas& page, look::FrameText& about) const;
+  void addLookImport();
+  void endLookImport();
+  void handleLookImportKey(const KeyEvent& key);
+  void drawLookImport(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookArrivals(look::PageCanvas& page, look::FrameText& about) const;
+  std::string putImportRow(InventoryStore& store, const CsvImportCandidate& row, bool& merged) const;
+  void handleLookAddKey(const KeyEvent& key);
+
+  std::vector<look::StoreFace> lookStores(bool withHits) const;
+  void drawLookRacks(look::PageCanvas& page, look::FrameText& about) const;
+  void handleLookRacksKey(const KeyEvent& key);
+  void showLookPlace(const InventoryItem& item);
+  void jumpToFirstLookHit();
+  void beginLookMove(bool fromParts);
+  void finishLookMove();
+  void leaveLookMove();
+
+  std::vector<std::string> lookOpenLines() const;
+  const NewLook::ProjectFacts& lookProjectFacts(const BomProject& project) const;
+  std::vector<std::size_t> lookProjectOrder() const;
+  void drawLookProjects(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookProject(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookCollect(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLookCollected(look::PageCanvas& page, look::FrameText& about) const;
+  void handleLookProjectsKey(const KeyEvent& key);
+  void handleLookProjectKey(const KeyEvent& key);
+  void handleLookCollectKey(const KeyEvent& key);
+  void answerLookLine(bool useIt);
+  void beginLookCollect();
+  std::pair<int, int> lookCollectSlot(std::size_t stop) const;
+
+  const std::vector<NewLook::Story>& lookStories() const;
+  std::string lookCommitWords(const std::string& commitId) const;
+  void drawLookHistory(look::PageCanvas& page, look::FrameText& about) const;
+  void handleLookHistoryKey(const KeyEvent& key);
+  void goBackToLookStep();
 
   // Action registry; defined in ActionRegistry.cpp.
   std::vector<Action> currentActions() const;
@@ -1071,6 +1292,9 @@ class App {
 
   void openCurrentUrl(const std::string& url, const std::string& label);
   std::string currentFieldValue(const FieldOption& option) const;
+  std::string partFieldValue(const InventoryItem& item, const FieldOption& option) const;
+  bool setPartField(InventoryItem& item, const FieldOption& option, const std::string& value, std::string& error,
+                    std::string& notice) const;
   std::vector<std::string> editFieldSuggestions() const;
   std::string editFieldSlotHint() const;
   std::string partFormFooterHint() const;
@@ -1101,6 +1325,7 @@ class App {
   std::filesystem::path inventatoryScanConfigPath_;
   std::filesystem::path quickLabelsPath_;
   Page page_ = Page::Stock;
+  NewLook look_;
   OnboardingStep onboardingStep_ = OnboardingStep::Welcome;
   bool returnToOnboardingAfterScan_ = false;
   WizardTransition wizardTransition_;

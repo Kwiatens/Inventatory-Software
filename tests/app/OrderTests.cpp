@@ -431,31 +431,6 @@ void testABuildStopsWhenMorePartsHaveArrived() {
 
 // Choosing
 
-// DigiKey's answer to a search for a 100 nF capacitor: these parts.
-string capacitorsAtDigiKey(const vector<string>& numbers) {
-  string products;
-  for (const auto& number : numbers) {
-    products += (products.empty() ? "" : ",") +
-                string(R"j({"Description":{"ProductDescription":"CAP 0.1UF 0603"},"Manufacturer":{"Name":"Maker"},
-      "ManufacturerProductNumber":")j") + number + R"j(","ProductStatus":{"Status":"Active"},"QuantityAvailable":500,
-      "Parameters":[{"ParameterText":"Capacitance","ValueText":"0.1 uF"},
-      {"ParameterText":"Package / Case","ValueText":"0603 (1608 Metric)"}],"ProductVariations":[
-      {"DigiKeyProductNumber":")j" + number + R"j(-ND","PackageType":{"Name":"Cut Tape (CT)"},"MinimumOrderQuantity":1,
-      "QuantityAvailableforPackageType":500,"StandardPricing":[{"BreakQuantity":1,"UnitPrice":0.09}],"MarketPlace":false}]})j";
-  }
-  return R"({"SearchLocaleUsed":{"Currency":"EUR"},"ExactMatches":[],"Products":[)" + products + "]}";
-}
-
-void setUpDigiKey() {
-  AppSettings settings;
-  assert(loadAppSettings(appSettingsPath(), settings));
-  settings.digiKeyClientId = "my-id";
-  assert(saveAppSettings(appSettingsPath(), settings));
-  keyring().secrets["digikey-client-secret"] = "my-secret";
-}
-
-constexpr const char* kDigiKeyToken = R"({"access_token":"token","expires_in":600})";
-
 // DigiKey is slow. The user changes to TME, and only then the answer of DigiKey arrives: its part would
 // be ordered from the wrong store.
 void testALateAnswerOfTheLastStoreIsNotShown() {
