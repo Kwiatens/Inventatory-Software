@@ -54,7 +54,7 @@ bool ensureSchema(SqliteConnection& connection, string* error) {
   SqliteStatement statement;
   if (sqliteApi().prepare_v2(connection.db, "PRAGMA user_version", -1, &statement.stmt, nullptr) != SQLITE_OK ||
       sqliteApi().step(statement.stmt) != SQLITE_ROW) {
-    setError(error, "Unable to read the saved vendor prices");
+    setError(error, "The saved prices can't be read");
     return false;
   }
   const auto version = sqliteApi().column_int64(statement.stmt, 0);
@@ -81,7 +81,7 @@ bool ensureSchema(SqliteConnection& connection, string* error) {
   )SQL";
   if (!execSql(connection, schema)) {
     execSql(connection, "ROLLBACK");
-    setError(error, "Unable to create the vendor price file");
+    setError(error, "The prices couldn't be saved");
     return false;
   }
   return true;
@@ -89,7 +89,7 @@ bool ensureSchema(SqliteConnection& connection, string* error) {
 
 bool openStore(const filesystem::path& databasePath, SqliteConnection& connection, string* error) {
   if (!openDatabase(databasePath, connection)) {
-    setError(error, "Unable to open the vendor price file");
+    setError(error, "The saved prices can't be read");
     return false;
   }
   return ensureSchema(connection, error);
@@ -110,7 +110,7 @@ bool saveVendorOffers(const filesystem::path& databasePath, const string& provid
   SqliteConnection connection;
   if (!openStore(databasePath, connection, error)) return false;
   if (!execSql(connection, "BEGIN IMMEDIATE TRANSACTION")) {
-    setError(error, "Unable to save the vendor prices");
+    setError(error, "The prices couldn't be saved");
     return false;
   }
   const auto fail = [&](const string& message) {
@@ -124,7 +124,7 @@ bool saveVendorOffers(const filesystem::path& databasePath, const string& provid
     if (sqliteApi().prepare_v2(connection.db, sql, -1, &remove.stmt, nullptr) != SQLITE_OK ||
         !bindText(remove.stmt, 1, provider) || !bindText(remove.stmt, 2, lookupKey) ||
         sqliteApi().step(remove.stmt) != SQLITE_DONE) {
-      return fail("Unable to replace the saved vendor prices");
+      return fail("The prices couldn't be saved");
     }
   }
   SqliteStatement offerInsert;
@@ -139,14 +139,14 @@ bool saveVendorOffers(const filesystem::path& databasePath, const string& provid
                              "INSERT INTO vendor_offer_breaks (provider, lookup_key, position, quantity, unit_micros) "
                              "VALUES (?1, ?2, ?3, ?4, ?5)",
                              -1, &breakInsert.stmt, nullptr) != SQLITE_OK) {
-    return fail("Unable to save the vendor prices");
+    return fail("The prices couldn't be saved");
   }
   for (size_t position = 0; position < offers.size(); ++position) {
     const bool priceless = provider == kVendorProviderMouser;
     const auto offer = priceless ? withoutPrice(offers[position]) : offers[position];
     if (((!isCurrencyCode(offer.currency) || offer.breaks.empty()) && !priceless) || !fitsInt64(offer.minimumOrder) ||
         !fitsInt64(offer.multiple) || (offer.stock.has_value() && !fitsInt64(*offer.stock)) || offer.fetchedAt < 0) {
-      return fail("A vendor price is incomplete and was not saved");
+      return fail("One of the prices isn't complete, so it wasn't saved");
     }
     auto* statement = offerInsert.stmt;
     sqliteApi().reset(statement);
@@ -162,9 +162,9 @@ bool saveVendorOffers(const filesystem::path& databasePath, const string& provid
         bindOptional(statement, 13, offer.reelingFeeMicros.has_value(), offer.reelingFeeMicros.value_or(0)) &&
         bindText(statement, 14, offer.lifecycle) && bindInt64(statement, 15, offer.orderable ? 1 : 0) &&
         bindInt64(statement, 16, static_cast<sqlite3_int64>(offer.fetchedAt));
-    if (!bound || sqliteApi().step(statement) != SQLITE_DONE) return fail("Unable to save the vendor prices");
+    if (!bound || sqliteApi().step(statement) != SQLITE_DONE) return fail("The prices couldn't be saved");
     for (const auto& entry : offer.breaks) {
-      if (!fitsInt64(entry.quantity)) return fail("A vendor price is incomplete and was not saved");
+      if (!fitsInt64(entry.quantity)) return fail("One of the prices isn't complete, so it wasn't saved");
       auto* row = breakInsert.stmt;
       sqliteApi().reset(row);
       sqliteApi().clear_bindings(row);
@@ -172,11 +172,11 @@ bool saveVendorOffers(const filesystem::path& databasePath, const string& provid
           !bindInt64(row, 3, static_cast<sqlite3_int64>(position)) ||
           !bindInt64(row, 4, static_cast<sqlite3_int64>(entry.quantity)) || !bindInt64(row, 5, entry.unitMicros) ||
           sqliteApi().step(row) != SQLITE_DONE) {
-        return fail("Unable to save the vendor prices");
+        return fail("The prices couldn't be saved");
       }
     }
   }
-  if (!execSql(connection, "COMMIT")) return fail("Unable to save the vendor prices");
+  if (!execSql(connection, "COMMIT")) return fail("The prices couldn't be saved");
   return true;
 }
 
@@ -196,7 +196,7 @@ bool loadVendorOffers(const filesystem::path& databasePath, const string& provid
                                "WHERE provider = ?1 AND lookup_key = ?2",
                                -1, &statement.stmt, nullptr) != SQLITE_OK ||
         !bindText(statement.stmt, 1, provider) || !bindText(statement.stmt, 2, lookupKey)) {
-      setError(error, "Unable to read the saved vendor prices");
+      setError(error, "The saved prices can't be read");
       return false;
     }
     int result = SQLITE_OK;
@@ -210,7 +210,7 @@ bool loadVendorOffers(const filesystem::path& databasePath, const string& provid
           {quantity, sqliteApi().column_int64(statement.stmt, 2)});
     }
     if (result != SQLITE_DONE) {
-      setError(error, "Unable to read the saved vendor prices");
+      setError(error, "The saved prices can't be read");
       return false;
     }
   }
@@ -222,7 +222,7 @@ bool loadVendorOffers(const filesystem::path& databasePath, const string& provid
         FROM vendor_offers WHERE provider = ?1 AND lookup_key = ?2 ORDER BY position
       )SQL", -1, &statement.stmt, nullptr) != SQLITE_OK ||
       !bindText(statement.stmt, 1, provider) || !bindText(statement.stmt, 2, lookupKey)) {
-    setError(error, "Unable to read the saved vendor prices");
+    setError(error, "The saved prices can't be read");
     return false;
   }
   int result = SQLITE_OK;
@@ -260,7 +260,7 @@ bool loadVendorOffers(const filesystem::path& databasePath, const string& provid
   }
   if (result != SQLITE_DONE) {
     offers.clear();
-    setError(error, "Unable to read the saved vendor prices");
+    setError(error, "The saved prices can't be read");
     return false;
   }
   return true;

@@ -417,7 +417,7 @@ bool moveItemToRackSlot(InventoryStore& store, InventoryItem& item, const Invent
     return false;
   }
   if (!rackSupportsSlot(rack, slot)) {
-    error = rack.code + " does not contain slot " + toUpper(trim(slot));
+    error = rack.code + " has no slot " + toUpper(trim(slot));
     return false;
   }
   if (slotOccupied(store, rack.id, slot, &item)) {
@@ -437,13 +437,6 @@ bool unassignItemFromRack(InventoryItem& item) {
   item.rackSlot.clear();
   item.rackAssignment = RackAssignmentMode::Unassigned;
   return changed;
-}
-
-bool restoreAutomaticRackAssignment(InventoryStore& store, InventoryItem& item) {
-  item.rackId.clear();
-  item.rackSlot.clear();
-  item.rackAssignment = RackAssignmentMode::Automatic;
-  return reconcileRackAssignment(store, item);
 }
 
 }  // namespace inventatory

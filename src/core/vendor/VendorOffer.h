@@ -106,18 +106,4 @@ struct OfferCost {
 // the multiple, and priced at the largest break at or below it. Not priced when needed is 0.
 OfferCost offerCost(const VendorOffer& offer, std::uint64_t needed);
 
-// One offer as two stock detail lines: the vendor part number and its price, then the facts and the
-// status. Every vendor fills both lines the same way.
-enum class OfferStatus { None, OldPrice, OtherCurrency, NotSold, EndOfLife };
-struct OfferLine {
-  std::string sku;         // The vendor's part number, which every vendor sends
-  std::string price;       // Lowest-quantity unit price for display: "0.0046 EUR"
-  std::string facts;       // "0 in stock, Digi-Reel, from 10000 pcs, reel fee 5.50 EUR"
-  OfferStatus status = OfferStatus::None;
-  std::string statusWord;  // "Old price", "Other currency", "Not sold", or empty
-};
-// The status is the most serious one: not sold, then another currency than the shared one (when one
-// is set), then end of life (the maker has stopped making it), then a price older than kOfferFreshSeconds.
-OfferLine describeOffer(const VendorOffer& offer, const std::string& sharedCurrency, std::time_t now);
-
 }  // namespace inventatory

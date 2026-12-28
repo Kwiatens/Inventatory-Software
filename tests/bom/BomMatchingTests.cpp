@@ -14,7 +14,6 @@
 #include "core/inventory/Inventory.h"
 #include "core/inventory/VendorProvider.h"
 #include "import/kicad/KicadBom.h"
-#include "ui/shared/ConfirmGuard.h"
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -623,22 +622,6 @@ void testBomPickPlanRoute() {
 
   // Every line that is not fully covered is on the shopping list, including the partly covered one.
   assert(plan.shortMatches.size() == 3);
-
-  // The guiding sentences read as plain text.
-  assert(voiceText(bomPickStopTitle(rack)) == "Rack 1: take 19 pieces from 3 slots");
-  assert(voiceText(bomPickStopTitle(plan.stops[2])) == "Collect 2 pieces kept outside racks");
-  assert(voiceText(bomPickNextStop(plan, 0)) == "Then Rack 4: 6 pieces from 1 slot.");
-  assert(voiceText(bomPickNextStop(plan, 1)) == "Then 2 pieces kept outside racks.");
-  assert(voiceText(bomPickNextStop(plan, 2)) == "This is the last stop.");
-
-  // Finish lines.
-  assert(voiceText(bomPickFinishTitle(27, 27)) == "All 27 pieces are picked");
-  assert(voiceText(bomPickFinishTitle(25, 27)) == "25 of 27 pieces are picked");
-  assert(voiceText(bomPickFinishGuide({"1uF", "10nF"}, 3)) ==
-         "Deducting leaves 1uF and 10nF low. 3 lines are still on the shopping list.");
-  assert(voiceText(bomPickFinishGuide({}, 0)) == "Nothing runs low after deducting.");
-  assert(voiceText(bomPickFinishGuide({"a", "b", "c", "d"}, 1)) ==
-         "Deducting leaves 4 parts low. 1 line is still on the shopping list.");
 
   // Two lines drawing on the same item share what is on the shelf.
   auto shared = pickPlanAnalysis({{"100nF", "cap-100n", 30, {"C1"}}, {"0.1uF", "cap-100n", 30, {"C2"}}});

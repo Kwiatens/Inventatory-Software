@@ -15,7 +15,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace inventatory {
 
@@ -31,23 +34,46 @@ struct SupplierRefresh {
   std::size_t notFound = 0;
   std::size_t ambiguous = 0;
   std::size_t errors = 0;
+  std::size_t leftAlone = 0;  // The answer was about another part than the one in the inventory.
   bool changed = false;
   std::string lastError;
+  std::vector<Result> found;                // Answers that aren't in the inventory yet.
+  std::unordered_set<std::string> scanned;  // Parts from a scan, their label waits for the answer.
+  bool all = false;                         // It asks about all parts, and not only about what was scanned.
+  std::unordered_map<std::string, std::string> askedFor;  // Item id, and the number it had when all parts were asked for.
+
+  // The user can correct a number while the store looks for the old one.
+  bool numberHasChanged(const std::string& itemId, const std::string& number) const {
+    const auto asked = askedFor.find(itemId);
+    return asked != askedFor.end() && asked->second != number;
+  }
 
   bool running() const { return !queue.empty() || future.valid(); }
 
   // Waits for a running lookup, then clears the run.
   void stop() {
     queue.clear();
+    found.clear();
+    scanned.clear();
+    askedFor.clear();
+    all = false;
     if (future.valid()) {
       future.wait();
       future = {};
     }
     client.reset();
-    total = completed = succeeded = notFound = ambiguous = errors = 0;
+    total = completed = succeeded = notFound = ambiguous = errors = leftAlone = 0;
     changed = false;
     generation = 0;
     lastError.clear();
+  }
+
+  // Each time the answers are written is one entry in the history, so some of them are collected first. They stay
+  // out of the inventory until then, because a scan waits while the inventory has changes that aren't saved.
+  bool timeToWrite() {
+    constexpr std::size_t kTogether = 25;
+    const bool fromScan = !found.empty() && scanned.erase(found.back().itemId) > 0;
+    return queue.empty() || fromScan || found.size() >= kTogether;
   }
 
   // The started lookup's result once it is ready.
@@ -76,11 +102,14 @@ struct SupplierRefresh {
   }
 };
 
-// "3 updated, 1 not found, 0 ambiguous, 2 errors": a TME or Mouser run's counts.
-template <typename Run>
-std::string catalogueRefreshCounts(const Run& run) {
-  return std::to_string(run.succeeded) + " updated, " + std::to_string(run.notFound) + " not found, " +
-         std::to_string(run.ambiguous) + " ambiguous, " + std::to_string(run.errors) + " errors";
+// Tells the user how asking a store about all parts went.
+inline std::string refreshWords(const std::string& store, std::size_t updated, std::size_t notFound, std::size_t failed,
+                                std::size_t leftAlone) {
+  auto words = store + " updated " + std::to_string(updated) + (updated == 1 ? " part" : " parts");
+  if (notFound > 0) words += ", " + std::to_string(notFound) + " not found";
+  if (failed > 0) words += ", " + std::to_string(failed) + " without an answer";
+  if (leftAlone > 0) words += ", " + std::to_string(leftAlone) + " left as " + (leftAlone == 1 ? "it was" : "they were");
+  return words;
 }
 
 }  // namespace inventatory

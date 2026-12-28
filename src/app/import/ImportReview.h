@@ -38,9 +38,8 @@ struct ImportReview {
   bool stageActive = false;
   std::vector<CsvImportCandidate> candidates;
   std::size_t selection = 0;
+  int changes = 0;  // rows that the user has changed or left out in the review
   std::time_t discardArmedUntil = 0;
-  bool editingCandidate = false;  // the part form edits a row, not an item in stock
-  std::size_t editIndex = 0;
 
   // Saving the accepted rows
   InventoryStore originalStore;  // the inventory when the review started
@@ -50,6 +49,7 @@ struct ImportReview {
   std::optional<InventoryBefore> before;  // what a cancel goes back to after a failed save
   bool commitPending = false;
   std::vector<std::string> acceptedItemIds;
+  std::string commitId;  // the change that added them
   int createdCount = 0;
   int mergedCount = 0;
   int skippedCount = 0;

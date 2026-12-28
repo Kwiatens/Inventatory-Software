@@ -60,15 +60,10 @@ void testStockCsvGuessesVendorOrderColumns() {
 void testStockCsvMappingRules() {
   vector<StockCsvField> mapping = {StockCsvField::PartName, StockCsvField::Skip, StockCsvField::Skip};
   assert(stockCsvMappingProblem(mapping) == "Choose the Quantity column");
-  assignStockCsvField(mapping, 1, StockCsvField::Quantity);
+  mapping[1] = StockCsvField::Quantity;
   assert(stockCsvMappingProblem(mapping).empty());
-  // A field moves: the column that held it goes back to Not imported.
-  assignStockCsvField(mapping, 2, StockCsvField::Quantity);
-  assert(mapping[1] == StockCsvField::Skip);
-  assert(mapping[2] == StockCsvField::Quantity);
-  assignStockCsvField(mapping, 0, StockCsvField::Notes);
+  mapping[0] = StockCsvField::Notes;
   assert(stockCsvMappingProblem(mapping) == "Choose a Part name or part number column");
-  assert(stockCsvFieldLabel(StockCsvField::Skip) == "Not imported");
   assert(stockCsvFields().size() == 20);
 }
 
@@ -93,7 +88,7 @@ void testStockCsvReadsRowsAndQuantities() {
   assert(result.ok);
   assert(result.candidates.size() == 2);
   assert(result.warnings.size() == 3);  // "1,5", -3 and the row without a name or number
-  assert(result.warnings[0] == "Skipped row 4: the quantity is not a whole number");
+  assert(result.warnings[0] == "Skipped row 4: the count isn't a whole number");
 
   const auto& resistor = result.candidates[0];
   assert(resistor.item.quantity == 1500);  // the second reel has the same part number, so it is merged
@@ -148,7 +143,7 @@ void testStockCsvVendorNumbersAndMatches() {
   // R1-A2 went to the earlier row, so this one waits for a free slot.
   assert(mouser.item.rackAssignment == RackAssignmentMode::Automatic);
   assert(mouser.warnings.size() == 1);
-  assert(result.candidates[2].warnings.front().find("does not exist") != string::npos);
+  assert(result.candidates[2].warnings.front().find("doesn't exist") != string::npos);
 }
 
 void testStockCsvRoundTripsExport() {

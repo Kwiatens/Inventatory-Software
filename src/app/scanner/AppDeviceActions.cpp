@@ -6,6 +6,7 @@
 
 #include "import/csv/CsvFormat.h"
 #include "core/storage/InventorySqlite.h"
+#include "core/text/Voice.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/security/CredentialStore.h"
 #include "ui/shared/AppUiShared.h"
@@ -23,91 +24,76 @@ using namespace std;
 using namespace app_actions;
 
 void App::refreshDeviceEventRecords() {
-  auto records = loadDeviceSyncEventRecords(inventoryPath_, 512);
-  keepSettingsRow([&] { deviceEventRecords_ = move(records); });
+  deviceEventRecords_ = loadDeviceSyncEventRecords(inventoryPath_, 512);
   dirty_ = true;
 }
 
 string App::outstandingScansText() const {
   const auto waiting = static_cast<int>(loadPendingDeviceSyncEvents(inventoryPath_, 2 * kInventatoryScanQueueLimit).size()) + deviceQueueDepth_;
   if (waiting == 0) return {};
-  return voiceCount(waiting, "scan is", "scans are") + " not in stock yet. Let the R1 finish sending first";
+  return voiceCount(waiting, "scan is", "scans are") + " not in your stock yet. Let the scanner finish sending first";
 }
 
 void App::retryFailedDeviceEvents() {
   size_t retried = 0;
   if (!retryFailedDeviceSyncEvents(inventoryPath_, retried)) {
-    setMessage("Unable to reopen failed scanner events", 5);
+    setMessage("Couldn't try the scans again", 5);
     return;
   }
   scannerLink_.inboxHint().store(true);
   refreshDeviceEventRecords();
-  setMessage(retried == 0 ? "No failed scanner events to retry"
-                          : "Reopened " + to_string(retried) + " failed scanner event" +
-                                (retried == 1 ? string() : string("s")),
+  setMessage(retried == 0 ? "There are no scans to try again"
+                          : "Trying " + voiceCount(static_cast<int>(retried), "scan", "scans") + " again",
              5);
 }
 
 void App::discardFailedDeviceEvents() {
-  const auto now = time(nullptr);
-  if (settingsConfirmAction_ != "discard-device-events" || now > settingsConfirmUntil_) {
-    settingsConfirmAction_ = "discard-device-events";
-    settingsConfirmUntil_ = now + 5;
-    setMessage("Discarding failed scanner events cannot be undone; activate again within 5 seconds to confirm", 5);
-    return;
+  // The yes counts for the scans the user saw, like in dropHeldScans().
+  string question = "discard-device-events:";
+  refreshDeviceEventRecords();
+  for (const auto& record : deviceEventRecords_) {
+    if (deviceSyncEventFailed(record) && !deviceSyncEventHeld(record)) question += record.event.eventId + ",";
   }
-  settingsConfirmAction_.clear();
-  settingsConfirmUntil_ = 0;
+  if (!saidYes(question)) return;
   size_t discarded = 0;
   if (!discardFailedDeviceSyncEvents(inventoryPath_, discarded)) {
-    setMessage("Unable to discard failed scanner events", 5);
+    setMessage("Couldn't drop the scans", 5);
     return;
   }
   refreshDeviceEventRecords();
-  setMessage(discarded == 0 ? "No failed scanner events to discard"
-                            : "Discarded " + to_string(discarded) + " failed scanner event" +
-                                  (discarded == 1 ? string() : string("s")),
+  setMessage(discarded == 0 ? "There are no scans to drop"
+                            : "Dropped " + voiceCount(static_cast<int>(discarded), "scan", "scans"),
              5);
 }
 
 void App::applyHeldScans(const string& eventId) {
   size_t changed = 0;
   if (!decideHeldDeviceScans(inventoryPath_, HeldScanDecision::Apply, eventId, changed)) {
-    setMessage("Unable to apply the older scans", 5);
+    setMessage("Couldn't count the older scans", 5);
     return;
   }
   scannerLink_.inboxHint().store(true);
   refreshDeviceEventRecords();
-  setMessage(voiceCount(static_cast<int>(changed), "older scan", "older scans") + " sent to stock", 5);
+  setMessage("Counted " + voiceCount(static_cast<int>(changed), "older scan", "older scans"), 5);
 }
 
 void App::dropHeldScans(const string& eventId) {
-  const auto now = time(nullptr);
-  auto action = "drop-held-scans:" + eventId;
+  auto question = "drop-held-scans:" + eventId;
   if (eventId.empty()) {
-    // The second press must cover the same scans as the first, so a scan that arrives in between asks again.
+    // The yes counts for the scans the user saw. If another one arrives before it, the question is a new one.
     refreshDeviceEventRecords();
     for (const auto& record : deviceEventRecords_) {
-      if (deviceSyncEventHeld(record)) action += record.event.eventId + ",";
+      if (deviceSyncEventHeld(record)) question += record.event.eventId + ",";
     }
   }
-  if (settingsConfirmAction_ != action || now > settingsConfirmUntil_) {
-    settingsConfirmAction_ = action;
-    settingsConfirmUntil_ = now + 5;
-    setMessage(string(eventId.empty() ? "Dropping all older scans" : "Dropping this scan") +
-                   " cannot be undone. Press again to drop",
-               5, UiMessageSeverity::Warning);
-    return;
-  }
-  settingsConfirmAction_.clear();
-  settingsConfirmUntil_ = 0;
+  if (!saidYes(question)) return;
   size_t changed = 0;
   if (!decideHeldDeviceScans(inventoryPath_, HeldScanDecision::Drop, eventId, changed)) {
-    setMessage("Unable to drop the older scans", 5);
+    setMessage("Couldn't drop the older scans", 5);
     return;
   }
   refreshDeviceEventRecords();
-  setMessage(voiceCount(static_cast<int>(changed), "older scan", "older scans") + " dropped", 5);
+  setMessage("Dropped " + voiceCount(static_cast<int>(changed), "older scan", "older scans"), 5);
 }
 
 void App::processDeviceSyncEvents() {
@@ -132,14 +118,14 @@ void App::processDeviceSyncEvents() {
       return;
     case ScannerEventOutcome::WaitingForSave:
       inventorySaver_.holdScans();
-      setMessage("Scanner events are waiting for unsaved inventory changes; press R to retry saving", 4,
+      setMessage("Scans are waiting until your last change is saved. Press R to try again", 4,
                  UiMessageSeverity::Warning);
       return;
     case ScannerEventOutcome::MissingDevice:
-      setMessage("Inventatory Scan event has no durable device identity; it was left pending", 5);
+      setMessage("A scan doesn't say which scanner it came from, so it isn't counted yet", 5);
       return;
     case ScannerEventOutcome::CommitFailed:
-      setMessage("Inventatory Scan event could not be committed; it stays queued and will be retried", 5,
+      setMessage("A scan couldn't be saved yet. Inventatory tries again by itself", 5,
                  UiMessageSeverity::Warning);
       dirty_ = true;
       return;
@@ -164,16 +150,12 @@ void App::processDeviceSyncEvents() {
   if (created && (!followUp.digiKeyProductNumber.empty() || tmeLookupQueued || mouserLookupQueued)) {
     queueScanAutoPrint(affectedItemId);
   }
-  keepStockSelection([&] { store_ = move(step.committed); });
+  store_ = move(step.committed);
   inventorySaver_.markSaved(store_);
   refreshInventoryMovements();
   // Skip the full history check: validating it per scanned event would grow with each scan.
   refreshInventoryCommits(true);
-  // A step or Find in racks keeps its rows until it ends, so nothing moves under the user's cursor.
-  if (page_ == Page::Projects && projects_.analysisValid &&
-      (projects_.view == BomView::Overview || projects_.view == BomView::Lines)) {
-    refreshBomAnalysis();
-  }
+  stockHasChanged();
   if (result.status == "failed") {
     logActivity("device error", result.message);
   } else {
@@ -195,10 +177,8 @@ void App::processDeviceRequests() {
     deviceRssi_ = status.rssi;
     deviceQueueDepth_ = status.pendingEventCount;
     if (trim(inventatoryScanConfig_.deviceId).empty() && !trim(status.deviceId).empty()) {
-      keepSettingsRow([&] {
-        inventatoryScanConfig_.deviceId = trim(status.deviceId);
-        inventatoryScanConfig_.setupComplete = true;
-      });
+      inventatoryScanConfig_.deviceId = trim(status.deviceId);
+      inventatoryScanConfig_.setupComplete = true;
       saveScannerConfigChecked(true);
       server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
                                    inventatoryScanReplayStatePath(dataPath_));

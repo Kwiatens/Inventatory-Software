@@ -17,7 +17,6 @@
 #include "platform/system/Environment.h"
 #include "platform/system/InstanceStop.h"
 #include "platform/system/StartupRegistration.h"
-#include "ui/shared/UiFocus.h"
 
 #ifdef _WIN32
 #include <windows.h>

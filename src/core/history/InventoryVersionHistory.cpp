@@ -243,7 +243,6 @@ bool validateInventoryCommitHistory(SqliteConnection& connection, string* error)
   return true;
 }
 
-
 bool ensureInventoryCommitHistory(const filesystem::path& path, const InventoryStore& current) {
   SqliteConnection connection;
   if (!openDatabase(path, connection) || !ensureInventoryCommitSchema(connection)) return false;

@@ -48,7 +48,7 @@ std::string typedValueText(const std::string& text, const PhysicalValue& value);
 // A part number that fits a narrow column: without its packaging letters, then cut.
 std::string shortNumber(const std::string& number, int columns);
 
-// "Rack 1, E3", "Drawers, G1", "Drawer 4" or "No place yet".
+// "Rack 1, E3", "Drawers, G1", "Drawer 4" or "No slot yet".
 std::string placeText(const InventoryItem& item, const std::vector<InventatoryRack>& racks);
 bool hasPlace(const InventoryItem& item, const std::vector<InventatoryRack>& racks);
 

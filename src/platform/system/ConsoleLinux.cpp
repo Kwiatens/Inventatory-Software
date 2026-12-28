@@ -283,7 +283,7 @@ bool ensureTerminalAttached(int argc, char* argv[]) {
     execvp(execArgs[0], execArgs.data());
   }
 
-  std::fprintf(stderr, "Inventatory requires a terminal emulator to run interactively.\n");
+  std::fprintf(stderr, "Inventatory needs a terminal. Open one and start it there.\n");
   return false;
 }
 
@@ -312,7 +312,7 @@ PathDialogResult openCsvFileDialog(filesystem::path& selectedPath) {
 }
 
 PathDialogResult openFirmwareFileDialog(filesystem::path& selectedPath) {
-  const string title = "Select a Scan R1 firmware file";
+  const string title = "Choose an update file for the scanner";
   return runFileChooser({{"zenity", "--file-selection", "--title=" + title, "--file-filter=Scan R1 firmware | *.ota",
                           "--file-filter=All files | *"},
                          {"kdialog", "--title", title, "--getopenfilename", homeDirectory().string(),

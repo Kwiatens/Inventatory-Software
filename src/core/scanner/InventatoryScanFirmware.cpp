@@ -110,20 +110,20 @@ vector<ScanFirmwareKey> trustedScanFirmwareKeys() {
 bool parseScanFirmwarePackage(const string& package, const vector<ScanFirmwareKey>& keys,
                               ScanFirmwarePackage& result, string& error) {
   if (package.size() <= kScanFirmwarePackageHeaderSize) {
-    error = "Firmware package is too short";
+    error = "it isn't an update for the scanner";
     return false;
   }
   const auto header = package.substr(0, kScanFirmwarePackageHeaderSize);
   if (header.compare(0, sizeof(kScanFirmwareMagic) - 1U, kScanFirmwareMagic) != 0 ||
       readLittleEndian16(header, kFormatOffset) != 1U ||
       readLittleEndian16(header, kHeaderSizeOffset) != kScanFirmwareSignedSize) {
-    error = "Not a Scan R1 firmware package";
+    error = "it isn't an update for the scanner";
     return false;
   }
   const auto imageSize = readLittleEndian32(header, kImageSizeOffset);
   if (imageSize == 0U || imageSize > kScanFirmwareImageLimit ||
       package.size() != kScanFirmwarePackageHeaderSize + imageSize) {
-    error = "Firmware package size does not match its header";
+    error = "the file is damaged";
     return false;
   }
 
@@ -133,18 +133,18 @@ bool parseScanFirmwarePackage(const string& package, const vector<ScanFirmwareKe
     if (key.id == keyId) trusted = &key;
   }
   if (trusted == nullptr) {
-    error = "Firmware package is not signed by a trusted key";
+    error = "it's signed with a key that Inventatory doesn't know";
     return false;
   }
   for (size_t i = kReservedOffset; i < kScanFirmwareSignedSize; ++i) {
     if (header[i] != '\0') {
-      error = "Firmware package has reserved bytes set";
+      error = "it isn't an update for the scanner";
       return false;
     }
   }
   if (!scanFirmwareSignatureValid(trusted->publicKey, header.substr(0, kScanFirmwareSignedSize),
                                   header.substr(kScanFirmwareSignedSize, kScanFirmwareSignatureSize))) {
-    error = "Firmware package signature does not verify";
+    error = "the file is damaged or was changed";
     return false;
   }
 
@@ -154,14 +154,14 @@ bool parseScanFirmwarePackage(const string& package, const vector<ScanFirmwareKe
   if (!readTextField(header, kProductOffset, product) || product != kScanFirmwareProduct ||
       !readTextField(header, kHardwareOffset, hardware) || hardware != kScanFirmwareHardware ||
       !readTextField(header, kVersionOffset, version)) {
-    error = "Firmware package is for another product or hardware";
+    error = "it's for another device";
     return false;
   }
 
   const auto image = package.substr(kScanFirmwarePackageHeaderSize);
   const auto imageHash = scanFirmwareSha256(image);
   if (imageHash.size() != kSha256Size || imageHash != header.substr(kImageSha256Offset, kSha256Size)) {
-    error = "Firmware image does not match the signed hash";
+    error = "the file is damaged";
     return false;
   }
 
@@ -179,12 +179,12 @@ bool loadScanFirmwarePackage(const filesystem::path& path, const vector<ScanFirm
   error_code fileError;
   const auto size = filesystem::file_size(path, fileError);
   if (fileError || size > kScanFirmwarePackageHeaderSize + kScanFirmwareImageLimit) {
-    error = "Firmware package file is missing or too large";
+    error = "the file is missing or too big";
     return false;
   }
   ifstream file(path, ios::binary);
   if (!file) {
-    error = "Firmware package file cannot be read";
+    error = "the file can't be read";
     return false;
   }
   const string package((istreambuf_iterator<char>(file)), istreambuf_iterator<char>());
@@ -243,18 +243,18 @@ string scanFirmwareOfferJson(const string& packageHex) {
 }
 
 string scanFirmwareReasonText(const string& reason) {
-  if (reason == "battery_low") return "battery too low";
+  if (reason == "battery_low") return "its battery is too low";
   string text = reason;
   replace(text.begin(), text.end(), '_', ' ');
   return text;
 }
 
 string scanFirmwareOutcomeText(const string& state, const string& version, const string& reason) {
-  if (state == "installed") return "Scanner installed firmware " + version;
-  if (state == "declined") return "Scanner declined firmware " + version;
+  if (state == "installed") return "The scanner now has version " + version;
+  if (state == "declined") return "The scanner didn't take version " + version;
   if (state == "failed") {
     const auto text = scanFirmwareReasonText(reason);
-    return "Scanner could not install firmware " + version + (text.empty() ? string() : ": " + text);
+    return "The scanner couldn't install version " + version + (text.empty() ? string() : ": " + text);
   }
   return "";
 }

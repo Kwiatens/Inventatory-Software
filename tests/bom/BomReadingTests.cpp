@@ -17,7 +17,6 @@
 #include "import/csv/CsvReader.h"
 #include "import/easyeda/EasyEdaBom.h"
 #include "import/kicad/KicadBom.h"
-#include "ui/shared/ConfirmGuard.h"
 
 #include <chrono>
 
@@ -49,7 +48,7 @@ void testKicadBomParsing() {
   assert(bom.projectName == "Astro Arrow");
   // Seven orderable rows: the REF** test-point row is excluded.
   assert(bom.lines.size() == 7);
-  assert(bom.warnings.size() == 1);
+  assert(bom.notBought.size() == 1);
   assert(bom.lines.front().designators.size() == 6);
   assert(bom.lines.front().designators.front() == "C1");
   assert(bom.lines.front().designators.back() == "C25");
@@ -93,8 +92,8 @@ void testKicadBomParsing() {
       parseKicadBomText("Designator,Designation,Footprint\nR1,10k,R_0603\nH1,,MountingHole_3.2mm\n", "hole");
   assert(holeNoValue.ok);
   assert(holeNoValue.lines.size() == 1U);
-  assert(holeNoValue.warnings.size() == 1U);
-  assert(holeNoValue.warnings.front() == "Row 3: H1 is not orderable");
+  assert(holeNoValue.notBought.size() == 1U);
+  assert(holeNoValue.notBought.front() == "Row 3: H1 is nothing you buy");
   // A row with no designators is not a part and is still skipped.
   const auto blankRow = parseKicadBomText("Designator,Designation\nR1,10k\n,\n", "blank");
   assert(blankRow.ok);
@@ -137,7 +136,8 @@ void testKicadBomAnyLanguage() {
   const auto real = parseKicadBomText(exported, "kicad polish headers");
   assert(real.ok);
   assert(real.lines.size() == 51U);  // JP1 is a solder jumper, not a part to buy
-  assert(real.warnings.size() == 1U);
+  assert(real.warnings.empty());
+  assert(real.notBought.size() == 1U);
 }
 
 void testElectricalValueParsing() {
@@ -354,10 +354,10 @@ void testEasyEdaBomParsing() {
   const auto bom = parseBomText(easyedaBom, "Rydful");
   assert(bom.ok);
   assert(bom.projectName == "Rydful");
-  // Three orderable rows; the castellated pads lack a supplier part, so a warning names them.
+  // Three orderable rows; the castellated pads lack a supplier part, so nobody buys them.
   assert(bom.lines.size() == 3);
-  assert(bom.warnings.size() == 1);
-  assert(bom.warnings.front().find("Castellated_Pad x1 is not orderable") != string::npos);
+  assert(bom.notBought.size() == 1);
+  assert(bom.notBought.front().find("Castellated_Pad x1 is nothing you buy") != string::npos);
 
   const auto& capacitors = bom.lines[0];
   assert(capacitors.designators == (vector<string>{"C1", "C3", "C4", "C6"}));
@@ -390,24 +390,24 @@ void testEasyEdaBomRefusesAmbiguousRows() {
   const auto duplicate = parseEasyEdaBomText(header + "100nF\tC1,C2\tC0402\t2\tC60474\n" + "10k\tC2\tR0402\t1\tC25744\n",
                                              "duplicate");
   assert(!duplicate.ok);
-  assert(duplicate.error.find("Designator C2 appears on rows 2 and 3") != string::npos);
+  assert(duplicate.error.find("Designator C2 is in the rows 2 and 3") != string::npos);
 
   // A row without a name or designator cannot be placed or priced, so it is refused, not dropped.
   const auto noName = parseEasyEdaBomText(header + "\tR1\tR0402\t1\tC25744\n", "no name");
   assert(!noName.ok);
-  assert(noName.error.find("has no Name for R1") != string::npos);
+  assert(noName.error.find("the value is missing for R1") != string::npos);
   const auto noDesignator = parseEasyEdaBomText(header + "10k\t\tR0402\t1\tC25744\n", "no designator");
   assert(!noDesignator.ok);
-  assert(noDesignator.error.find("has no designator") != string::npos);
+  assert(noDesignator.error.find("the reference is missing") != string::npos);
 
   // A quantity that is not a whole number means the export is damaged.
   const auto badQuantity = parseEasyEdaBomText(header + "10k\tR1\tR0402\ttwo\tC25744\n", "bad quantity");
   assert(!badQuantity.ok);
-  assert(badQuantity.error.find("is not a whole number") != string::npos);
+  assert(badQuantity.error.find("isn't a whole number") != string::npos);
 
   const auto noNameColumn = parseEasyEdaBomText("Designator\tFootprint\tQuantity\nR1\tR0402\t1\n", "no column");
   assert(!noNameColumn.ok);
-  assert(noNameColumn.error.find("missing the Name") != string::npos);
+  assert(noNameColumn.error.find("one of the columns Name") != string::npos);
 
   // A mismatched Quantity stays visible; demand is never less than the designators placed.
   const auto mismatch = parseEasyEdaBomText(header + "10k\tR1,R2,R3\tR0402\t2\tC25744\n", "mismatch");
@@ -439,8 +439,8 @@ void testEasyEdaRowWithPartNumberKept() {
   const auto bomSkipped = parseEasyEdaBomText(rowWithoutPart, "skipped");
   assert(!bomSkipped.ok);
   assert(bomSkipped.lines.empty());
-  assert(bomSkipped.warnings.size() == 1);
-  assert(bomSkipped.warnings.front().find("Standoff M3 is not orderable") != string::npos);
+  assert(bomSkipped.notBought.size() == 1);
+  assert(bomSkipped.notBought.front().find("Standoff M3 is nothing you buy") != string::npos);
 
   // With another orderable row, the BOM succeeds, keeps that row, and warns.
   const string mixed = rowWithoutPart + "10k\tR1\tR0402\t1\tLCSC\tC25744\n";
@@ -448,8 +448,8 @@ void testEasyEdaRowWithPartNumberKept() {
   assert(bomMixed.ok);
   assert(bomMixed.lines.size() == 1);
   assert(bomMixed.lines.front().designators == vector<string>{"R1"});
-  assert(bomMixed.warnings.size() == 1);
-  assert(bomMixed.warnings.front().find("Standoff M3 is not orderable") != string::npos);
+  assert(bomMixed.notBought.size() == 1);
+  assert(bomMixed.notBought.front().find("Standoff M3 is nothing you buy") != string::npos);
 }
 
 void testEasyEdaProDialectDetectionAndParsing() {
@@ -484,7 +484,7 @@ void testEasyEdaProDialectDetectionAndParsing() {
       proBom + "3,1,100nF,C1,0402,100nF,CL05B104KO5NNNC,Samsung,C60474,LCSC\n";
   const auto duplicate = parseEasyEdaBomText(duplicateProBom, "DuplicatePro");
   assert(!duplicate.ok);
-  assert(duplicate.error.find("Designator C1 appears on rows 2 and 4") != string::npos);
+  assert(duplicate.error.find("Designator C1 is in the rows 2 and 4") != string::npos);
 
   // Plain KiCad header files without part-number columns are still KicadBom
   const string plainKicad =
@@ -576,20 +576,20 @@ void testAltiumSkipsHeadingRows() {
       "headings");
   assert(bom.ok);
   assert(bom.lines.size() == 2);
-  assert(altiumWarningContains(bom.warnings, "Row 3: \"Through Hole Items\" has no designator and looks like a heading"));
+  assert(altiumWarningContains(bom.notBought, "Row 3: \"Through Hole Items\" has no designator and looks like a heading"));
   // A row with a footprint but no designator is still a part that lost its designator.
   const auto lost = parseAltiumBomText("Comment,Designator,Footprint,LibRef\n10k,,R0402,RES\n", "lost");
   assert(!lost.ok);
-  assert(lost.error.rfind("Row 2: has no designator", 0) == 0);
+  assert(lost.error.rfind("Row 2: the reference is missing", 0) == 0);
 }
 
 void testExcelWorkbookIsNamedNotMisread() {
   string text, error;
   assert(!decodeCsvBytes(string("PK\x03\x04\x14\x00\x00\x00", 8), text, error));
-  assert(error.find("Excel workbook") != string::npos);
+  assert(error.find("Excel file") != string::npos);
   error.clear();
   assert(!decodeCsvBytes(string("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", 8), text, error));
-  assert(error.find("Excel workbook") != string::npos);
+  assert(error.find("Excel file") != string::npos);
 }
 
 void testAltiumDefaultFixtureParses() {
@@ -621,11 +621,12 @@ void testAltiumDefaultFixtureParses() {
   assert(led.quantityPerBoard == 1);
   assert(!led.quantityConflict);
 
-  // Test point, mounting hole and fiducial rows are never bought: each is left out with a warning.
-  assert(bom.warnings.size() == 3);
-  assert(altiumWarningContains(bom.warnings, "(TP1) is not orderable"));
-  assert(altiumWarningContains(bom.warnings, "(MH1) is not orderable"));
-  assert(altiumWarningContains(bom.warnings, "(FID1) is not orderable"));
+  // Test point, mounting hole and fiducial rows are never bought, so they are left out.
+  assert(bom.warnings.empty());
+  assert(bom.notBought.size() == 3);
+  assert(altiumWarningContains(bom.notBought, "(TP1) is nothing you buy"));
+  assert(altiumWarningContains(bom.notBought, "(MH1) is nothing you buy"));
+  assert(altiumWarningContains(bom.notBought, "(FID1) is nothing you buy"));
 }
 
 void testAltiumSupplierFixtureFillsSupplierColumns() {
@@ -665,26 +666,26 @@ void testAltiumRefusesAmbiguousRows() {
   // A repeated designator would count one part twice, so the whole file is refused.
   const auto duplicate = parseAltiumBomText(header + "100nF,\"C1,C2\",C0402,2\n10k,C2,R0402,1\n", "duplicate");
   assert(!duplicate.ok);
-  assert(duplicate.error.find("Designator C2 appears on rows 2 and 3") != string::npos);
+  assert(duplicate.error.find("Designator C2 is in the rows 2 and 3") != string::npos);
 
   // A row with no designator cannot be placed, so it is refused rather than dropped.
   const auto noDesignator = parseAltiumBomText(header + "10k,,R0402,1\n", "no designator");
   assert(!noDesignator.ok);
-  assert(noDesignator.error.find("has no designator") != string::npos);
+  assert(noDesignator.error.find("the reference is missing") != string::npos);
 
   // A row with no value cannot be priced or matched, so it is refused too.
   const auto noValue = parseAltiumBomText(header + ",R1,R0402,1\n", "no value");
   assert(!noValue.ok);
-  assert(noValue.error.find("has no Comment, Description or Name") != string::npos);
+  assert(noValue.error.find("the value is missing for ") != string::npos);
   const auto emptyName =
       parseAltiumBomText("Comment,Description,Designator,Name,LibRef,Quantity\n,,R1,,,1\n", "empty name");
   assert(!emptyName.ok);
-  assert(emptyName.error.find("has no Comment, Description or Name") != string::npos);
+  assert(emptyName.error.find("the value is missing for ") != string::npos);
 
   // A quantity that is not a whole number means the export is damaged.
   const auto badQuantity = parseAltiumBomText(header + "10k,R1,R0402,two\n", "bad quantity");
   assert(!badQuantity.ok);
-  assert(badQuantity.error.find("is not a whole number") != string::npos);
+  assert(badQuantity.error.find("isn't a whole number") != string::npos);
 
   // A cell past the last column means a misread quote: the row is refused. Empty ones are fine.
   const auto shifted = parseAltiumBomText(header + "10k,R1,R0402,1,extra\n", "shifted");
@@ -698,18 +699,18 @@ void testAltiumRefusesAmbiguousRows() {
   const auto partWithoutDesignator =
       parseAltiumBomText("Comment,Designator,Manufacturer Part Number 1\n,,SYN-PART-1\n", "part without designator");
   assert(!partWithoutDesignator.ok);
-  assert(partWithoutDesignator.error.find("has no designator") != string::npos);
+  assert(partWithoutDesignator.error.find("the reference is missing") != string::npos);
 }
 
 void testAltiumHeaderErrors() {
   const auto noDesignatorColumn =
       parseAltiumBomText("Comment,Footprint,Quantity\n10k,R0402,1\n", "no designator column");
   assert(!noDesignatorColumn.ok);
-  assert(noDesignatorColumn.error.find("missing the Designator column") != string::npos);
+  assert(noDesignatorColumn.error.find("the column Designator is missing") != string::npos);
 
   const auto noValueColumn = parseAltiumBomText("Designator,Footprint,Quantity\nR1,R0402,1\n", "no value column");
   assert(!noValueColumn.ok);
-  assert(noValueColumn.error.find("both the Comment and Description") != string::npos);
+  assert(noValueColumn.error.find("Comment and Description") != string::npos);
 
   // Description stands in for Comment when a report has no Comment column.
   const auto described =
@@ -775,7 +776,7 @@ void testBomRowLabelsCountBlankLines() {
   const auto altium = parseAltiumBomText("Comment,Designator,Footprint,Quantity\n\n10k,R1,R0402,1\n100nF,,C0402,1\n",
                                          "blank line");
   assert(!altium.ok);
-  assert(altium.error.rfind("Row 4: has no designator", 0) == 0);
+  assert(altium.error.rfind("Row 4: the reference is missing", 0) == 0);
   const auto kicad = parseKicadBomText("Reference,Value,Footprint,Qty\n\nR1,,R0402,1\n", "blank line");
   assert(!kicad.ok);
   assert(!kicad.warnings.empty());

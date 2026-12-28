@@ -70,30 +70,30 @@ class CupsPrinterBackend final : public PrinterBackend {
   }
 
   PrinterCheckResult probePrinter(const std::string& printerName) const override {
-    if (!validQueueName(printerName)) return {false, "No printer configured"};
+    if (!validQueueName(printerName)) return {false, "Choose your label printer first"};
     std::string output;
     if (!runCommand({"env", "LC_ALL=C", "lpstat", "-p", printerName}, output)) {
       const auto reason = firstOutputLine(output);
-      return {false, reason.empty() ? "Unable to query the CUPS printer queue" : reason};
+      return {false, reason.empty() ? "the printer can't be asked" : reason};
     }
     size_t begin = 0;
     while (begin < output.size()) {
       const auto end = output.find('\n', begin);
       const auto line = output.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
       if (const auto queue = parseCupsQueueLine(line)) {
-        const std::string fallback = queue->ready ? "Printer queue is available" : "Printer queue is stopped";
+        const std::string fallback = queue->ready ? "ready" : "stopped";
         return {queue->ready, queue->status.empty() ? fallback : queue->status};
       }
       if (end == std::string::npos) break;
       begin = end + 1U;
     }
-    return {true, "Printer queue is available"};
+    return {true, "ready"};
   }
 
   bool sendRawJob(const std::string& printerName, const std::string& jobName, const std::string& zpl,
                   std::string* error) const override {
     if (!validQueueName(printerName) || jobName.size() > 1024U || zpl.empty()) {
-      if (error != nullptr) *error = "Printer job details are invalid";
+      if (error != nullptr) *error = "the label can't be printed like this";
       return false;
     }
     ChildProcessOptions options;
@@ -106,9 +106,9 @@ class CupsPrinterBackend final : public PrinterBackend {
     const bool wrote = result.started && !result.inputFailed;
     const bool accepted = result.succeeded();
     if (!accepted && error != nullptr) {
-      if (result.timedOut) *error = "The CUPS printer queue did not accept the label job in time";
-      else if (!result.started) *error = "Unable to start the CUPS printer job";
-      else *error = wrote ? "CUPS did not accept the raw label job" : "The CUPS printer queue closed the label job early";
+      if (result.timedOut) *error = "the printer didn't take the label in time";
+      else if (!result.started) *error = "printing didn't start";
+      else *error = wrote ? "the printer didn't take the label" : "the printer stopped halfway";
     }
     return accepted;
   }

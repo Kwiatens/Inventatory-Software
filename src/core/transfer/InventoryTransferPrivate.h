@@ -86,6 +86,9 @@ bool copyToAtomicTarget(const std::filesystem::path& source, const std::filesyst
                         const TransferOps& ops, string& error);
 bool restoreSettingsFromJournal(const RestoreJournal& journal, const TransferOps& ops, string& error);
 bool rollbackRestore(const RestoreJournal& journal, const TransferOps& ops, string& error);
+// The restore worked. What is left over goes at the next start.
+inline constexpr const char* kRestoreLeftovers =
+    "Your backup is restored, but some old files couldn't be deleted. Inventatory will try again the next time you start it.";
 bool cleanupCommittedRestore(const RestoreJournal& journal, const TransferOps& ops, string& error);
 
 bool saveRestoreSettings(const std::filesystem::path& path, const AppSettings& settings, const TransferOps& ops,

@@ -25,30 +25,18 @@ namespace inventatory {
 using namespace std;
 using namespace app_actions;
 
-void App::toggleAutoPrintScannedLabels() {
-  autoPrintScannedLabels_ = !autoPrintScannedLabels_;
-  settings_.autoPrintScannedLabels = autoPrintScannedLabels_;
-  settingsDraft_.autoPrintScannedLabels = autoPrintScannedLabels_;
-  if (!saveAppSettings(settingsPath_, settings_)) {
-    appSettingsSavePending_ = true;
-    settingsDirty_ = true;
-    persistenceError_ = "Could not save application settings; changes remain in memory.";
-    setMessage(persistenceError_ + " Press R to retry.", 6);
-  } else {
-    appSettingsSavePending_ = false;
-    setMessage(autoPrintScannedLabels_ ? "Auto label printing enabled" : "Auto label printing disabled", 3);
-  }
-  dirty_ = true;
-}
-
 void App::queueScanAutoPrint(const string& itemId) {
-  if (!autoPrintScannedLabels_) return;
+  if (!settings_.autoPrintScannedLabels) return;
   scanAutoPrintPending_.push_back(itemId);
 }
 
 bool App::keyringAnswers(const char* credential) {
   if (!keyringRefused_) keyringRefused_ = CredentialStore::lookup(credential).status == CredentialReadStatus::Unavailable;
   return !keyringRefused_;
+}
+
+void App::lookAtKeyringAgain(const string& key, const char* credential) {
+  if (keyringRefused_ && !key.empty()) keyringRefused_ = CredentialStore::lookup(credential).status != CredentialReadStatus::Found;
 }
 
 void App::reportScanWithoutDetails() {
@@ -61,25 +49,24 @@ void App::finishScanAutoPrint(const string& itemId, bool detailsFound) {
   const auto pending = find(scanAutoPrintPending_.begin(), scanAutoPrintPending_.end(), itemId);
   if (pending == scanAutoPrintPending_.end()) return;
   scanAutoPrintPending_.erase(pending);
-  if (!autoPrintScannedLabels_) return;
+  if (!settings_.autoPrintScannedLabels) return;
 
   const auto* item = store_.findById(itemId);
   if (item == nullptr) return;
 
   if (!detailsFound || app_actions::isScanPlaceholderName(item->partName)) {
-    const string message = "Auto label skipped: supplier details were not found for the scanned part";
+    const string message = "No label printed, because your stores didn't find the scanned part";
     setMessage(message, 6, UiMessageSeverity::Warning);
     logActivity("scan", message);
     dirty_ = true;
     return;
   }
   if (!printerService_.hasConfiguredPrinter()) {
-    setMessage("Auto label skipped: no printer configured", 4);
+    setMessage("No label printed. Choose your label printer in the settings first", 4);
     dirty_ = true;
     return;
   }
-
-  printLabelForItem(*item, "Auto-printed label for ", false);
+  scanLabels_.push_back(itemId);
 }
 
 void App::processScanDigiKeyEnrichment() {
@@ -97,20 +84,17 @@ void App::processScanDigiKeyEnrichment() {
     if (result.details) {
       if (auto* item = store_.findById(result.itemId); item != nullptr) {
         // Reconcile now, so a label printed next shows the merged part's slot.
-        bool merged = false;
-        bool placed = false;
-        keepStockSelection([&] {
-          merged = mergeDigiKeyMetadata(*item, *result.details);
-          placed = reconcileRackAssignment(store_, *item);
-        });
+        const bool merged = mergeDigiKeyMetadata(*item, *result.details);
+        const bool placed = reconcileRackAssignment(store_, *item);
         saveItemOffers(*item, kVendorProviderDigiKey, result.details->offers);
         if (merged) logActivity("scan", "Synced DigiKey metadata for " + item->partName);
         if (merged || placed) saveState("digikey", result.itemId, "DigiKey enrichment");
+        if (merged || placed) stockHasChanged();
       }
     } else if (!result.error.empty()) {
       // Silent without DigiKey credentials; only an attempted, failed lookup is shown.
       const auto shortError = result.error.size() > 80 ? result.error.substr(0, 77) + "..." : result.error;
-      const auto message = "DigiKey lookup failed for a scanned part: " + shortError;
+      const auto message = "DigiKey couldn't find the scanned part: " + shortError;
       setMessage(message, 5, UiMessageSeverity::Warning);
       logActivity("scan", message);
       dirty_ = true;
@@ -142,7 +126,7 @@ void App::processScanDigiKeyEnrichment() {
     DigiKeyApiClient client(config);
     result.details = client.fetchProductDetails(lookup, &result.error);
     if (!result.details && result.error.empty()) {
-      result.error = "DigiKey lookup failed";
+      result.error = "DigiKey didn't answer";
     }
     return result;
   });
@@ -150,14 +134,14 @@ void App::processScanDigiKeyEnrichment() {
 
 void App::beginDigiKeyRefresh() {
   if (!settings_.digiKeyEnabled) {
-    setMessage("DigiKey is off; turn it on in Settings > Vendors", 4);
+    setMessage("DigiKey is off. You can turn it on in the settings", 4);
     return;
   }
   beginSupplierRefresh(
       digiKeyRefresh_, "DigiKey",
       [this]() -> unique_ptr<DigiKeyApiClient> {
         auto api = createDigiKeyApi();
-        if (api.client == nullptr) setMessage("DigiKey refresh unavailable: " + api.error, 5);
+        if (api.client == nullptr) setMessage("Couldn't ask DigiKey: " + api.error, 5);
         return move(api.client);
       },
       [](const InventoryItem& item) -> optional<string> {
@@ -166,6 +150,33 @@ void App::beginDigiKeyRefresh() {
         return lookup;
       },
       "No inventory items with a DigiKey identifier were found");
+}
+
+void App::writeDigiKeyAnswers() {
+  auto& run = digiKeyRefresh_;
+  for (const auto& answer : run.found) {
+    auto* item = store_.findById(answer.itemId);
+    if (!answer.details) {
+      ++run.errors;
+      run.lastError = answer.error.empty() ? "DigiKey has no details for this part" : answer.error;
+    } else if (item == nullptr) {
+      run.lastError = "A part was deleted in the meantime";
+    } else if (run.numberHasChanged(item->id, digiKeyRefreshLookup(*item))) {
+      ++run.leftAlone;
+    } else {
+      if (mergeDigiKeyMetadata(*item, *answer.details)) run.changed = true;
+      // The lookup already carried the prices, so they are saved without another request.
+      saveItemOffers(*item, kVendorProviderDigiKey, answer.details->offers);
+      ++run.succeeded;
+    }
+  }
+  saveStoreAnswers(run, "digikey", "DigiKey");
+}
+
+void App::writeStoreAnswers() {
+  writeDigiKeyAnswers();
+  writeTmeAnswers();
+  writeMouserAnswers();
 }
 
 void App::processDigiKeyRefresh() {
@@ -180,30 +191,13 @@ void App::processDigiKeyRefresh() {
     }
     if (!settings_.digiKeyEnabled) dropDetails(*result, "DigiKey");
     ++run.completed;
-    if (result->details) {
-      auto* item = store_.findById(result->itemId);
-      if (item == nullptr) {
-        ++run.errors;
-        run.lastError = "An inventory item disappeared during refresh";
-      } else {
-        keepStockSelection([&] {
-          if (mergeDigiKeyMetadata(*item, *result->details)) run.changed = true;
-        });
-        // The lookup already carried the prices, so they are saved without another request.
-        saveItemOffers(*item, kVendorProviderDigiKey, result->details->offers);
-        ++run.succeeded;
-      }
-    } else {
-      ++run.errors;
-      run.lastError = result->error.empty() ? "DigiKey returned no product details" : result->error;
-      // A reached limit would fail the rest the same way; drop the run.
-      if (isVendorLimitMessage(result->error)) run.queue.clear();
-    }
+    // A reached limit would fail the rest the same way; drop the run.
+    if (!result->details && isVendorLimitMessage(result->error)) run.queue.clear();
+    run.found.push_back(move(*result));
+    if (run.timeToWrite()) writeDigiKeyAnswers();
     if (run.queue.empty()) {
       run.client.reset();
-      finishSupplierRefresh(run.changed, run.lastError, "digikey", "DigiKey",
-                            "DigiKey refresh complete: " + to_string(run.succeeded) + " updated, " +
-                                to_string(run.errors) + " failed");
+      finishSupplierRefresh(refreshWords("DigiKey", run.succeeded, 0, run.errors, run.leftAlone));
       return;
     }
   }
@@ -216,11 +210,7 @@ void App::processDigiKeyRefresh() {
   if (started) dirty_ = true;
 }
 
-void App::finishSupplierRefresh(bool changed, string& lastError, const string& source, const string& supplier,
-                                const string& summary) {
-  if (changed && !saveState(source, "inventory refresh", supplier + " refresh batch")) {
-    lastError = persistenceError_;
-  }
+void App::finishSupplierRefresh(const string& summary) {
   logActivity("sync", summary);
   setMessage(summary, 8);
   dirty_ = true;

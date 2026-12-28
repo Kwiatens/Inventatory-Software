@@ -179,7 +179,7 @@ PathDialogResult openFirmwareFileDialog(filesystem::path& selectedPath) {
   dialog.lpstrFilter = filter;
   dialog.lpstrFile = fileName.data();
   dialog.nMaxFile = static_cast<DWORD>(fileName.size());
-  dialog.lpstrTitle = L"Select a Scan R1 firmware file";
+  dialog.lpstrTitle = L"Choose an update file for the scanner";
   dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
   dialog.lpstrDefExt = L"ota";
 

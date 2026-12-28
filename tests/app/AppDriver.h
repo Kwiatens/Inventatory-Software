@@ -7,9 +7,9 @@
 //   AppFolder folder("receive");              // a home folder for this test
 //   folder.save({mergeTestItem("r1", "10k", 5)});
 //   AppDriver app(folder);
-//   app.press("+3");
+//   app.press("a8");
 //   app.press(KeyType::Enter);
-//   assert(folder.load().items().front().quantity == 8);
+//   assert(folder.count("r1") == 8);
 //
 // Only one AppFolder may exist at a time, because App finds its folders through the environment.
 #pragma once
@@ -61,8 +61,6 @@ class AppFolder {
 
   // The keys of all three stores are there, and the stores are on or off.
   void setUpStores(bool enabled);
-  // The app starts with the redesigned pages.
-  void useNewLook();
 
  private:
   std::filesystem::path root_;
@@ -74,14 +72,26 @@ class AppDriver {
  public:
   // The app opens the inventory of the folder that the settings name.
   explicit AppDriver(const AppFolder& folder);
+  ~AppDriver();
+  AppDriver(const AppDriver&) = delete;
+  AppDriver& operator=(const AppDriver&) = delete;
 
   void press(const std::string& characters);  // One key for each character.
   void press(inventatory::KeyType key, int times = 1);
-  // Presses a key that opens a file window, and types these while it is open.
-  void pressBehindFileWindow(const std::string& opens, const std::string& typed);
+  // The chosen part, on Parts or Racks: says how many there are, or takes some out.
+  void setCount(int count);
+  void take(int pieces);
+  // Finds an action in the list behind Space by a part of its name, and does it.
+  void action(const std::string& name);
+  // Does something that opens a file window, and types these while it is open.
+  void pressBehindFileWindow(const std::function<void()>& opens, const std::string& typed);
   // Clicks on the first place where the screen shows this text.
   void click(const std::string& text);
-  // Drops a file on the terminal.
+  // Goes to the first setting that is found by these words, and opens it or does what it is for.
+  void openSetting(const std::string& words);
+  // Chooses this file with "Add parts", which opens the file window.
+  void openFile(const std::filesystem::path& file);
+  // Drops a file on the terminal. Only where paths start with a slash.
   void drop(const std::filesystem::path& file) { app_->importDroppedText(file.string()); }
   // The scanner reports in, with this many scans still on it. The app sees it at its next tick().
   void scannerReports(int scansLeft);

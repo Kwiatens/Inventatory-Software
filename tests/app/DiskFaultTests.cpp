@@ -17,6 +17,7 @@
 #include "support/TestRegistry.h"
 
 #include "app/settings/AppSettings.h"
+#include "core/transfer/InventoryTransfer.h"
 
 #include <fstream>
 
@@ -58,7 +59,7 @@ void failEveryStepOf(AppFolder& folder, const function<void(AppDriver&)>& open, 
                       assert(now == after || (!claimed && now == before));
                       // Trying again finishes it, and does not do it twice. A disk that cannot be read
                       // back locks the app until it is started again.
-                      if (app->shows("Your inventory cannot be opened")) return;
+                      if (app->shows("Your inventory can't be opened")) return;
                       app->press("R");
                       assert(databaseSummary(folder.database()) == after);
                     });
@@ -72,7 +73,7 @@ void testDiskFaultWhileReceivingAnOrder() {
   project.confirm(folder, "10K", "res");
   project.save(folder);
   // Parts in stock while their order is still open would be received again after a crash.
-  failEveryStepOf(folder, [](AppDriver& app) { openStep(app, Step::Receive); }, [](AppDriver& app) { app.press("a"); },
+  failEveryStepOf(folder, [](AppDriver& app) { openStep(app, Step::Receive); }, [](AppDriver& app) { app.press("fy"); },
                   [](const AppDriver& app) { return app.shows("Received 1 part"); });
 }
 
@@ -86,12 +87,9 @@ void testDiskFaultWhileImporting() {
                                  "Quantity,Unit Price,Extended Price\n"
                                  "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n";
   failEveryStepOf(folder,
-                  [&](AppDriver& app) {
-                    desktop().pick = file;
-                    app.press("4i");
-                  },
+                  [&](AppDriver& app) { app.openFile(file); },
                   [](AppDriver& app) { app.press(KeyType::Enter); },
-                  [](const AppDriver& app) { return !app.shows("R to retry"); });
+                  [](const AppDriver& app) { return app.shows("Where they go"); });
 }
 
 // Whatever fails, the app works in the folder that it will open the next time, and in no other.
@@ -117,16 +115,70 @@ void testDiskFaultWhileChangingTheFolder() {
       },
       [&] {
         desktop().pick = other;
-        app->press("6bs");
+        app->openSetting("folder");
+        app->press("y");
         AppSettings settings;
         return loadAppSettings(appSettingsPath(), settings) && settings.dataDirectory == other;
       },
       [&](bool changed) {
-        if (app->shows("Your inventory cannot be opened")) return;
+        if (app->shows("Your inventory can't be opened")) return;
         app->press(KeyType::Escape, 2);  // Drops the new folder if it is still waiting to be saved.
-        app->press("1+");
+        app->press("1");
+        app->setCount(6);
         assert(count(folder.data()) == (changed ? 5 : 6));
         assert(count(other) == (changed ? 6 : 5));
+      });
+}
+
+// The backup has 5, and since then the user has counted 6. Those must be somewhere, whatever fails.
+void testDiskFaultWhileRestoring() {
+  AppFolder folder("disk-fault-restore");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto backup = folder.root() / "backup";
+  string error;
+  assert(createInventatoryBackup(folder.data(), appSettingsPath(), backup, "test", error));
+  auto store = folder.load();
+  store.items().front().quantity = 6;
+  assert(store.save(folder.database()));
+  const auto original = folder.root() / "original";
+  filesystem::copy(folder.data(), original, filesystem::copy_options::recursive);
+  const auto settingsFile = readTextFile(appSettingsPath());
+  const auto countIn = [](const filesystem::path& data) {
+    InventoryStore found;
+    const auto* led = found.load(data / "inventory.db") ? found.findById("led") : nullptr;
+    return led == nullptr ? -1 : led->quantity;
+  };
+  unique_ptr<AppDriver> app;
+  int round = 0;
+  forEveryDiskFault(
+      [&] {
+        app.reset();
+        // Everything that the restore before this one has left behind goes out of the way.
+        const auto old = folder.root() / ("round-" + to_string(++round));
+        filesystem::create_directories(old);
+        for (const auto& entry : filesystem::directory_iterator(folder.root())) {
+          const auto name = entry.path().filename().u8string();
+          if (name.rfind("data", 0) == 0 || name.rfind("Inventatory", 0) == 0) {
+            filesystem::rename(entry.path(), old / entry.path().filename());
+          }
+        }
+        filesystem::copy(original, folder.data(), filesystem::copy_options::recursive);
+        ofstream(appSettingsPath(), ios::binary) << settingsFile;
+        app = make_unique<AppDriver>(folder);
+        desktop().pick = backup;
+        app->openSetting("restore a backup");
+      },
+      [&] {
+        app->press("y");
+        return app->shows("Backup restored");
+      },
+      [&](bool claimed) {
+        if (claimed) assert(countIn(folder.data()) == 5);
+        bool found = countIn(folder.data()) == 6;
+        for (const auto& entry : filesystem::directory_iterator(folder.root())) {
+          if (entry.path().filename().u8string().rfind("Inventatory Pre-Restore", 0) == 0) found = found || countIn(entry.path()) == 6;
+        }
+        assert(found);
       });
 }
 
@@ -136,4 +188,5 @@ void inventatory_test::registerAppDiskFaultTests(TestList& tests) {
   tests.add("app", "DiskFaultWhileReceivingAnOrder", testDiskFaultWhileReceivingAnOrder);
   tests.add("app", "DiskFaultWhileImporting", testDiskFaultWhileImporting);
   tests.add("app", "DiskFaultWhileChangingTheFolder", testDiskFaultWhileChangingTheFolder);
+  tests.add("app", "DiskFaultWhileRestoring", testDiskFaultWhileRestoring);
 }

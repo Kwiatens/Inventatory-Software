@@ -19,7 +19,7 @@ using namespace std;
 
 bool App::testStagedMouser() {
   if (mouserTestFuture_.valid()) {
-    setMessage("Mouser test is already running", 3);
+    setMessage("Already testing Mouser", 3);
     return false;
   }
   // Test the key staged in the editor; otherwise the saved key, as lookups read it.
@@ -30,12 +30,13 @@ bool App::testStagedMouser() {
     config = loadMouserConfig();
     if (!config.valid() &&
         CredentialStore::lookup(kMouserApiKeyCredentialName).status == CredentialReadStatus::Unavailable) {
-      setMessage("Secure credential storage is unavailable; the saved Mouser API key cannot be read", 5);
+      setMessage("The Mouser API key couldn't be read from the keyring", 5);
       return false;
     }
+    if (!mouserKeyFromEnvironment_) lookAtKeyringAgain(config.apiKey, kMouserApiKeyCredentialName);
   }
   if (!config.valid()) {
-    setMessage("Mouser API key is required", 4);
+    setMessage("Add the Mouser API key first", 4);
     return false;
   }
   // Exception text could include the key from the request URL, so it is redacted.
@@ -51,7 +52,7 @@ bool App::testStagedMouser() {
 
 void App::beginMouserRefresh() {
   if (!settings_.mouserEnabled) {
-    setMessage("Mouser is off; turn it on in Settings > Vendors", 4);
+    setMessage("Mouser is off. You can turn it on in the settings", 4);
     return;
   }
   beginSupplierRefresh(
@@ -59,7 +60,7 @@ void App::beginMouserRefresh() {
       [this]() -> unique_ptr<MouserApiClient> {
         const auto config = loadMouserConfig();
         if (config.valid()) return make_unique<MouserApiClient>(config);
-        setMessage("Mouser refresh unavailable: the Mouser API key is not configured", 5);
+        setMessage("Connect Mouser in the settings first", 5);
         return nullptr;
       },
       [](const InventoryItem& item) -> optional<MouserRefreshRequest> {
@@ -83,7 +84,7 @@ bool App::enqueueMouserScanLookup(const string& itemId, const string& partNumber
     }
     const auto config = loadMouserConfig();
     if (!config.valid()) {
-      setMessage("Mouser lookup skipped: the Mouser API key is not configured", 5, UiMessageSeverity::Warning);
+      setMessage("Mouser wasn't asked because it isn't connected", 5, UiMessageSeverity::Warning);
       return false;
     }
     const auto context = currentWorkspaceContext();
@@ -93,9 +94,31 @@ bool App::enqueueMouserScanLookup(const string& itemId, const string& partNumber
     mouserRefresh_.generation = context->generation;
   }
   mouserRefresh_.queue.emplace_back(itemId, MouserRefreshRequest{partNumber, manufacturer});
+  mouserRefresh_.scanned.insert(itemId);
   ++mouserRefresh_.total;
   dirty_ = true;
   return true;
+}
+
+void App::writeMouserAnswers() {
+  auto& run = mouserRefresh_;
+  for (const auto& answer : run.found) {
+    if (const auto* part = store_.findById(answer.itemId); part != nullptr && run.numberHasChanged(part->id, app_actions::mouserRefreshLookup(*part))) {
+      ++run.leftAlone;
+      finishScanAutoPrint(answer.itemId, true);
+      continue;
+    }
+    applyCatalogueResult(run, answer, "Mouser", app_actions::mouserRecordConflict, app_actions::mergeMouserMetadata);
+    // The lookup already carried the price, so it is saved without another request.
+    if (answer.details) {
+      if (const auto* item = store_.findById(answer.itemId); item != nullptr && app_actions::mouserRecordConflict(*item, *answer.details).empty()) {
+        saveItemOffers(*item, kVendorProviderMouser,
+                       answer.details->offer ? vector<VendorOffer>{*answer.details->offer} : vector<VendorOffer>{});
+      }
+    }
+    finishScanAutoPrint(answer.itemId, answer.details.has_value());
+  }
+  saveStoreAnswers(run, "mouser", "Mouser");
 }
 
 void App::processMouserRefresh() {
@@ -110,24 +133,15 @@ void App::processMouserRefresh() {
     }
     if (!settings_.mouserEnabled) app_actions::dropDetails(*result, "Mouser");
     ++run.completed;
-    applyCatalogueResult(run, *result, "Mouser", app_actions::mouserRecordConflict,
-                         app_actions::mergeMouserMetadata);
-    // The lookup already carried the price, so it is saved without another request.
-    if (result->details) {
-      if (const auto* item = store_.findById(result->itemId); item != nullptr && app_actions::mouserRecordConflict(*item, *result->details).empty()) {
-        saveItemOffers(*item, kVendorProviderMouser,
-                       result->details->offer ? vector<VendorOffer>{*result->details->offer} : vector<VendorOffer>{});
-      }
-    }
-    finishScanAutoPrint(result->itemId, result->details.has_value());
     // A reached limit or rejected key would fail the rest the same way; drop the run.
     if (!result->details && (mouserLimitReached(result->error) || mouserKeyRejected(result->error))) {
       run.queue.clear();
     }
+    run.found.push_back(move(*result));
+    if (run.timeToWrite()) writeMouserAnswers();
     if (run.queue.empty()) {
       run.client.reset();
-      finishSupplierRefresh(run.changed, run.lastError, "mouser", "Mouser",
-                            "Mouser refresh complete: " + catalogueRefreshCounts(run));
+      finishSupplierRefresh(refreshWords("Mouser", run.succeeded, run.notFound + run.ambiguous, run.errors, run.leftAlone));
       return;
     }
   }
@@ -139,7 +153,7 @@ void App::processMouserRefresh() {
     } catch (...) {
       // Exception text could include the key from the request URL, so it is not passed on.
       result.details.reset();
-      result.error = "Mouser lookup failed unexpectedly";
+      result.error = "Mouser didn't answer";
     }
     result.outcome = outcome;
   });

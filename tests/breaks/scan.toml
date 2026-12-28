@@ -41,10 +41,9 @@ decision = "The program takes over the inventory that the scan saved"
 loss = "The next save writes the old counts and the scan is gone"
 file = "src/app/scanner/AppDeviceActions.cpp"
 old = '''
-  keepStockSelection([&] { store_ = move(step.committed); });
+  store_ = move(step.committed);
 '''
-new = '''
-'''
+new = ""
 run = "app"
 
 [[break]]
@@ -439,7 +438,7 @@ accepted = "The second of two checks. Pairing and a new token both leave setupCo
 id = "cred-new-token-holds-scans"
 decision = "The scans of a newly paired scanner are held for review"
 loss = "Old scans waiting on the scanner go into stock unchecked"
-file = "src/ui/pages/scanner/InventatoryScanSetupPage.cpp"
+file = "src/ui/pages/ScannerSetupPage.cpp"
 old = '''
   if (!holdDeviceScansForReview(inventoryPath_)) {
     persistenceError_'''
@@ -452,7 +451,7 @@ run = "app"
 id = "cred-token-stored-before-paired"
 decision = "The scanner counts as paired only when its token is stored"
 loss = "After a restart the scanner is refused, although the app said it was set up"
-file = "src/ui/pages/scanner/InventatoryScanSetupPage.cpp"
+file = "src/ui/pages/ScannerSetupPage.cpp"
 old = '''
   if (!saveScannerCredentialChecked(false)) return false;
   inventatoryScanConfig_.setupComplete = true;'''
@@ -476,11 +475,9 @@ run = "app"
 id = "scan-folder-switch-warns"
 decision = "Changing the data folder warns about scans not in stock yet"
 loss = "Waiting scans are left behind without a word"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
-old = '''
-if (const auto scans = outstandingScansText(); !scans.empty()) {'''
-new = '''
-if (const auto scans = outstandingScansText(); scans.empty()) {'''
+file = "src/app/settings/AppSettingsSave.cpp"
+old = '''  if (dataChanged && !outstandingScansText().empty() && !saidYes("switch-with-scans")) return false;'''
+new = '''  if (dataChanged && outstandingScansText().empty() && !saidYes("switch-with-scans")) return false;'''
 run = "app"
 
 [[break]]
@@ -607,7 +604,7 @@ run = "scanner"
 id = "pairing-forget-drops-late-contacts"
 decision = "Forgetting the scanner also forgets what it sent just before"
 loss = "The forgotten scanner is paired again by its own last message, and the next one is refused"
-file = "src/ui/pages/scanner/InventatoryScanSetupPage.cpp"
+file = "src/ui/pages/ScannerSetupPage.cpp"
 old = '''
   scannerLink_.dropContacts();
   inventatoryScanConfig_.token = rotatedToken;
@@ -643,25 +640,25 @@ new = '''
 run = "printer"
 
 [[break]]
-id = "print-rack-slot-label-own-part"
-decision = "The label of a rack slot shows the part in that slot"
-loss = "A label with another part's data is stuck on the drawer"
-file = "src/app/labels/AppPrinting.cpp"
+id = "rack-slot-own-part"
+decision = "What the user does on Racks goes to the part in the chosen slot"
+loss = "The label or the count of another part is changed"
+file = "src/ui/pages/PartsPage.cpp"
 old = '''
-const auto* printable = store_.findById(itemId);'''
+  if (page_ == Page::Racks) return selectedRackItem();
+  const auto order'''
 new = '''
-const auto* printable = selectedItem();'''
+  if (page_ == Page::Racks) return store_.items().empty() ? nullptr : &store_.items().front();
+  const auto order'''
 run = "app"
 
 [[break]]
 id = "print-auto-label-own-part"
 decision = "The automatic label shows the part that was just scanned"
 loss = "The new bag gets another part's label"
-file = "src/app/scanner/AppScanEnrichment.cpp"
-old = '''
-const auto* item = store_.findById(itemId);'''
-new = '''
-const auto* item = selectedItem();'''
+file = "src/app/labels/AppPrinting.cpp"
+old = "if (const auto* item = store_.findById(itemId); item != nullptr && settings_.autoPrintScannedLabels) {"
+new = "if (const auto* item = chosenPart(); item != nullptr && settings_.autoPrintScannedLabels) {"
 run = "app"
 
 [[break]]
@@ -670,32 +667,33 @@ decision = "Dropping all held scans asks again when another one has arrived"
 loss = "A scan the user has not seen is dropped"
 file = "src/app/scanner/AppDeviceActions.cpp"
 old = '''
-      if (deviceSyncEventHeld(record)) action += record.event.eventId + ",";
+      if (deviceSyncEventHeld(record)) question += record.event.eventId + ",";
 '''
-new = '''
-'''
+new = ""
 run = "app"
 
 [[break]]
 id = "drop-held-asks"
-decision = "Dropping held scans needs a second press"
+decision = "Dropping held scans needs a yes"
 loss = "One stray key drops the scans for good"
 file = "src/app/scanner/AppDeviceActions.cpp"
 old = '''
-  if (settingsConfirmAction_ != action || now > settingsConfirmUntil_) {'''
+  if (!saidYes(question)) return;
+  size_t changed = 0;'''
 new = '''
-  if (false) {'''
+  size_t changed = 0;'''
 run = "app"
 
 [[break]]
 id = "discard-failed-asks"
-decision = "Discarding failed scans needs a second press"
+decision = "Discarding failed scans needs a yes"
 loss = "One stray key drops the scans for good"
 file = "src/app/scanner/AppDeviceActions.cpp"
 old = '''
-  if (settingsConfirmAction_ != "discard-device-events" || now > settingsConfirmUntil_) {'''
+  if (!saidYes(question)) return;
+  size_t discarded = 0;'''
 new = '''
-  if (false) {'''
+  size_t discarded = 0;'''
 run = "app"
 
 [[break]]
@@ -735,14 +733,10 @@ run = "app"
 id = "held-cursor-follows"
 decision = "The cursor stays on its held scan when the list changes"
 loss = "Enter applies another scan"
-file = "src/ui/pages/settings/SettingsPageInput.cpp"
-old = '''
-  if (settingsCategory_ != SettingsCategory::InventatoryScan) {
-    change();'''
-new = '''
-  if (settingsCategory_ == SettingsCategory::InventatoryScan) {
-    change();'''
-run = "app,ui"
+file = "src/ui/pages/SettingsPage.cpp"
+old = "  auto at = find_if(all.begin(), all.end(), [&](const SettingRow& each) { return each.id == state.id; });"
+new = "  auto at = all.begin();"
+run = "app"
 
 [[break]]
 id = "cred-locked-entry-is-not-erased"
@@ -780,10 +774,8 @@ id = "failed-update-check-hides-no-warning"
 decision = "The daily update check does not replace a warning on the screen"
 loss = "Without internet nobody sees that the keyring is locked and the scanner is off"
 file = "src/app/AppUpdate.cpp"
-old = '''
-  } else if (!warningShown) {'''
-new = '''
-  } else {'''
+old = "  } else if (updateCheckAsked_ && !warningShown) {"
+new = "  } else {"
 run = "app"
 
 [[break]]
@@ -839,4 +831,158 @@ loss = "The app asks for the password again and again"
 file = "src/app/persistence/AppPersistence.cpp"
 old = '''    if (!keyringRefused_) resolution = '''
 new = '''    resolution = '''
+run = "app"
+
+[[break]]
+id = "counted-scan-closes-its-row"
+decision = "After one older scan is counted, the next Enter does not count another one"
+loss = "A second Enter counts all older scans"
+file = "src/ui/pages/SettingsPage.cpp"
+old = '''
+        state.id = rows[min(row, rows.size() - 1)].id;
+        state.open = false;
+'''
+new = '''
+        state.id = rows[min(row, rows.size() - 1)].id;
+        state.open = true;
+'''
+run = "app"
+
+[[break]]
+id = "store-answer-waits"
+decision = "Answers of the stores do not open while the user is typing in another field"
+loss = "What was typed is lost, and Enter fills in a store instead of saving"
+file = "src/app/inventory/AppVendorLookup.cpp"
+old = '''
+  const bool waiting = form.active < form.fields.size() && form.fields[form.active].button && !form.asking;
+'''
+new = '''
+  const bool waiting = true;
+'''
+run = "app"
+
+[[break]]
+id = "store-answer-for-its-part"
+decision = "Answers of the stores are only offered for the part that asked"
+loss = "A part gets the details of another one"
+file = "src/app/inventory/AppVendorLookup.cpp"
+old = '''
+  if (!formOpen() || workingCopy_.item.id != batch.itemId) {
+'''
+new = '''
+  if (!formOpen()) {
+'''
+run = "app"
+
+[[break]]
+id = "warning-stays-on-another-page"
+decision = "A warning stays on the screen when the user opens another page"
+loss = "The only hint why the scanner does not connect is gone"
+file = "src/ui/pages/PageShell.cpp"
+old = '''
+  if (messageSeverity_ == UiMessageSeverity::Info || messageSeverity_ == UiMessageSeverity::Success) message_.clear();
+'''
+new = '''
+  message_.clear();
+'''
+run = "app"
+
+[[break]]
+id = "new-wifi-password-replaces-the-old"
+decision = "A new Wi-Fi password replaces the wrong one"
+loss = "The scanner gets both passwords in one and never connects"
+file = "src/ui/pages/ScannerSetupPage.cpp"
+old = '''
+      if (exchange(ui_.lineChosen, false)) wipeSecret(inputBuffer_);
+      appendKeyText(inputBuffer_, key);
+'''
+new = '''
+      ui_.lineChosen = false;
+      appendKeyText(inputBuffer_, key);
+'''
+run = "app"
+
+[[break]]
+id = "typed-rack-is-that-rack"
+decision = "A place typed as \"Rack 2, C3\" is that slot"
+loss = "The part is in a new place with the name of a rack"
+file = "src/core/racks/StorageLocation.cpp"
+old = '''
+  if (toLower(text.substr(0, kWord)) != "rack ") return text;
+'''
+new = '''
+  if (text.size() >= kWord) return text;
+'''
+run = "inventory,app"
+
+[[break]]
+id = "new-organizer-takes-its-slot"
+decision = "\"Blue box, B4\" makes the organizer Blue box and uses its slot B4"
+loss = "The label says a place that does not exist"
+file = "src/core/racks/StorageLocation.cpp"
+old = '''
+  if (!head.empty() && head.back() == ',') head = trim(head.substr(0, head.size() - 1));
+'''
+new = '''
+'''
+run = "inventory,app"
+
+[[break]]
+id = "label-waits-for-the-printer"
+decision = "A label waits until the printer is free"
+loss = "One of two bags gets no label"
+file = "src/app/labels/AppPrinting.cpp"
+old = '''
+  if (scanLabels_.empty() || printerJobs_.running()) return;
+'''
+new = '''
+  if (scanLabels_.empty()) return;
+'''
+run = "app"
+
+[[break]]
+id = "setup-forgets-the-old-failure"
+decision = "After a change the scanner setup does not show the failure from before"
+loss = "The user thinks that the new password is wrong too"
+file = "src/ui/pages/ScannerSetupPage.cpp"
+old = '''
+    bleSetupMessage_.clear();
+    advanceScanStep(ScanSetupStep::WifiName);
+'''
+new = '''
+    advanceScanStep(ScanSetupStep::WifiName);
+'''
+run = "app"
+
+[[break]]
+id = "failed-scans-that-were-seen"
+decision = "A yes is only for the failed scans that were on the screen"
+loss = "A scan that nobody has seen is dropped"
+file = "src/app/scanner/AppDeviceActions.cpp"
+old = '''
+    if (deviceSyncEventFailed(record) && !deviceSyncEventHeld(record)) question += record.event.eventId + ",";
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "store-key-not-read-is-not-connected"
+decision = "A store is not called connected while its key cannot be read"
+loss = "The user looks for the fault at the store and not at the keyring"
+file = "src/ui/pages/SettingsPage.cpp"
+old = "const bool unread = connected && on && keyringRefused_"
+new = "const bool unread = connected && on && !connected && keyringRefused_"
+run = "app"
+
+[[break]]
+id = "store-key-read-again"
+decision = "A key that was read ends the note about the keyring"
+loss = "The settings say that the key can't be read although the store works"
+file = "src/app/settings/AppSettingsDraft.cpp"
+old = """
+    secret = *stored.secret;
+    keyringRefused_ = false;"""
+new = """
+    secret = *stored.secret;"""
 run = "app"

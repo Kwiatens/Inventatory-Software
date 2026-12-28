@@ -65,12 +65,12 @@ void testVendorRateLimitFullWindowSaysWhenItEnds() {
   const auto message = limits.limitMessage(Vendor::Mouser, start + 30);
   assert(message.rfind("Mouser request limit reached", 0) == 0);
   assert(message.find("(30 per minute)") != string::npos);
-  assert(message.find("available again at") != string::npos);
+  assert(message.find("You can ask again at") != string::npos);
   assert(mouserLimitReached(message));
   assert(isVendorLimitMessage(message));
   limits.reset();
   // With nothing known, the old wording stays.
-  assert(limits.limitMessage(Vendor::Mouser, start) == "Mouser request limit reached; try again later");
+  assert(limits.limitMessage(Vendor::Mouser, start) == "Mouser request limit reached. Try again later");
 }
 
 void testVendorRateLimitServerAnswerBlocks() {
@@ -83,7 +83,7 @@ void testVendorRateLimitServerAnswerBlocks() {
   auto notices = limits.takeNotices();
   assert(notices.size() == 1);
   assert(notices[0].limitReached);
-  assert(notices[0].text.find("available again at") != string::npos);
+  assert(notices[0].text.find("You can ask again at") != string::npos);
   // The same block is announced once.
   limits.recordLimitReached(Vendor::DigiKey, start, 3 * 3600);
   assert(limits.takeNotices().empty());
@@ -513,64 +513,6 @@ void testVendorOfferCost() {
   assert(!offerCost(fromTen, kMaximumOrderQuantity + 1).priced);
 }
 
-void testVendorOfferDescribe() {
-  const std::time_t now = 1792750000;
-  auto offer = cutTapeOffer();
-  offer.packaging = "Cut Tape (CT)";
-  offer.stock = 1200;
-  offer.fetchedAt = now - 60;
-  auto line = describeOffer(offer, "EUR", now);
-  assert(line.sku == "490-3261-1-ND");
-  assert(line.price == "0.09 EUR");
-  assert(line.facts == "1200 in stock, Cut Tape");
-  assert(line.status == OfferStatus::None);
-  assert(line.statusWord.empty());
-
-  // A reel starts at its first break; the fee and a non-ASCII mark are handled.
-  VendorOffer reel = offer;
-  reel.breaks = {{10000, 4600}};
-  reel.packaging = "Digi-Reel\xC2\xAE";
-  reel.stock.reset();
-  reel.reelingFeeMicros = 5500000;
-  line = describeOffer(reel, "EUR", now);
-  assert(line.price == "0.0046 EUR");
-  assert(line.facts == "stock unknown, Digi-Reel, from 10000 pcs, reel fee 5.50 EUR");
-  // A minimum order above the first break is where buying starts.
-  reel.breaks = {{1, 4600}};
-  reel.minimumOrder = 2500;
-  assert(describeOffer(reel, "EUR", now).facts == "stock unknown, Digi-Reel, from 2500 pcs, reel fee 5.50 EUR");
-  // Mouser and TME send no packaging: the line still has the part number, and the facts no gap.
-  VendorOffer tme;
-  tme.provider = "tme";
-  tme.sku = "SYN-OPA-0200";
-  tme.currency = "PLN";
-  tme.breaks = {{2, 1816016}};
-  tme.stock = 7916;
-  line = describeOffer(tme, "PLN", now);
-  assert(line.sku == "SYN-OPA-0200");
-  assert(line.price == "1.816 PLN");
-  assert(line.facts == "7916 in stock, from 2 pcs");
-
-  // Not sold outranks another currency, which outranks an old price.
-  offer.fetchedAt = now - kOfferFreshSeconds - 1;
-  assert(describeOffer(offer, "EUR", now).statusWord == "Old price");
-  assert(describeOffer(offer, "PLN", now).statusWord == "Other currency");
-  // With no shared currency chosen, nothing is another currency.
-  assert(describeOffer(offer, "", now).status == OfferStatus::OldPrice);
-  // An obsolete part is End of life: it outranks an old price, and another currency outranks it.
-  offer.lifecycle = "Obsolete";
-  assert(lifecycleIsObsolete("OBSOLETE"));
-  assert(!lifecycleIsObsolete("Not For New Designs"));
-  assert(!lifecycleIsObsolete(""));
-  assert(describeOffer(offer, "EUR", now).status == OfferStatus::EndOfLife);
-  assert(describeOffer(offer, "EUR", now).statusWord == "End of life");
-  assert(describeOffer(offer, "", now).status == OfferStatus::EndOfLife);
-  assert(describeOffer(offer, "PLN", now).status == OfferStatus::OtherCurrency);
-  offer.orderable = false;
-  assert(describeOffer(offer, "PLN", now).status == OfferStatus::NotSold);
-  assert(describeOffer(offer, "PLN", now).statusWord == "Not sold");
-}
-
 void testVendorOfferStoreRoundTrip() {
   const auto directory = testTempRoot() / "inventatory-vendor-offer-store";
   error_code cleanupError;
@@ -714,7 +656,6 @@ void inventatory_test::registerVendorTests(TestList& tests) {
   tests.add("vendor", "VendorOfferLinks", testVendorOfferLinks);
   tests.add("vendor", "VendorOfferPriceBreaksAndFreshness", testVendorOfferPriceBreaksAndFreshness);
   tests.add("vendor", "VendorOfferCost", testVendorOfferCost);
-  tests.add("vendor", "VendorOfferDescribe", testVendorOfferDescribe);
   tests.add("vendor", "MouserOffersAreSavedWithoutPrices", testMouserOffersAreSavedWithoutPrices);
   tests.add("vendor", "VendorOfferStoreRoundTrip", testVendorOfferStoreRoundTrip);
 }

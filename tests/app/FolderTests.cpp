@@ -69,7 +69,7 @@ int countIn(const filesystem::path& folder, const string& itemId) {
 filesystem::path makeBackup(AppDriver& app, const AppFolder& folder) {
   filesystem::create_directories(folder.root() / "backups");
   desktop().pick = folder.root() / "backups";
-  app.press("6k");
+  app.openSetting("back up");
   const auto backup = findFolder(folder.root() / "backups", "Inventatory Backup");
   assert(!backup.empty());
   return backup;
@@ -77,8 +77,41 @@ filesystem::path makeBackup(AppDriver& app, const AppFolder& folder) {
 
 void switchFolder(AppDriver& app, const filesystem::path& folder) {
   desktop().pick = folder;
-  app.press("6b");
-  app.press("s");
+  app.openSetting("folder");
+  app.press("y");
+}
+
+// Picks this backup and says yes to the question.
+void askToRestore(AppDriver& app, const filesystem::path& backup) {
+  desktop().pick = backup;
+  app.openSetting("restore a backup");
+}
+
+// The counts are about the parts of this inventory, so they can't stay.
+void testARestoreNamesTheWaitingCounts() {
+  AppFolder folder("restore-counts");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  const auto backup = makeBackup(app, folder);
+  app.press("1");
+  app.action("Count all parts");
+  app.press("4");
+  app.press(KeyType::Enter);
+  app.press(KeyType::Escape);
+  askToRestore(app, backup);
+  assert(app.shows("Your 1 count that isn't saved will be gone"));
+  app.press("x");
+  app.press("1");
+  app.action("Save 1 count");
+  assert(app.shows("5 to 4"));
+}
+
+// The keys that change something, in case the app would listen to them.
+void tryToWork(AppDriver& app) {
+  app.press("1");
+  app.setCount(77);
+  app.take(1);
+  app.press("nR");
 }
 
 // Restore
@@ -89,41 +122,29 @@ void testRestoreBringsBackTheBackup() {
   AppDriver app(folder);
   const auto backup = makeBackup(app, folder);
   app.press("1");
-  app.press("++++");
+  app.setCount(9);
   assert(folder.count("led") == 9);
 
-  desktop().pick = backup;
-  app.press("6r");
-  assert(folder.count("led") == 9);  // It asks for a second press.
-  assert(app.shows("This backup has 1 part."));
-  app.press("r");
+  askToRestore(app, backup);
+  assert(app.shows("It has 1 part. You have 1 part now."));
+  app.press(KeyType::Enter, 2);  // Not a yes.
+  app.press("x");
+  app.press("y");  // There is no question any more.
+  assert(folder.count("led") == 9);
+  askToRestore(app, backup);
+  app.press("y");
   assert(folder.count("led") == 5);
   // Messages have one line, so it names nothing that was never set up.
   assert(app.shows("Backup restored: 1 part."));
-  assert(!app.shows("TME"));
+  assert(!app.shows("Connect TME"));
   assert(!app.shows("Pair the scanner"));
   // The nine are not lost: they were backed up first.
   assert(countIn(findFolder(folder.root(), "Inventatory Pre-Restore"), "led") == 9);
   // And the app goes on with the restored inventory.
-  app.press("1+");
+  app.press("1");
+  app.setCount(6);
   assert(folder.count("led") == 6);
   databaseSummary(folder.database());
-}
-
-// The second press counts only for the restore, not for something else that was asked in between.
-void testRestoreAsksAgainAfterAnotherQuestion() {
-  AppFolder folder("restore-asks");
-  folder.save({mergeTestItem("led", "Red LED", 5)});
-  AppDriver app(folder);
-  const auto backup = makeBackup(app, folder);
-  app.press("1+");
-  desktop().pick = backup;
-  app.press("6r");
-  app.press(KeyType::Right, 5);  // Scan R1
-  app.press("x");                // discard its failed scans?
-  app.press(KeyType::Left, 5);
-  app.press("r");
-  assert(folder.count("led") == 6);
 }
 
 // The app stops in the middle of a restore into its folder. `at` is what the restore was about to write into
@@ -182,7 +203,8 @@ void testAnUnfinishedRestoreIsFinishedWhenItsFolderOpens() {
   {
     AppDriver app(folder);
     backup = makeBackup(app, folder);
-    app.press("1+");
+    app.press("1");
+    app.setCount(6);
     assert(app.quit());
   }
   cutARestoreOff(folder, backup, "activating");
@@ -195,7 +217,7 @@ void testAnUnfinishedRestoreIsFinishedWhenItsFolderOpens() {
 
   AppDriver app(folder);
   assert(app.shows("Fuse"));
-  app.press("+");
+  app.setCount(101);
   assert(countIn(other, "fuse") == 101);
   switchFolder(app, folder.data());
   assert(app.shows("was rolled back"));
@@ -241,7 +263,8 @@ void testALockedAppOpensAFolderWithAnUnfinishedRestore() {
   {
     AppDriver app(folder);
     backup = makeBackup(app, folder);
-    app.press("1+");
+    app.press("1");
+    app.setCount(6);
     assert(app.quit());
   }
   cutARestoreOff(folder, backup, "activating");
@@ -252,7 +275,7 @@ void testALockedAppOpensAFolderWithAnUnfinishedRestore() {
   writeFile(other / "inventory.db", "damaged");
 
   AppDriver app(folder);
-  assert(app.shows("Your inventory cannot be opened"));
+  assert(app.shows("Your inventory can't be opened"));
   desktop().pick = folder.data();
   app.press("d");
   assert(app.shows("was rolled back"));
@@ -261,35 +284,18 @@ void testALockedAppOpensAFolderWithAnUnfinishedRestore() {
   assert(savedDataFolder() == folder.data());
 }
 
-void testRestoreNeedsABackupOfTheCurrentData() {
-  AppFolder folder("restore-no-safety");
-  folder.save({mergeTestItem("led", "Red LED", 5)});
-  AppDriver app(folder);
-  const auto backup = makeBackup(app, folder);
-  app.press("1+");
-  desktop().pick = backup;
-  app.press("6r");
-  {
-    // The first thing that a restore writes is the backup of what is there now.
-    const DiskFaults faults(DiskFaults::Kind::DiskFull, 1, DiskFaults::Then::Works);
-    app.press("r");
-    assert(faults.happened());
-  }
-  assert(folder.count("led") == 6);
-}
-
 void testARestoreEndsThePairingOfTheScanner() {
   AppFolder folder("restore-token");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
   const auto backup = makeBackup(app, folder);
   assert(keyring().secrets.size() == 1);
-  desktop().pick = backup;
-  app.press("6rr");
+  askToRestore(app, backup);
+  app.press("y");
   assert(keyring().secrets.empty());
 }
 
-// The settings page still holds a draft from before the restore. Saving it keeps the restored labels.
+// The backup brings other labels. The next change of a setting keeps them.
 void testSettingsSavedAfterARestoreKeepTheRestoredLabels() {
   AppFolder folder("restore-labels");
   folder.save({mergeTestItem("led", "Red LED", 5)});
@@ -297,20 +303,19 @@ void testSettingsSavedAfterARestoreKeepTheRestoredLabels() {
   AppDriver app(folder);
   const auto backup = makeBackup(app, folder);
   assert(saveQuickLabels(backup / "quick_labels.conf", {"GND"}, 1));
-  app.press(KeyType::Right, 4);  // Quick labels: remove the only one.
-  app.press("xs");
+  app.openSetting("label 1");
+  app.press(KeyType::CtrlBackspace, 2);  // An empty label goes away.
+  app.press(KeyType::Enter);
   vector<string> labels;
   uint32_t revision = 0;
   assert(loadQuickLabels(quickLabelsPath(folder.data()), labels, revision));
   assert(labels.empty());
 
-  app.press(KeyType::Left, 4);
-  desktop().pick = backup;
-  app.press("rr");
-  app.press("e");  // Change another setting and save.
+  askToRestore(app, backup);
+  app.press("y");
+  app.openSetting("low");
   app.press("7");
   app.press(KeyType::Enter);
-  app.press("s");
   assert(loadQuickLabels(quickLabelsPath(folder.data()), labels, revision));
   assert(labels == vector<string>{"GND"});
 }
@@ -324,7 +329,8 @@ void testChangingTheFolderOpensTheOtherInventory() {
   AppDriver app(folder);
   switchFolder(app, other);
   assert(savedDataFolder() == other);
-  app.press("1+");
+  app.press("1");
+  app.setCount(101);
   assert(countIn(other, "fuse") == 101);
   assert(folder.count("led") == 5);
 }
@@ -336,7 +342,7 @@ void testAnUnsavedChangeStopsAFolderChange() {
   AppDriver app(folder);
   {
     const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press("+");
+    app.setCount(6);
     switchFolder(app, other);
   }
   assert(savedDataFolder() == folder.data());
@@ -344,7 +350,7 @@ void testAnUnsavedChangeStopsAFolderChange() {
   assert(folder.count("led") == 6);
 }
 
-// The scan would stay behind in the old folder, so the first press only says so.
+// The scan would stay behind in the old folder, so the first yes only says so.
 void testAWaitingScanWarnsBeforeAFolderChange() {
   AppFolder folder("switch-scan");
   folder.save({mergeTestItem("led", "Red LED", 5)});
@@ -353,7 +359,7 @@ void testAWaitingScanWarnsBeforeAFolderChange() {
   folder.scan("led", 1);
   switchFolder(app, other);
   assert(savedDataFolder() == folder.data());
-  app.press("s");
+  app.press("y");
   assert(savedDataFolder() == other);
 }
 
@@ -378,10 +384,10 @@ void testAnotherInventoryForgetsTheOpenProject() {
   openStep(app, Step::Confirm);
   switchFolder(app, other);
   assert(savedDataFolder() == other);
-  app.press("4");
+  app.press("3");
   assert(app.shows("psu"));
   assert(!app.shows("100nF"));
-  app.press("f");  // builds the project that is open, if one still is
+  app.press("c");  // builds the project that is open, if one still is
   app.press(KeyType::Enter, 6);
   app.press("y");
   assert(countIn(other, "res") != 17);
@@ -394,7 +400,7 @@ void testABackupIsNotOpenedAsTheDataFolder() {
   AppDriver app(folder);
   const auto backup = makeBackup(app, folder);
   switchFolder(app, backup);
-  app.press("1+");
+  tryToWork(app);
   string error;
   assert(validateInventatoryBackup(backup, error));
   assert(savedDataFolder() == folder.data());
@@ -408,7 +414,7 @@ void testADamagedDatabaseIsLeftAlone() {
   const string damaged = "this was a database " + string(5000, 'x');
   writeFile(folder.database(), damaged);
   AppDriver app(folder);
-  app.press("n+R");
+  tryToWork(app);
   app.quit();
   assert(readTextFile(folder.database()) == damaged);
 }
@@ -418,7 +424,7 @@ void testDamagedSettingsAreLeftAlone() {
   folder.save({mergeTestItem("led", "Red LED", 5)});
   writeFile(appSettingsPath(), "not settings");
   AppDriver app(folder);
-  app.press("n+");
+  tryToWork(app);
   app.quit();
   assert(readTextFile(appSettingsPath()) == "not settings");
   // No empty inventory in the usual folder either, that would look like a lost one.
@@ -434,7 +440,7 @@ void testNothingIsWrittenWhileTheFolderNeedsHelp() {
   writeFile(folder.data() / "inventatory_scanner.conf", "not settings");
   const auto before = readTextFile(folder.database());
   AppDriver app(folder);
-  app.press("+");
+  tryToWork(app);
   assert(!app.quit());
   assert(readTextFile(folder.database()) == before);
   assert(readTextFile(folder.data() / "inventatory_scanner.conf") == "not settings");
@@ -461,9 +467,7 @@ void testABackupComesBackNextToADamagedFolder() {
 
   desktop().pick = backup;
   app.press("dy");
-  setTestNote(app.screen());
   assert(app.shows("Red LED"));
-  setTestNote("");
   const auto restored = savedDataFolder();
   assert(restored != folder.data());
   assert(restored.parent_path() == folder.data().parent_path());
@@ -471,7 +475,8 @@ void testABackupComesBackNextToADamagedFolder() {
   assert(readTextFile(folder.database()) == "damaged");
   string error;
   assert(validateInventatoryBackup(backup, error));
-  app.press("1+");
+  app.press("1");
+  app.setCount(6);
   assert(countIn(restored, "led") == 6);
 }
 
@@ -484,7 +489,7 @@ void testAMissingFolderIsNotReplacedByAnEmptyInventory() {
   filesystem::rename(folder.data(), unplugged);
   {
     AppDriver app(folder);
-    app.press("n+R1");
+    tryToWork(app);
     app.tick();
     app.press("q");
     assert(app.quit());
@@ -499,7 +504,7 @@ void testAMissingFolderIsNotReplacedByAnEmptyInventory() {
   assert(!app.shows("printer"));                // and talks about nothing else.
   filesystem::rename(unplugged, folder.data());  // The drive is plugged in.
   assert(app.waitUntil([&] { return app.shows("Red LED"); }));
-  app.press("+");
+  app.setCount(6);
   assert(folder.count("led") == 6);
 }
 
@@ -512,7 +517,7 @@ void testAnEmptyFolderIsNotTakenForTheInventory() {
   filesystem::create_directories(folder.data());
   {
     AppDriver app(folder);
-    app.press("n+");
+    tryToWork(app);
     app.quit();
   }
   assert(filesystem::is_empty(folder.data()));
@@ -521,7 +526,7 @@ void testAnEmptyFolderIsNotTakenForTheInventory() {
   app.press("d");
   assert(filesystem::is_empty(folder.data()));  // It asks before it starts a new inventory.
   app.press("y");
-  assert(app.shows("Stock"));
+  assert(app.shows("Add your first part"));
   assert(filesystem::exists(folder.database()));
 }
 
@@ -536,12 +541,10 @@ void testAFolderWithoutAccessSaysSo() {
     filesystem::permissions(closed, filesystem::perms::none);
     {
       AppDriver app(folder);
-      setTestNote(app.screen());
-      assert(app.shows("not allowed to open"));
+      assert(app.shows("You aren't allowed to open"));
     }
     filesystem::permissions(closed, before);
   }
-  setTestNote("");
 }
 
 // The drive is not there, and the folder that the user picks instead cannot be used. Going back to the old one must not
@@ -564,11 +567,11 @@ void testAFolderThatFailsLeavesTheMissingOneAlone() {
     setTestNote(shown);
     assert(shown.find("read-only") != string::npos);
     assert(!filesystem::exists(folder.data()));
-    assert(shown.find("folder is not there") != string::npos);
+    assert(shown.find("folder is gone") != string::npos);
     setTestNote("");
     filesystem::rename(unplugged, folder.data());
     assert(app.waitUntil([&] { return app.shows("Red LED"); }));
-    app.press("+");
+    app.setCount(6);
   }
   assert(folder.count("led") == 6);
 }
@@ -590,7 +593,7 @@ void testAFolderThatFailsKeepsTheAppLocked() {
   setTestNote(shown);
   assert(shown.find("read-only") != string::npos);
   assert(readTextFile(appSettingsPath()) == "not settings");
-  app.press("n+");
+  tryToWork(app);
   for (const auto& entry : filesystem::recursive_directory_iterator(folder.root())) {
     if (entry.path().filename() == "inventory.db") assert(entry.path() == folder.database());
   }
@@ -615,7 +618,7 @@ void testAReadOnlyFolderIsNamedAsTheReason() {
   for (const auto& path : files) {
     filesystem::permissions(path, filesystem::perms::owner_write, filesystem::perm_options::remove);
   }
-  app.press("+");
+  app.setCount(6);
   const auto shown = app.screen();
   app.press("q");
   const auto question = app.screen();
@@ -625,7 +628,7 @@ void testAReadOnlyFolderIsNamedAsTheReason() {
   setTestNote(shown);
   assert(shown.find("read-only") != string::npos);
   setTestNote(question);
-  assert(question.find("Unsaved settings") == string::npos);
+  assert(question.find("isn't saved yet") != string::npos);
   setTestNote("");
 }
 #endif
@@ -666,9 +669,9 @@ void testAnotherFolderSaysWhatIsInIt() {
   assert(saveAppSettings(appSettingsPath(), settings));
   AppDriver app(folder);
   desktop().pick = empty;
-  app.press("6b");
-  assert(app.shows("No inventory in that folder"));
-  app.press("s");
+  app.openSetting("folder");
+  assert(app.shows("There is no inventory in this folder"));
+  app.press("y");
   for (int tick = 0; tick < 100; ++tick) {  // The state of the printer comes in, and it is not what matters now.
     app.tick();
     this_thread::sleep_for(chrono::milliseconds(1));
@@ -686,7 +689,8 @@ void testQuittingAsksAboutAnUnsavedChange() {
   AppDriver app(folder);
   {
     const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press("+q");
+    app.setCount(6);
+    app.press("q");
     assert(!app.closing());
   }
   app.press("s");
@@ -702,25 +706,23 @@ void testClosingTheAppSavesWhatIsLeft() {
   AppDriver app(folder);
   {
     const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press("+");
+    app.setCount(6);
   }
   assert(app.quit());
   assert(folder.count("led") == 6);
 }
 
-// Reloading the stock clears the message about the project, but the project is still unsaved.
 void testQuittingAsksAboutAnUnsavedProject() {
   AppFolder folder("quit-project");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   Project().save(folder);
   AppDriver app(folder);
-  app.press("4");
-  app.press(KeyType::Enter);
+  openFirstProject(app);
   {
     const DiskFaults faults(DiskFaults::Kind::DiskFull);
     app.press("+");
   }
-  app.press("1rq");
+  app.press("1q");
   assert(!app.closing());
 }
 
@@ -733,9 +735,9 @@ void testARestoreThatCannotBeTakenBackLocksTheApp() {
     folder.save({mergeTestItem("led", "Red LED", 5)});
     AppDriver app(folder);
     const auto backup = makeBackup(app, folder);
-    app.press("1++");
-    desktop().pick = backup;
-    app.press("6r");
+    app.press("1");
+    app.setCount(7);
+    askToRestore(app, backup);
     {
       const DiskFaults faults(DiskFaults::Kind::Broken, operation);
       faults.alsoWhenItFails([] {
@@ -745,17 +747,16 @@ void testARestoreThatCannotBeTakenBackLocksTheApp() {
         filesystem::remove(copy);
         filesystem::create_directory(copy);
       });
-      app.press("r");
+      app.press("y");
       assert(faults.happened());  // otherwise the restore worked, and no operation was the right one
     }
-    locked = app.shows("could not finish safely");
+    locked = app.shows("Nothing can be saved until you start Inventatory again");
     if (!locked) continue;
     const auto files = [&] { return readTextFile(folder.database()) + readTextFile(folder.data() / "activity.tsv"); };
     const auto before = files();
-    app.press("1+");
-    app.press("R");
+    tryToWork(app);
     assert(files() == before);
-    assert(app.shows("Your inventory cannot be opened"));
+    assert(app.shows("Your inventory can't be opened"));
   }
 }
 
@@ -773,10 +774,12 @@ void testAChangeAfterAFailedRepairIsInTheHistory() {
   AppDriver app(folder);
   assert(refused->happened());
   refused.reset();
-  app.press("+");
+  app.press("/led");
+  app.press(KeyType::Enter);
+  app.setCount(6);
   assert(folder.count("led") == 6);
   databaseSummary(folder.database());
-  app.press(KeyType::CtrlZ);
+  app.press("u");
   assert(folder.count("led") == 5);
 }
 
@@ -790,7 +793,7 @@ void testAChangeThatCannotBeSavedKeepsTheFolder() {
   const auto other = makeOtherInventory(folder);
   AppDriver app(folder);
   const FailingStatement refused(kEveryChange, FailingStatement::kEvery);
-  app.press("+");
+  app.setCount(6);
   switchFolder(app, other);
   assert(refused.happened());
   assert(savedDataFolder() == folder.data());
@@ -804,7 +807,8 @@ void testAChangeThatCannotBeSavedStopsABackup() {
   filesystem::create_directories(folder.root() / "backups");
   desktop().pick = folder.root() / "backups";
   const FailingStatement refused(kEveryChange, FailingStatement::kEvery);
-  app.press("+6k");
+  app.setCount(6);
+  app.openSetting("back up");
   assert(refused.happened());
   assert(filesystem::is_empty(folder.root() / "backups"));
 }
@@ -815,12 +819,13 @@ void testAChangeThatCannotBeSavedStopsARestore() {
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
   const auto backup = makeBackup(app, folder);
-  app.press("1++");
+  app.press("1");
+  app.setCount(7);
   {
     const FailingStatement refused(kEveryChange, FailingStatement::kEvery);
-    app.press("+");
-    desktop().pick = backup;
-    app.press("6rr");
+    app.setCount(8);
+    askToRestore(app, backup);
+    app.press("y");
     assert(refused.happened());
   }
   assert(folder.count("led") == 7);
@@ -840,30 +845,60 @@ void testDamagedProjectsAreLeftAlone() {
   }
   const auto before = readTextFile(folder.database());
   AppDriver app(folder);
-  app.press("+");
+  tryToWork(app);
   assert(!app.quit());
   assert(readTextFile(folder.database()) == before);
 }
 
-// The list of what happened is not worth stopping for, but what is in the file stays there.
-void testADamagedActivityListIsLeftAlone() {
+// The list of what happened is not worth stopping for, but nothing in the file gets lost.
+void testADamagedActivityListIsPutAside() {
   AppFolder folder("damaged-activity");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   const string damaged = "\x01 not a list";
   writeFile(folder.data() / "activity.tsv", damaged);
   AppDriver app(folder);
-  app.press("+");
-  app.quit();
+  app.setCount(6);
   assert(folder.count("led") == 6);
-  assert(readTextFile(folder.data() / "activity.tsv") == damaged);
+  assert(!makeBackup(app, folder).empty());
+  app.press("q");
+  assert(app.closing());
+  app.quit();
+  assert(readTextFile(folder.data() / "activity-damaged.tsv") == damaged);
+}
+
+void testAnInventoryFromANewerVersionSaysSo() {
+  AppFolder folder("newer-version");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  {
+    SqliteConnection connection;
+    assert(openDatabase(folder.database(), connection));
+    assert(execSql(connection, "PRAGMA user_version = 99"));
+  }
+  AppDriver app(folder);
+  assert(app.shows("newer version of Inventatory"));
+}
+
+void testAFolderThatCantBeReadIsNotAskedAbout() {
+#ifndef _WIN32
+  AppFolder folder("no-access-chosen");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  const auto closed = folder.root() / "closed";
+  filesystem::create_directory(closed);
+  filesystem::permissions(closed, filesystem::perms::none);
+  AppDriver app(folder);
+  desktop().pick = closed;
+  app.openSetting("folder");
+  filesystem::permissions(closed, filesystem::perms::owner_all);
+  assert(app.shows("You aren't allowed to open that folder"));
+  assert(!app.shows("Start a new, empty one"));
+#endif
 }
 
 }  // namespace
 
 void inventatory_test::registerAppFolderTests(TestList& tests) {
+  tests.add("app", "ARestoreNamesTheWaitingCounts", testARestoreNamesTheWaitingCounts);
   tests.add("app", "RestoreBringsBackTheBackup", testRestoreBringsBackTheBackup);
-  tests.add("app", "RestoreAsksAgainAfterAnotherQuestion", testRestoreAsksAgainAfterAnotherQuestion);
-  tests.add("app", "RestoreNeedsABackupOfTheCurrentData", testRestoreNeedsABackupOfTheCurrentData);
   tests.add("app", "ATakenBackRestoreLeavesNoSettingsBehind", testATakenBackRestoreLeavesNoSettingsBehind);
   tests.add("app", "AnUnfinishedRestoreIsFinishedWhenItsFolderOpens", testAnUnfinishedRestoreIsFinishedWhenItsFolderOpens);
   tests.add("app", "AFolderThatStaysClosedChangesNoSettings", testAFolderThatStaysClosedChangesNoSettings);
@@ -895,7 +930,9 @@ void inventatory_test::registerAppFolderTests(TestList& tests) {
   tests.add("app", "ARestoreThatCannotBeTakenBackLocksTheApp", testARestoreThatCannotBeTakenBackLocksTheApp);
   tests.add("app", "AChangeAfterAFailedRepairIsInTheHistory", testAChangeAfterAFailedRepairIsInTheHistory);
   tests.add("app", "AChangeThatCannotBeSavedKeepsTheFolder", testAChangeThatCannotBeSavedKeepsTheFolder);
-  tests.add("app", "ADamagedActivityListIsLeftAlone", testADamagedActivityListIsLeftAlone);
+  tests.add("app", "ADamagedActivityListIsPutAside", testADamagedActivityListIsPutAside);
+  tests.add("app", "AnInventoryFromANewerVersionSaysSo", testAnInventoryFromANewerVersionSaysSo);
+  tests.add("app", "AFolderThatCantBeReadIsNotAskedAbout", testAFolderThatCantBeReadIsNotAskedAbout);
   tests.add("app", "DamagedProjectsAreLeftAlone", testDamagedProjectsAreLeftAlone);
   tests.add("app", "AChangeThatCannotBeSavedStopsARestore", testAChangeThatCannotBeSavedStopsARestore);
   tests.add("app", "AChangeThatCannotBeSavedStopsABackup", testAChangeThatCannotBeSavedStopsABackup);

@@ -41,7 +41,7 @@ bool syncRenamedEntry(const filesystem::path& source, const filesystem::path& de
   string syncError;
   if (!syncDirectory(parentOf(destination), &syncError) ||
       (parentOf(source) != parentOf(destination) && !syncDirectory(parentOf(source), &syncError))) {
-    error = "Unable to flush " + destination.u8string() + ": " + syncError;
+    error = "the disk didn't finish writing " + destination.u8string() + ": " + syncError;
     return false;
   }
   return true;
@@ -62,7 +62,7 @@ bool transientWindowsMoveError(const error_code& error) {
     error_code filesystemError;
     filesystem::copy_file(source, destination, filesystem::copy_options::overwrite_existing, filesystemError);
     if (filesystemError) {
-      error = "Unable to copy " + source.filename().u8string() + ": " + filesystemError.message();
+      error = "this file couldn't be copied: " + source.filename().u8string() + ": " + filesystemError.message();
       return false;
     }
     // A backup from a read-only disk gives read-only copies. The app writes to them later, and Windows does not
@@ -72,7 +72,7 @@ bool transientWindowsMoveError(const error_code& error) {
     // A staged copy is published by a later rename, so its content must already be on disk.
     string syncError;
     if (!syncFile(destination, &syncError)) {
-      error = "Unable to flush " + destination.filename().u8string() + ": " + syncError;
+      error = "the disk didn't finish writing " + destination.filename().u8string() + ": " + syncError;
       return false;
     }
     return true;
@@ -91,7 +91,7 @@ bool transientWindowsMoveError(const error_code& error) {
     }
 #endif
     if (filesystemError) {
-      error = "Unable to rename " + source.u8string() + ": " + filesystemError.message();
+      error = "this couldn't be renamed: " + source.u8string() + ": " + filesystemError.message();
       return false;
     }
     return syncRenamedEntry(source, destination, error);
@@ -102,7 +102,7 @@ bool transientWindowsMoveError(const error_code& error) {
     error_code filesystemError;
     filesystem::remove_all(path, filesystemError);
     if (filesystemError) {
-      error = "Unable to remove " + path.u8string() + ": " + filesystemError.message();
+      error = "this couldn't be deleted: " + path.u8string() + ": " + filesystemError.message();
       return false;
     }
     return true;
@@ -113,7 +113,7 @@ bool transientWindowsMoveError(const error_code& error) {
 #ifdef _WIN32
     unsigned long moveError = 0;
     if (!moveFileReplacing(source, destination, moveError)) {
-      error = "Unable to atomically replace " + destination.u8string() + " (Win32 error " + to_string(moveError) + ")";
+      error = "this couldn't be replaced: " + destination.u8string() + " (Win32 error " + to_string(moveError) + ")";
       return false;
     }
     return true;
@@ -121,7 +121,7 @@ bool transientWindowsMoveError(const error_code& error) {
     error_code filesystemError;
     filesystem::rename(source, destination, filesystemError);
     if (filesystemError) {
-      error = "Unable to atomically replace " + destination.u8string() + ": " + filesystemError.message();
+      error = "this couldn't be replaced: " + destination.u8string() + ": " + filesystemError.message();
       return false;
     }
     return syncRenamedEntry(source, destination, error);
@@ -189,7 +189,7 @@ bool listPreservedEntries(const filesystem::path& directory, WorkspaceEntrySourc
     }
   }
   if (enumerationError) {
-    error = "Unable to enumerate " + directory.u8string() + ": " + enumerationError.message();
+    error = "this folder can't be read: " + directory.u8string() + ": " + enumerationError.message();
     return false;
   }
   return true;
@@ -213,7 +213,7 @@ bool moveUnmanagedEntries(const filesystem::path& from, const filesystem::path& 
     error_code statusError;
     const auto status = filesystem::symlink_status(target, statusError);
     if (status.type() != filesystem::file_type::not_found) {
-      error = "Unable to preserve \"" + entry.filename().u8string() + "\": the name is already in use";
+      error = "this file couldn't be kept: \"" + entry.filename().u8string() + "\", there is another one with its name";
       return false;
     }
     if (!ops.rename(entry, target, error)) return false;
@@ -225,7 +225,7 @@ bool saveRestoreSettings(const filesystem::path& path, const AppSettings& settin
                          string& error) {
   if (ops.hooks != nullptr && ops.hooks->saveSettings) return ops.hooks->saveSettings(path, settings, error);
   if (!saveAppSettings(path, settings)) {
-    error = "Unable to activate restored settings";
+    error = "the settings couldn't be put back";
     return false;
   }
   return true;
@@ -269,7 +269,7 @@ bool createUniqueDirectory(const filesystem::path& base, const string& suffix, f
   const auto parent = base.parent_path().empty() ? filesystem::path(".") : base.parent_path();
   createPrivateDirectories(parent, filesystemError);
   if (filesystemError) {
-    error = "Unable to create staging parent: " + filesystemError.message();
+    error = "a folder couldn't be made: " + filesystemError.message();
     return false;
   }
   for (size_t attempt = 0; attempt < 100; ++attempt) {
@@ -280,7 +280,7 @@ bool createUniqueDirectory(const filesystem::path& base, const string& suffix, f
     }
     filesystemError.clear();
   }
-  error = "Unable to allocate a unique staging directory";
+  error = "a folder for the copy couldn't be made";
   return false;
 }
 
@@ -291,21 +291,21 @@ bool atomicWriteText(const filesystem::path& target, const string& text, const T
   createPrivateFile(temporary);
   ofstream output(temporary, ios::binary | ios::trunc);
   if (!output) {
-    error = "Unable to create " + target.u8string();
+    error = "this couldn't be written: " + target.u8string();
     return false;
   }
   output.write(text.data(), static_cast<streamsize>(text.size()));
   output.flush();
   output.close();
   if (!output) {
-    error = "Unable to finish writing " + target.u8string();
+    error = "this couldn't be written: " + target.u8string();
     filesystem::remove(temporary, filesystemError);
     return false;
   }
   // Flush before the rename makes it the journal; a crash must not leave an empty or stale one.
   string syncError;
   if (!syncFile(temporary, &syncError)) {
-    error = "Unable to flush " + target.u8string() + ": " + syncError;
+    error = "the disk didn't finish writing " + target.u8string() + ": " + syncError;
     filesystem::remove(temporary, filesystemError);
     return false;
   }

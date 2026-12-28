@@ -28,7 +28,7 @@ bool isSuccessStatus(std::uint32_t statusCode, const char* what, string* error) 
     if (error != nullptr) *error = VendorRateLimits::instance().limitMessage(Vendor::DigiKey);
     return false;
   }
-  if (error != nullptr) *error = string("DigiKey ") + what + " failed with HTTP " + to_string(statusCode);
+  if (error != nullptr) *error = string("DigiKey refused the ") + what + " (HTTP " + to_string(statusCode) + ")";
   return false;
 }
 
@@ -92,7 +92,7 @@ bool DigiKeyApiClient::testConnection(string* error) {
 
 optional<string> DigiKeyApiClient::requestToken(string* error) {
   if (!config_.valid()) {
-    if (error != nullptr) *error = "DigiKey configuration is incomplete or too large";
+    if (error != nullptr) *error = "The keys for DigiKey aren't complete";
     return nullopt;
   }
   const wstring url = L"https://api.digikey.com/v1/oauth2/token";
@@ -112,7 +112,7 @@ optional<string> DigiKeyApiClient::requestToken(string* error) {
   const auto root = parseJson(response.body, &parseError);
   if (!root.has_value()) {
     if (error != nullptr) {
-      *error = "Unable to parse DigiKey token response: " + parseError;
+      *error = "DigiKey sent something that can't be read: " + parseError;
     }
     return nullopt;
   }
@@ -120,7 +120,7 @@ optional<string> DigiKeyApiClient::requestToken(string* error) {
   const auto token = readStringPath(*root, {"access_token"});
   if (!token.has_value() || token->empty() || token->size() > 2048U) {
     if (error != nullptr) {
-      *error = "DigiKey token response did not include an access token";
+      *error = "DigiKey didn't accept the client ID and secret";
     }
     return nullopt;
   }
@@ -183,7 +183,7 @@ optional<string> DigiKeyApiClient::requestProductDetails(const string& productNu
                                                                     const string& manufacturerId) {
   if (trim(productNumber).empty() || productNumber.size() > kMaximumDigiKeyFieldBytes ||
       manufacturerId.size() > kMaximumDigiKeyFieldBytes) {
-    if (error != nullptr) *error = "DigiKey product identifier is empty or too large";
+    if (error != nullptr) *error = "DigiKey can't look up this part number";
     return nullopt;
   }
   ostringstream url;
@@ -204,7 +204,7 @@ optional<string> DigiKeyApiClient::requestProductDetails(const string& productNu
 
 optional<string> DigiKeyApiClient::requestKeywordSearch(const string& keywords, string* error, int limit) {
   if (trim(keywords).empty() || keywords.size() > kMaximumDigiKeyFieldBytes) {
-    if (error != nullptr) *error = "DigiKey search keywords are empty or too large";
+    if (error != nullptr) *error = "DigiKey can't search for these words";
     return nullopt;
   }
   ostringstream body;
@@ -232,7 +232,7 @@ optional<DigiKeyProductDetails> DigiKeyApiClient::lookupProductDetails(const str
                                                                             string* error) {
   outcome = DigiKeyLookupOutcome::Failed;
   if (trim(productNumber).empty() || productNumber.size() > kMaximumDigiKeyFieldBytes) {
-    if (error != nullptr) *error = "DigiKey product identifier is empty or too large";
+    if (error != nullptr) *error = "DigiKey can't look up this part number";
     return nullopt;
   }
   const auto parseDetails = [this](const string& lookupKey, const string& bodyText, string* parseError) {
@@ -240,18 +240,18 @@ optional<DigiKeyProductDetails> DigiKeyApiClient::lookupProductDetails(const str
     const auto root = parseJson(bodyText, &bodyParseError);
     if (!root.has_value()) {
       if (parseError != nullptr) {
-        *parseError = "Unable to parse DigiKey details response: " + bodyParseError;
+        *parseError = "DigiKey sent something that can't be read: " + bodyParseError;
       }
       return optional<DigiKeyProductDetails>{};
     }
 
     const auto* rootObject = asObject(*root);
     if (rootObject == nullptr) {
-      if (parseError != nullptr) *parseError = "DigiKey details response root is not an object";
+      if (parseError != nullptr) *parseError = "DigiKey sent something that can't be read";
       return optional<DigiKeyProductDetails>{};
     }
     if (const auto* product = findMember(*root, "Product"); product != nullptr && asObject(*product) == nullptr) {
-      if (parseError != nullptr) *parseError = "DigiKey details response has an invalid Product object";
+      if (parseError != nullptr) *parseError = "DigiKey sent something that can't be read";
       return optional<DigiKeyProductDetails>{};
     }
 
@@ -261,7 +261,7 @@ optional<DigiKeyProductDetails> DigiKeyApiClient::lookupProductDetails(const str
     for (auto& offer : details.offers) offer.fetchedAt = fetchedAt;
     if (details.productDescription.empty() && details.parameters.empty()) {
       if (parseError != nullptr) {
-        *parseError = "DigiKey returned an empty details payload";
+        *parseError = "DigiKey has no details for this part";
       }
       return optional<DigiKeyProductDetails>{};
     }
@@ -286,7 +286,7 @@ optional<DigiKeyProductDetails> DigiKeyApiClient::lookupProductDetails(const str
   const auto keywordBody = requestKeywordSearch(productNumber, &keywordError);
   if (!keywordBody.has_value()) {
     if (error != nullptr) {
-      *error = directError.empty() ? keywordError : directError + " | " + keywordError;
+      *error = directError.empty() ? keywordError : directError + ". " + keywordError;
     }
     return nullopt;
   }
@@ -295,7 +295,7 @@ optional<DigiKeyProductDetails> DigiKeyApiClient::lookupProductDetails(const str
   const auto searchRoot = parseJson(*keywordBody, &searchParseError);
   if (!searchRoot.has_value()) {
     if (error != nullptr) {
-      *error = "Unable to parse DigiKey keyword response: " + searchParseError;
+      *error = "DigiKey sent something that can't be read: " + searchParseError;
     }
     return nullopt;
   }
@@ -305,8 +305,8 @@ optional<DigiKeyProductDetails> DigiKeyApiClient::lookupProductDetails(const str
     // The keyword search itself succeeded and returned nothing usable.
     outcome = DigiKeyLookupOutcome::NoMatch;
     if (error != nullptr) {
-      *error = directError.empty() ? "DigiKey keyword search did not return a usable match"
-                                   : directError + " | DigiKey keyword search did not return a usable match";
+      *error = directError.empty() ? "DigiKey found nothing that fits"
+                                   : directError + ". DigiKey found nothing that fits";
     }
     return nullopt;
   }
@@ -323,7 +323,7 @@ optional<DigiKeyProductDetails> DigiKeyApiClient::lookupProductDetails(const str
   }
 
   if (error != nullptr) {
-    *error = directError.empty() ? resolvedError : directError + " | " + resolvedError;
+    *error = directError.empty() ? resolvedError : directError + ". " + resolvedError;
   }
   return nullopt;
 }
@@ -338,7 +338,7 @@ vector<DigiKeyProductDetails> DigiKeyApiClient::searchProducts(const string& key
   string parseError;
   const auto root = parseJson(*body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    if (error != nullptr) *error = "Unable to parse DigiKey keyword response: " + parseError;
+    if (error != nullptr) *error = "DigiKey sent something that can't be read: " + parseError;
     return {};
   }
   auto products = parseSearchProducts(*root);

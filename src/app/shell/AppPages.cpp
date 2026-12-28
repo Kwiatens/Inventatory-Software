@@ -14,46 +14,13 @@ using namespace std;
 
 void App::changePage(Page page) {
   hideVendorKeys();
-  // The unsaved-changes prompt is modal and must be answered first, or the draft is stranded.
-  // completeSettingsExit() closes it before navigating.
-  if (inputMode_ == InputMode::ExitConfirmation) {
-    setMessage("Answer the unsaved-changes prompt first: Save, Discard, or Stay", 4, UiMessageSeverity::Warning);
-    return;
-  }
-  if (page != page_ && page_ == Page::Stock && stocktake_.active) {
-    setMessage("Finish or cancel the stocktake before leaving Stock", 5);
-    return;
-  }
-  if (page != page_ && page_ == Page::Import && import_.commitPending) {
-    setMessage("Import is not saved yet. Press R to retry or Q to cancel it.", 6);
-    return;
-  }
   if (page != page_ && page_ == Page::Import && import_.stageActive) {
-    if (!confirmImportDiscard()) return;
-    cancelImportSession();
-  }
-  if (page != page_ && page_ == Page::Settings && settingsDirty_) {
-    pendingPageAfterSettings_ = page;
-    exitSavePending_ = false;
-    inputMode_ = InputMode::ExitConfirmation;
-    setMessage("Unsaved settings: press S to save, D to discard, or Esc to stay", 5);
+    setMessage("Add the parts first, or press Esc to leave them out", 5, UiMessageSeverity::Warning);
     return;
   }
   if (page != page_) releasePageState(page_);
   page_ = page;
   inputMode_ = InputMode::None;
-  if (page != Page::Stock) {
-    closestSearchActive_ = false;
-    closestSearchQuery_.clear();
-    closestSelectedPosition_ = 0;
-  }
-  focusedTargetId_.clear();
-  cancelDeleteConfirmation();
-  cancelRackDeletion();
-  if (page != Page::Racks) {
-    movingRackItemId_.clear();
-    movingRackSource_.clear();
-  }
   if (page != Page::Projects) {
     // Leaving the page abandons an unfinished BOM walkthrough.
     projects_.deductPrompt = false;
@@ -61,8 +28,6 @@ void App::changePage(Page page) {
       projects_.view = BomView::Overview;
       projects_.buildStep = 0;
     }
-    projects_.deleteConfirmationProjectId.clear();
-    projects_.deleteConfirmationUntil = 0;
   } else if (projects_.analysisValid) {
     // Stock may have changed on another page since the project was last compared with it.
     refreshBomAnalysis();
@@ -83,15 +48,8 @@ void App::releasePageState(Page leaving) {
       break;
     case Page::VendorSetup:
       settingsDraft_ = settings_;
-      settingsDirty_ = false;
-      settingsEditingField_ = false;
       clearStagedVendorCredentials();
       wipeSecret(inputBuffer_);
-      break;
-    case Page::Settings:
-      if (settingsEditingField_ || appearancePickerOpen_) inputBuffer_.clear();
-      settingsEditingField_ = false;
-      appearancePickerOpen_ = false;
       break;
     default:
       break;

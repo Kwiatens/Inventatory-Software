@@ -39,10 +39,6 @@ filesystem::path folderForBackup(const filesystem::path& dataDirectory) {
   }
 }
 
-ftxui::Element recoveryText(const string& text, ftxui::Color color) {
-  return ftxui::paragraph(text) | ftxui::color(color);
-}
-
 }  // namespace
 
 void App::lockForFolder(FolderTrouble trouble) {
@@ -50,7 +46,7 @@ void App::lockForFolder(FolderTrouble trouble) {
   if (trouble == FolderTrouble::None) return;
   inventoryRecoveryRequired_ = true;
   inventoryRecoveryDetail_ = dataPath_.u8string();
-  persistenceError_ = "The inventory folder cannot be opened. Nothing was changed.";
+  persistenceError_ = "Your inventory folder can't be opened, and nothing was changed";
 }
 
 bool App::lockIfFolderIsGone() {
@@ -80,7 +76,7 @@ void App::openFolderWhenItIsBack() {
   nextFolderLook_ = looked + max<chrono::steady_clock::duration>(kLookEvery, 5 * (looked - now));
   if (trouble == FolderTrouble::None) {
     folderTrouble_ = FolderTrouble::None;  // One try. If the file is damaged, it has to say so.
-    if (!openInventatoryFolder(dataPath_)) inventoryRecoveryDetail_ = "It is back, but it cannot be read: " + inventoryPath_.u8string();
+    if (!openInventatoryFolder(dataPath_)) inventoryRecoveryDetail_ = "It's back, but it can't be read: " + inventoryPath_.u8string();
   } else if (trouble != folderTrouble_) {
     lockForFolder(trouble);
   } else {
@@ -91,10 +87,7 @@ void App::openFolderWhenItIsBack() {
 
 void App::handleRecoveryKey(const KeyEvent& key) {
   dirty_ = true;
-  if (inputMode_ == InputMode::PathEntry) {
-    handlePathEntryKey(key);
-    return;
-  }
+  if (inputMode_ == InputMode::PathEntry) return handlePathEntryKey(key);
   const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
   if (recoveryQuestion_) {
     if (ch == 'y') {
@@ -113,7 +106,7 @@ void App::handleRecoveryKey(const KeyEvent& key) {
 void App::offerBackup(const filesystem::path& backup) {
   string error;
   if (!validateInventatoryBackup(backup, error)) {
-    setMessage("That backup cannot be used: " + error, 8, UiMessageSeverity::Error);
+    setMessage("That backup can't be used: " + error, 8, UiMessageSeverity::Error);
     return;
   }
   recoveryQuestion_ = RecoveryQuestion{backup, folderForBackup(dataPath_), inventatoryBackupParts(backup)};
@@ -129,61 +122,9 @@ bool App::restoreIntoNewFolder(const filesystem::path& backup, const filesystem:
   // A folder of this name may have had a scanner once.
   CredentialStore::eraseForWorkspace(folder, app_actions::kInventatoryScanTokenCredential);
   if (!openInventatoryFolder(folder)) return false;
-  applyUiAppearance(settings_.appearance);
   refreshStoredCredentials();
   setMessage(restoredText(store_.items().size(), false), 8, UiMessageSeverity::Success);
   return true;
-}
-
-ftxui::Element App::renderRecoveryUi() const {
-  string title = "Your inventory cannot be opened";
-  string hint = "Nothing was changed. Inventatory stays closed, so that nothing gets lost.";
-  switch (folderTrouble_) {
-    case FolderTrouble::Missing:
-      title = "Your inventory folder is not there";
-      hint = "Is it on a drive? Plug the drive in, and Inventatory opens it by itself.";
-      break;
-    case FolderTrouble::NoInventory:
-      title = "There is no inventory in your folder";
-      hint = "Is it on a drive? Plug the drive in, and Inventatory opens it by itself.";
-      break;
-    case FolderTrouble::NoAccess:
-      title = "You are not allowed to open this inventory";
-      hint = "It may belong to another user of this computer. Every user needs a folder of their own.";
-      break;
-    case FolderTrouble::Unreachable:
-      title = "Your inventory folder does not answer";
-      hint = "Is it on a drive or in the network? Inventatory opens it as soon as it answers.";
-      break;
-    case FolderTrouble::None:
-      break;
-  }
-  ftxui::Elements rows = {
-      ftxui::filler(),
-      styledText(title, uiDangerColor()),
-      ftxui::separator(),
-      recoveryText(inventoryRecoveryDetail_, uiTitleColor()),
-      styledText(hint, uiSecondaryText()),
-      styledText("", uiMutedText()),
-  };
-  if (recoveryQuestion_ && recoveryQuestion_->target.empty()) {
-    rows.push_back(styledText("There is no inventory in this folder. Start a new, empty one there?", uiWarnColor()));
-    rows.push_back(recoveryText(recoveryQuestion_->folder.u8string(), uiTitleColor()));
-    rows.push_back(styledText("Y start a new one   Esc no", uiAccentColor()));
-  } else if (recoveryQuestion_) {
-    const auto parts = recoveryQuestion_->parts;
-    rows.push_back(styledText((parts < 0 ? string("This is a backup.") : "This is a backup with " + voiceCount(parts, "part", "parts") + ".") +
-                                  " Bring it back into a new folder?",
-                              uiWarnColor()));
-    rows.push_back(recoveryText(recoveryQuestion_->target.u8string(), uiTitleColor()));
-    rows.push_back(styledText("The old folder stays as it is.", uiSecondaryText()));
-    rows.push_back(styledText("Y bring it back   Esc no", uiAccentColor()));
-  } else if (inputMode_ != InputMode::PathEntry) {
-    rows.push_back(styledText("D open another folder or a backup   Esc quit", uiAccentColor()));
-  }
-  for (auto& row : pathPromptRows()) rows.push_back(move(row));
-  rows.push_back(ftxui::filler());
-  return ftxui::vbox(move(rows)) | ftxui::border | ftxui::bgcolor(uiCanvasBg());
 }
 
 string App::openedText(bool wasNew) const {

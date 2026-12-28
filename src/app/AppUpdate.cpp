@@ -6,6 +6,7 @@
 
 #include "app/UpdateWizardPresentation.h"
 #include "core/storage/AtomicFile.h"
+#include "core/text/Voice.h"
 #include "platform/system/Environment.h"
 #include "ui/shared/AppUiShared.h"
 
@@ -86,14 +87,14 @@ void App::loadUpdateCompletionMarker() {
   if (state != "complete" && state != "failed" && state != "pending") return;
   updateCompletionVersion_ = sanitizeMarkerValue(markerValue(marker, "version"), 128U);
   if (!readBoundedFile(updateNotesPath_, kMaximumNotesBytes, updateCompletionNotes_)) {
-    updateCompletionNotes_ = "No release notes are available for this update.";
+    updateCompletionNotes_ = "There are no notes for this version.";
   }
   if (state == "pending") {
-    updateError_ = "The update did not finish. Your previous installation is still active.";
+    updateError_ = "The update didn't finish. You still have the version from before";
     updateStep_ = UpdateWizardStep::Failed;
   } else if (state == "failed") {
     updateError_ = sanitizeMarkerValue(markerValue(marker, "error"), 512U);
-    if (updateError_.empty()) updateError_ = "The update could not be completed. Your previous installation is still active.";
+    if (updateError_.empty()) updateError_ = "The update didn't finish. You still have the version from before";
     updateStep_ = UpdateWizardStep::Failed;
   } else {
     updateStep_ = UpdateWizardStep::Complete;
@@ -110,23 +111,35 @@ bool App::writeUpdateMarker(const string& state, const string& version, const st
                           "\nerror=" + safeError + "\n";
   string writeError;
   if (!writeFileAtomically(updateMarkerPath_, contents, &writeError)) {
-    updateError_ = writeError.empty() ? "Could not record the update state" : writeError;
+    updateError_ = "The update couldn't be prepared" + (writeError.empty() ? string() : ": " + writeError);
     return false;
   }
   return true;
 }
 
 void App::beginSoftwareUpdate() {
+  if (updateOperationFuture_.valid() && updateStep_ == UpdateWizardStep::Preparing) {
+    inputMode_ = InputMode::None;
+    page_ = Page::Update;  // GitHub is still being asked
+    dirty_ = true;
+    return;
+  }
   if (updateOperationFuture_.valid() || updateStep_ == UpdateWizardStep::HandingOff) return;
   if (!isVersionNewer(settings_.latestAvailableVersion, softwareVersion())) {
     beginUpdateChecks();
-    setMessage("Checking for the latest Inventatory release", 4);
+    setMessage("Looking for a new version", 4);
+    return;
+  }
+  // Installing it closes the app, and counts are only kept until then.
+  if (const auto counts = static_cast<int>(ui_.counting.counts.size()); counts > 0) {
+    setMessage("You have " + voiceCount(counts, "count", "counts") + " that " + (counts == 1 ? "isn't" : "aren't") + " saved. Press Space to save or drop " +
+                   (counts == 1 ? "it" : "them") + " first", 7, UiMessageSeverity::Warning);
     return;
   }
 #ifndef _WIN32
   // The installer replaces the executable in place; check writability before downloading.
   if (!isInstallDirectoryWritable(currentExecutablePath())) {
-    setMessage("This Inventatory install is not writable by you; update it with the tool that installed it", 8);
+    setMessage("You can't update this copy from here. Use the tool that installed it", 8);
     return;
   }
 #endif
@@ -135,13 +148,8 @@ void App::beginSoftwareUpdate() {
   updatePackage_.reset();
   updateNotesScroll_ = 0;
   inputMode_ = InputMode::None;
-  focusedTargetId_.clear();
   page_ = Page::Update;
-  if (settingsDirty_) {
-    updateStep_ = UpdateWizardStep::SavePrompt;
-  } else {
-    beginUpdatePreparation();
-  }
+  beginUpdatePreparation();
   dirty_ = true;
 }
 
@@ -155,9 +163,9 @@ void App::beginUpdatePreparation() {
     UpdateOperationResult result;
     result.package.release = checkLatestRelease(installedVersion);
     if (!result.package.release.completed) {
-      result.error = "Inventatory could not read the latest GitHub release.";
+      result.error = "GitHub didn't answer. Are you online?";
     } else if (!result.package.release.updateAvailable) {
-      result.error = "No newer Inventatory release is available.";
+      result.error = "This is the newest version";
     } else {
       result.success = true;
     }
@@ -171,7 +179,7 @@ void App::beginUpdateDownload() {
     const auto directory = createUpdateDownloadDirectory();
     if (directory.empty()) {
       updateStep_ = UpdateWizardStep::Failed;
-      updateError_ = "Could not create a private temporary update folder.";
+      updateError_ = "The folder for the download couldn't be made";
       dirty_ = true;
       return;
     }
@@ -192,7 +200,7 @@ void App::beginUpdateDownload() {
     error_code filesystemError;
     filesystem::create_directories(package.downloadDirectory, filesystemError);
     if (filesystemError) {
-      result.error = "Could not create a temporary update folder.";
+      result.error = "The folder for the download couldn't be made";
       return result;
     }
     const auto progress = [state](const string& asset, uint64_t downloaded, uint64_t total) {
@@ -223,12 +231,12 @@ void App::beginUpdateDownload() {
         !download(kUpdateChecksumsAsset, result.package.checksumsPath) ||
         !download(kUpdateInstallerAsset, result.package.installerPath)) {
       result.cancelled = state->cancelRequested.load();
-      if (result.cancelled) result.error = "Update download cancelled.";
+      if (result.cancelled) result.error = "The download was stopped";
       return result;
     }
     if (state->cancelRequested.load()) {
       result.cancelled = true;
-      result.error = "Update download cancelled.";
+      result.error = "The download was stopped";
       return result;
     }
     result.success = true;
@@ -241,7 +249,6 @@ void App::beginUpdateVerification() {
   if (!updatePackage_.has_value() || updateOperationFuture_.valid()) return;
   updateStep_ = UpdateWizardStep::Verifying;
   updateError_.clear();
-  focusedTargetId_.clear();
   const auto package = *updatePackage_;
   const auto state = updateDownloadState_;
   if (state != nullptr) {
@@ -258,7 +265,7 @@ void App::beginUpdateVerification() {
     result.package = package;
     if (state != nullptr && state->cancelRequested.load()) {
       result.cancelled = true;
-      result.error = "Update verification cancelled.";
+      result.error = "The download was stopped";
       return result;
     }
     if (!verifyReleaseFiles(result.package.checksumsPath, result.package.archivePath, result.package.installerPath,
@@ -267,7 +274,7 @@ void App::beginUpdateVerification() {
     }
     if (state != nullptr && state->cancelRequested.load()) {
       result.cancelled = true;
-      result.error = "Update verification cancelled.";
+      result.error = "The download was stopped";
       return result;
     }
     result.success = true;
@@ -284,22 +291,23 @@ void App::processSoftwareUpdate() {
     result = updateOperationFuture_.get();
   } catch (const exception&) {
     updateStep_ = UpdateWizardStep::Failed;
-    updateError_ = "The update failed unexpectedly while checking its files.";
+    updateError_ = "The update couldn't be checked";
     discardUpdateDownload();
     updateDownloadState_.reset();
     dirty_ = true;
     return;
   } catch (...) {
     updateStep_ = UpdateWizardStep::Failed;
-    updateError_ = "The update failed unexpectedly while checking its files.";
+    updateError_ = "The update couldn't be checked";
     discardUpdateDownload();
     updateDownloadState_.reset();
     dirty_ = true;
     return;
   }
+  if (updateStep_ == UpdateWizardStep::Preparing && page_ != Page::Update) return;  // the user has left in the meantime
   if (updateStep_ == UpdateWizardStep::Preparing) {
     if (!result.success) {
-      if (result.error == "No newer Inventatory release is available.") {
+      if (result.error == "This is the newest version") {
         page_ = Page::Settings;
         updateStep_ = UpdateWizardStep::Preparing;
         setMessage(result.error, 4);
@@ -317,10 +325,10 @@ void App::processSoftwareUpdate() {
     if (!result.success) {
       if (result.cancelled) {
         updateStep_ = UpdateWizardStep::Preview;
-        updateError_ = "Update download cancelled.";
+        updateError_ = "The download was stopped";
       } else {
         updateStep_ = UpdateWizardStep::Failed;
-        updateError_ = result.error.empty() ? "The update package could not be downloaded." : result.error;
+        updateError_ = result.error.empty() ? "The update couldn't be downloaded" : result.error;
       }
       discardUpdateDownload();
       updateDownloadState_.reset();
@@ -333,10 +341,10 @@ void App::processSoftwareUpdate() {
     if (!result.success) {
       if (result.cancelled) {
         updateStep_ = UpdateWizardStep::Preview;
-        updateError_ = "Update verification cancelled.";
+        updateError_ = "The download was stopped";
       } else {
         updateStep_ = UpdateWizardStep::Failed;
-        updateError_ = result.error.empty() ? "The update package failed checksum verification." : result.error;
+        updateError_ = result.error.empty() ? "The download is damaged, so it wasn't installed" : result.error;
       }
       discardUpdateDownload();
       updateDownloadState_.reset();
@@ -353,17 +361,12 @@ void App::processSoftwareUpdate() {
 bool App::prepareUpdateHandoff() {
   if (!updatePackage_.has_value()) {
     updateStep_ = UpdateWizardStep::Failed;
-    updateError_ = "The verified update package is unavailable.";
+    updateError_ = "The downloaded update is gone. Download it again";
     return false;
   }
-  if (settingsDirty_) {
-    updateStep_ = UpdateWizardStep::SavePrompt;
-    updateError_ = "Save the pending settings before starting the update.";
-    return false;
-  }
-  if (importSyncRunning_ || hasPendingPersistence()) {
+  if (importSyncRunning_ || hasPendingPersistence() || !ui_.counting.counts.empty()) {
     updateStep_ = UpdateWizardStep::Failed;
-    updateError_ = "Inventatory has pending work that must be saved before updating.";
+    updateError_ = "Something isn't saved yet. Save it first, then try again";
     discardUpdateDownload();
     return false;
   }
@@ -374,7 +377,7 @@ bool App::prepareUpdateHandoff() {
   if (!saveWhatWaits()) {
     if (serviceWasRunning) restartDeviceService();
     updateStep_ = UpdateWizardStep::Failed;
-    updateError_ = persistenceError_.empty() ? "Inventatory could not save before updating." : persistenceError_;
+    updateError_ = persistenceError_.empty() ? "Your last changes couldn't be saved, so nothing was updated" : persistenceError_;
     discardUpdateDownload();
     return false;
   }
@@ -383,7 +386,7 @@ bool App::prepareUpdateHandoff() {
       !writeUpdateMarker("pending", updatePackage_->release.latestVersion)) {
     if (serviceWasRunning) restartDeviceService();
     updateStep_ = UpdateWizardStep::Failed;
-    updateError_ = notesError.empty() ? updateError_ : notesError;
+    if (!notesError.empty()) updateError_ = "The update couldn't be prepared: " + notesError;
     discardUpdateDownload();
     return false;
   }
@@ -418,19 +421,27 @@ void App::cancelSoftwareUpdate() {
     updateDownloadState_->cancelRequested.store(true);
     return;
   }
-  if (updateOperationFuture_.valid()) return;
+  if (updateOperationFuture_.valid()) {
+    if (updateStep_ != UpdateWizardStep::Preparing) return;
+    page_ = Page::Settings;
+    dirty_ = true;
+    return;
+  }
   discardUpdateDownload();
   updatePackage_.reset();
   updateError_.clear();
   updateStep_ = UpdateWizardStep::Preparing;
   page_ = Page::Settings;
-  focusedTargetId_.clear();
   dirty_ = true;
 }
 
 void App::retrySoftwareUpdate() {
   if (updateOperationFuture_.valid()) return;
   discardUpdateDownload();
+  // The failed try has been read, so the next start doesn't need to show it again.
+  error_code ignored;
+  filesystem::remove(updateMarkerPath_, ignored);
+  filesystem::remove(updateNotesPath_, ignored);
   updateCompletionPending_ = false;
   updateError_.clear();
   updatePackage_.reset();
@@ -452,22 +463,12 @@ void App::dismissUpdateResult() {
   updateStep_ = UpdateWizardStep::Preparing;
   updateNotesScroll_ = 0;
   page_ = Page::Stock;
-  focusedTargetId_.clear();
   dirty_ = true;
 }
 
 void App::handleUpdateKey(const KeyEvent& key) {
   const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
-  if (key.type == KeyType::Tab) {
-    moveUiFocus(1);
-    return;
-  }
-  if (key.type == KeyType::TabReverse) {
-    moveUiFocus(-1);
-    return;
-  }
-  if (key.type == KeyType::Enter && activateFocusedTarget()) return;
-  if (updateStep_ == UpdateWizardStep::Downloading) {
+  if (updateStep_ == UpdateWizardStep::Downloading || updateStep_ == UpdateWizardStep::Preparing) {
     if (key.type == KeyType::Escape || ch == 'c') cancelSoftwareUpdate();
     return;
   }
@@ -475,7 +476,7 @@ void App::handleUpdateKey(const KeyEvent& key) {
   if (updateStep_ == UpdateWizardStep::Complete) {
     if (key.type == KeyType::Escape || key.type == KeyType::Enter) dismissUpdateResult();
     else if (key.type == KeyType::Up) updateNotesScroll_ = updateNotesScroll_ > 0 ? updateNotesScroll_ - 1U : 0U;
-    else if (key.type == KeyType::Down || key.type == KeyType::PageDown) ++updateNotesScroll_;
+    else if ((key.type == KeyType::Down || key.type == KeyType::PageDown) && updateNotesScroll_ < updateNotesEnd_) ++updateNotesScroll_;
     dirty_ = true;
     return;
   }
@@ -487,190 +488,13 @@ void App::handleUpdateKey(const KeyEvent& key) {
     }
     return;
   }
-  if (updateStep_ == UpdateWizardStep::SavePrompt) {
-    if (ch == 's' || key.type == KeyType::Enter) {
-      if (saveSettingsDraft()) beginUpdatePreparation();
-    } else if (key.type == KeyType::Escape || ch == 'c') {
-      cancelSoftwareUpdate();
-    }
-    return;
-  }
   if (updateStep_ == UpdateWizardStep::Preview) {
-    if (updatePreviewStartsOnKey(key)) beginUpdateDownload();
+    if (key.type == KeyType::Enter) beginUpdateDownload();
     else if (key.type == KeyType::Escape || ch == 'c') cancelSoftwareUpdate();
     else if (key.type == KeyType::Up) updateNotesScroll_ = updateNotesScroll_ > 0 ? updateNotesScroll_ - 1U : 0U;
-    else if (key.type == KeyType::Down || key.type == KeyType::PageDown) ++updateNotesScroll_;
+    else if ((key.type == KeyType::Down || key.type == KeyType::PageDown) && updateNotesScroll_ < updateNotesEnd_) ++updateNotesScroll_;
     dirty_ = true;
   }
-}
-
-ftxui::Element App::renderUpdateContent() const {
-  auto self = const_cast<App*>(this);
-  const auto* active = ftxui::ScreenInteractive::Active();
-  const int width = max(60, (active != nullptr ? active->dimx() : 120) - 12);
-  const int notesHeight = max(5, min(10, (active != nullptr ? active->dimy() : 30) - 18));
-  ftxui::Elements rows;
-  auto notesPanel = [&](const string& notes) {
-    const int availableWidth = max(36, width - 4);
-    const auto noteLines = formatUpdateNotes(notes, availableWidth);
-    const int notesWidth = updateNotesPanelWidth(noteLines, availableWidth);
-    const size_t maximumScroll = noteLines.size() > static_cast<size_t>(notesHeight)
-                                     ? noteLines.size() - static_cast<size_t>(notesHeight)
-                                     : 0U;
-    const size_t start = min(updateNotesScroll_, maximumScroll);
-    ftxui::Elements visible;
-    for (size_t index = start; index < min(noteLines.size(), start + static_cast<size_t>(notesHeight)); ++index) {
-      const auto& line = noteLines[index];
-      switch (line.kind) {
-        case UpdateNoteLineKind::Heading:
-          visible.push_back(
-              ftxui::hbox({ftxui::text("  "),
-                           ftxui::text(line.text) | ftxui::bold | ftxui::color(uiAccentColor()),
-                           ftxui::filler()}) |
-              ftxui::bgcolor(uiSurfaceBg()));
-          break;
-        case UpdateNoteLineKind::BulletStart:
-          visible.push_back(
-              ftxui::hbox({ftxui::text("  "),
-                           ftxui::text("- ") | ftxui::color(uiLinkColor()),
-                           ftxui::text(line.text) | ftxui::color(uiPrimaryText()),
-                           ftxui::filler()}) |
-              ftxui::bgcolor(uiSurfaceBg()));
-          break;
-        case UpdateNoteLineKind::BulletContinuation:
-          visible.push_back(
-              ftxui::hbox({ftxui::text("    "),
-                           ftxui::text(line.text) | ftxui::color(uiPrimaryText()),
-                           ftxui::filler()}) |
-              ftxui::bgcolor(uiSurfaceBg()));
-          break;
-        case UpdateNoteLineKind::Paragraph:
-          visible.push_back(
-              ftxui::hbox({ftxui::text("  "),
-                           ftxui::text(line.text) | ftxui::color(uiPrimaryText()),
-                           ftxui::filler()}) |
-              ftxui::bgcolor(uiSurfaceBg()));
-          break;
-        case UpdateNoteLineKind::Empty:
-          visible.push_back(fullLine(" ", uiSurfaceBg(), uiSurfaceBg()));
-          break;
-      }
-    }
-    if (visible.empty()) visible.push_back(fullLine(" ", uiMutedText(), uiSurfaceBg()));
-    auto panel = ftxui::vbox(move(visible)) | ftxui::size(ftxui::HEIGHT, ftxui::EQUAL, notesHeight) |
-                 ftxui::size(ftxui::WIDTH, ftxui::EQUAL, notesWidth) |
-                 ftxui::reflect(self->updateNotesBounds_) | ftxui::bgcolor(uiSurfaceBg());
-    return panel;
-  };
-
-  switch (updateStep_) {
-    case UpdateWizardStep::Preparing:
-      rows.push_back(uiHeaderText("Preparing your update", uiTitleColor()));
-      rows.push_back(styledText("Checking the latest GitHub release...", uiLinkColor()));
-      rows.push_back(styledText("The current Inventatory installation remains available until verification finishes.",
-                                uiSecondaryText()));
-      break;
-    case UpdateWizardStep::SavePrompt:
-      rows.push_back(uiHeaderText("Save settings before updating?", uiTitleColor()));
-      rows.push_back(styledText("Your Settings page has unsaved changes. Save them before Inventatory restarts.",
-                                uiSecondaryText()));
-      rows.push_back(ftxui::hbox({target(uiPrimaryButton("Save and update"), "update.save", UiTargetKind::Button,
-                                  [self] {
-                                    if (self->saveSettingsDraft()) self->beginUpdatePreparation();
-                                  }),
-                                  ftxui::text("  "),
-                                  target(uiSecondaryButton("Cancel"), "update.cancel", UiTargetKind::Button,
-                                         [self] { self->cancelSoftwareUpdate(); })}));
-      rows.push_back(styledText("S save and update   Esc cancel", uiMutedText()));
-      break;
-    case UpdateWizardStep::Preview:
-      if (updatePackage_.has_value()) {
-        const auto previewHints = updatePreviewControlHints();
-        rows.push_back(centered(uiHeaderText(previewHints.title, uiTitleColor())));
-        rows.push_back(centered(styledText(updatePreviewVersionLine(softwareVersion(),
-                                                                     updatePackage_->release.latestVersion),
-                                          uiMutedText())));
-        rows.push_back(styledText(" ", uiSecondaryText()));
-        rows.push_back(uiSectionHeader(previewHints.releaseNotesHeading, uiSecondaryText()));
-        rows.push_back(notesPanel(previewNotes(updatePackage_->release.releaseNotes)));
-        rows.push_back(ftxui::hbox({target(uiPrimaryButton("Start update"), "update.start", UiTargetKind::Button,
-                                    [self] { self->beginUpdateDownload(); }),
-                                    styledText(string(" ") + previewHints.start, uiMutedText()),
-                                    ftxui::text("  "),
-                                    target(uiSecondaryButton("Cancel"), "update.cancel", UiTargetKind::Button,
-                                           [self] { self->cancelSoftwareUpdate(); }),
-                                    styledText(string(" ") + previewHints.cancel, uiMutedText()),
-                                    ftxui::text("  "),
-                                    styledText(previewHints.readNotes, uiMutedText())}));
-      }
-      break;
-    case UpdateWizardStep::Downloading: {
-      string asset = "update package";
-      uint64_t downloaded = 0;
-      uint64_t total = 0;
-      double speed = 0.0;
-      if (updateDownloadState_ != nullptr) {
-        lock_guard<mutex> lock(updateDownloadState_->mutex);
-        asset = updateDownloadState_->assetName.empty() ? asset : updateDownloadState_->assetName;
-        downloaded = updateDownloadState_->downloadedBytes;
-        total = updateDownloadState_->totalBytes;
-        speed = updateDownloadState_->bytesPerSecond;
-      }
-      rows.push_back(uiHeaderText("Downloading Inventatory " +
-                                      (updatePackage_.has_value() ? updatePackage_->release.latestVersion : "update"),
-                                  uiTitleColor()));
-      rows.push_back(styledText(asset, uiLinkColor()));
-      const double fraction = total == 0 ? 0.0 : min(1.0, static_cast<double>(downloaded) / static_cast<double>(total));
-      rows.push_back(styledText(formatBytes(downloaded) +
-                                    (total == 0 ? " downloaded" : " of " + formatBytes(total) + "  " +
-                                                                   to_string(static_cast<int>(fraction * 100.0)) + "%"),
-                                uiSecondaryText()));
-      if (speed > 0.0) rows.push_back(styledText(formatBytes(static_cast<uint64_t>(speed)) + "/s, " +
-                                                    formatEta(updateEtaSeconds(downloaded, total, speed)),
-                                                uiMutedText()));
-      rows.push_back(target(uiSecondaryButton("Cancel"), "update.cancel", UiTargetKind::Button,
-                            [self] { self->cancelSoftwareUpdate(); }));
-      rows.push_back(styledText("Esc cancel until installation handoff", uiMutedText()));
-      break;
-    }
-    case UpdateWizardStep::Verifying:
-      rows.push_back(uiHeaderText("Checking the update", uiTitleColor()));
-      rows.push_back(styledText("Verifying SHA-256 checksums...", uiLinkColor()));
-      rows.push_back(styledText("The package and installer must match the published release hashes.", uiSecondaryText()));
-      break;
-    case UpdateWizardStep::HandingOff:
-      rows.push_back(uiHeaderText("Finishing the update", uiTitleColor()));
-      rows.push_back(styledText("Handing the verified package to the installer...", uiLinkColor()));
-      rows.push_back(styledText("Inventatory will close briefly and restart with the new version.", uiSecondaryText()));
-      break;
-    case UpdateWizardStep::Complete:
-      rows.push_back(uiHeaderText("Inventatory was updated", uiSuccessColor()));
-      rows.push_back(styledText("Now running " + (updateCompletionVersion_.empty() ? softwareVersion() : updateCompletionVersion_),
-                                uiLinkColor()));
-      rows.push_back(uiSectionHeader("Complete release notes", uiSecondaryText()));
-      rows.push_back(notesPanel(updateCompletionNotes_));
-      rows.push_back(target(uiPrimaryButton("Continue"), "update.continue", UiTargetKind::Button,
-                            [self] { self->dismissUpdateResult(); }));
-      rows.push_back(styledText("Enter continue   Up/Down read notes", uiMutedText()));
-      break;
-    case UpdateWizardStep::Failed:
-      rows.push_back(uiHeaderText("Update could not be completed", uiDangerColor()));
-      rows.push_back(styledText(updateError_.empty() ? "Your previous Inventatory installation is still active." : updateError_,
-                                uiWarnColor()));
-      rows.push_back(styledText("You can retry from this screen or return to Inventatory.", uiSecondaryText()));
-      rows.push_back(ftxui::hbox({target(uiPrimaryButton("Retry"), "update.retry", UiTargetKind::Button,
-                                  [self] { self->retrySoftwareUpdate(); }),
-                                  ftxui::text("  "),
-                                  target(uiSecondaryButton("Return"), "update.return", UiTargetKind::Button,
-                                         [self] { self->dismissUpdateResult(); })}));
-      rows.push_back(styledText("R retry   Enter / Esc return", uiMutedText()));
-      break;
-  }
-  return ftxui::vbox(move(rows)) | ftxui::size(ftxui::WIDTH, ftxui::LESS_THAN, width);
-}
-
-ftxui::Element App::renderUpdateUi() const {
-  return renderOnboardingFrame(renderUpdateContent());
 }
 
 void App::beginUpdateCheckIfDue() {
@@ -680,6 +504,7 @@ void App::beginUpdateCheckIfDue() {
     return;
   }
   updateCheckFailed_ = false;
+  updateCheckAsked_ = false;
   updateCheckFuture_ = async(launch::async, [version = softwareVersion()] { return checkLatestRelease(version); });
   if (inventatoryScanConfig_.setupComplete) beginScanFirmwareCheck();
 }
@@ -693,8 +518,9 @@ void App::beginUpdateChecks() {
     updateCheckFuture_ = async(launch::async, [version = softwareVersion()] { return checkLatestRelease(version); });
     started = true;
   }
+  updateCheckAsked_ = true;
   beginScanFirmwareCheck();
-  setMessage(started ? "Checking for software updates" : "Already checking for software updates", 4);
+  setMessage(started ? "Looking for updates" : "Already looking for updates", 4);
   dirty_ = true;
 }
 
@@ -714,16 +540,16 @@ void App::processUpdateCheck() {
     settingsDraft_.latestReleaseUrl = settings_.latestReleaseUrl;
     if (!saveAppSettings(settingsPath_, settings_)) {
       appSettingsSavePending_ = true;
-      persistenceError_ = "Could not save update-check results; they remain in memory.";
-      setMessage(persistenceError_ + " Press R to retry.", 5);
+      persistenceError_ = "The result of the update check isn't saved yet";
+      setMessage(persistenceError_ + ". Press R to try again", 5);
     } else {
       appSettingsSavePending_ = false;
     }
     if (result.updateAvailable && !warningShown) {
-      setMessage("Inventatory " + result.latestVersion + " is available in Updates", 6);
+      setMessage("Inventatory " + result.latestVersion + " is out. You can get it in the settings", 6);
     }
-  } else if (!warningShown) {
-    setMessage("Could not reach the software release channel", 5);
+  } else if (updateCheckAsked_ && !warningShown) {
+    setMessage("Couldn't look for updates. Are you online?", 5);
   }
   dirty_ = true;
 }

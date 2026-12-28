@@ -15,7 +15,6 @@
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "platform/tme/TmeApi.h"
 #include "platform/tme/TmeVocabulary.h"
-#include "ui/shared/UiFocus.h"
 
 using namespace inventatory;
 using namespace inventatory_test;

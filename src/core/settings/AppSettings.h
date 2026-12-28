@@ -118,11 +118,9 @@ inline bool operator==(const AppearanceSettings& a, const AppearanceSettings& b)
 inline bool operator!=(const AppearanceSettings& a, const AppearanceSettings& b) { return !(a == b); }
 
 const char* appearanceColorKey(AppearanceColorRole role);
-const char* appearanceColorLabel(AppearanceColorRole role);
 std::string appearanceColorHex(std::uint32_t rgb);
 bool parseAppearanceColorHex(const std::string& text, std::uint32_t& rgb);
 const char* appearanceThemeKey(AppearanceTheme theme);
-const char* appearanceThemeLabel(AppearanceTheme theme);
 bool parseAppearanceTheme(const std::string& text, AppearanceTheme& theme);
 // The palette of a built-in theme; Custom has none and returns the Light palette.
 const AppearancePalette& appearanceThemePalette(AppearanceTheme theme);

@@ -47,7 +47,6 @@ AppFolder::AppFolder(const string& name) : root_(testTempRoot() / ("app-" + name
       {"XDG_CONFIG_HOME", (root_ / "config").u8string()}, {"XDG_DATA_HOME", (root_ / "share").u8string()},
       {"LOCALAPPDATA", (root_ / "config").u8string()},    {"DISPLAY", nullopt},
       {"WAYLAND_DISPLAY", nullopt},
-      {"INVENTATORY_LOOK", nullopt},
       // Nothing listens there, so an update check that a test starts ends on this computer.
       {"https_proxy", string("http://127.0.0.1:1")},
   };
@@ -66,13 +65,6 @@ AppFolder::AppFolder(const string& name) : root_(testTempRoot() / ("app-" + name
   resetStandIns();
   assert(CredentialStore::writeForWorkspace(data(), app_actions::kInventatoryScanTokenCredential, string(64, 'a')));
   DiskFaults::install();  // so a test can break the disk while the app runs
-}
-
-void AppFolder::useNewLook() {
-  constexpr const char* kVariable = "INVENTATORY_LOOK";
-  const char* before = getenv(kVariable);
-  environment_.emplace_back(kVariable, before == nullptr ? nullopt : optional<string>(before));
-  setVariable(kVariable, string("new"));
 }
 
 AppFolder::~AppFolder() {
@@ -135,7 +127,11 @@ void AppFolder::scanCode(const string& type, const string& code, int value) {
   assert(response.acceptedEventIds.size() == 1);
 }
 
-AppDriver::AppDriver(const AppFolder&) : app_(make_unique<App>(false, background_)) {}
+AppDriver::AppDriver(const AppFolder&) : app_(make_unique<App>(false, background_)) {
+  setTestPicture([this] { return screen(); });
+}
+
+AppDriver::~AppDriver() { setTestPicture(nullptr); }
 
 void AppDriver::press(const string& characters) {
   for (const char ch : characters) app_->handleKey({KeyType::Character, ch, string(1, ch)});
@@ -145,15 +141,45 @@ void AppDriver::press(KeyType key, int times) {
   for (int count = 0; count < times; ++count) app_->handleKey({key, '\0', {}});
 }
 
-void AppDriver::pressBehindFileWindow(const string& opens, const string& typed) {
+void AppDriver::setCount(int count) {
+  press("a" + to_string(count));
+  press(KeyType::Enter);
+}
+
+void AppDriver::take(int pieces) {
+  press("t" + to_string(pieces));
+  press(KeyType::Enter);
+}
+
+void AppDriver::action(const string& name) {
+  press(" ");
+  assert(shows("Type to find an action"));
+  press(name);
+  assert(!shows("Nothing here is called that"));
+  press(KeyType::Enter);
+}
+
+void AppDriver::pressBehindFileWindow(const function<void()>& opens, const string& typed) {
   vector<function<void()>> waiting;
   app_->setAfterWaitingInput([&](function<void()> task) { waiting.push_back(move(task)); });
   desktop().typedBehindWindow = typed;
-  press(opens);
+  opens();
   press(typed);  // As if these were read just before the window opened, so they wait in the queue of the loop,
   for (const auto& task : waiting) task();       // and behind them is what the app has put there.
   press(exchange(desktop().typedBehindWindow, {}));  // Then the loop reads the terminal.
   app_->setAfterWaitingInput({});
+}
+
+void AppDriver::openSetting(const string& words) {
+  press("15/" + words);
+  assert(!shows("No setting has this name"));
+  press(KeyType::Enter, 2);
+}
+
+void AppDriver::openFile(const filesystem::path& file) {
+  desktop().pick = file;
+  press("1n");
+  press(KeyType::Enter);
 }
 
 void AppDriver::click(const string& text) {

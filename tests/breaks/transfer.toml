@@ -193,10 +193,10 @@ decision = "A backup is never written inside the data folder"
 loss = "The backup is lost together with the data it was meant to protect"
 file = "src/core/transfer/InventoryBackup.cpp"
 old = '''  if (overlap) {
-    error = "Backup destination overlaps the active data directory";
+    error = "this folder is inside your inventory folder. Choose another one";
 '''
 new = '''  if (overlap && destinationDirectory == dataDirectory) {
-    error = "Backup destination overlaps the active data directory";
+    error = "this folder is inside your inventory folder. Choose another one";
 '''
 run = "transfer"
 
@@ -327,10 +327,10 @@ decision = "Nothing is saved while the workspace needs recovery"
 loss = "A half loaded inventory overwrites the data on disk"
 file = "src/app/persistence/AppPersistence.cpp"
 old = '''  if (inventoryRecoveryRequired_) {
-    persistenceError_ = inventoryRecoveryDetail_ + ". Recovery is required before Inventatory can save.";
+    persistenceError_ = inventoryRecoveryDetail_ + ". Nothing can be saved until that's fixed.";
 '''
 new = '''  if (inventoryRecoveryRequired_ && persistenceError_.empty()) {
-    persistenceError_ = inventoryRecoveryDetail_ + ". Recovery is required before Inventatory can save.";
+    persistenceError_ = inventoryRecoveryDetail_ + ". Nothing can be saved until that's fixed.";
 '''
 run = "app"
 
@@ -368,13 +368,13 @@ new = '''  if (!createInventatoryBackup(dataPath_, settingsPath_, preRestore, so
 run = "app"
 
 [[break]]
-id = "restore-needs-second-press"
-decision = "A restore runs only on a second press within the time limit"
-loss = "One stray key press much later replaces the inventory"
+id = "restore-needs-a-yes"
+decision = "A restore runs only after a yes"
+loss = "One stray key press replaces the inventory"
 file = "src/app/persistence/AppBackupRestore.cpp"
-old = '''  if (settingsConfirmAction_ == "restore-backup" && now <= settingsConfirmUntil_ &&
+old = '''  saidYes("restore-backup");
 '''
-new = '''  if (now >= 0 &&
+new = '''  restoreDataFrom(selectedBackup);
 '''
 run = "app"
 
@@ -383,11 +383,10 @@ id = "restore-unsafe-failure-stays-locked"
 decision = "After a restore that could not be rolled back the app saves and scans nothing"
 loss = "Old data in memory is written over a half restored folder"
 file = "src/app/persistence/AppBackupRestore.cpp"
-old = '''      inventoryRecoveryRequired_ = true;
-      inventoryRecoveryDetail_ = "Restore activated but could not finish safely; the active workspace must be "
-'''
-new = '''      inventoryRecoveryDetail_ = "Restore activated but could not finish safely; the active workspace must be "
-'''
+old = '''
+      inventoryRecoveryRequired_ = true;
+      inventoryRecoveryDetail_ = "Nothing can be saved until you start'''
+new = '''      inventoryRecoveryDetail_ = "Nothing can be saved until you start'''
 run = "app"
 
 [[break]]
@@ -408,23 +407,22 @@ old = '''  settingsDraft_.quickLabelPresets = settings_.quickLabelPresets;
 '''
 new = ''''''
 run = "app"
+accepted = "Every change in the settings starts with a fresh copy of them, so an old draft is never saved."
 
 [[break]]
 id = "open-folder-refuses-backup-bundle"
 decision = "A backup folder is never opened as the live data folder"
 loss = "Edits change the backup and it can no longer be restored"
 file = "src/app/workspace/AppWorkspace.cpp"
-old = '''  if (selectedIsBackupBundle) {
-'''
-new = '''  if (selectedIsBackupBundle && manifestError) {
-'''
+old = "  if (selectedIsBackupBundle) {"
+new = "  if (selectedIsBackupBundle && manifestError) {"
 run = "app"
 
 [[break]]
 id = "folder-switch-saves-first"
 decision = "Unsaved changes are saved before the data folder changes"
 loss = "The unsaved changes are lost with the switch"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''    stopWorkspaceBoundWork();
     if (!saveWhatWaits()) {
 '''
@@ -437,7 +435,7 @@ run = "app"
 id = "folder-switch-failure-returns"
 decision = "A data folder that cannot be loaded leaves the old folder open"
 loss = "The app stays on a broken folder and locks, and settings point to it"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''      const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
       undoSystemChanges();
 '''
@@ -450,7 +448,7 @@ run = "app"
 id = "settings-failure-restores-credential"
 decision = "A failed settings save puts the old credential back"
 loss = "A working supplier key is replaced although the save failed"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''    if (digiKeySecretChanged) restoreCredential(kDigiKeySecretCredentialName, oldDigiKeySecret);
 '''
 new = ''''''
@@ -517,7 +515,7 @@ run = "platform"
 id = "folder-switch-refuses-backup-bundle"
 decision = "The settings do not take a backup folder as the data folder"
 loss = "Working in the backup changes its files, and it can no longer be restored"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''
     if (filesystem::exists(settingsDraft_.dataDirectory / "manifest.tsv", error)) {
 '''
@@ -546,11 +544,11 @@ loss = "The user trusts a backup without the last changes"
 file = "src/app/persistence/AppBackupRestore.cpp"
 old = '''
   if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
-    setMessage("Unable to save current data before backup", 5);'''
+    setMessage("Your last changes couldn't be saved, so there is no backup yet", 5);'''
 new = '''
   saveWhatWaits();
   if (!saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
-    setMessage("Unable to save current data before backup", 5);'''
+    setMessage("Your last changes couldn't be saved, so there is no backup yet", 5);'''
 run = "app"
 
 [[break]]
@@ -775,7 +773,7 @@ decision = "Files of an interrupted restore that cannot be deleted do not lock t
 loss = "One file that another program holds open locks the app at every start"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-  error = "An interrupted restore left files that could not be deleted. " + error;
+  error = "The last restore left files behind that couldn't be deleted: " + error;
   return true;'''
 new = '''
   return false;'''
@@ -785,7 +783,7 @@ run = "transfer"
 id = "folder-change-tells-about-the-restore"
 decision = "After a folder change the user hears that its restore was taken back"
 loss = "An older inventory opens and nobody says so"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''
   if (!restoreNotice.empty()) {'''
 new = '''
@@ -883,7 +881,7 @@ run = "app"
 id = "folder-change-finishes-its-restore"
 decision = "A folder with an unfinished restore gets its data back before it opens from the settings"
 loss = "The old folder opens empty, and the next start mixes both"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''
   if (!finishRestoreInto(settingsDraft_.dataDirectory, restoreNotice)) return false;
 '''
@@ -975,4 +973,94 @@ loss = "Nobody can read any more where the inventory was"
 file = "src/app/workspace/AppWorkspace.cpp"
 old = '''if (!wasLocked && !saveAppSettings(settingsPath_, candidateSettings))'''
 new = '''if (!saveAppSettings(settingsPath_, candidateSettings))'''
+run = "app"
+
+[[break]]
+id = "second-file-replaces-the-columns"
+decision = "A second file is shown, not the columns of the first one"
+loss = "The parts of the wrong file are added"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+  ui_.columns = {};
+  import_ = {};
+'''
+new = '''
+  import_ = {};
+'''
+run = "app"
+
+[[break]]
+id = "dropped-file-asks-about-the-row"
+decision = "A dropped file asks about the row that is being changed"
+loss = "The changes of the row are gone"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+  if ((page_ != Page::Import || formOpen()) && pagesAreBusy()) return true;
+'''
+new = '''
+  if (page_ != Page::Import && pagesAreBusy()) return true;
+'''
+run = "app"
+
+[[break]]
+id = "restore-names-the-counts"
+decision = "Before a restore the user hears that the waiting counts will be gone"
+loss = "An hour of counting is gone without a word"
+file = "src/ui/pages/SettingsPage.cpp"
+old = '''
+                                                     (counts.empty() ? string() : " " + counts + "."),
+'''
+new = '''
+                                                     string(),
+'''
+run = "app"
+
+[[break]]
+id = "import-says-it-is-done"
+decision = "When DigiKey has filled in every part, the page says so"
+loss = "The user looks for parts that failed, and there are none"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+    const auto message = import_.syncFailedItemIds.empty() ? "DigiKey filled in " + voiceCount(static_cast<int>(import_.syncedCount), "part", "parts")
+'''
+new = '''
+    const auto message = false ? string()
+'''
+run = "app"
+
+[[break]]
+id = "unusable-file-keeps-the-columns"
+decision = "A file that can not be used leaves the open one as it is"
+loss = "The columns that were chosen are gone"
+file = "src/app/import/AppImportActions.cpp"
+old = '''
+  if (format == CsvFormat::BomMissingValue) {
+'''
+new = '''
+  if (format == CsvFormat::BomMissingValue) {
+    ui_.columns = {};
+'''
+run = "app"
+
+[[break]]
+id = "new-key-replaces-the-old"
+decision = "A pasted client ID replaces the one from before"
+loss = "The two are saved as one, and every request fails"
+file = "src/ui/pages/VendorSetupPage.cpp"
+old = '''
+      if (exchange(ui_.lineChosen, false)) wipeSecret(inputBuffer_);
+      appendKeyText(inputBuffer_, key);
+'''
+new = '''
+      appendKeyText(inputBuffer_, key);
+'''
+run = "app"
+
+[[break]]
+id = "new-key-is-tested"
+decision = "A new key is tried at once"
+loss = "The page says \"Connected\" and nothing ever arrives"
+file = "src/ui/pages/VendorSetupPage.cpp"
+old = "    testSavedKey(vendor);"
+new = ""
 run = "app"

@@ -29,21 +29,13 @@ void App::startPagesOver() {
   projects_ = {};
   import_ = {};
 
-  selectedPosition_ = 0;
-  cancelDeleteConfirmation();
   workingCopy_ = {};
-  stocktake_ = {};
 
   rackSelection_ = 0;
   rackRow_ = 0;
   rackColumn_ = 0;
   rackCursorMemory_.clear();
-  cancelRackDeletion();
-  movingRackItemId_.clear();
-  movingRackSource_.clear();
-
-  historySelection_ = 0;
-  resetLook();
+  ui_ = {};
 }
 
 void App::loadState(bool sameInventory) {
@@ -60,8 +52,8 @@ void App::loadState(bool sameInventory) {
   const bool inventoryFileExists = filesystem::exists(inventoryPath_, inventoryError);
   if (inventoryError) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Inventatory could not inspect the inventory database: " + inventoryPath_.u8string();
-    persistenceError_ = inventoryRecoveryDetail_ + ". It has not been changed.";
+    inventoryRecoveryDetail_ = "Your inventory can't be opened: " + inventoryPath_.u8string();
+    persistenceError_ = inventoryRecoveryDetail_ + ". It wasn't changed.";
     dirty_ = true;
     return;
   }
@@ -70,15 +62,18 @@ void App::loadState(bool sameInventory) {
   const bool inventoryLoaded = !inventoryFileExists || loadedStore.load(inventoryPath_, &inventoryNormalized);
   if (inventoryFileExists && !inventoryLoaded) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Inventatory could not read the existing inventory database: " + inventoryPath_.u8string();
+    const bool newer = inventoryIsNewer(inventoryPath_);
+    inventoryRecoveryDetail_ = newer
+                                   ? "It's from a newer version of Inventatory. Install that one to open it: " + inventoryPath_.u8string()
+                                   : "Your inventory can't be read: " + inventoryPath_.u8string();
     // Opening a file from an older version rewrites its history, which needs some room.
     error_code spaceError;
     const auto space = filesystem::space(inventoryPath_.parent_path(), spaceError);
-    if (!spaceError && space.available < 100U * 1024U * 1024U) {
+    if (!newer && !spaceError && space.available < 100U * 1024U * 1024U) {
       inventoryRecoveryDetail_ += ". Only " + formatBytes(space.available) +
                                   " free on this disk. Free some space and start Inventatory again";
     }
-    persistenceError_ = inventoryRecoveryDetail_ + ". It has not been changed.";
+    persistenceError_ = inventoryRecoveryDetail_ + ". It wasn't changed.";
     dirty_ = true;
     return;
   }
@@ -98,25 +93,33 @@ void App::loadState(bool sameInventory) {
   InventatoryScanConfig loadedScanConfig;
   if (scanConfigError || (scanConfigFileExists && !loadInventatoryScanConfig(inventatoryScanConfigPath_, loadedScanConfig))) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Inventatory could not read the existing scanner configuration: " +
+    inventoryRecoveryDetail_ = "The scanner settings can't be read: " +
                                inventatoryScanConfigPath_.u8string();
-    persistenceError_ = inventoryRecoveryDetail_ + ". It has not been changed.";
+    persistenceError_ = inventoryRecoveryDetail_ + ". It wasn't changed.";
     return;
   }
   if (scanConfigFileExists) inventatoryScanConfig_ = move(loadedScanConfig);
   vector<ActivityEntry> loadedActivities;
   error_code activityError;
   const bool activityFileExists = filesystem::exists(activityPath_, activityError);
-  const bool activityLoadFailed = activityError ||
-                                  (activityFileExists && !loadActivities(activityPath_, loadedActivities));
-  activityPersistenceBlocked_ = activityLoadFailed;
-  activities_ = activityLoadFailed ? vector<ActivityEntry>{} : move(loadedActivities);
+  activityPersistenceBlocked_ = static_cast<bool>(activityError);
+  if (activityFileExists && !loadActivities(activityPath_, loadedActivities)) {
+    // A backup needs a list that can be read, so a damaged one is kept beside a new one.
+    auto aside = activityPath_;
+    for (int number = 1; number == 1 || filesystem::exists(aside, activityError); ++number) {
+      aside.replace_filename("activity-damaged" + (number == 1 ? string() : "-" + to_string(number)) + ".tsv");
+    }
+    filesystem::rename(activityPath_, aside, activityError);
+    activityPersistenceBlocked_ = static_cast<bool>(activityError);
+    loadedActivities.clear();
+  }
+  activities_ = move(loadedActivities);
   vector<BomProject> loadedBomProjects;
   const bool bomProjectsLoaded = !inventoryFileExists || inventatory::loadBomProjects(inventoryPath_, loadedBomProjects);
   if (!bomProjectsLoaded) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Inventatory could not read the existing BOM projects from: " + inventoryPath_.u8string();
-    persistenceError_ = inventoryRecoveryDetail_ + ". They have not been changed.";
+    inventoryRecoveryDetail_ = "Your projects can't be read: " + inventoryPath_.u8string();
+    persistenceError_ = inventoryRecoveryDetail_ + ". They weren't changed.";
     return;
   }
   bomProjects_ = move(loadedBomProjects);
@@ -129,8 +132,8 @@ void App::loadState(bool sameInventory) {
   if (!commitHistoryReady || inventoryRecoveryRequired_) {
     if (!inventoryRecoveryRequired_) {
       inventoryRecoveryRequired_ = true;
-      inventoryRecoveryDetail_ = "Inventatory could not prepare inventory history: " + inventoryPath_.u8string();
-      persistenceError_ = inventoryRecoveryDetail_ + ". It has not been changed.";
+      inventoryRecoveryDetail_ = "Your history can't be read: " + inventoryPath_.u8string();
+      persistenceError_ = inventoryRecoveryDetail_ + ". It wasn't changed.";
     }
     return;
   }
@@ -165,7 +168,7 @@ void App::loadState(bool sameInventory) {
           scannerKeyringLocked_ = true;
           setMessage(kScannerKeyringLocked, 8, UiMessageSeverity::Warning);
         } else {
-          setMessage("This workspace does not carry its Scan R1 credential; pair the scanner again", 7);
+          setMessage("This inventory came without its pairing. Pair the scanner again", 7);
         }
         break;
       }
@@ -178,22 +181,17 @@ void App::loadState(bool sameInventory) {
     // Rewrite only a new database or one that loading repaired; rewriting every row adds risk.
     if (!inventoryFileExists || inventoryNormalized) {
       inventorySaved = store_.save(inventoryPath_);
-      if (!inventorySaved) saveFailures.push_back("inventory");
+      if (!inventorySaved) saveFailures.push_back("your inventory");
     } else {
       inventorySaved = true;
     }
   }
-  if (!printerService_.saveConfig(printerPath_)) saveFailures.push_back("printer settings");
+  if (!printerService_.saveConfig(printerPath_)) saveFailures.push_back("the printer settings");
   if (!scannerKeyringLocked_ && !saveScannerConfigChecked(false)) {
-    saveFailures.push_back("scanner settings");
+    saveFailures.push_back("the scanner settings");
   }
-  if (activityLoadFailed) {
-    activitySavePending_ = true;
-    saveFailures.push_back("activity history (unreadable; original preserved)");
-  } else if (!saveActivitiesChecked(false)) {
-    saveFailures.push_back("activity history");
-  }
-  if (!commitHistoryReady) saveFailures.push_back("inventory commits");
+  if (!saveActivitiesChecked(false)) saveFailures.push_back("your history");
+  if (!commitHistoryReady) saveFailures.push_back("your history");
   persistenceError_ = saveFailures.empty() ? string() : saveFailureText(saveFailures);
   if (inventorySaved) {
     // A brand new workspace may have acquired its first commit after load().
@@ -206,84 +204,17 @@ void App::loadState(bool sameInventory) {
   }
 }
 
-bool App::reloadInventoryState() {
-  // Unsaved changes (kept after a failed save) must not be dropped; History and Undo refuse too.
-  if (inventorySaver_.waiting() || inventorySaver_.hasUnsavedEdits(store_)) {
-    setMessage("Unsaved inventory changes; press R to retry saving before reloading", 5,
-               UiMessageSeverity::Warning);
-    return false;
-  }
-  InventoryStore loadedStore;
-  if (!loadedStore.load(inventoryPath_)) {
-    persistenceError_ = "Unable to reload the inventory database; the in-memory data was kept.";
-    setMessage(persistenceError_, 5);
-    return false;
-  }
-
-  vector<InventoryHistoryPoint> loadedHistory;
-  if (!loadInventoryHistory(inventoryPath_, loadedHistory)) {
-    persistenceError_ = "Unable to reload inventory history; the in-memory data was kept.";
-    setMessage(persistenceError_, 5);
-    return false;
-  }
-
-  vector<InventoryCommit> loadedCommits;
-  // load() above already validated the whole commit history.
-  if (!loadInventoryCommits(inventoryPath_, loadedCommits, false)) {
-    persistenceError_ = "Unable to reload inventory commits; the in-memory data was kept.";
-    setMessage(persistenceError_, 5);
-    return false;
-  }
-  InventoryCommitDetail loadedDetail;
-  const size_t loadedSelection = loadedCommits.empty()
-                                     ? 0
-                                     : min(historySelection_, loadedCommits.size() - 1);
-  if (!loadedCommits.empty() && !loadInventoryCommit(inventoryPath_, loadedCommits[loadedSelection].id, loadedDetail)) {
-    persistenceError_ = "Unable to reload inventory history details; the in-memory data was kept.";
-    setMessage(persistenceError_, 5);
-    return false;
-  }
-  if (loadedHistory.empty()) {
-    appendInventoryHistory(loadedHistory,
-                           makeInventoryHistoryPoint(loadedStore.items(), settings_.lowStockThreshold));
-    if (!saveInventoryHistory(inventoryPath_, loadedHistory)) {
-      persistenceError_ = "Unable to save reloaded inventory history; the in-memory data was kept.";
-      setMessage(persistenceError_, 5);
-      return false;
-    }
-  }
-
-  const auto loadedMovements = loadInventoryMovements(inventoryPath_);
-  store_ = move(loadedStore);
-  inventorySaver_.reset();
-  inventorySaver_.markSaved(store_);
-  inventoryMovements_ = loadedMovements;
-  inventoryCommits_ = move(loadedCommits);
-  historySelection_ = loadedSelection;
-  historyRecordSelection_ = 0;
-  historyRecordOpen_ = false;
-  if (inventoryCommits_.empty()) {
-    historyDetail_ = {};
-    historyDetailValid_ = false;
-  } else {
-    historyDetail_ = move(loadedDetail);
-    historyDetailValid_ = true;
-  }
-  persistenceError_.clear();
-  return true;
-}
-
 string App::saveFailureText(const vector<string>& notSaved) const {
   const auto problem = folderSaveProblem(dataPath_);
-  if (!problem.empty()) return "Not saved, " + problem + ". Changes are only in memory.";
+  if (!problem.empty()) return "Not saved yet, " + problem;
   string names;
   for (const auto& name : notSaved) names += (names.empty() ? "" : ", ") + name;
-  return "Not saved: " + names + ". Changes are only in memory.";
+  return "Not saved yet: " + names;
 }
 
 bool App::saveInventoryState(const InventoryCommitDraft& draft) {
   if (inventoryRecoveryRequired_) {
-    persistenceError_ = inventoryRecoveryDetail_ + ". Recovery is required before Inventatory can save.";
+    persistenceError_ = inventoryRecoveryDetail_ + ". Nothing can be saved until that's fixed.";
     return false;
   }
   const BomProjectChanges projects{bomProjects_, unsavedBomProjects_};
@@ -291,7 +222,7 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
   if (step.projectsSaved) unsavedBomProjects_.clear();
   vector<string> saveFailures;
   if (!step.inventorySaved) {
-    saveFailures.push_back("inventory");
+    saveFailures.push_back("your inventory");
   } else {
     if (step.needsCommit) {
       if (!step.draft.builtProjectId.empty()) {
@@ -305,21 +236,21 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
     // Scanner events are held back while unsaved inventory changes exist; look again now.
     scannerLink_.inboxHint().store(true);
   }
-  if (!printerService_.saveConfig(printerPath_)) saveFailures.push_back("printer settings");
-  if (scannerConfigSavePending_ && !saveScannerConfigChecked(false)) saveFailures.push_back("scanner settings");
-  if (!savePendingAppSettings()) saveFailures.push_back("application settings");
-  if (!saveActivitiesChecked(false)) saveFailures.push_back("activity history");
+  if (!printerService_.saveConfig(printerPath_)) saveFailures.push_back("the printer settings");
+  if (scannerConfigSavePending_ && !saveScannerConfigChecked(false)) saveFailures.push_back("the scanner settings");
+  if (!savePendingAppSettings()) saveFailures.push_back("the settings");
+  if (!saveActivitiesChecked(false)) saveFailures.push_back("your history");
   // Restore, a folder change and quitting all save here first, so a project change that is still unsaved stops them.
-  if (!saveUnsavedBomProjects()) saveFailures.push_back("BOM projects");
+  if (!saveUnsavedBomProjects()) saveFailures.push_back("your projects");
   persistenceError_ = saveFailures.empty() ? string() : saveFailureText(saveFailures);
   const auto status = inventorySaver_.status();
   if (status == InventorySaveStatus::Conflict) {
-    persistenceError_ = "Database changed or unreadable. Edits remain in memory. Check the workspace.";
+    persistenceError_ = "Your inventory file has changed or can't be read, so your changes aren't saved";
   }
   // While the save is retried, the status row says so instead of a message.
   if (!persistenceError_.empty() &&
       (status == InventorySaveStatus::Quiet || status == InventorySaveStatus::Conflict)) {
-    setMessage(persistenceError_ + " Press R to retry.", 6);
+    setMessage(persistenceError_ + ". Press R to try again", 6);
   }
   dirty_ = true;
   return saveFailures.empty();
@@ -331,8 +262,8 @@ bool App::saveScannerConfigChecked(bool notify) {
     return true;
   }
   scannerConfigSavePending_ = true;
-  persistenceError_ = "Could not save scanner settings; changes remain in memory.";
-  if (notify) setMessage(persistenceError_ + " Press R to retry.", 6);
+  persistenceError_ = "The scanner settings aren't saved yet";
+  if (notify) setMessage(persistenceError_ + ". Press R to try again", 6);
   return false;
 }
 
@@ -345,8 +276,8 @@ bool App::saveScannerCredentialChecked(bool notify) {
   }
   scannerCredentialSavePending_ = true;
   persistenceError_ =
-      "Could not save the scanner pairing token securely; the Scan R1 service is disabled until it succeeds.";
-  if (notify) setMessage(persistenceError_ + " Press R to retry.", 6);
+      "The scanner can't connect until its token is saved";
+  if (notify) setMessage(persistenceError_ + ". Press R to try again", 6);
   return false;
 }
 
@@ -356,29 +287,22 @@ bool App::savePendingAppSettings() {
     appSettingsSavePending_ = false;
     return true;
   }
-  persistenceError_ = "Could not save application settings; changes remain in memory.";
+  persistenceError_ = "Your settings aren't saved yet";
   return false;
 }
 
 bool App::saveActivitiesChecked(bool notify) {
-  if (activityPersistenceBlocked_) {
-    activitySavePending_ = true;
-    persistenceError_ =
-        "Activity history is unreadable; the original file was preserved and will not be overwritten.";
-    if (notify) {
-      setMessage(persistenceError_, 6);
-    }
-    return false;
-  }
+  // Nothing on the screen comes from this list, so it must not keep the stock from being saved.
+  if (activityPersistenceBlocked_) return true;
   if (saveActivities(activityPath_, activities_)) {
     activitySavePending_ = false;
     return true;
   }
 
   activitySavePending_ = true;
-  persistenceError_ = "Could not save activity history; changes remain in memory.";
+  persistenceError_ = "Your history isn't saved yet";
   if (notify) {
-    setMessage(persistenceError_ + " Press R to retry.", 6);
+    setMessage(persistenceError_ + ". Press R to try again", 6);
   }
   return false;
 }
@@ -405,8 +329,31 @@ bool App::saveWhatWaits() {
   return true;
 }
 
+// Another program has written the file, so it is newer than what was loaded.
+void App::loadChangedInventory() {
+  dirty_ = true;
+  const auto counts = ui_.counting.counts;
+  const bool settingsWait = appSettingsSavePending_;
+  loadState();
+  ui_.counting.counts = counts;
+  appSettingsSavePending_ = settingsWait;
+  if (page_ == Page::Import) page_ = Page::Stock;  // what was open there is about the older file
+  scannerLink_.inboxHint().store(true);
+  if (!inventoryRecoveryRequired_) setMessage("This is your inventory as it is in the file now", 6);
+}
+
 void App::retrySaveState(bool byItself) {
+  if (!byItself && ui_.loadAskedUntil != 0 && inventorySaver_.status() == InventorySaveStatus::Conflict) {
+    loadChangedInventory();
+    return;
+  }
   const bool stateSaved = saveInventoryState(inventorySaver_.retryDraft());
+  // A disk that can't be read for a moment looks like a changed file, so saving is tried before anything is dropped.
+  if (!byItself && inventorySaver_.status() == InventorySaveStatus::Conflict) {
+    constexpr int kAskedSeconds = 8;
+    ui_.loadAskedUntil = time(nullptr) + kAskedSeconds;
+    return;
+  }
   const bool projectsSaved = unsavedBomProjects_.empty();
   const bool appSettingsSaved = savePendingAppSettings();
   const bool scannerSaved = !scannerConfigSavePending_ || saveScannerConfigChecked(false);
@@ -418,9 +365,9 @@ void App::retrySaveState(bool byItself) {
     if (scannerCredentialSaved && !server_.running() && !inventatoryScanConfig_.token.empty()) {
       restartDeviceService();
     }
-    setMessage("All Inventatory changes are saved", 3);
+    setMessage("Everything is saved", 3);
   } else if (!projectsSaved) {
-    setMessage("BOM project changes are still unsaved; press R to retry", 5);
+    setMessage("Your projects aren't saved yet. Press R to try again", 5);
   }
 }
 

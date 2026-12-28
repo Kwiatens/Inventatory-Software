@@ -16,12 +16,8 @@ id = "import-merge-adds-quantity"
 decision = "An accepted order row for a known part adds its count to the stock"
 loss = "The pieces already in the drawer vanish from the count"
 file = "src/app/import/AppImportActions.cpp"
-old = '''
-                              : max(0, existing->quantity + candidate->item.quantity);
-'''
-new = '''
-                              : max(0, candidate->item.quantity);
-'''
+old = "max(0, existing->quantity + row.item.quantity);"
+new = "max(0, row.item.quantity);"
 run = "app"
 
 [[break]]
@@ -155,11 +151,11 @@ loss = "A cut off file is imported as if it were whole"
 file = "src/import/csv/CsvReader.cpp"
 old = '''
   if (inQuotes) {
-    error = "CSV has an unterminated quoted field";
+    error = "a quotation mark in it never ends";
 '''
 new = '''
   if (false) {
-    error = "CSV has an unterminated quoted field";
+    error = "a quotation mark in it never ends";
 '''
 run = "import"
 
@@ -306,23 +302,23 @@ file = "src/app/bom/AppBomSteps.cpp"
 old = '''
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId,
-                               "Received " + to_string(received) + " of " + name + " for " + project->name);
-'''
+                               "Received " + to_string(pieces)'''
 new = '''
   const bool saved = saveState("stock_receipt", projects_.activeProjectId,
-                               "Received " + to_string(received) + " of " + name + " for " + project->name);
-'''
+                               "Received " + to_string(pieces)'''
 run = "app"
 
 [[break]]
 id = "receive-zero-refused"
 decision = "Zero received pieces do not close the order"
 loss = "The order disappears and nothing is added"
-file = "src/app/bom/AppBomSteps.cpp"
+file = "src/ui/pages/BuyingPages.cpp"
 old = '''
-    if (parsed != text.size() || received <= 0) throw'''
+  if (pieces <= 0) {
+    buying.problem'''
 new = '''
-    if (parsed != text.size() || received < 0) throw'''
+  if (pieces < 0) {
+    buying.problem'''
 run = "app"
 
 [[break]]
@@ -597,10 +593,10 @@ decision = "The update does not start while something is not saved"
 loss = "Unsaved stock is lost when the app closes"
 file = "src/app/AppUpdate.cpp"
 old = '''
-  if (importSyncRunning_ || hasPendingPersistence()) {
+  if (importSyncRunning_ || hasPendingPersistence() || !ui_.counting.counts.empty()) {
 '''
 new = '''
-  if (importSyncRunning_) {
+  if (importSyncRunning_ || !ui_.counting.counts.empty()) {
 '''
 run = "app"
 accepted = "The save a few lines below stops the update for stock, projects and settings. Only a scanner token that the keyring refused is checked here alone. Without it the scanner has to be paired again, and nothing else is lost."
@@ -626,28 +622,28 @@ id = "import-keeps-rack-slot"
 decision = "An imported order row does not move a known part out of its slot"
 loss = "The part loses the place the user gave it"
 file = "src/app/import/AppImportActions.cpp"
-old = '''
-      if (candidate->item.rackAssignment != RackAssignmentMode::Automatic) {'''
-new = '''
-      if (candidate->item.rackAssignment == RackAssignmentMode::Automatic) {'''
+old = "      if (row.item.rackAssignment != RackAssignmentMode::Automatic) {"
+new = "      if (row.item.rackAssignment == RackAssignmentMode::Automatic) {"
 run = "app"
 
 [[break]]
 id = "import-drop-asks-first"
-decision = "A file dropped during a review asks before it replaces the review"
+decision = "A file dropped during a review with changes does not replace the review"
 loss = "Accepted order rows are gone"
 file = "src/app/import/AppImportActions.cpp"
 old = '''
-  return !confirmImportDiscard();'''
+  if (import_.stageActive && import_.changes > 0) {
+'''
 new = '''
-  return false;'''
+  if (false) {
+'''
 run = "app"
 
 [[break]]
 id = "cred-rollback-own-secret"
 decision = "A failed settings save puts each old secret back in its own place"
 loss = "The TME secret is replaced by the TME token"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''
 restoreCredential(kTmeSecretCredentialName, oldTmeSecret)'''
 new = '''
@@ -658,7 +654,7 @@ run = "app,credentials,settings"
 id = "cred-rollback-mouser"
 decision = "A failed settings save puts the old Mouser key back"
 loss = "The working Mouser key is gone"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''
     mouserKeyChanged = true;
 '''
@@ -739,15 +735,9 @@ run = "app"
 id = "store-off-import"
 decision = "An import does not ask DigiKey while DigiKey is off"
 loss = "The app asks a store that the user has turned off"
-file = "src/app/import/AppImportActions.cpp"
-old = '''
-  if (!settings_.digiKeyEnabled) {
-    setMessage("DigiKey is off; turn it on in Settings > Vendors", 4);
-    return;
-  }
-'''
-new = '''
-'''
+file = "src/ui/pages/ImportPage.cpp"
+old = "    } else if (key.type == KeyType::Enter && digiKeyReady() && !import_.syncHasRun) {"
+new = "    } else if (key.type == KeyType::Enter && !import_.syncHasRun) {"
 run = "app"
 
 [[break]]
@@ -767,7 +757,7 @@ run = "app"
 id = "store-turned-off-stops-waiting"
 decision = "Turning a store off also drops the requests that wait for it"
 loss = "The app keeps asking a store that the user has just turned off"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''
     stopAsking(scanDigiKeyEnrichmentQueue_);'''
 new = ''''''
@@ -788,7 +778,7 @@ run = "app"
 id = "store-turned-off-names-skipped-labels"
 decision = "Turning a store off tells which labels are not printed"
 loss = "A scanned part has no label, and nothing says so"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''
     for (const auto& waiting : queue) finishScanAutoPrint(waiting.first, false);'''
 new = ''''''
@@ -798,7 +788,7 @@ run = "app"
 id = "store-turned-off-stops-tme"
 decision = "Turning TME off drops the requests that wait for it"
 loss = "The app keeps asking a store that the user has just turned off"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''
   if (!settings_.tmeEnabled) stopAsking(tmeRefresh_.queue);'''
 new = ''''''
@@ -808,7 +798,7 @@ run = "app"
 id = "store-turned-off-stops-mouser"
 decision = "Turning Mouser off drops the requests that wait for it"
 loss = "The app keeps asking a store that the user has just turned off"
-file = "src/ui/pages/settings/SettingsPageSave.cpp"
+file = "src/app/settings/AppSettingsSave.cpp"
 old = '''
     stopAsking(mouserRefresh_.queue);
 '''
@@ -838,9 +828,9 @@ run = "digikey"
 id = "undo-opens-order"
 decision = "Taking a delivery back opens its order again"
 loss = "The parts are gone from the stock and nobody waits for them"
-file = "src/app/inventory/AppInventorySelection.cpp"
-old = '''  aboutOrders = ordersFollow(draft);'''
-new = '''  aboutOrders = {};'''
+file = "src/app/persistence/AppHistoryPersistence.cpp"
+old = "  aboutOrders = ordersFollow(draft);"
+new = "  aboutOrders = {};"
 run = "app"
 
 [[break]]

@@ -185,7 +185,7 @@ string importedIdFrom(const string& source) {
   string cleaned;
   for (const unsigned char ch : source) {
     if (isalnum(ch) != 0) {
-      cleaned.push_back(static_cast<char>(tolower(ch)));
+      cleaned.push_back(static_cast<char>(asciiToLower(ch)));
     } else if (!cleaned.empty() && cleaned.back() != '-') {
       cleaned.push_back('-');
     }
@@ -283,37 +283,11 @@ const vector<StockCsvField>& stockCsvFields() {
   return fields;
 }
 
-string stockCsvFieldLabel(StockCsvField field) {
-  switch (field) {
-    case StockCsvField::Skip: return "Not imported";
-    case StockCsvField::PartName: return "Part name";
-    case StockCsvField::Quantity: return "Quantity";
-    case StockCsvField::Manufacturer: return "Manufacturer";
-    case StockCsvField::ManufacturerPart: return "Manufacturer part";
-    case StockCsvField::Sku: return "SKU";
-    case StockCsvField::Category: return "Category";
-    case StockCsvField::Value: return "Value";
-    case StockCsvField::Package: return "Package";
-    case StockCsvField::Location: return "Location";
-    case StockCsvField::DigiKeyPart: return "DigiKey part";
-    case StockCsvField::TmePart: return "TME part";
-    case StockCsvField::MouserPart: return "Mouser part";
-    case StockCsvField::Tags: return "Tags";
-    case StockCsvField::Parameters: return "Parameters";
-    case StockCsvField::Notes: return "Notes";
-    case StockCsvField::DatasheetUrl: return "Datasheet URL";
-    case StockCsvField::ProductUrl: return "Product URL";
-    case StockCsvField::ReorderAt: return "Reorder at";
-    case StockCsvField::InventatoryId: return "Inventatory ID";
-  }
-  return "Not imported";
-}
-
 bool readStockCsvColumns(const string& text, StockCsvColumns& columns, string& error) {
   columns = {};
   error.clear();
   if (text.size() > kMaximumCsvInputBytes) {
-    error = "CSV import exceeds the 25 MiB safety limit";
+    error = "it's bigger than 25 MB";
     return false;
   }
   const auto cleaned = stripByteOrderMark(text);
@@ -321,7 +295,7 @@ bool readStockCsvColumns(const string& text, StockCsvColumns& columns, string& e
   if (!error.empty()) return false;
   const auto headerRow = headerRowOf(rows);
   if (rows.size() < headerRow + 2 || rows[headerRow].empty()) {
-    error = "CSV does not contain a header and product rows";
+    error = "it needs a row with the column names and at least one part";
     return false;
   }
   columns.headers = rows[headerRow];
@@ -344,7 +318,7 @@ bool readStockCsvColumns(const string& text, StockCsvColumns& columns, string& e
     }
   }
   if (columns.dataRows == 0) {
-    error = "CSV does not contain a header and product rows";
+    error = "it needs a row with the column names and at least one part";
     return false;
   }
   return true;
@@ -378,16 +352,6 @@ vector<StockCsvField> guessStockCsvMapping(const vector<string>& headers, const 
   return mapping;
 }
 
-void assignStockCsvField(vector<StockCsvField>& mapping, size_t column, StockCsvField field) {
-  if (column >= mapping.size()) return;
-  if (field != StockCsvField::Skip) {
-    for (auto& other : mapping) {
-      if (other == field) other = StockCsvField::Skip;
-    }
-  }
-  mapping[column] = field;
-}
-
 string stockCsvMappingProblem(const vector<StockCsvField>& mapping) {
   if (columnOf(mapping, StockCsvField::Quantity) < 0) return "Choose the Quantity column";
   const bool named = any_of(mapping.begin(), mapping.end(), [](StockCsvField field) {
@@ -402,7 +366,7 @@ string stockCsvMappingProblem(const vector<StockCsvField>& mapping) {
 CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField>& mapping, const InventoryStore& store) {
   CsvImportResult result;
   if (text.size() > kMaximumCsvInputBytes) {
-    result.error = "CSV import exceeds the 25 MiB safety limit";
+    result.error = "it's bigger than 25 MB";
     return result;
   }
   if (const auto problem = stockCsvMappingProblem(mapping); !problem.empty()) {
@@ -418,11 +382,11 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
   }
   const auto headerRow = headerRowOf(rows);
   if (rows.size() < headerRow + 2) {
-    result.error = "CSV does not contain a header and product rows";
+    result.error = "it needs a row with the column names and at least one part";
     return result;
   }
   if (rows[headerRow].size() != mapping.size()) {
-    result.error = "The CSV columns changed since they were matched";
+    result.error = "its columns are different now. Open it again";
     return result;
   }
 
@@ -459,7 +423,7 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
 
     const auto quantity = parseStockQuantity(quantityText);
     if (!quantity) {
-      result.warnings.push_back("Skipped row " + to_string(sourceRow) + ": the quantity is not a whole number");
+      result.warnings.push_back("Skipped row " + to_string(sourceRow) + ": the count isn't a whole number");
       continue;
     }
 
@@ -506,7 +470,7 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
       if (const auto threshold = parseStockQuantity(reorder)) {
         item.reorderThreshold = *threshold;
       } else {
-        candidate.warnings.push_back("Reorder at is not a whole number, so the global level is used");
+        candidate.warnings.push_back("Low at isn't a whole number, so the setting for all parts counts");
       }
     }
     item.syncStatus = hasVendorRecord(item) ? "needs_metadata" : kManualSyncStatus;
@@ -550,7 +514,7 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
   }
 
   if (candidates.empty()) {
-    result.error = "No row could be imported with these columns";
+    result.error = "none of the rows has a part in these columns";
     return result;
   }
   result.candidates = move(candidates);

@@ -42,10 +42,10 @@ bool anyFits(const BomLine& line, const vector<VendorCandidate>& candidates) {
 
 bool limitReached(const string& error) { return error.find("request limit reached") != string::npos; }
 
-// "DigiKey search failed: DigiKey did not answer in time. ..." A reached limit is said as it is.
+// "DigiKey took too long to answer. Press / ..." A reached limit is said as it is.
 string pickerSearchError(const string& store, const string& error) {
   if (limitReached(error)) return error + ".";
-  return store + " search failed" + (error.empty() ? string() : ": " + error) + ". Press / and Enter to try again.";
+  return (error.empty() ? store + " didn't answer" : error) + ". Press / and Enter to try again";
 }
 
 // Runs on the worker thread. The error names the request, never a credential.
@@ -53,7 +53,7 @@ BomPartPickerSearch searchDigiKeyForPicker(const BomLine& line, const vector<str
   BomPartPickerSearch result;
   const auto config = loadDigiKeyConfig();
   if (!config.valid()) {
-    result.error = "DigiKey is not set up. Add its keys in Settings, Vendors.";
+    result.error = "DigiKey isn't connected yet. You can do that in the settings";
     return result;
   }
   DigiKeyApiClient client(config);
@@ -88,7 +88,7 @@ BomPartPickerSearch searchTmeForPicker(const BomLine& line, const vector<string>
   BomPartPickerSearch result;
   const auto config = loadTmeConfig();
   if (!config.valid()) {
-    result.error = "TME is not set up. Add its keys in Settings, Vendors.";
+    result.error = "TME isn't connected yet. You can do that in the settings";
     return result;
   }
   TmeApiClient client(config);
@@ -128,7 +128,7 @@ BomPartPickerSearch searchMouserForPicker(const BomLine& line, const vector<stri
   BomPartPickerSearch result;
   const auto config = loadMouserConfig();
   if (!config.valid()) {
-    result.error = "Mouser is not set up. Add its key in Settings, Vendors.";
+    result.error = "Mouser isn't connected yet. You can do that in the settings";
     return result;
   }
   MouserApiClient client(config);
@@ -164,7 +164,7 @@ void App::startBomPartPickerSearch(const BomLine& line, const string& typed) {
   const auto queries = bomPickerQueries(line, typed);
   if (queries.empty()) return;
   if (!providerEnabled(settings_, projects_.picker.store)) {
-    projects_.picker.status = vendorDisplayName(projects_.picker.store) + " is off; turn it on in Settings > Vendors";
+    projects_.picker.status = vendorDisplayName(projects_.picker.store) + " is off. You can turn it on in the settings";
     projects_.picker.statusWarns = true;
     dirty_ = true;
     return;
@@ -197,6 +197,7 @@ void App::startBomPartPickerSearch(const BomLine& line, const string& typed) {
                   : store == kVendorProviderMouser ? searchMouserForPicker(line, queries, *progress)
                                                    : searchDigiKeyForPicker(line, queries, *progress);
     result.lineKey = key;
+    result.store = store;
     return result;
   });
 }
@@ -226,15 +227,15 @@ void App::openBomPartPage() {
   const bool searching = url.empty() && projects_.picker.store == kVendorProviderDigiKey && !part.empty();
   if (searching) url = digiKeySearchUrl(part);
   if (url.empty()) {
-    setMessage("No " + store + " page is stored for " + part, 3);
+    setMessage("No " + store + " page for " + part, 3);
     return;
   }
   if (openUrl(url)) {
-    setMessage(searching ? "No DigiKey page for " + part + ". Opened its search for the part."
+    setMessage(searching ? "DigiKey has no page for " + part + ", so its search is open in your browser"
                          : "Opened the " + store + " page for " + part,
                2);
   } else {
-    setMessage("Unable to open the " + store + " page for " + part, 3);
+    setMessage("Couldn't open the " + store + " page for " + part, 3);
   }
 }
 
@@ -251,7 +252,7 @@ void App::processBomPartPicker() {
     if (index != string::npos) startBomPartPickerSearch(projects_.analysis.lines[projects_.analysis.matches[index].lineIndex], typed);
     return;
   }
-  if (result.lineKey != projects_.picker.lineKey) return;
+  if (result.lineKey != projects_.picker.lineKey || result.store != projects_.picker.store) return;
   if (!providerEnabled(settings_, projects_.picker.store)) {
     projects_.picker.status = vendorDisplayName(projects_.picker.store) + " is turned off";
     projects_.picker.statusWarns = true;
@@ -319,56 +320,7 @@ void App::useBomPickerSelection() {
 
 void App::closeBomPartPicker() {
   projects_.picker = {};
-  if (inputMode_ == InputMode::BomPartSearch) {
-    inputMode_ = InputMode::None;
-    inputBuffer_.clear();
-  }
   dirty_ = true;
-}
-
-void App::beginBomPartSearchEdit() {
-  if (!projects_.picker.open) return;
-  if (!bomPickerSearchable(projects_.picker.store)) {
-    setMessage("Search is not available for " + vendorDisplayName(projects_.picker.store) + " yet. Press v to change the store.", 4);
-    return;
-  }
-  inputBuffer_ = projects_.picker.query;
-  inputReplaceOnType_ = true;
-  inputMode_ = InputMode::BomPartSearch;
-  dirty_ = true;
-}
-
-void App::handleBomPartSearchKey(const KeyEvent& key) {
-  constexpr size_t kMaximumQueryBytes = 200;
-  // The first key replaces the words the prompt starts with, so a new search does not add to the last one.
-  if (inputReplaceOnType_ && (key.type == KeyType::Character || key.type == KeyType::Backspace)) {
-    inputBuffer_.clear();
-    inputReplaceOnType_ = false;
-    dirty_ = true;
-  }
-  if (key.type == KeyType::Character) {
-    if (key.ch >= 32 && key.ch < 127 && inputBuffer_.size() < kMaximumQueryBytes) {
-      inputBuffer_.push_back(key.ch);
-      dirty_ = true;
-    }
-    return;
-  }
-  if (key.type == KeyType::Backspace) {
-    if (!inputBuffer_.empty()) inputBuffer_.pop_back();
-    dirty_ = true;
-    return;
-  }
-  if (key.type == KeyType::Escape) {
-    inputBuffer_.clear();
-    inputMode_ = InputMode::None;
-    dirty_ = true;
-    return;
-  }
-  if (key.type != KeyType::Enter) return;
-  const auto words = inputBuffer_;
-  inputBuffer_.clear();
-  inputMode_ = InputMode::None;
-  searchBomPartPicker(words);
 }
 
 }  // namespace inventatory

@@ -68,7 +68,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
   components.dwExtraInfoLength = static_cast<DWORD>(-1);
   if (!WinHttpCrackUrl(url.c_str(), static_cast<DWORD>(url.size()), 0, &components)) {
     if (error != nullptr) {
-      *error = httpErrorMessage("Unable to parse " + service + " URL");
+      *error = httpErrorMessage(service + " can't be reached. Are you online?");
     }
     return false;
   }
@@ -94,7 +94,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
   }
   if (session == nullptr) {
     if (error != nullptr) {
-      *error = httpErrorMessage("Unable to open WinHTTP session");
+      *error = httpErrorMessage(service + " can't be reached. Are you online?");
     }
     return false;
   }
@@ -105,7 +105,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
   HINTERNET connection = WinHttpConnect(session, host.c_str(), components.nPort, 0);
   if (connection == nullptr) {
     if (error != nullptr) {
-      *error = httpErrorMessage("Unable to connect to " + service);
+      *error = httpErrorMessage(service + " can't be reached. Are you online?");
     }
     WinHttpCloseHandle(session);
     return false;
@@ -115,7 +115,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
                                          WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
   if (request == nullptr) {
     if (error != nullptr) {
-      *error = httpErrorMessage("Unable to open " + service + " request");
+      *error = httpErrorMessage("Couldn't open " + service + " request");
     }
     WinHttpCloseHandle(connection);
     WinHttpCloseHandle(session);
@@ -126,7 +126,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
   DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
   if (!WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy))) {
     if (error != nullptr) {
-      *error = httpErrorMessage("Unable to set up a safe connection to " + service);
+      *error = httpErrorMessage(service + " can't be reached. Are you online?");
     }
     WinHttpCloseHandle(request);
     WinHttpCloseHandle(connection);
@@ -137,7 +137,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
   if (!headers.empty() &&
       !WinHttpAddRequestHeaders(request, headers.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD)) {
     if (error != nullptr) {
-      *error = httpErrorMessage("Unable to apply " + service + " request headers");
+      *error = httpErrorMessage(service + " can't be reached. Are you online?");
     }
     WinHttpCloseHandle(request);
     WinHttpCloseHandle(connection);
@@ -149,7 +149,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
   const DWORD bodySize = static_cast<DWORD>(body.size());
   if (!WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, const_cast<void*>(bodyData), bodySize, bodySize, 0)) {
     if (error != nullptr) {
-      *error = httpErrorMessage("Unable to send " + service + " request");
+      *error = httpErrorMessage(service + " can't be reached. Are you online?");
     }
     WinHttpCloseHandle(request);
     WinHttpCloseHandle(connection);
@@ -159,7 +159,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
 
   if (!WinHttpReceiveResponse(request, nullptr)) {
     if (error != nullptr) {
-      *error = httpErrorMessage("Unable to receive " + service + " response");
+      *error = httpErrorMessage(service + " can't be reached. Are you online?");
     }
     WinHttpCloseHandle(request);
     WinHttpCloseHandle(connection);
@@ -172,7 +172,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
   if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
                            &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX)) {
     if (error != nullptr) {
-      *error = httpErrorMessage("Unable to query " + service + " response status");
+      *error = httpErrorMessage(service + " can't be reached. Are you online?");
     }
     WinHttpCloseHandle(request);
     WinHttpCloseHandle(connection);
@@ -240,7 +240,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
     DWORD available = 0;
     if (!WinHttpQueryDataAvailable(request, &available)) {
       if (error != nullptr) {
-        *error = httpErrorMessage("Unable to read " + service + " response");
+        *error = httpErrorMessage(service + " can't be reached. Are you online?");
       }
       WinHttpCloseHandle(request);
       WinHttpCloseHandle(connection);
@@ -264,7 +264,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
     DWORD read = 0;
     if (!WinHttpReadData(request, bodyText.data() + current, available, &read)) {
       if (error != nullptr) {
-        *error = httpErrorMessage("Unable to copy " + service + " response");
+        *error = httpErrorMessage("this file couldn't be copied: " + service + " response");
       }
       WinHttpCloseHandle(request);
       WinHttpCloseHandle(connection);

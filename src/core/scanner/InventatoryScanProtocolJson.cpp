@@ -16,7 +16,6 @@ namespace inventatory::scan_protocol_detail {
 
 using namespace std;
 
-
 namespace {
 
 optional<unsigned> hexQuad(const string& text, size_t at) {

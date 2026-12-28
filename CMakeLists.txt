@@ -132,12 +132,10 @@ add_library(inventatory_app OBJECT
   src/app.cpp
   src/app/AppUpdate.cpp
   src/app/shell/AppInput.cpp
-  src/app/shell/AppInputModes.cpp
   src/app/shell/AppMessages.cpp
   src/app/shell/AppPages.cpp
   src/app/shell/AppRuntime.cpp
   src/app/shell/AppShell.cpp
-  src/app/shell/AppShellRender.cpp
   src/app/persistence/AppPersistence.cpp
   src/app/persistence/AppHistoryPersistence.cpp
   src/app/persistence/AppBackupRestore.cpp
@@ -147,7 +145,6 @@ add_library(inventatory_app OBJECT
   src/app/inventory/AppInventoryEdit.cpp
   src/app/inventory/AppPartForm.cpp
   src/app/inventory/AppVendorLookup.cpp
-  src/app/inventory/AppInventorySelection.cpp
   src/app/racks/AppRackActions.cpp
   src/app/racks/AppRackPlacementActions.cpp
   src/app/scanner/AppDeviceActions.cpp
@@ -163,47 +160,28 @@ add_library(inventatory_app OBJECT
   src/app/bom/AppBomSteps.cpp
   src/app/bom/AppBomProjectActions.cpp
   src/app/bom/AppBomBuildActions.cpp
-  src/ui/ActionRegistry.cpp
   src/ui/look/Canvas.cpp
   src/ui/look/PartFacts.cpp
   src/ui/look/Pieces.cpp
   src/ui/look/TextEdit.cpp
-  src/ui/pages/look/LookShell.cpp
-  src/ui/pages/look/LookParts.cpp
-  src/ui/pages/look/LookAdd.cpp
-  src/ui/pages/look/LookForm.cpp
-  src/ui/pages/look/LookCount.cpp
-  src/ui/pages/look/LookImport.cpp
-  src/ui/pages/look/LookStorage.cpp
-  src/ui/pages/look/LookBuy.cpp
-  src/ui/pages/look/LookSettings.cpp
-  src/ui/pages/look/LookGuide.cpp
-  src/ui/pages/look/LookRacks.cpp
-  src/ui/pages/look/LookProjects.cpp
-  src/ui/pages/look/LookHistory.cpp
-  src/ui/pages/stock/StockPage.cpp
-  src/ui/pages/stock/StockPageList.cpp
-  src/ui/pages/stock/StockPageDetail.cpp
-  src/ui/pages/stock/StockPageInput.cpp
-  src/ui/pages/stock/StockPageFilters.cpp
-  src/ui/pages/stock/StockPageStocktake.cpp
-  src/ui/pages/racks/RackManagementPage.cpp
-  src/ui/pages/printer/PrinterSetupPage.cpp
-  src/ui/pages/scanner/InventatoryScanSetupPage.cpp
-  src/ui/pages/scanner/InventatoryScanSetupPageRender.cpp
-  src/ui/pages/digikey/VendorSetupPage.cpp
-  src/ui/pages/onboarding/OnboardingPage.cpp
-  src/ui/pages/import/ImportCsvPage.cpp
-  src/ui/pages/bom/BomProjectPage.cpp
-  src/ui/pages/bom/BomProjectPageRender.cpp
-  src/ui/pages/bom/BomProjectStepsRender.cpp
-  src/ui/pages/history/HistoryPage.cpp
-  src/ui/pages/history/HistoryPageRender.cpp
-  src/ui/pages/settings/SettingsPage.cpp
-  src/ui/pages/settings/SettingsPageAppearance.cpp
-  src/ui/pages/settings/SettingsPageInput.cpp
-  src/ui/pages/settings/SettingsPageState.cpp
-  src/ui/pages/settings/SettingsPageSave.cpp
+  src/ui/pages/PageShell.cpp
+  src/ui/pages/PartsPage.cpp
+  src/ui/pages/AddPage.cpp
+  src/ui/pages/PartFormPage.cpp
+  src/ui/pages/CountPage.cpp
+  src/ui/pages/ImportPage.cpp
+  src/ui/pages/StoragePage.cpp
+  src/ui/pages/BuyingPages.cpp
+  src/ui/pages/SettingsPage.cpp
+  src/ui/pages/GuidePage.cpp
+  src/ui/pages/RacksPage.cpp
+  src/ui/pages/ProjectPages.cpp
+  src/ui/pages/HistoryPage.cpp
+  src/ui/pages/ScannerSetupPage.cpp
+  src/ui/pages/VendorSetupPage.cpp
+  src/ui/pages/OnboardingPage.cpp
+  src/app/settings/AppSettingsDraft.cpp
+  src/app/settings/AppSettingsSave.cpp
 )
 
 add_executable(inventatory src/main.cpp)
@@ -302,15 +280,13 @@ add_library(inventatory_shared OBJECT
   src/core/parts/PhysicalValue.cpp
   src/core/racks/RackAllocation.cpp
   src/core/racks/StorageLocation.cpp
-  src/core/racks/StorageGridLayout.cpp
   src/core/inventory/InventorySerialization.cpp
-  src/core/history/InventoryHistory.cpp
   src/core/history/InventoryVersion.cpp
   src/core/history/InventoryVersionHistory.cpp
   src/core/history/InventoryVersionRows.cpp
   src/core/history/InventoryChangeText.cpp
   src/core/history/InventoryVersionDiff.cpp
-  src/ui/pages/history/HistoryPagePrivate.cpp
+  src/app/persistence/HistoryWords.cpp
   src/core/inventory/InventoryMovements.cpp
   src/core/inventory/InventoryMerge.cpp
   src/core/inventory/SameNameParts.cpp
@@ -387,7 +363,7 @@ target_compile_definitions(inventatory PRIVATE
   _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
 )
 target_compile_definitions(inventatory PRIVATE Inventatory_VERSION_STRING="${INVENTATORY_VERSION}")
-set_source_files_properties(src/app/AppUpdate.cpp PROPERTIES COMPILE_DEFINITIONS
+set_source_files_properties(src/app/AppUpdate.cpp tests/app/QuestionTests.cpp PROPERTIES COMPILE_DEFINITIONS
   "Inventatory_VERSION_STRING=\"${INVENTATORY_VERSION}\"")
 
 # The core test program. tests/TestMain.cpp is the runner; each other file holds the tests of one
@@ -463,9 +439,11 @@ add_executable(inventatory_app_tests
   tests/app/DiskFaultTests.cpp
   tests/app/FolderTests.cpp
   tests/app/ImportTests.cpp
-  tests/app/LookTests.cpp
+  tests/app/PageTests.cpp
   tests/app/OrderTests.cpp
   tests/app/ProjectFixtures.cpp
+  tests/app/QuestionTests.cpp
+  tests/app/CheckpointTests.cpp
   tests/app/RandomWorkTests.cpp
   tests/app/ScanTests.cpp
   tests/app/StandIns.cpp

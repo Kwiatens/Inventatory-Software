@@ -28,10 +28,10 @@ void App::exportInventory() {
               [this](const filesystem::path& path) {
                 string error;
                 if (!exportInventoryCsv(store_, path, error)) {
-                  setMessage("Inventory export failed: " + error, 5);
+                  setMessage("Couldn't export your parts: " + error, 5);
                   return;
                 }
-                setMessage("Exported " + to_string(store_.items().size()) + " inventory parts to " +
+                setMessage("Exported " + to_string(store_.items().size()) + " parts to " +
                                path.filename().u8string(),
                            5);
               },
@@ -39,44 +39,36 @@ void App::exportInventory() {
 }
 
 void App::backupData() {
-  const bool confirmed = settingsConfirmAction_ == "large-backup" && time(nullptr) <= settingsConfirmUntil_ &&
-                         !pendingLargeBackupParent_.empty();
-  if (confirmed) {
-    const auto parent = pendingLargeBackupParent_;
-    backupDataTo(parent, true);
+  if (answeredYes_ && !pendingLargeBackupParent_.empty()) {
+    backupDataTo(filesystem::path(pendingLargeBackupParent_));
     return;
   }
   filesystem::path parent;
   const auto result = openFolderDialog(parent, "Choose where to save the backup. Inventatory makes its own folder there");
   choosePath(result, parent, {PathKind::Folder, "Save the backup in", "Backup cancelled",
-                              [this](const filesystem::path& path) { backupDataTo(path, false); }, {}});
+                              [this](const filesystem::path& path) { backupDataTo(path); }, {}});
 }
 
-bool App::backupDataTo(const filesystem::path& parent, bool confirmed) {
+bool App::backupDataTo(const filesystem::path& parent) {
   pendingLargeBackupParent_.clear();
-  if (confirmed) {
-    settingsConfirmAction_.clear();
-    settingsConfirmUntil_ = 0;
-  }
   TransferSpace space;
   string spaceError;
   if (!inventatoryBackupSpace(dataPath_, parent, space, spaceError)) {
-    setMessage("Backup failed: " + spaceError, 5);
+    setMessage("Couldn't make the backup: " + spaceError, 5);
     return false;
   }
   if (!space.enough()) {
-    setMessage("Backup failed: " + transferSpaceError(space), 7);
+    setMessage("Couldn't make the backup: " + transferSpaceError(space), 7);
     return false;
   }
-  if (!confirmed && space.payload >= kLargeTransferBytes) {
-    pendingLargeBackupParent_ = parent;
-    settingsConfirmAction_ = "large-backup";
-    settingsConfirmUntil_ = time(nullptr) + 10;
-    setMessage("This backup takes about " + formatBytes(space.payload) + " in " + parent.u8string() +
-                   ". Press Back up again within 10 seconds to start",
-               10);
-    dirty_ = true;
-    return false;
+  if (space.payload >= kLargeTransferBytes) {
+    // The question is drawn on the settings page, and a backup can start from any page.
+    if (page_ != Page::Settings) openSettings("backup");
+    if (!saidYes("large-backup")) {
+      pendingLargeBackupParent_ = parent;
+      pendingLargeBackupBytes_ = space.payload;
+      return false;
+    }
   }
 
   string stamp = nowTimestampString(time(nullptr));
@@ -92,13 +84,13 @@ bool App::backupDataTo(const filesystem::path& parent, bool confirmed) {
 
   const bool pairingWaited = scannerPairingUnsaved_;
   if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
-    setMessage("Unable to save current data before backup", 5);
+    setMessage("Your last changes couldn't be saved, so there is no backup yet", 5);
     return false;
   }
   if (pairingWaited && !scannerPairingUnsaved_ && !server_.running()) restartDeviceService();
   string error;
   if (!createInventatoryBackup(dataPath_, settingsPath_, destination, softwareVersion(), error)) {
-    setMessage("Backup failed: " + error, 5);
+    setMessage("Couldn't make the backup: " + error, 5);
     return false;
   }
   setMessage("Backup saved in " + destination.u8string(), 8);
@@ -106,15 +98,12 @@ bool App::backupDataTo(const filesystem::path& parent, bool confirmed) {
 }
 
 void App::restoreData() {
-  const auto now = time(nullptr);
-  if (settingsConfirmAction_ == "restore-backup" && now <= settingsConfirmUntil_ &&
-      !pendingRestoreBackupPath_.empty()) {
-    const auto selectedBackup = pendingRestoreBackupPath_;
-    restoreDataFrom(selectedBackup);
+  if (answeredYes_ && !pendingRestoreBackupPath_.empty()) {
+    if (saidYes("restore-backup")) restoreDataFrom(filesystem::path(pendingRestoreBackupPath_));
     return;
   }
   filesystem::path selectedBackup;
-  const auto result = openFolderDialog(selectedBackup, "Choose an Inventatory backup bundle");
+  const auto result = openFolderDialog(selectedBackup, "Choose the folder of the backup");
   choosePath(result, selectedBackup, {PathKind::ExistingFolder, "Backup to restore", "Restore cancelled",
                                       [this](const filesystem::path& path) { stageRestore(path); }, {}});
 }
@@ -123,42 +112,23 @@ void App::stageRestore(const filesystem::path& selectedBackup) {
   TransferSpace space;
   string validationError;
   if (!inventatoryRestoreSpace(selectedBackup, dataPath_, space, validationError)) {
-    setMessage("Restore refused: " + validationError, 6);
+    setMessage("This backup can't be restored: " + validationError, 6);
     return;
   }
   if (!space.enough()) {
-    setMessage("Restore refused: " + transferSpaceError(space), 7);
+    setMessage("This backup can't be restored: " + transferSpaceError(space), 7);
     return;
   }
   if (!validateInventatoryBackup(selectedBackup, validationError)) {
-    setMessage("Restore refused: " + validationError, 6);
+    setMessage("This backup can't be restored: " + validationError, 6);
     return;
   }
   pendingRestoreBackupPath_ = selectedBackup;
-  settingsConfirmAction_ = "restore-backup";
-  const bool large = space.payload >= kLargeTransferBytes;
-  const auto scans = outstandingScansText();
-  const int seconds = 10;
-  // Counted from here: checking a large bundle takes longer than the user gets to confirm.
-  settingsConfirmUntil_ = time(nullptr) + seconds;
-  if (!scans.empty()) {
-    setMessage(scans + ", or press Restore again within 10 seconds to replace current data anyway", seconds);
-  } else if (large) {
-    setMessage("This restore takes about " + formatBytes(space.payload) + " in " + space.folder.u8string() +
-                   ". Press Restore again within 10 seconds to replace current data",
-               seconds);
-  } else {
-    const auto parts = inventatoryBackupParts(selectedBackup);
-    setMessage((parts < 0 ? string() : "This backup has " + voiceCount(parts, "part", "parts") + ". ") +
-                   "Press Restore again within " + to_string(seconds) + " seconds to replace yours with it",
-               seconds);
-  }
+  saidYes("restore-backup");
   dirty_ = true;
 }
 
 bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
-  settingsConfirmAction_.clear();
-  settingsConfirmUntil_ = 0;
   pendingRestoreBackupPath_.clear();
   const bool serviceWasRunning = server_.running();
   const bool hadScanner = inventatoryScanConfig_.setupComplete;
@@ -167,7 +137,7 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   stopWorkspaceBoundWork();
   if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
     if (serviceWasRunning) restartDeviceService();
-    setMessage("Unable to save current data before restore", 5);
+    setMessage("Your last changes couldn't be saved, so nothing was restored", 5);
     return false;
   }
 
@@ -183,7 +153,7 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   string error;
   if (!createInventatoryBackup(dataPath_, settingsPath_, preRestore, softwareVersion(), error)) {
     if (serviceWasRunning) restartDeviceService();
-    setMessage("Restore stopped; automatic pre-restore backup failed: " + error, 7);
+    setMessage("Nothing was restored, because the copy of your current data didn't work: " + error, 7);
     return false;
   }
   bool replacementWorkspaceActiveOnFailure = false;
@@ -195,8 +165,7 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
       server_.stop();
       mdnsService_.stop();
       inventoryRecoveryRequired_ = true;
-      inventoryRecoveryDetail_ = "Restore activated but could not finish safely; the active workspace must be "
-                                 "reloaded before saving. " + error;
+      inventoryRecoveryDetail_ = "Nothing can be saved until you start Inventatory again. " + error;
       persistenceError_ = inventoryRecoveryDetail_;
       setMessage(inventoryRecoveryDetail_, 7);
     } else {
@@ -209,8 +178,8 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   AppSettings restored;
   if (!loadAppSettings(settingsPath_, restored)) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Restore activated, but restored application settings could not be loaded. "
-                               "Use the pre-restore backup.";
+    inventoryRecoveryDetail_ = "Your backup is restored, but its settings can't be read. "
+                               "Restore the copy made just before it.";
     persistenceError_ = inventoryRecoveryDetail_;
     server_.stop();
     mdnsService_.stop();
@@ -229,8 +198,8 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
       (quickLabelsFileExists &&
        !loadQuickLabels(quickLabelsPath_, restoredQuickLabels, restoredQuickLabelRevision))) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Backup activated, but restored Quick Labels could not be loaded. "
-                               "The Scan R1 service remains stopped; use the pre-restore backup.";
+    inventoryRecoveryDetail_ = "Your backup is restored, but its quick labels can't be read. "
+                               "Restore the copy made just before it.";
     persistenceError_ = inventoryRecoveryDetail_;
     server_.stop();
     mdnsService_.stop();
@@ -255,21 +224,17 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   if (inventoryRecoveryRequired_) {
     server_.stop();
     mdnsService_.stop();
-    setMessage("Backup activated, but restored data could not be loaded safely; Scan R1 remains stopped. "
-                   "Use the pre-restore backup",
+    setMessage("Your backup is restored, but it can't be read. "
+                   "Restore the copy made just before it",
                7);
     return false;
   }
   refreshStoredCredentials();
-  applyUiAppearance(settings_.appearance);
-  settingsDirty_ = false;
   restartDeviceService();
   auto restoredMessage = restoredText(store_.items().size(), hadScanner);
   if (!oldTokenErased) restoredMessage += " The keyring still has the old pairing.";
   setMessage(restoredMessage, 8, UiMessageSeverity::Success);
   return true;
 }
-
-
 
 }  // namespace inventatory

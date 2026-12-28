@@ -39,33 +39,6 @@ const char* appearanceColorKey(AppearanceColorRole role) {
   return "unknown";
 }
 
-const char* appearanceColorLabel(AppearanceColorRole role) {
-  switch (role) {
-    case AppearanceColorRole::CanvasBg: return "Canvas background";
-    case AppearanceColorRole::SurfaceBg: return "Surface background";
-    case AppearanceColorRole::RaisedSurfaceBg: return "Raised surface";
-    case AppearanceColorRole::HoverBg: return "Hover background";
-    case AppearanceColorRole::SelectionBg: return "Selection background";
-    case AppearanceColorRole::Divider: return "Divider";
-    case AppearanceColorRole::PrimaryText: return "Primary text";
-    case AppearanceColorRole::SecondaryText: return "Secondary text";
-    case AppearanceColorRole::MutedText: return "Muted text";
-    case AppearanceColorRole::FocusText: return "Focus text";
-    case AppearanceColorRole::Interactive: return "Interactive / accent";
-    case AppearanceColorRole::Success: return "Success";
-    case AppearanceColorRole::Link: return "Link";
-    case AppearanceColorRole::WarningText: return "Warning text";
-    case AppearanceColorRole::DangerText: return "Danger text";
-    case AppearanceColorRole::ActiveBg: return "Active background";
-    case AppearanceColorRole::ActiveSoftBg: return "Active soft background";
-    case AppearanceColorRole::WarningBg: return "Warning background";
-    case AppearanceColorRole::DangerBg: return "Danger background";
-    case AppearanceColorRole::DangerFlashBg: return "Danger flash background";
-    case AppearanceColorRole::Count: break;
-  }
-  return "Unknown";
-}
-
 string appearanceColorHex(uint32_t rgb) {
   ostringstream output;
   output << '#' << uppercase << hex << setw(6) << setfill('0') << (rgb & 0xFFFFFFu);
@@ -97,15 +70,6 @@ const char* appearanceThemeKey(AppearanceTheme theme) {
     case AppearanceTheme::Custom: return "custom";
   }
   return "light";
-}
-
-const char* appearanceThemeLabel(AppearanceTheme theme) {
-  switch (theme) {
-    case AppearanceTheme::Light: return "Light";
-    case AppearanceTheme::Dark: return "Dark";
-    case AppearanceTheme::Custom: return "Custom";
-  }
-  return "Light";
 }
 
 bool parseAppearanceTheme(const string& text, AppearanceTheme& theme) {

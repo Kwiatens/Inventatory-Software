@@ -100,11 +100,11 @@ void testCsvEncodingValidation() {
   assert(!decodeCsvBytes(utf16("abc", true, {0xDC00U}), utf8, encodingError));
   assert(!decodeCsvBytes(utf16("abc", false, {0xD83DU}), utf8, encodingError));
   assert(!decodeCsvBytes(string("\xFF\xFE\x00\x00x\x00\x00\x00", 8), utf8, encodingError));
-  assert(encodingError.find("UTF-32") != string::npos);
+  assert(encodingError.find("CSV UTF-8") != string::npos);
   // A U+0000 unit would make an embedded NUL byte, so UTF-16 must be refused like UTF-8.
   for (const bool littleEndian : {true, false}) {
     assert(!decodeCsvBytes(utf16("R1;a", littleEndian, {0x0000U, 'b'}), utf8, encodingError));
-    assert(encodingError.find("NUL") != string::npos);
+    assert(encodingError.find("CSV UTF-8") != string::npos);
     assert(utf8.empty());
   }
   // Windows-1250 (0xB5 micro, 0xB3 l-stroke), overlong or truncated UTF-8, and NULs without a BOM.
@@ -142,7 +142,7 @@ void testCsvEncodingValidation() {
   string error;
   assert(!readCsvFile(encodingRoot / "cp1250.csv", text, error));
   assert(text.empty());
-  assert(error.rfind("CSV import failed: CSV is not valid UTF-8", 0) == 0);
+  assert(error == "This file can't be read: its letters aren't in UTF-8. Save it as \"CSV UTF-8\" and open it again");
   string digiKeyUtf16 = string("\xFF\xFE", 2);
   for (const unsigned char ch : string("Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,"
                                        "Quantity\n1,100-1-ND,MPN-1,Acme,RES 10K OHM,2\n")) {
@@ -211,7 +211,7 @@ void testCsvQuotedFieldRecovery() {
   // A quote followed by text runs the field to the end of the file: an error, with no partial rows.
   const auto swallowed = parseCsv("\"abc\"def,ghi\nnext,row\n", ',', error);
   assert(swallowed.empty());
-  assert(error.find("unterminated quoted field") != string::npos);
+  assert(error.find("a quotation mark in it never ends") != string::npos);
 }
 
 // Spaces or tabs between a closing quote and the delimiter or line break are padding, not content.
@@ -222,7 +222,7 @@ void testCsvCellBudgetAndHeaderOnlyDetection() {
   const string row = string(499, ',') + "\n";
   for (int line = 0; line < 4001; ++line) wide += row;
   assert(parseCsv(wide, ',', error).empty());
-  assert(error.find("too many cells") != string::npos);
+  assert(error.find("too big") != string::npos);
   // A file within the budget still parses.
   string narrow;
   for (int line = 0; line < 100; ++line) narrow += "a,b,c\n";

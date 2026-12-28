@@ -13,7 +13,6 @@
 #include "core/history/InventoryVersionInternal.h"
 #include "core/inventory/Inventory.h"
 #include "core/storage/InventorySqlite.h"
-#include "ui/shared/UiFocus.h"
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -161,7 +160,7 @@ void testInventoryCommitHistory() {
   conflicting.items().front().notes = "Changed later";
   InventoryStore untouched;
   assert(!prepareInventoryCommitReverse(detail, conflicting, untouched, conflict));
-  assert(conflict == "Part Versioned resistor changed after the selected commit");
+  assert(conflict == "Versioned resistor has changed since then, so this can't be taken back");
   assert(inventoryCommitDiff(conflicting, changed).size() == 1);
 
   InventoryCommitDraft correctiveDraft;
@@ -462,7 +461,7 @@ void testInventoryCommitSnapshotsStayValid() {
   string conflict;
   // Restoring the part would point it at a rack that no longer exists.
   assert(!prepareInventoryCommitReverse(detail, store, reversed, conflict));
-  assert(conflict == "Later changes conflict with this commit; Inventory commit snapshot has an invalid rack assignment");
+  assert(conflict == "This can't be taken back, because its slot is taken or gone by now");
 
   // Re-adding the rack leaves the slot free again, so the reversal is valid.
   InventoryStore withRack = store;
@@ -483,7 +482,7 @@ void testInventoryCommitSnapshotsStayValid() {
   commit(occupied, "Other part takes the slot");
   conflict.clear();
   assert(!prepareInventoryCommitReverse(detail, store, reversed, conflict));
-  assert(conflict == "Later changes conflict with this commit; Inventory commit snapshot has duplicate or invalid identifiers");
+  assert(conflict == "This can't be taken back, because its slot is taken or gone by now");
 
   // The commit writer refuses an invalid snapshot and leaves the database usable.
   vector<InventoryCommit> before;
@@ -830,53 +829,6 @@ void testSnapshotSemanticsRejectInvalidSnapshots() {
   assert(validateSnapshotSemantics(sameSlotTwice, &error));
 }
 
-// Each save replaces the history table; loading returns points oldest first, field for field.
-void testInventoryHistoryPersistenceRoundTrip() {
-  const auto database = testTempRoot() / "inventatory-history-persistence.db";
-  error_code cleanupError;
-  filesystem::remove(database, cleanupError);
-
-  const auto samePoint = [](const InventoryHistoryPoint& left, const InventoryHistoryPoint& right) {
-    return left.timestamp == right.timestamp && left.itemCount == right.itemCount &&
-           left.totalUnits == right.totalUnits && left.lowStockCount == right.lowStockCount &&
-           left.outOfStockCount == right.outOfStockCount && left.dataErrorCount == right.dataErrorCount;
-  };
-
-  vector<InventoryHistoryPoint> written;
-  for (size_t index = 0; index < 3; ++index) {
-    InventoryHistoryPoint point;
-    point.timestamp = static_cast<time_t>(1710000000ULL + 3600ULL * index);
-    point.itemCount = 10 + index;
-    point.totalUnits = 100 + index;
-    point.lowStockCount = 2 + index;
-    point.outOfStockCount = 1 + index;
-    point.dataErrorCount = index;
-    written.push_back(point);
-  }
-  assert(saveInventoryHistory(database, written));
-
-  vector<InventoryHistoryPoint> loaded;
-  assert(loadInventoryHistory(database, loaded));
-  assert(loaded.size() == written.size());
-  for (size_t index = 0; index < written.size(); ++index) assert(samePoint(loaded[index], written[index]));
-
-  // Saving the points in reverse order must still load them oldest first.
-  const vector<InventoryHistoryPoint> reversed(written.rbegin(), written.rend());
-  assert(saveInventoryHistory(database, reversed));
-  assert(loadInventoryHistory(database, loaded));
-  assert(loaded.size() == written.size());
-  for (size_t index = 0; index < written.size(); ++index) assert(samePoint(loaded[index], written[index]));
-
-  // A second save replaces the first; it does not append to it.
-  vector<InventoryHistoryPoint> replacement(1, written.front());
-  replacement.front().itemCount = 99;
-  assert(saveInventoryHistory(database, replacement));
-  assert(loadInventoryHistory(database, loaded));
-  assert(loaded.size() == 1);
-  assert(loaded.front().itemCount == 99);
-  filesystem::remove(database, cleanupError);
-}
-
 // A part was added, then ten more pieces arrived. Taking back the adding would take the ten away too.
 void testAnAddedPartThatWasUsedSinceIsNotTakenBack() {
   const auto path = testTempRoot() / "reverse-added.db";
@@ -917,7 +869,6 @@ void inventatory_test::registerCommitTests(TestList& tests) {
   tests.add("history", "SnapshotSemanticsRejectInvalidSnapshots", testSnapshotSemanticsRejectInvalidSnapshots);
   tests.add("history", "DefaultInventoryCommitMessage", testDefaultInventoryCommitMessage);
   tests.add("history", "MovementDiffBetweenStores", testMovementDiffBetweenStores);
-  tests.add("history", "InventoryHistoryPersistenceRoundTrip", testInventoryHistoryPersistenceRoundTrip);
   tests.add("history", "CommitTextNamesTheChange", testCommitTextNamesTheChange);
   tests.add("history", "EarlierImportOfTheSameOrder", testEarlierImportOfTheSameOrder);
   tests.add("history", "AnAddedPartThatWasUsedSinceIsNotTakenBack", testAnAddedPartThatWasUsedSinceIsNotTakenBack);

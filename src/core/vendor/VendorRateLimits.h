@@ -104,7 +104,7 @@ class VendorRateLimits {
   VendorUsageSnapshot snapshot(Vendor vendor, std::int64_t now) const;
   VendorUsageSnapshot snapshot(Vendor vendor) const;
 
-  // "Mouser request limit reached; available again at 14:32", or "...; try again later" when unknown.
+  // "Mouser request limit reached. You can ask again at 14:32", or "... Try again later" when unknown.
   // Always starts with "<name> request limit reached".
   std::string limitMessage(Vendor vendor, std::int64_t now) const;
   std::string limitMessage(Vendor vendor) const;

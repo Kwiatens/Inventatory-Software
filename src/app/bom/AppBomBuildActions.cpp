@@ -5,6 +5,7 @@
 #include "app/common/AppActionSupport.h"
 
 #include "core/storage/AtomicFile.h"
+#include "core/text/Voice.h"
 #include "core/transfer/CsvExport.h"
 #include "core/storage/InventorySqlite.h"
 #include "ui/shared/AppUiShared.h"
@@ -50,7 +51,7 @@ void App::beginBomBuild() {
   refreshBomAnalysis();
   const auto plan = bomPickPlan();
   if (plan.empty()) {
-    setMessage("Nothing to pick yet. Every part of this project still needs ordering.", 4);
+    setMessage("Nothing to collect yet, every part still has to be ordered", 4);
     return;
   }
   projects_.commits = bomPickCommits(plan, projects_.analysis, store_);
@@ -60,12 +61,10 @@ void App::beginBomBuild() {
   projects_.deductPrompt = false;
   projects_.finishSelection = 0;
   projects_.view = BomView::Build;
-  projects_.mapScroll = 0;
   dirty_ = true;
 }
 
 void App::advanceBomBuild(int delta) {
-  projects_.mapScroll = 0;
   const auto plan = bomPickPlan();
   if (plan.empty()) {
     projects_.deductPrompt = false;
@@ -123,14 +122,14 @@ void App::finishBomBuild(bool subtractFromStock) {
       setMessage(reason, 7, UiMessageSeverity::Error);
     };
     if (!sameBomPickCommits(bomPickCommits(plan, projects_.analysis, store_), projects_.commits)) {
-      abandon("Stock or matches changed since the walkthrough began. Nothing was taken out. Start the build again.");
+      abandon("Your stock has changed since you started, so nothing was taken out. Collect the parts again");
       return;
     }
     const auto problems = bomPickProblems(projects_.commits, projects_.commitTaken, store_);
     if (!problems.empty()) {
       string reason = "Nothing was taken out. " + problems.front();
-      if (problems.size() > 1) reason += " " + to_string(problems.size() - 1) + " more to check.";
-      abandon(reason + " Start the build again.");
+      if (problems.size() > 1) reason += " " + to_string(problems.size() - 1) + " more changed too.";
+      abandon(reason + " Collect the parts again");
       return;
     }
 
@@ -188,24 +187,25 @@ void App::finishBomBuild(bool subtractFromStock) {
   if (!stockSaved) {
     // When only a smaller file failed, saveInventoryState() has already said which one.
     if (inventorySaver_.waiting()) {
-      setMessage("Build stock changes are in memory; press R to retry saving", 7, UiMessageSeverity::Error);
+      setMessage("Your stock changes aren't saved yet. Press R to try again", 7, UiMessageSeverity::Error);
     }
     return;
   }
   if (!projectSaved) {
-    setMessage("The build is finished, but its date is not saved yet. Press R to try again.", 7);
+    setMessage("The build is finished, but its date isn't saved yet. Press R to try again", 7);
     return;
   }
-  string message = subtractFromStock ? voiceCount(pieces, "piece", "pieces") + " taken out of stock. Ctrl+Z puts them back."
-                                     : string("Stock was left as it was.");
+  // How many pieces were taken out is said at the top right.
+  string message;
   if (shortLines > 0) {
-    message += " " + voiceCount(static_cast<int>(shortLines), "line is", "lines are") + " still on the shopping list.";
+    message = voiceCount(static_cast<int>(shortLines), "line is", "lines are") + " still on the shopping list.";
   }
   if (unconfirmedLines > 0) {
-    message += " " + voiceCount(static_cast<int>(unconfirmedLines), "line", "lines") +
-               " waiting for a confirmed part; they were not taken.";
+    message += (message.empty() ? "" : " ") + voiceCount(static_cast<int>(unconfirmedLines), "line still needs", "lines still need") +
+               " a choice, so nothing was taken for " + (unconfirmedLines == 1 ? "it." : "them.");
   }
-  setMessage(message, 6);
+  message_.clear();
+  if (!message.empty()) setMessage(message, 8, UiMessageSeverity::Warning);
 }
 
 void App::exportBomShortages() {
@@ -214,8 +214,8 @@ void App::exportBomShortages() {
   filesystem::path target = dataPath_ / "Inventatory-BOM-shortages.csv";
   const string filter = string("CSV files (*.csv)") + '\0' + "*.csv" + '\0' +
                         "All files (*.*)" + '\0' + "*.*" + '\0';
-  const auto result = saveFileDialog(target, "Export BOM shortages", filter, "csv");
-  choosePath(result, target, {PathKind::SaveFile, "Save shortages as", "Shortage export cancelled",
+  const auto result = saveFileDialog(target, "Save the missing parts", filter, "csv");
+  choosePath(result, target, {PathKind::SaveFile, "Save the missing parts as", "Nothing was saved",
                               [this](const filesystem::path& path) { writeBomShortages(path); }, "csv"});
 }
 
@@ -230,7 +230,7 @@ bool App::writeBomShortages(const filesystem::path& target) {
   const auto exported = buildBomShortageCsv(projects_.analysis, project->enrichment, finder);
   string writeError;
   if (!writeFileAtomically(target, exported.text, &writeError)) {
-    setMessage("Unable to write " + target.filename().u8string() + (writeError.empty() ? string() : ": " + writeError), 5,
+    setMessage("Couldn't write " + target.filename().u8string() + (writeError.empty() ? string() : ": " + writeError), 5,
                UiMessageSeverity::Error);
     return false;
   }
@@ -240,7 +240,7 @@ bool App::writeBomShortages(const filesystem::path& target) {
     priced = ", " + to_string(exported.pricedRows) + " priced, about " + formatPriceMicros(exported.totalMicros) + " " +
              exported.purchaseCurrency;
   }
-  setMessage("Wrote " + to_string(exported.rows) + " shortages to " + target.filename().u8string() + priced, 6);
+  setMessage("Saved " + voiceCount(static_cast<int>(exported.rows), "missing part", "missing parts") + " in " + target.filename().u8string() + priced, 6);
   return true;
 }
 

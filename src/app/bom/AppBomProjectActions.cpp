@@ -122,15 +122,15 @@ bool App::saveUnsavedBomProjects() {
   if (unsavedBomProjects_.empty()) return true;
   if (inventoryRecoveryRequired_) {
     persistenceError_ = inventoryRecoveryDetail_.empty()
-                            ? "Inventory recovery is required before BOM projects can be saved."
-                            : inventoryRecoveryDetail_ + ". BOM projects were not changed.";
+                            ? "Your inventory has to open first, then projects can be saved"
+                            : inventoryRecoveryDetail_ + ". Your projects weren't changed.";
     return false;
   }
   // The stock goes first: a received order must not be gone from the disk while its parts are only in memory.
   if (inventorySaver_.waiting()) return false;
   if (!inventatory::saveBomProjects(inventoryPath_, bomProjects_, unsavedBomProjects_)) {
-    persistenceError_ = "Could not save BOM projects; changes remain in memory.";
-    setMessage(persistenceError_ + " Press R to retry.", 6);
+    persistenceError_ = "Your projects aren't saved yet";
+    setMessage(persistenceError_ + ". Press R to try again", 6);
     return false;
   }
   unsavedBomProjects_.clear();
@@ -141,7 +141,7 @@ void App::beginBomProject(const string& bomText, const string& name, const files
   // Parse into a local so a failed re-import keeps the open project's analysis valid.
   auto parsed = parseBomText(bomText, name);
   if (!parsed.ok) {
-    setMessage("BOM import failed: " + parsed.error, 6);
+    setMessage("This parts list can't be read: " + parsed.error, 6);
     return;
   }
   projects_.file = std::move(parsed);
@@ -173,6 +173,15 @@ void App::beginBomProject(const string& bomText, const string& name, const files
 
   // Line keys come from the line's content, so another project can share them: its marks start empty.
   if (projects_.activeProjectId != project.id) projects_.orderOpened.clear();
+  import_ = {};  // changePage() stays on a review that is open
+  ui_.columns = {};
+  // A file can be dropped while a question is open, and its y would answer something on this page.
+  ui_.mode = PageState::Mode::Browse;
+  ui_.buying = {};
+  ui_.takingBack = {};
+  ui_.lineKey.clear();
+  ui_.candidateId.clear();
+  ui_.projectScroll = 0;
   projects_.activeProjectId = project.id;
   projects_.projectSelection = 0;
   projects_.splitSelection = 0;
@@ -190,13 +199,13 @@ void App::beginBomProject(const string& bomText, const string& name, const files
   const bool projectSaved = saveBomProject(project.id);
   changePage(Page::Projects);
 
-  string summary = to_string(projects_.analysis.readyCount) + " ready, " +
-                   to_string(projects_.analysis.shortCount) + " short";
-  if (!projectSaved) summary += ", project changes unsaved; press R to retry";
-  if (!projects_.file.warnings.empty()) {
-    summary += ", " + to_string(projects_.file.warnings.size()) + " rows not orderable";
+  // The page shows the rest.
+  const auto rows = static_cast<int>(projects_.file.notBought.size());
+  if (!projectSaved) {
+    setMessage("The project isn't saved yet. Press R to try again", 6, UiMessageSeverity::Error);
+  } else if (rows > 0) {
+    setMessage(voiceCount(rows, "row", "rows") + " in the file " + (rows == 1 ? "is" : "are") + " nothing you buy", 6);
   }
-  setMessage(summary, 6);
 }
 
 void App::refreshBomAnalysis() {
@@ -245,7 +254,7 @@ void App::openSelectedBomProject() {
   auto& project = bomProjects_[min(projects_.projectSelection, bomProjects_.size() - 1)];
   auto parsed = parseBomText(project.bomText, project.name);
   if (!parsed.ok) {
-    setMessage("Stored BOM could not be read: " + parsed.error, 6);
+    setMessage("The parts list of this project can't be read: " + parsed.error, 6);
     return;
   }
   projects_.file = std::move(parsed);
@@ -303,38 +312,24 @@ void App::adjustBomBoards(int delta) {
   refreshBomAnalysis();
   const bool saved = saveBomProject(project->id);
   setMessage(saved ? to_string(boards) + (boards == 1 ? " board" : " boards")
-                  : "Board count changed in memory; press R to retry saving the project",
+                  : "The number of boards isn't saved yet. Press R to try again",
              saved ? 2 : 5);
 }
 
-void App::deleteSelectedBomProject() {
-  if (bomProjects_.empty()) {
-    return;
-  }
-  const auto index = min(projects_.projectSelection, bomProjects_.size() - 1);
-  const auto selectedId = bomProjects_[index].id;
-  const auto now = time(nullptr);
-  if (projects_.deleteConfirmationProjectId != selectedId || now > projects_.deleteConfirmationUntil) {
-    projects_.deleteConfirmationProjectId = selectedId;
-    projects_.deleteConfirmationUntil = now + 5;
-    setMessage("Press d again within 5 seconds to forget " + bomProjects_[index].name, 5);
-    dirty_ = true;
-    return;
-  }
-  projects_.deleteConfirmationProjectId.clear();
-  projects_.deleteConfirmationUntil = 0;
-  const auto name = bomProjects_[index].name;
-  if (bomProjects_[index].id == projects_.activeProjectId) {
+void App::deleteBomProject(const string& id) {
+  const auto found = find_if(bomProjects_.begin(), bomProjects_.end(), [&](const BomProject& project) { return project.id == id; });
+  if (found == bomProjects_.end()) return;
+  const auto name = found->name;
+  if (id == projects_.activeProjectId) {
     projects_.activeProjectId.clear();
     projects_.analysisValid = false;
+    projects_.view = BomView::List;
   }
-  bomProjects_.erase(bomProjects_.begin() + static_cast<long>(index));
+  const auto index = static_cast<size_t>(found - bomProjects_.begin());
+  bomProjects_.erase(found);
   projects_.projectSelection = bomProjects_.empty() ? 0 : min(index, bomProjects_.size() - 1);
-  if (!saveBomProject(selectedId)) {
-    setMessage("Could not save project deletion; press R to retry", 5);
-    return;
-  }
-  setMessage(name + " forgotten", 3);
+  if (saveBomProject(id)) setMessage(name + " is deleted", 3);
+  else setMessage(name + " couldn't be deleted from the disk yet. Press R to try again", 6, UiMessageSeverity::Error);
 }
 
 }  // namespace inventatory

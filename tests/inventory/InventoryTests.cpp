@@ -18,7 +18,6 @@
 #include "core/text/AsciiText.h"
 #include "core/text/HexText.h"
 #include "core/transfer/InventoryTransferPrivate.h"
-#include "ui/pages/history/HistoryPagePrivate.h"
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -706,12 +705,6 @@ void testVendorDisplayNames() {
   assert(vendorDisplayName("").empty());
   assert(vendorDisplayName("   ").empty());
   assert(vendorDisplayName("lcsc").empty());
-
-  // The History filter keeps its vendor labels.
-  using history_page_detail::HistorySourceFilter;
-  assert(history_page_detail::historySourceFilterLabel(HistorySourceFilter::DigiKey) == "DigiKey");
-  assert(history_page_detail::historySourceFilterLabel(HistorySourceFilter::Tme) == "TME");
-  assert(history_page_detail::historySourceFilterLabel(HistorySourceFilter::Mouser) == "Mouser");
 }
 
 void testSupplierRefreshRun() {
@@ -761,9 +754,12 @@ void testSupplierRefreshRun() {
   run.notFound = 1;
   run.ambiguous = 2;
   run.errors = 3;
+  run.leftAlone = 1;
   run.changed = true;
   run.lastError = "lookup failed";
-  assert(catalogueRefreshCounts(run) == "1 updated, 1 not found, 2 ambiguous, 3 errors");
+  assert(refreshWords("TME", run.succeeded, run.notFound + run.ambiguous, run.errors, run.leftAlone) ==
+         "TME updated 1 part, 3 not found, 3 without an answer, 1 left as it was");
+  assert(refreshWords("TME", 2, 0, 0, 0) == "TME updated 2 parts");
   run.stop();
   assert(!run.running());
   assert(!run.future.valid());
@@ -774,6 +770,7 @@ void testSupplierRefreshRun() {
   assert(run.succeeded == 0);
   assert(run.notFound == 0);
   assert(run.ambiguous == 0);
+  assert(run.leftAlone == 0);
   assert(run.errors == 0);
   assert(!run.changed);
   assert(run.generation == 0);

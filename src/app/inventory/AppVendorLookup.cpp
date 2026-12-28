@@ -17,20 +17,33 @@ namespace inventatory {
 
 using namespace std;
 
+string App::storeQuery() const {
+  // The manufacturer part number is what a hand-added part usually has; a vendor SKU also works.
+  const auto number = trim(workingCopy_.item.vendorMetadata.manufacturerPartNumber);
+  return number.empty() ? trim(workingCopy_.item.sku) : number;
+}
+
+void App::openStoreAnswers() {
+  if (vendorCandidates_.empty() || vendorLookupQuery_ != storeQuery()) {
+    beginVendorLookup();
+    return;
+  }
+  ui_.form.answers = true;
+  message_.clear();
+  dirty_ = true;
+}
+
 // Asks each configured vendor in the background. Answers arrive via processVendorLookup.
 void App::beginVendorLookup() {
   if (!originProvider(workingCopy_.item).empty()) {
-    setMessage("This part already has a vendor; it keeps the vendor it came from", 4, UiMessageSeverity::Warning);
+    setMessage("This part already has a store and keeps it", 4, UiMessageSeverity::Warning);
     return;
   }
   if (vendorLookupFuture_.valid()) {
-    setMessage("Vendor lookup is already running", 3);
+    setMessage("Already looking in your stores", 3);
     return;
   }
-  // The manufacturer part number is what a hand-added part usually has; a vendor SKU also works.
-  const auto query = trim(workingCopy_.item.vendorMetadata.manufacturerPartNumber).empty()
-                         ? trim(workingCopy_.item.sku)
-                         : trim(workingCopy_.item.vendorMetadata.manufacturerPartNumber);
+  const auto query = storeQuery();
   if (query.empty()) {
     setMessage("Enter the part number first", 4, UiMessageSeverity::Warning);
     return;
@@ -40,20 +53,21 @@ void App::beginVendorLookup() {
   const auto tmeConfig = settings_.tmeEnabled ? loadTmeConfig() : TmeConfig{};
   const auto mouserConfig = settings_.mouserEnabled ? loadMouserConfig() : MouserConfig{};
   if (!digiKeyConfig.valid() && !tmeConfig.valid() && !mouserConfig.valid()) {
-    setMessage("No vendor is set up: add DigiKey, TME or Mouser credentials in Settings", 5,
+    setMessage("No store is connected yet. Add DigiKey, TME or Mouser in the settings", 5,
                UiMessageSeverity::Warning);
     return;
   }
   const auto context = currentWorkspaceContext();
   if (context == nullptr) {
-    setMessage("Vendor lookup unavailable while the workspace is changing", 5);
+    setMessage("Your inventory is just being opened. Try again in a moment", 5);
     return;
   }
   const auto manufacturer = trim(workingCopy_.item.manufacturer) == "Unknown" ? string() : trim(workingCopy_.item.manufacturer);
 
   vendorLookupFuture_ = async(launch::async, [query, manufacturer, digiKeyConfig, tmeConfig, mouserConfig,
-                                              generation = context->generation] {
+                                              generation = context->generation, itemId = workingCopy_.item.id] {
     App::VendorLookupBatch batch;
+    batch.itemId = itemId;
     batch.query = query;
     batch.workspaceGeneration = generation;
 
@@ -76,13 +90,9 @@ void App::beginVendorLookup() {
         candidate.hasDatasheet = !trim(details->datasheetUrl).empty();
         candidate.digiKey = *details;
         batch.candidates.push_back(move(candidate));
-      } else if (outcome == DigiKeyLookupOutcome::NoMatch) {
-        batch.notes.push_back("DigiKey lists no product for this part number.");
-      } else {
-        batch.notes.push_back("DigiKey did not answer: " + (error.empty() ? string("request failed") : error));
+      } else if (outcome != DigiKeyLookupOutcome::NoMatch) {
+        batch.notes.push_back(error.empty() ? string("DigiKey didn't answer") : error);
       }
-    } else {
-      batch.notes.push_back("DigiKey is not set up.");
     }
 
     if (tmeConfig.valid()) {
@@ -103,14 +113,10 @@ void App::beginVendorLookup() {
         candidate.tme = *details;
         batch.candidates.push_back(move(candidate));
       } else if (outcome == TmeLookupOutcome::Ambiguous) {
-        batch.notes.push_back("TME lists more than one product for this part number.");
-      } else if (outcome == TmeLookupOutcome::NoMatch) {
-        batch.notes.push_back("TME lists no product for this part number.");
-      } else {
-        batch.notes.push_back("TME did not answer: " + (error.empty() ? string("request failed") : error));
+        batch.notes.push_back("TME has more than one product with this number");
+      } else if (outcome != TmeLookupOutcome::NoMatch) {
+        batch.notes.push_back(error.empty() ? string("TME didn't answer") : error);
       }
-    } else {
-      batch.notes.push_back("TME is not set up.");
     }
 
     if (mouserConfig.valid()) {
@@ -123,7 +129,7 @@ void App::beginVendorLookup() {
       } catch (...) {
         // Exception text could include the key from the request URL, so it is not shown.
         outcome = MouserLookupOutcome::Failed;
-        error = "unexpected error";
+        error.clear();
       }
       if (details) {
         App::VendorLookupCandidate candidate;
@@ -139,19 +145,15 @@ void App::beginVendorLookup() {
         candidate.mouser = *details;
         batch.candidates.push_back(move(candidate));
       } else if (outcome == MouserLookupOutcome::Ambiguous) {
-        batch.notes.push_back("Mouser lists more than one product for this part number.");
-      } else if (outcome == MouserLookupOutcome::NoMatch) {
-        batch.notes.push_back("Mouser lists no product for this part number.");
-      } else {
-        batch.notes.push_back("Mouser did not answer: " + (error.empty() ? string("request failed") : error));
+        batch.notes.push_back("Mouser has more than one product with this number");
+      } else if (outcome != MouserLookupOutcome::NoMatch) {
+        batch.notes.push_back(error.empty() ? string("Mouser didn't answer") : error);
       }
-    } else {
-      batch.notes.push_back("Mouser is not set up.");
     }
     return batch;
   });
 
-  setMessage("Looking up " + query + " at the vendors that are set up", 6);
+  setMessage("Looking up " + query + " in your stores", 6);
   dirty_ = true;
 }
 
@@ -162,15 +164,18 @@ void App::processVendorLookup() {
   auto batch = vendorLookupFuture_.get();
   vendorLookupFuture_ = {};
   if (!workspaceIsCurrent(batch.workspaceGeneration)) {
-    setMessage("Vendor lookup result discarded because the workspace changed", 5, UiMessageSeverity::Warning);
+    setMessage("You opened another inventory, so the answer was dropped", 5, UiMessageSeverity::Warning);
     dirty_ = true;
     return;
   }
-  const bool formOpen = page_ == Page::Stock &&
-                        (lookFormOpen() || inputMode_ == InputMode::EditFieldMenu || inputMode_ == InputMode::EditValue ||
-                         inputMode_ == InputMode::StorageKindChoice || inputMode_ == InputMode::StorageGridSize || inputMode_ == InputMode::StorageGridType);
-  if (!formOpen) {
-    setMessage("Vendor lookup finished after the edit was closed; nothing was changed", 4, UiMessageSeverity::Warning);
+  if (!formOpen() || workingCopy_.item.id != batch.itemId) {
+    setMessage("The stores answered after you closed the part, so nothing was changed", 4, UiMessageSeverity::Warning);
+    dirty_ = true;
+    return;
+  }
+
+  if (batch.query != storeQuery()) {
+    setMessage("The stores answered about " + batch.query + ", but you have changed the number since then", 8, UiMessageSeverity::Warning);
     dirty_ = true;
     return;
   }
@@ -181,22 +186,22 @@ void App::processVendorLookup() {
   vendorCandidateIndex_ = 0;
   if (vendorCandidates_.empty()) {
     vendorLookupNotes_.clear();
-    string message = "No vendor lists " + batch.query + ". Enter the part's details by hand";
-    if (!batch.notes.empty()) message += "; " + batch.notes.front();
+    string message = batch.notes.empty() ? "No store has " + batch.query + ". Type in the details yourself" : "Nothing found for " + batch.query;
+    for (const auto& note : batch.notes) message += ". " + note;
     setMessage(message, 6, UiMessageSeverity::Warning);
     dirty_ = true;
     return;
   }
-  if (lookFormOpen()) {
-    look_.form.asking = false;
-    look_.form.answers = true;
+  const auto& form = ui_.form;
+  const bool waiting = form.active < form.fields.size() && form.fields[form.active].button && !form.asking;
+  const auto found = to_string(vendorCandidates_.size()) + (vendorCandidates_.size() == 1 ? " store has " : " stores have ") + batch.query;
+  if (waiting) {
+    ui_.form.answers = true;
+    setMessage(found + ". Choose the one you bought it from", 6);
   } else {
-    inputMode_ = InputMode::VendorPick;
+    // The user is typing somewhere else by now, and the next Enter is meant for that.
+    setMessage(found + ". Go to \"Fill in the rest\" and press Enter to choose", 8);
   }
-  setMessage(to_string(vendorCandidates_.size()) +
-                 (vendorCandidates_.size() == 1 ? " vendor lists " : " vendors list ") + batch.query +
-                 ": choose the one this part came from",
-             6);
   dirty_ = true;
 }
 
@@ -204,7 +209,7 @@ void App::processVendorLookup() {
 void App::chooseVendorCandidate(size_t index) {
   if (index >= vendorCandidates_.size()) return;
   if (!originProvider(workingCopy_.item).empty()) {
-    setMessage("This part already has a vendor; it keeps the vendor it came from", 4, UiMessageSeverity::Warning);
+    setMessage("This part already has a store and keeps it", 4, UiMessageSeverity::Warning);
     return;
   }
   const auto candidate = vendorCandidates_[index];
@@ -223,35 +228,10 @@ void App::chooseVendorCandidate(size_t index) {
     item.vendorMetadata.providerProductNumber = candidate.partNumber;
   }
 
-  const string vendorName = vendorDisplayName(candidate.provider);
   vendorCandidates_.clear();
   vendorLookupNotes_.clear();
   vendorCandidateIndex_ = 0;
-  inputMode_ = InputMode::EditFieldMenu;
-  setMessage("Vendor set to " + vendorName + "; its details are filled in. Press s to save", 5,
-             UiMessageSeverity::Success);
   dirty_ = true;
-}
-
-void App::handleVendorPickKey(const KeyEvent& key) {
-  if (key.type == KeyType::Up) {
-    vendorCandidateIndex_ = vendorCandidateIndex_ > 0 ? vendorCandidateIndex_ - 1 : 0;
-    dirty_ = true;
-  } else if (key.type == KeyType::Down) {
-    if (!vendorCandidates_.empty()) {
-      vendorCandidateIndex_ = min(vendorCandidateIndex_ + 1, vendorCandidates_.size() - 1);
-    }
-    dirty_ = true;
-  } else if (key.type == KeyType::Enter) {
-    chooseVendorCandidate(vendorCandidateIndex_);
-  } else if (key.type == KeyType::Escape) {
-    vendorCandidates_.clear();
-    vendorLookupNotes_.clear();
-    vendorCandidateIndex_ = 0;
-    inputMode_ = InputMode::EditFieldMenu;
-    setMessage("Vendor lookup cancelled", 2);
-    dirty_ = true;
-  }
 }
 
 }  // namespace inventatory

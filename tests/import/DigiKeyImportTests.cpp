@@ -458,7 +458,7 @@ void testPackageGHardening() {
     string fileMessage;
     assert(!readCsvFile(oversizedCsvPath, fileText, fileMessage));
     assert(fileText.empty());
-    assert(fileMessage == "CSV import exceeds the 25 MiB safety limit");
+    assert(fileMessage == "it's bigger than 25 MB");
     assert(!readCsvFile(testTempRoot() / "no-such-file.csv", fileText, fileMessage));
     assert(fileMessage == "Unable to open no-such-file.csv");
     filesystem::remove(oversizedCsvPath, fileError);

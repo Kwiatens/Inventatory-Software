@@ -33,22 +33,6 @@ string detailIn(const InventoryItem& item, const vector<const InventoryItem*>& s
 
 }  // namespace
 
-unordered_map<string, string> sameNameDetails(const vector<InventoryItem>& items, const vector<InventatoryRack>& racks) {
-  unordered_map<string, vector<const InventoryItem*>> byName;
-  byName.reserve(items.size());
-  for (const auto& item : items) {
-    if (auto key = nameKey(item); !key.empty()) byName[move(key)].push_back(&item);
-  }
-  unordered_map<string, string> details;
-  for (const auto& [name, sameName] : byName) {
-    if (sameName.size() < 2) continue;
-    for (const auto* item : sameName) {
-      if (auto detail = detailIn(*item, sameName, racks); !detail.empty()) details[item->id] = move(detail);
-    }
-  }
-  return details;
-}
-
 string sameNameDetail(const InventoryItem& item, const vector<InventoryItem>& items, const vector<InventatoryRack>& racks) {
   const auto wanted = nameKey(item);
   if (wanted.empty()) return {};

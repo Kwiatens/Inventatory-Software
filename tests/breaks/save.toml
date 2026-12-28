@@ -244,17 +244,6 @@ new = '''
 run = "app"
 
 [[break]]
-id = "save-reload-keeps-unsaved"
-decision = "Reloading is refused while edits are unsaved"
-loss = "Unsaved edits are thrown away"
-file = "src/app/persistence/AppPersistence.cpp"
-old = '''
-  if (inventorySaver_.waiting() || inventorySaver_.hasUnsavedEdits(store_)) {'''
-new = '''
-  if (false) {'''
-run = "app"
-
-[[break]]
 id = "save-upgrade-checks-history"
 decision = "An upgrade is refused when the old history is damaged"
 loss = "History is dropped without a word"
@@ -336,27 +325,29 @@ new = '''
 run = "history,inventory"
 
 [[break]]
-id = "save-undo-needs-saved"
-decision = "Undo waits until the current edits are saved"
+id = "save-take-back-needs-saved"
+decision = "Taking back a change from History waits until the current edits are saved"
 loss = "An unsaved edit is destroyed by undo"
-file = "src/app/inventory/AppInventorySelection.cpp"
+file = "src/app/persistence/AppHistoryPersistence.cpp"
 old = '''
-  if (inventorySaver_.hasUnsavedEdits(store_)) {'''
-new = '''
-  if (false) {'''
+  if (inventorySaver_.hasUnsavedEdits(store_)) {
+    setMessage("Save your last change first, press R", 4, UiMessageSeverity::Warning);
+    return false;
+  }
+  InventoryStore target;'''
+new = "  InventoryStore target;"
 run = "app"
 
 [[break]]
 id = "save-undo-marks-target"
 decision = "An undo is recorded as the reversal of one commit"
 loss = "Pressing undo twice puts the change back"
-file = "src/app/inventory/AppInventorySelection.cpp"
+file = "src/app/persistence/AppHistoryPersistence.cpp"
 old = '''
   draft.corrective = true;
   draft.revertedCommitId = targetId;
 '''
-new = '''
-'''
+new = ""
 run = "app"
 
 [[break]]
@@ -429,45 +420,19 @@ id = "save-reverse-not-snapshot"
 decision = "Reversing one commit does not restore the whole old snapshot"
 loss = "All later stock changes are lost"
 file = "src/app/persistence/AppHistoryPersistence.cpp"
-old = '''
-  if (mode == InventoryRevertMode::Snapshot) {
-    target'''
+old = "  if (!everything && !prepareInventoryCommitReverse(detail, store_, target, conflict)) {"
 new = '''
-  if (true) {
-    target'''
+  if (!everything) target = detail.parentSnapshot;
+  if (false) {'''
 run = "app"
 
 [[break]]
-id = "save-stocktake-all-counted"
-decision = "A stocktake finishes only when every part is counted"
-loss = "Uncounted parts are taken as checked"
-file = "src/ui/pages/stock/StockPageStocktake.cpp"
-old = '''
-  if (left > 0) {'''
-new = '''
-  if (left > static_cast<ptrdiff_t>(items.size())) {'''
-run = "app"
-
-[[break]]
-id = "save-stocktake-failure-stays-open"
-decision = "A stocktake that could not be saved stays open"
+id = "save-stocktake-failure-is-told"
+decision = "A stocktake that could not be saved is not reported as done"
 loss = "The counts are lost or cannot be discarded"
-file = "src/ui/pages/stock/StockPageStocktake.cpp"
-old = '''
-  if (!saveState("stocktake", stocktake_.sessionId)) {'''
-new = '''
-  if (!saveState("stocktake", stocktake_.sessionId) && false) {'''
-run = "app"
-
-[[break]]
-id = "save-stocktake-discard-point"
-decision = "Discarding after a second failed save returns to the counts before the stocktake"
-loss = "Discard keeps the stocktake numbers"
-file = "src/ui/pages/stock/StockPageStocktake.cpp"
-old = '''
-  if (!stocktake_.before || !inventorySaver_.canTakeBack(*stocktake_.before)) {'''
-new = '''
-  if (true) {'''
+file = "src/ui/pages/CountPage.cpp"
+old = '''  if (saved) sayDone("Counted " + counted + ", " + to_string(changed) + " changed");'''
+new = '''  sayDone("Counted " + counted + ", " + to_string(changed) + " changed");'''
 run = "app"
 
 [[break]]
@@ -499,12 +464,17 @@ run = "scanner,app"
 id = "save-count-keeps-its-part"
 decision = "A typed count goes to the part it was typed for"
 loss = "A scan moves the list, and another part gets the count"
-file = "src/app/inventory/AppInventoryEdit.cpp"
+file = "src/ui/pages/PartsPage.cpp"
 old = '''
-  auto* item = store_.findById(countPrompt_.itemId);
+  if (page_ == Page::Racks) return selectedRackItem();
+  const auto order = partOrder();
+  if (order.empty()) return nullptr;
 '''
 new = '''
-  auto* item = selectedItem();
+  if (page_ == Page::Racks) return selectedRackItem();
+  const auto order = partOrder();
+  if (order.empty()) return nullptr;
+  if (ui_.mode == PageState::Mode::Amount) return &store_.items()[order.front()];
 '''
 run = "app"
 
@@ -512,21 +482,21 @@ run = "app"
 id = "save-count-keeps-scans"
 decision = "A scan made while a count is typed is added to it"
 loss = "The pieces of the scan are gone from the stock"
-file = "src/app/inventory/AppInventoryEdit.cpp"
-old = "parsed + previous - countPrompt_.inStock"
-new = "parsed + 0 * previous"
+file = "src/ui/pages/PartsPage.cpp"
+old = "typed + item->quantity - ui_.amountFrom;"
+new = "typed + 0 * item->quantity;"
 run = "app"
 
 [[break]]
 id = "selection-stays-on-its-part"
 decision = "The selection stays on its part when a scan or a store changes the list"
 loss = "The next key changes another part"
-file = "src/app/inventory/AppInventorySelection.cpp"
+file = "src/ui/pages/PartsPage.cpp"
 old = '''
-    if (store_.items()[matches[position].itemIndex].id != itemId) continue;
+    if (store_.items()[index].id == ui_.partId) return &store_.items()[index];
 '''
 new = '''
-    if (position != selectedPosition_) continue;
+    if (index == order.front()) return &store_.items()[index];
 '''
 run = "app"
 
@@ -581,13 +551,11 @@ run = "inventory,import"
 
 [[break]]
 id = "save-adjust-not-below-zero"
-decision = "A count never goes below zero"
+decision = "A count of a stocktake never goes below zero, whatever a scan took since"
 loss = "Stock turns negative"
-file = "src/app/inventory/AppInventoryEdit.cpp"
-old = '''
-  item->quantity = static_cast<int>(clamp<long long>(candidate, 0, numeric_limits<int>::max()));'''
-new = '''
-  item->quantity = static_cast<int>(candidate);'''
+file = "src/app/inventory/Stocktake.cpp"
+old = "  return static_cast<int>(std::clamp<long long>(now, 0, std::numeric_limits<int>::max()));"
+new = "  return static_cast<int>(now);"
 run = "app"
 
 [[break]]
@@ -628,24 +596,17 @@ run = "app"
 
 [[break]]
 id = "save-error-before-other-messages"
-decision = "The bottom row shows that something is not saved, whatever else happened"
+decision = "The line above the keys shows that something is not saved, whatever else happened"
 loss = "The user reads Changes saved, closes the app and loses the changes"
-file = "src/app/shell/AppShellRender.cpp"
-old = '''
-  if (!persistenceError_.empty()) {
-    return semanticMessageRow(persistenceError_, UiMessageSeverity::Error, false);
-  }
-  if (message_.empty()) {
-'''
-new = '''
-  if (message_.empty()) {
-'''
+file = "src/ui/pages/PageShell.cpp"
+old = "  if (!inventoryRecoveryRequired_ && !persistenceError_.empty()) {"
+new = "  if (!inventoryRecoveryRequired_ && !persistenceError_.empty() && message_.empty()) {"
 run = "app"
 
 [[break]]
 id = "save-quit-keeps-undo"
 decision = "What still waits when the app quits is saved as what it was"
-loss = "An undo saved while quitting is an ordinary edit, and the next Ctrl+Z puts the change back"
+loss = "The history no longer says what the last change before closing was"
 file = "src/app/persistence/AppPersistence.cpp"
 old = '''
   if (!saveInventoryState(inventorySaver_.retryDraft())) return false;
@@ -669,28 +630,24 @@ new = '''
 run = "app"
 
 [[break]]
-id = "history-confirm-ends-when-list-moves"
-decision = "A scan during the restore question ends the question"
-loss = "The snapshot after the chosen one is restored"
-file = "src/ui/pages/history/HistoryPage.cpp"
-old = '''
-void App::syncHistorySelectionToFilter() {
-  if (inputMode_ == InputMode::HistoryConfirm) cancelHistoryAction();
-'''
-new = '''
-void App::syncHistorySelectionToFilter() {
-'''
-run = "app,history"
+id = "history-opened-change-stays"
+decision = "The opened change in History stays the same one when a scan comes in"
+loss = "The user takes back another change than the one on the screen"
+file = "src/ui/pages/HistoryPage.cpp"
+old = "return keyOfStory(story) == ui_.storyKey; });"
+new = "return true; });"
+run = "app"
 
 [[break]]
 id = "activity-damaged-kept"
-decision = "An unreadable activity file is not written over"
-loss = "The activity history is replaced by an empty one"
+decision = "A list of activities that can't be read is kept beside the new one"
+loss = "The old list is written over"
 file = "src/app/persistence/AppPersistence.cpp"
 old = '''
-  if (activityPersistenceBlocked_) {'''
+    filesystem::rename(activityPath_, aside, activityError);
+'''
 new = '''
-  if (false) {'''
+'''
 run = "app"
 
 [[break]]
@@ -839,14 +796,16 @@ new = '''if (!scannerCredentialSaved) {'''
 run = "app"
 
 [[break]]
-id = "save-stocktake-esc-asks"
-decision = "Leaving a stocktake asks before it drops the counts"
+id = "save-stocktake-esc-keeps"
+decision = "Leaving a stocktake keeps the counts"
 loss = "An hour of counting is gone with one key"
-file = "src/ui/pages/stock/StockPageStocktake.cpp"
-old = '''  stocktake_.askingToStop = true;
+file = "src/ui/pages/CountPage.cpp"
+old = '''
+void App::leaveCount() {
 '''
-new = '''  cancelStocktake();
-  return;
+new = '''
+void App::leaveCount() {
+  ui_.counting.counts.clear();
 '''
 run = "app"
 
@@ -864,20 +823,23 @@ run = "app"
 id = "save-old-undo-asks"
 decision = "Undo asks before it takes back an old change"
 loss = "A change from last week is gone, and nobody notices"
-file = "src/app/inventory/AppInventorySelection.cpp"
-old = '''  if (asksAboutOldUndo(detail)) return false;
+file = "src/app/persistence/AppHistoryPersistence.cpp"
+old = '''
+  if (asksAboutOldUndo(detail)) return false;
 '''
-new = ''''''
+new = ""
 run = "app"
 
 [[break]]
 id = "save-undo-all-or-nothing"
 decision = "An undo that cannot be saved is not done"
 loss = "It is saved together with the next edit, and the history does not know that it was an undo"
-file = "src/app/inventory/AppInventorySelection.cpp"
-old = '''  if (saveInventoryState(draft)) return true;
+file = "src/app/persistence/AppHistoryPersistence.cpp"
+old = '''
+  if (saveInventoryState(draft)) return true;
 '''
-new = '''  if (saveInventoryState(draft)) return true;
+new = '''
+  if (saveInventoryState(draft)) return true;
   if (inventorySaver_.waiting()) return false;
 '''
 run = "app"
@@ -886,7 +848,415 @@ run = "app"
 id = "save-undo-not-of-a-scan"
 decision = "The answer about an old change does not undo a new scan"
 loss = "A scan is taken back without a question"
-file = "src/app/inventory/AppInventorySelection.cpp"
-old = '''if (!asking && time(nullptr)'''
-new = '''if (time(nullptr)'''
+file = "src/app/persistence/AppHistoryPersistence.cpp"
+old = "if (!asking && time(nullptr)"
+new = "if (time(nullptr)"
+run = "app"
+
+[[break]]
+id = "count-review-shows-every-count"
+decision = "The list before the counts are saved has every counted part in it"
+loss = "A count changes a part that the user has not seen in the list"
+file = "src/ui/pages/CountPage.cpp"
+old = '''
+  ui_.query.clear();
+  ui_.open = false;
+  goToPage(inRacks ? 1 : 0);
+  if (page_ != (inRacks ? Page::Racks : Page::Stock)) return;
+  ui_.mode = PageState::Mode::Counting;
+  ui_.counting.review = true;
+'''
+new = '''
+  ui_.open = false;
+  goToPage(inRacks ? 1 : 0);
+  if (page_ != (inRacks ? Page::Racks : Page::Stock)) return;
+  ui_.mode = PageState::Mode::Counting;
+  ui_.counting.review = true;
+'''
+run = "app"
+
+[[break]]
+id = "count-by-hand-replaces-the-older"
+decision = "A count typed for one part replaces the one that waits for this part"
+loss = "The same missing pieces are taken off twice"
+file = "src/ui/pages/CountPage.cpp"
+old = '''
+  if (waiting != ui_.counting.counts.end()) waiting->second = {count, count};
+'''
+new = '''
+  if (waiting != ui_.counting.counts.end()) return;
+'''
+run = "app"
+
+[[break]]
+id = "close-asks-again"
+decision = "Closing with unsaved counts asks again when the user has done something else since"
+loss = "An hour of counting is gone after one q"
+file = "src/ui/pages/PageShell.cpp"
+old = '''
+  if (key.type != KeyType::Character || (key.ch != 'q' && key.ch != 'Q')) ui_.quitAskedUntil = 0;
+'''
+new = '''
+  ;
+'''
+run = "app"
+
+[[break]]
+id = "update-asks-about-counts"
+decision = "An update does not start while counts are not saved"
+loss = "The update closes the app, and the counts are gone"
+file = "src/app/AppUpdate.cpp"
+old = '''
+  if (const auto counts = static_cast<int>(ui_.counting.counts.size()); counts > 0) {
+'''
+new = '''
+  if (const auto counts = static_cast<int>(ui_.counting.counts.size()); counts < 0) {
+'''
+run = "app"
+
+[[break]]
+id = "typed-amount-ends-with-a-click"
+decision = "A number that is being typed ends when the user clicks another rack"
+loss = "The number is saved for the part in the other rack"
+file = "src/ui/pages/RacksPage.cpp"
+old = '''
+    const bool asked = mode == Mode::Amount || mode == Mode::Deleting;
+'''
+new = '''
+    const bool asked = mode == Mode::Deleting;
+'''
+run = "app"
+
+[[break]]
+id = "rack-question-ends-with-a-click"
+decision = "The question about deleting a rack ends when the user clicks another rack"
+loss = "The page asks about one rack and Enter deletes the other one"
+file = "src/ui/pages/RacksPage.cpp"
+old = '''
+    const bool asked = mode == Mode::Amount || mode == Mode::Deleting;
+'''
+new = '''
+    const bool asked = mode == Mode::Amount;
+'''
+run = "app"
+
+[[break]]
+id = "whole-change-asks-first"
+decision = "Taking back a change of many parts shows them first"
+loss = "One key takes a whole delivery out of the stock"
+file = "src/ui/pages/HistoryPage.cpp"
+old = '''
+  if (asked.rows.size() < (everything ? 1U : 2U)) {
+'''
+new = '''
+  if (asked.rows.size() < (everything ? 1U : 200U)) {
+'''
+run = "app"
+
+[[break]]
+id = "import-undo-is-the-import"
+decision = "u after an order was added is about that order, not about what came after it"
+loss = "A scan is undone while the page speaks of the order"
+file = "src/ui/pages/ImportPage.cpp"
+old = '''
+    ui_.resultCommit = commitId;
+'''
+new = '''
+    ;
+'''
+run = "app"
+
+[[break]]
+id = "own-part-stays-chosen"
+decision = "The part chosen for a line stays the same when a scan changes the order of the list"
+loss = "The board uses a part that the user did not choose"
+file = "src/ui/pages/BuyingPages.cpp"
+old = '''
+  return found == parts.end() ? 0 : static_cast<size_t>(found - parts.begin());
+'''
+new = '''
+  return min<size_t>(1, parts.size() - 1);
+'''
+run = "app"
+
+[[break]]
+id = "going-back-asks-first"
+decision = "Going back to an older state shows what will change and asks first"
+loss = "One key changes the whole inventory"
+file = "src/ui/pages/HistoryPage.cpp"
+old = '''
+  if (asked.rows.size() < (everything ? 1U : 2U)) {
+'''
+new = '''
+  if (everything || asked.rows.size() < 2U) {
+'''
+run = "app"
+
+[[break]]
+id = "checkpoint-without-a-change"
+decision = "A checkpoint is kept even when nothing has changed since the last save"
+loss = "The point to go back to does not exist"
+file = "src/ui/pages/HistoryPage.cpp"
+old = '''
+  draft.checkpoint = true;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "old-undo-is-not-offered"
+decision = "After a long message, u undoes the last change and not the one before it"
+loss = "u does nothing, or undoes something else"
+file = "src/ui/pages/HistoryPage.cpp"
+old = '''
+  ui_.resultCommit.clear();  // it was for the change before this one
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "changed-file-is-saved-first"
+decision = "R tries to save before it drops a change for a file that seems newer"
+loss = "A disk that could not be read for a moment costs the last change"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  if (!byItself && ui_.loadAskedUntil != 0 && inventorySaver_.status() == InventorySaveStatus::Conflict) {
+'''
+new = '''
+  if (!byItself && inventorySaver_.status() == InventorySaveStatus::Conflict) {
+'''
+run = "app"
+
+[[break]]
+id = "loaded-file-keeps-the-counts"
+decision = "Counts that are not saved stay when the file is loaded again"
+loss = "An hour of counting is gone"
+file = "src/app/persistence/AppPersistence.cpp"
+old = '''
+  ui_.counting.counts = counts;
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "page-name-asks-about-the-form"
+decision = "A click on another page asks about the form behind the answers of the stores"
+loss = "The user is stuck, or loses what was typed"
+file = "src/ui/pages/PageShell.cpp"
+old = '''
+    ui_.form.answers = false;
+    ui_.form.asking = true;
+    dirty_ = true;
+    return true;
+'''
+new = '''
+    ui_.form.asking = true;
+    dirty_ = true;
+    return true;
+'''
+run = "app"
+
+[[break]]
+id = "new-part-in-a-taken-slot"
+decision = "A new part does not go into a slot that was filled while its form was open"
+loss = "Two parts are in one slot, and nothing can be saved any more"
+file = "src/app/inventory/AppPartForm.cpp"
+old = '''
+    const bool taken = releaseConflictingRackPlacement(store_, added, &mergeNotices);
+'''
+new = '''
+    const bool taken = false;
+'''
+run = "app"
+
+[[break]]
+id = "store-answers-are-one-entry"
+decision = "Answers about all parts are written together, and not one by one"
+loss = "Hundreds of entries hide what the user did in the history"
+file = "src/app/common/SupplierRefresh.h"
+old = '''
+    return queue.empty() || fromScan || found.size() >= kTogether;
+'''
+new = '''
+    return !found.empty();
+'''
+run = "app"
+
+[[break]]
+id = "store-answers-kept-at-the-end"
+decision = "What the stores have sent is saved when the app closes"
+loss = "Up to 25 answers are asked for again"
+file = "src/app/shell/AppRuntime.cpp"
+old = '''
+  if (!discardOnExit_) writeStoreAnswers();
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "deleted-part-closes"
+decision = "A part that is gone is not open any more, also after an undo"
+loss = "Enter takes pieces out of the next part in the list"
+file = "src/ui/pages/PageShell.cpp"
+old = '''
+    ui_.open = false;  // or the next part in the list would be open, and Enter would take from that one
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "rack-question-ends-when-filled"
+decision = "A rack that gets a part while its question is open stays"
+loss = "The page says that the rack is empty, and it is not"
+file = "src/ui/pages/PageShell.cpp"
+old = '''
+    setMessage("There is a part in it now, so it stays", 6, UiMessageSeverity::Warning);
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "retry-while-counting"
+decision = "R saves also while parts are counted"
+loss = "The page says \"Press R\" and R does nothing"
+file = "src/ui/pages/PageShell.cpp"
+old = '''
+  if (retry && ui_.mode == Mode::Counting) {
+'''
+new = '''
+  if (false) {
+'''
+run = "app"
+
+[[break]]
+id = "checkpoint-with-a-change"
+decision = "A checkpoint that was saved together with a change is in the history"
+loss = "The point to go back to can not be found"
+file = "src/ui/pages/HistoryPage.cpp"
+old = '''
+    const bool counted = !commit.checkpoint && any_of(movements.begin(), movements.end(), [&](const InventoryMovement& movement) {
+'''
+new = '''
+    const bool counted = any_of(movements.begin(), movements.end(), [&](const InventoryMovement& movement) {
+'''
+run = "app"
+
+[[break]]
+id = "dropping-is-dropping"
+decision = "When the user closes without saving, the answers of the stores do not save anything either"
+loss = "The change that the user wanted to drop is saved"
+file = "src/app/shell/AppRuntime.cpp"
+old = '''
+  if (!discardOnExit_) writeStoreAnswers();
+'''
+new = '''
+  writeStoreAnswers();
+'''
+run = "app"
+
+[[break]]
+id = "corrected-number-stays"
+decision = "An answer for the number from before is dropped when the user has corrected it"
+loss = "The part gets the details of another one"
+file = "src/app/scanner/AppScanEnrichment.cpp"
+old = '''
+    } else if (run.numberHasChanged(item->id, digiKeyRefreshLookup(*item))) {
+'''
+new = '''
+    } else if (false) {
+'''
+run = "app"
+
+[[break]]
+id = "typed-after-the-store"
+decision = "What the stores have sent goes in before the change of the user"
+loss = "The store replaces what the user has just typed"
+file = "src/app/inventory/AppPartForm.cpp"
+old = '''
+    writeStoreAnswers();
+  }
+'''
+new = '''
+  }
+'''
+run = "app"
+
+[[break]]
+id = "corrected-number-drops-what-waits"
+decision = "An answer that waits is dropped when the user corrects the number of the part"
+loss = "The part gets the details of another one, under its new number"
+file = "src/app/inventory/AppPartForm.cpp"
+old = "answerDropped = dropOldAnswer(digiKeyRefresh_, edited.id, digiKeyRefreshLookup(edited));"
+new = "answerDropped = false;"
+run = "app"
+
+[[break]]
+id = "close-asks-for-store-answers"
+decision = "The user is asked when the answers of the stores can't be saved before the app closes"
+loss = "The app closes as if everything was saved"
+file = "src/app/shell/AppRuntime.cpp"
+old = "  if (!hasPendingPersistence()) writeStoreAnswers();"
+new = ""
+run = "app"
+
+[[break]]
+id = "replaced-key-is-tested"
+decision = "A key that was replaced during its test is tested again"
+loss = "The app says that the new key doesn't work, but it only tried the old one"
+file = "src/app/settings/AppSettingsDraft.cpp"
+old = "    testAgain_.insert(store);"
+new = ""
+run = "app"
+
+[[break]]
+id = "chosen-printer-stays"
+decision = "A second Enter doesn't choose another printer"
+loss = "Labels come out of the wrong printer"
+file = "src/ui/pages/SettingsPage.cpp"
+old = "if (first && self->settings_.printerQueue == name) ++self->ui_.settings.button;"
+new = ""
+run = "app"
+
+[[break]]
+id = "no-key-that-does-nothing"
+decision = "A page with its own buttons does not ask for R"
+loss = "The page says \"Press R\", and R does nothing"
+file = "src/ui/pages/PageShell.cpp"
+old = '''
+  if (guidePage()) about.notice.resize(min(about.notice.size(), about.notice.find(". Press R")));
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "newer-version-is-said"
+decision = "An inventory from a newer version says so"
+loss = "The user thinks that the inventory is damaged"
+file = "src/core/storage/InventorySqliteSchema.cpp"
+old = '''
+         version > kInventoryDatabaseSchemaVersion;
+'''
+new = '''
+         false;
+'''
+run = "app"
+
+[[break]]
+id = "closed-folder-is-said"
+decision = "A folder that can not be read is not offered as an empty one"
+loss = "The user starts a new inventory beside the old one"
+file = "src/app/settings/AppSettingsDraft.cpp"
+old = '''
+                if (trouble == FolderTrouble::NoAccess || trouble == FolderTrouble::Unreachable) {
+'''
+new = '''
+                if (false) {
+'''
 run = "app"

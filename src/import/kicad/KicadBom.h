@@ -34,7 +34,8 @@ struct KicadBomFile {
   string error;
   string projectName;
   vector<BomLine> lines;
-  vector<string> warnings;  // rows skipped or flagged while parsing
+  vector<string> warnings;   // rows that are missing or can't be right
+  vector<string> notBought;  // rows that are no parts, like test points and headings
 };
 
 // True for test points, mounting holes, fiducials and logos: rows that are never bought.

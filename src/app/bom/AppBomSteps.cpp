@@ -9,6 +9,7 @@
 #include "core/inventory/InventoryInternals.h"
 #include "core/inventory/VendorProvider.h"
 #include "core/storage/AtomicFile.h"
+#include "core/text/Voice.h"
 #include "core/transfer/CsvExport.h"
 #include "core/vendor/VendorOfferStore.h"
 #include "core/vendor/VendorPurchase.h"
@@ -148,12 +149,13 @@ void App::refreshBomProgress() {
     if (purchase.state != BomLineState::Ordered) continue;
     string itemId;
     const auto quantity = static_cast<int>(min<uint64_t>(purchase.order->quantity, numeric_limits<int>::max()));
-    const auto place = applyBomReceipt(preview, overrides, purchase, quantity, &itemId);
+    applyBomReceipt(preview, overrides, purchase, quantity, &itemId);
     const auto* existing = store_.findById(itemId);
     const auto* received = preview.findById(itemId);
-    purchase.stockPart = existing != nullptr ? "adds to " + existing->partName
-                                             : "new: " + (received == nullptr ? string() : received->partName);
-    purchase.goesTo = place.empty() ? string("No location") : place;
+    purchase.stockPart = existing != nullptr ? "You have " + to_string(existing->quantity) + " of it, saved as " + existing->partName
+                         : received != nullptr ? "New in your stock, as " + received->partName
+                                               : string();
+    purchase.goesTo = received == nullptr ? string() : look::placeText(*received, preview.racks());
   }
 }
 
@@ -178,7 +180,6 @@ void App::applyBomChoicesFromOtherProjects() {
 }
 
 void App::openBomOverview() {
-  projects_.stepFromBrowse = false;
   closeBomPartPicker();
   projects_.orderConfirm = false;
   projects_.view = BomView::Overview;
@@ -190,7 +191,6 @@ void App::openBomStep(size_t step, const string& atLineKey) {
   auto* project = activeBomProject();
   if (project == nullptr || !projects_.analysisValid) return;
   step = min(step, kLastStep);
-  projects_.stepFromBrowse = false;
   projects_.overviewSelection = step;
   projects_.stepKeys.clear();
   projects_.stepPosition = 0;
@@ -209,7 +209,7 @@ void App::openBomStep(size_t step, const string& atLineKey) {
       if (bomLineState(match, key, project->enrichment) == BomLineState::ToConfirm) projects_.stepKeys.push_back(key);
     }
     if (projects_.stepKeys.empty()) {
-      setMessage("Nothing to confirm", 2);
+      setMessage("Nothing to check", 2);
       return;
     }
     positionAt(atLineKey);
@@ -243,7 +243,7 @@ void App::openBomStep(size_t step, const string& atLineKey) {
   const auto state = step == 2 ? BomLineState::Chosen : BomLineState::Ordered;
   const auto rows = bomPurchasesIn(state);
   if (rows.empty()) {
-    setMessage(step == 2 ? "Nothing chosen to order. Choose parts to buy first." : "Nothing ordered yet", 3);
+    setMessage(step == 2 ? "Nothing to order yet. Choose the parts to buy first" : "Nothing ordered yet", 3);
     return;
   }
   size_t selection = 0;
@@ -259,49 +259,6 @@ void App::openBomStep(size_t step, const string& atLineKey) {
     projects_.view = BomView::Receive;
   }
   dirty_ = true;
-}
-
-void App::openBomLine(size_t matchIndex) {
-  const auto* project = activeBomProject();
-  if (project == nullptr || matchIndex >= projects_.analysis.matches.size()) return;
-  const auto& match = projects_.analysis.matches[matchIndex];
-  const auto& line = projects_.analysis.lines[match.lineIndex];
-  const auto key = bomLineKey(line);
-  switch (bomLineState(match, key, project->enrichment)) {
-    case BomLineState::InStock: {
-      const auto* item = store_.findById(match.chosenItemId());
-      const auto place = item == nullptr ? string() : bomItemPlace(*item, store_.racks());
-      setMessage(lineName(line) + " is in stock" + (place.empty() ? string(", with no location") : ": " + place), 3);
-      return;
-    }
-    case BomLineState::ToConfirm: openBomStep(0, key); return;
-    case BomLineState::ToChoose:
-    case BomLineState::Chosen: openBomStep(1, key); return;
-    case BomLineState::Ordered: openBomStep(3, key); return;
-  }
-}
-
-void App::openFirstOpenBomStep() {
-  const auto& progress = projects_.progress;
-  if (progress.toConfirm > 0) return openBomStep(0);
-  if (progress.toChoose > 0) return openBomStep(1);
-  if (progress.chosen > 0) return openBomStep(2);
-  if (progress.ordered > 0) return openBomStep(3);
-  openBomOverview();
-}
-
-void App::requestBomFindInRacks() {
-  if (!projects_.analysisValid) return;
-  refreshBomAnalysis();
-  // Starting with gaps is allowed, but never without saying what is left out and what can get it.
-  if (projects_.progress.notCovered() > 0 && projects_.view != BomView::StartNotice) {
-    closeBomPartPicker();
-    projects_.view = BomView::StartNotice;
-    dirty_ = true;
-    return;
-  }
-  beginBomBuild();
-  if (projects_.view != BomView::Build) openBomOverview();
 }
 
 vector<const BomPurchase*> App::bomPurchasesIn(BomLineState state) const {
@@ -329,7 +286,6 @@ void App::moveBomViewSelection(int delta) {
       break;
     }
     case BomView::Choose: moveBomPickerSelection(delta); return;
-    case BomView::Browse: clampMove(projects_.browseSelection, projects_.stepKeys.size()); break;
     case BomView::Order: clampMove(projects_.orderSelection, bomPurchasesIn(BomLineState::Chosen).size()); break;
     case BomView::Receive: clampMove(projects_.receiveSelection, bomPurchasesIn(BomLineState::Ordered).size()); break;
     default: moveBomSelection(delta); return;
@@ -382,7 +338,7 @@ void App::showBomStepLine() {
   projects_.picker.query = bomPickerQuery(line);
   dirty_ = true;
   if (!bomPickerSearchable(projects_.picker.store)) {
-    projects_.picker.status = "Search is not available for " + vendorDisplayName(projects_.picker.store) + " yet. Press v to change the store.";
+    projects_.picker.status = "You can't search " + vendorDisplayName(projects_.picker.store) + " from here yet. Press v for another store";
     projects_.picker.statusWarns = true;
     return;
   }
@@ -393,34 +349,6 @@ void App::showBomStepLine() {
     return;
   }
   startBomPartPickerSearch(line, "");
-}
-
-void App::openBomBrowse() {
-  if (projects_.view != BomView::Confirm && projects_.view != BomView::Choose) return;
-  if (projects_.stepKeys.empty()) return;
-  projects_.browseReturn = projects_.view;
-  projects_.browseSelection = min(projects_.stepPosition, projects_.stepKeys.size() - 1);
-  projects_.view = BomView::Browse;
-  dirty_ = true;
-}
-
-void App::pickBomBrowseLine(size_t position) {
-  const auto* project = activeBomProject();
-  if (project == nullptr || position >= projects_.stepKeys.size()) return;
-  const auto index = bomMatchIndex(projects_.stepKeys[position]);
-  if (index == string::npos) return;
-  const auto state = bomLineState(projects_.analysis.matches[index], projects_.stepKeys[position], project->enrichment);
-  const bool confirming = projects_.browseReturn == BomView::Confirm;
-  const bool belongs = confirming ? state == BomLineState::ToConfirm
-                                  : state == BomLineState::ToChoose || state == BomLineState::Chosen;
-  if (!belongs) {
-    setMessage("That part is already done", 2);
-    return;
-  }
-  projects_.stepPosition = position;
-  projects_.view = projects_.browseReturn;
-  projects_.stepFromBrowse = true;
-  showBomStepLine();
 }
 
 void App::advanceBomStep(bool done) {
@@ -439,7 +367,7 @@ void App::useBomConfirmCandidate() {
   if (projects_.confirmSelection >= match.candidates.size()) return;
   const auto* item = store_.findById(match.candidates[projects_.confirmSelection].itemId);
   if (item == nullptr) {
-    setMessage("That stock part is gone. Choose again.", 3);
+    setMessage("That part isn't in your stock any more. Choose again", 3);
     refreshBomAnalysis();
     showBomStepLine();
     return;
@@ -450,7 +378,7 @@ void App::useBomConfirmCandidate() {
   projects_.suggestions.erase(key);
   refreshBomAnalysis();
   const bool saved = saveBomProject(project->id);
-  setMessage(saved ? name + " is used for " + line : "Confirmation changed in memory; press R to retry saving the project",
+  setMessage(saved ? name + " is used for " + line : "The answer isn't saved yet. Press R to try again",
              saved ? 3 : 5, saved ? UiMessageSeverity::Success : UiMessageSeverity::Error);
   advanceBomStep(true);
 }
@@ -542,7 +470,7 @@ void App::saveBomCartFiles() {
                      vendorDisplayName(provider), move(text)});
   }
   if (files.empty()) {
-    setMessage("No chosen part can be bought now. Choose them again.", 4, UiMessageSeverity::Warning);
+    setMessage("None of the chosen parts can be bought now. Choose them again", 4, UiMessageSeverity::Warning);
     return;
   }
   saveBomCartFile(move(files), 0, leftOut);
@@ -559,7 +487,7 @@ void App::saveBomCartFile(vector<BomCartFile> files, size_t next, int leftOut) {
                 [this, files = move(files), next, leftOut](const filesystem::path& path) mutable {
                   string error;
                   if (!writeFileAtomically(path, files[next].text, &error)) {
-                    setMessage("Unable to write " + path.filename().u8string() + (error.empty() ? string() : ": " + error),
+                    setMessage("Couldn't write " + path.filename().u8string() + (error.empty() ? string() : ": " + error),
                                5, UiMessageSeverity::Error);
                     return;
                   }
@@ -574,7 +502,7 @@ void App::saveBomCartFile(vector<BomCartFile> files, size_t next, int leftOut) {
     message += (index == 0 ? "" : ", ") + files[index].target.filename().u8string();
   }
   message += ". Upload it on the store's cart page.";
-  if (leftOut > 0) message += " " + voiceCount(leftOut, "part", "parts") + " cannot be bought now and were left out.";
+  if (leftOut > 0) message += " " + voiceCount(leftOut, "part", "parts") + " can't be bought now and stayed out.";
   setMessage(message, 6, leftOut > 0 ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
 }
 
@@ -585,7 +513,7 @@ void App::openBomOrderPage(bool next) {
   if (next) {
     const auto found = find_if(rows.begin(), rows.end(), [&](const BomPurchase* row) { return projects_.orderOpened.count(row->lineKey) == 0; });
     if (found == rows.end()) {
-      setMessage("Every page is open. Press m once the order is placed.", 3);
+      setMessage("Every page is open. Press f once you have ordered", 3);
       return;
     }
     index = static_cast<size_t>(distance(rows.begin(), found));
@@ -594,7 +522,7 @@ void App::openBomOrderPage(bool next) {
   const auto& row = *rows[index];
   const auto url = row.offer.has_value() ? vendorPurchaseUrl(*row.offer) : string();
   if (!openableUrl(url)) {
-    setMessage("No " + vendorDisplayName(row.provider) + " page is saved for " + row.part, 3);
+    setMessage("No " + vendorDisplayName(row.provider) + " page for " + row.part, 3);
     return;
   }
   openCurrentUrl(url, vendorDisplayName(row.provider) + " " + row.part);
@@ -610,7 +538,7 @@ void App::markBomOrdered(bool confirmed) {
   const auto count = static_cast<int>(count_if(rows.begin(), rows.end(), [](const BomPurchase* row) { return row->buyable(); }));
   if (count == 0) {
     projects_.orderConfirm = false;
-    setMessage("No chosen part can be bought now. Choose them again.", 4, UiMessageSeverity::Warning);
+    setMessage("None of the chosen parts can be bought now. Choose them again", 4, UiMessageSeverity::Warning);
     return;
   }
   if (!confirmed) {
@@ -629,8 +557,8 @@ void App::markBomOrdered(bool confirmed) {
   saveBomProject(project->id);
   openBomOverview();
   projects_.overviewSelection = kLastStep;
-  string message = voiceCount(count, "part is", "parts are") + " marked as ordered. Receive " + string(count == 1 ? "it" : "them") + " when " + string(count == 1 ? "it arrives." : "they arrive.");
-  if (leftOut > 0) message += " " + voiceCount(leftOut, "part", "parts") + " cannot be bought now and were left out.";
+  string message = voiceCount(count, "part is", "parts are") + " ordered. Press r when " + string(count == 1 ? "it arrives" : "they arrive");
+  if (leftOut > 0) message += ". " + voiceCount(leftOut, "part", "parts") + " can't be bought now and stayed out";
   setMessage(message, leftOut > 0 ? 6 : 4, leftOut > 0 ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
 }
 
@@ -682,106 +610,61 @@ string App::applyBomReceipt(InventoryStore& store, map<string, string>& override
   return bomItemPlace(*item, store.racks());
 }
 
-void App::beginBomReceive() {
-  const auto rows = bomPurchasesIn(BomLineState::Ordered);
-  if (rows.empty()) return;
-  const auto& row = *rows[min(projects_.receiveSelection, rows.size() - 1)];
-  projects_.receiveLineKey = row.lineKey;
-  inputBuffer_ = to_string(row.order.has_value() ? row.order->quantity : row.toBuy);
-  inputReplaceOnType_ = true;
-  inputMode_ = InputMode::BomReceive;
-  dirty_ = true;
-}
-
-void App::handleBomReceiveKey(const KeyEvent& key) {
-  if (key.type == KeyType::Character) {
-    if (numeric_prompt::applyDigit(inputBuffer_, key.ch, inputReplaceOnType_, 9U)) dirty_ = true;
-    return;
-  }
-  if (key.type == KeyType::Backspace) {
-    numeric_prompt::applyBackspace(inputBuffer_, inputReplaceOnType_);
-    dirty_ = true;
-    return;
-  }
-  if (key.type == KeyType::Escape) {
-    inputBuffer_.clear();
-    projects_.receiveLineKey.clear();
-    inputMode_ = InputMode::None;
-    dirty_ = true;
-    return;
-  }
-  if (key.type != KeyType::Enter) return;
-  const auto text = inputBuffer_;
-  inputBuffer_.clear();
-  inputMode_ = InputMode::None;
-  int received = 0;
-  try {
-    size_t parsed = 0;
-    received = stoi(text, &parsed);
-    if (parsed != text.size() || received <= 0) throw invalid_argument("quantity");
-  } catch (...) {
-    setMessage("Enter how many pieces arrived", 3);
-    return;
-  }
+optional<string> App::receiveBomOrder(const string& lineKey, int pieces) {
   auto* project = activeBomProject();
   const auto found = find_if(projects_.purchases.begin(), projects_.purchases.end(), [&](const BomPurchase& purchase) {
-    return purchase.lineKey == projects_.receiveLineKey && purchase.state == BomLineState::Ordered;
+    return purchase.lineKey == lineKey && purchase.state == BomLineState::Ordered;
   });
-  projects_.receiveLineKey.clear();
-  if (project == nullptr || found == projects_.purchases.end()) {
-    setMessage("That order is no longer waiting", 3);
-    return;
-  }
+  if (project == nullptr || found == projects_.purchases.end()) return nullopt;
   const auto purchase = *found;
   string itemId;
   auto confirmations = project->overrides;
-  const auto place = applyBomReceipt(store_, confirmations, purchase, received, &itemId);
+  applyBomReceipt(store_, confirmations, purchase, pieces, &itemId);
   closeBomOrder(*project, purchase.lineKey, confirmations[purchase.lineKey], store_.revision.id);
   const auto* item = store_.findById(itemId);
   const auto name = item == nullptr ? purchase.part : item->partName;
-  logActivity("receipt", name + " received " + to_string(received) + " for " + project->name);
+  logActivity("receipt", name + " received " + to_string(pieces) + " for " + project->name);
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId,
-                               "Received " + to_string(received) + " of " + name + " for " + project->name);
+                               "Received " + to_string(pieces) + " of " + name + " for " + project->name);
   refreshBomAnalysis();
-  if (saved) {
-    setMessage("Received " + to_string(received) + " of " + name + (place.empty() ? "." : ". Put them in " + place + "."),
-               6, UiMessageSeverity::Success);
-  } else if (inventorySaver_.waiting()) {
-    setMessage("The receipt is in memory; press R to retry saving", 7, UiMessageSeverity::Error);
-  }
   if (bomPurchasesIn(BomLineState::Ordered).empty()) openBomOverview();
+  return saved ? optional<string>(whereToPut({itemId})) : nullopt;
 }
 
-void App::receiveAllBomOrders() {
+optional<string> App::receiveAllBomOrders() {
   auto* project = activeBomProject();
   vector<BomPurchase> rows;
   for (const auto* row : bomPurchasesIn(BomLineState::Ordered)) rows.push_back(*row);
-  if (project == nullptr || rows.empty()) return;
+  if (project == nullptr || rows.empty()) return nullopt;
   // One undo step for the whole delivery.
-  string places;
+  vector<string> itemIds;
   for (const auto& row : rows) {
     const auto quantity = static_cast<int>(min<uint64_t>(row.order->quantity, numeric_limits<int>::max()));
     string itemId;
     auto confirmations = project->overrides;
-    const auto place = applyBomReceipt(store_, confirmations, row, quantity, &itemId);
+    applyBomReceipt(store_, confirmations, row, quantity, &itemId);
     closeBomOrder(*project, row.lineKey, confirmations[row.lineKey], store_.revision.id);
     const auto* item = store_.findById(itemId);
-    const auto name = item == nullptr ? row.part : item->partName;
-    logActivity("receipt", name + " received " + to_string(quantity) + " for " + project->name);
-    if (!place.empty()) places += (places.empty() ? "" : ", ") + name + " in " + place;
+    logActivity("receipt", (item == nullptr ? row.part : item->partName) + " received " + to_string(quantity) + " for " + project->name);
+    itemIds.push_back(itemId);
   }
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId,
                                "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " + project->name);
   openBomOverview();
-  if (saved) {
-    setMessage("Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + "." +
-                   (places.empty() ? string() : " Put " + places + "."),
-               8, UiMessageSeverity::Success);
-  } else if (inventorySaver_.waiting()) {
-    setMessage("The receipt is in memory; press R to retry saving", 7, UiMessageSeverity::Error);
+  return saved ? optional<string>(whereToPut(itemIds)) : nullopt;
+}
+
+// "Put 10k in Rack 1, B3". Empty for parts that have no slot yet.
+string App::whereToPut(const vector<string>& itemIds) const {
+  string places;
+  for (const auto& id : itemIds) {
+    const auto* item = store_.findById(id);
+    if (item == nullptr || !look::hasPlace(*item, store_.racks())) continue;
+    places += (places.empty() ? "Put " : ", ") + look::partFacts(*item).name() + " in " + look::placeText(*item, store_.racks());
   }
+  return places;
 }
 
 }  // namespace inventatory

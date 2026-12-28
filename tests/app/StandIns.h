@@ -20,6 +20,7 @@ namespace inventatory_test {
 struct Keyring {
   std::map<std::string, std::string> secrets;
   bool locked = false;
+  bool missing = false;   // A computer without a keyring.
   int refusedWrites = 0;  // A real keyring asks for its password each time.
   int questions = 0;      // How often a locked keyring asked for its password to read something.
 };
@@ -36,6 +37,7 @@ struct Desktop {
   // Typed while that dialog was open. The app has not read it from the terminal yet.
   std::string typedBehindWindow;
   std::vector<std::string> openedPages;
+  std::vector<std::string> printers = {kTestPrinterName};
 };
 Desktop& desktop();
 

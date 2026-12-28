@@ -50,6 +50,8 @@ std::string capacitorsAtDigiKey(const std::vector<std::string>& numbers);
 inline constexpr const char* kDigiKeyToken = R"({"access_token":"token","expires_in":600})";
 void setUpDigiKey();
 
+void openFirstProject(AppDriver& app);
+
 // Opens the first project of the list and one of its four steps.
 enum class Step { Confirm, Choose, Order, Receive };
 void openStep(AppDriver& app, Step step);

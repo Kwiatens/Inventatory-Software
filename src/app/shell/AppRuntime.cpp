@@ -66,12 +66,15 @@ bool finishWorker(Future& future, const optional<chrono::steady_clock::time_poin
 void App::stopWorkspaceBoundWork() { stopWorkspaceBoundWorkUntil(nullopt); }
 
 bool App::stopWorkspaceBoundWorkUntil(optional<chrono::steady_clock::time_point> deadline) {
+  // Not when the user closes without saving, because this would save everything.
+  if (!discardOnExit_) writeStoreAnswers();
   stopPrinterWork();
   digiKeyRefresh_.queue.clear();
   tmeRefresh_.queue.clear();
   mouserRefresh_.queue.clear();
   scanDigiKeyEnrichmentQueue_.clear();
   scanAutoPrintPending_.clear();  // Their lookups are dropped, so these labels would never settle.
+  scanLabels_.clear();
   if (importSyncCancelFlag_ != nullptr) {
     importSyncCancelFlag_->store(true);
   }
@@ -134,21 +137,14 @@ bool App::stopUpdateWorkUntil(chrono::steady_clock::time_point deadline) {
 
 void App::requestUserExit() {
   if (importSyncRunning_) {
-    setMessage("DigiKey sync is still running; cancel it or wait for completion", 4);
+    setMessage("DigiKey is still filling in an order. Wait for it or stop it first", 4);
     return;
   }
-  if (settingsDirty_) {
-    pendingPageAfterSettings_.reset();
-    exitSavePending_ = false;
-    inputMode_ = InputMode::ExitConfirmation;
-    setMessage("Unsaved settings: press S to save, D to discard, or Esc to stay", 5);
-    return;
-  }
+  // If the disk doesn't take what the stores have sent, the user is asked before the app closes.
+  if (!hasPendingPersistence()) writeStoreAnswers();
   if (hasPendingPersistence()) {
-    pendingPageAfterSettings_.reset();
-    exitSavePending_ = true;
     inputMode_ = InputMode::ExitConfirmation;
-    setMessage("Unsaved data could not be persisted: press S to retry, D to exit, or Esc to stay", 6);
+    dirty_ = true;
     return;
   }
   if (backgroundController_.enabled()) {
@@ -181,11 +177,9 @@ DeviceServiceRestart App::reportScannerServiceOff() {
     return DeviceServiceRestart::KeyringLocked;
   }
   // Most people have no scanner, so there is nothing to tell them.
-  if (look_.on && !inventatoryScanConfig_.setupComplete) return DeviceServiceRestart::DisabledUntilPaired;
-  setMessage(!inventatoryScanConfig_.setupComplete
-                 ? "Scan R1 service is disabled until this workspace is paired"
-                 : "Scan R1 service is disabled until its pairing token is stored securely",
-             6);
+  if (inventatoryScanConfig_.setupComplete) {
+    setMessage("The scanner can't connect until its token is saved. Press R to try again", 6, UiMessageSeverity::Warning);
+  }
   return DeviceServiceRestart::DisabledUntilPaired;
 }
 
@@ -196,33 +190,17 @@ DeviceServiceRestart App::restartDeviceService() {
     return reportScannerServiceOff();
   }
   if (!startScannerServer()) {
-    setMessage("Inventatory Scanner R1 service failed to restart; terminal still works", 6);
+    setMessage("The scanner can't connect right now. Everything else works", 6);
     return DeviceServiceRestart::Failed;
   }
   const auto boundAddresses = server_.addresses();
   if (!boundAddresses.empty() && mdnsService_.start(server_.port(), boundAddresses.front())) {
-    setMessage("Inventatory Scanner R1 bridge restarted on port " + to_string(server_.port()), 5);
+    setMessage("The scanner can connect again", 5);
   } else {
-    setMessage("Inventatory Scanner R1 bridge restarted; network discovery unavailable", 5);
+    setMessage("The scanner can connect, but it may not find this computer by itself", 5);
   }
   dirty_ = true;
   return DeviceServiceRestart::Restarted;
-}
-
-void App::completeSettingsExit(bool saveChanges) {
-  if (saveChanges) {
-    if (!saveSettingsDraft()) return;
-  } else {
-    cancelSettingsDraft();
-  }
-  const auto destination = pendingPageAfterSettings_;
-  pendingPageAfterSettings_.reset();
-  inputMode_ = InputMode::None;
-  if (destination.has_value()) {
-    changePage(*destination);
-  } else {
-    requestUserExit();
-  }
 }
 
 }  // namespace inventatory

@@ -37,6 +37,21 @@ inline inventatory::InventoryItem mergeTestItem(const std::string& id, const std
   return item;
 }
 
+// A resistor and a capacitor that get a slot in a rack, "10k" and "0.1 µF" for example.
+inline inventatory::InventoryItem resistor(const std::string& id, const std::string& value, int quantity) {
+  auto item = mergeTestItem(id, "RES " + value + " OHM 1% 1/10W 0603", quantity);
+  item.parameters = {{"Resistance", value + "Ohms"}, {"Tolerance", "±1%"}};
+  item.vendorMetadata.manufacturerPartNumber = "RC-" + id;
+  return item;
+}
+
+inline inventatory::InventoryItem capacitor(const std::string& id, const std::string& value, int quantity) {
+  auto item = mergeTestItem(id, "CAP CER " + value + " 16V X7R 0603", quantity);
+  item.category = "Capacitors";
+  item.parameters = {{"Capacitance", value}, {"Voltage - Rated", "16V"}, {"Temperature Coefficient", "X7R"}};
+  return item;
+}
+
 // A few parts of different kinds, with values, locations and links.
 std::vector<inventatory::InventoryItem> makeSampleInventory();
 

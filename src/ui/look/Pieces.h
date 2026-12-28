@@ -32,6 +32,7 @@ struct FrameText {
   std::string hint;     // shown while the text is empty
   std::string note;     // at the right end of the line
   bool typing = false;  // the cursor is in the line
+  bool chosen = false;  // the next letter replaces the text
   bool searchable = true;
   bool pages = true;    // false while a setup is open, which has no other pages to go to
   std::vector<KeyHint> keys;
@@ -165,5 +166,7 @@ class Flow {
 
 // Shorter by an ellipsis if it does not fit.
 std::string fit(const std::string& words, int columns);
+// The same for a place: a long name is cut before its slot, "Second drawer..., A2".
+std::string fitPlace(const std::string& place, int columns);
 
 }  // namespace inventatory::look

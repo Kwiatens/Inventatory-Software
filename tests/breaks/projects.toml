@@ -2,15 +2,14 @@
 id = "bom-enter-never-deducts"
 decision = "Only the y key takes parts out of stock, a repeated Enter does not"
 loss = "Stock is deducted by a key repeat"
-file = "src/ui/pages/bom/BomProjectPage.cpp"
+file = "src/ui/pages/ProjectPages.cpp"
 old = '''
-      setMessage("Press y to take these parts out of stock, or n to leave stock as it is", 4);
-      return;
-'''
+    if (key.type != KeyType::Character) return;
+    if (key.ch == '+' '''
 new = '''
-      finishBomBuild(true);
-      return;
-'''
+    if (key.type == KeyType::Enter) finishBomBuild(true);
+    if (key.type != KeyType::Character) return;
+    if (key.ch == '+' '''
 run = "app"
 
 [[break]]
@@ -86,10 +85,10 @@ decision = "A project that failed to save stays marked as unsaved"
 loss = "An order or choice is lost without a retry"
 file = "src/app/bom/AppBomProjectActions.cpp"
 old = '''
-    persistenceError_ = "Could not save BOM projects; changes remain in memory.";
+    persistenceError_ = "Your projects aren't saved yet";
 '''
 new = '''
-    persistenceError_ = "Could not save BOM projects; changes remain in memory.";
+    persistenceError_ = "Your projects aren't saved yet";
     unsavedBomProjects_.clear();
 '''
 run = "app"
@@ -173,12 +172,8 @@ id = "bom-receipt-amount-entered"
 decision = "A receipt books the amount the user typed"
 loss = "Stock shows the ordered amount and not what arrived"
 file = "src/app/bom/AppBomSteps.cpp"
-old = '''
-  const auto place = applyBomReceipt(store_, confirmations, purchase, received, &itemId);
-'''
-new = '''
-  const auto place = applyBomReceipt(store_, confirmations, purchase, static_cast<int>(purchase.order->quantity), &itemId);
-'''
+old = "  applyBomReceipt(store_, confirmations, purchase, pieces, &itemId);"
+new = "  applyBomReceipt(store_, confirmations, purchase, static_cast<int>(purchase.order->quantity), &itemId);"
 run = "app"
 
 [[break]]
@@ -221,16 +216,12 @@ new = '''
 run = "app"
 
 [[break]]
-id = "bom-delete-needs-second-press"
-decision = "Forgetting a project needs a second press on the same project"
+id = "bom-delete-needs-a-yes"
+decision = "A project is deleted after a yes, and Enter alone is not one"
 loss = "A project is deleted by one key"
-file = "src/app/bom/AppBomProjectActions.cpp"
-old = '''
-  if (projects_.deleteConfirmationProjectId != selectedId || now > projects_.deleteConfirmationUntil) {
-'''
-new = '''
-  if (now > projects_.deleteConfirmationUntil) {
-'''
+file = "src/ui/pages/StoragePage.cpp"
+old = "  const bool yes = forGood ? ch == 'y' : key.type == KeyType::Enter;"
+new = "  const bool yes = key.type == KeyType::Enter;"
 run = "app"
 
 [[break]]
@@ -250,61 +241,42 @@ run = "app"
 id = "stock-delete-selected-only"
 decision = "Deleting removes the part the user armed, not the one now selected"
 loss = "Another part is deleted"
-file = "src/app/inventory/AppInventorySelection.cpp"
-old = '''
-    return item.id == deleteConfirmationItemId_;
-'''
-new = '''
-    return selectedItem() != nullptr && item.id == selectedItem()->id;
-'''
+file = "src/ui/pages/StoragePage.cpp"
+old = "  const auto id = move(ui_.deleting);"
+new = "  const auto id = forGood || page_ == Page::Racks ? move(ui_.deleting) : store_.items().back().id;"
 run = "app"
 
 [[break]]
 id = "stock-delete-cancel"
-decision = "Any other key cancels a waiting delete"
+decision = "Esc cancels a waiting delete"
 loss = "A part is deleted by a later Enter"
-file = "src/ui/pages/stock/StockPageInput.cpp"
+file = "src/ui/pages/StoragePage.cpp"
 old = '''
-      cancelDeleteConfirmation();
-      return;
-    }
-
-    cancelDeleteConfirmation();
-    return;
-'''
-new = '''
-      cancelDeleteConfirmation();
-      return;
-    }
-
-    return;
-'''
+  if (!yes) return;
+  if (forGood) {'''
+new = "  if (forGood) {"
 run = "app"
 
 [[break]]
 id = "stock-undo-needs-saved"
 decision = "Undo is refused while edits are not saved"
 loss = "Unsaved edits are thrown away"
-file = "src/app/inventory/AppInventorySelection.cpp"
+file = "src/app/persistence/AppHistoryPersistence.cpp"
 old = '''
-  if (inventorySaver_.hasUnsavedEdits(store_)) {
-'''
+bool App::undoLastInventoryChange() {
+  if (inventorySaver_.hasUnsavedEdits(store_)) {'''
 new = '''
-  if (false) {
-'''
+bool App::undoLastInventoryChange() {
+  if (false) {'''
 run = "app"
 
 [[break]]
 id = "stock-quantity-not-negative"
-decision = "A count changed by key never goes below zero"
+decision = "Taking more than there is does not work"
 loss = "Stock becomes negative"
-file = "src/app/inventory/AppInventoryEdit.cpp"
-old = '''
-  item->quantity = static_cast<int>(clamp<long long>(candidate, 0, numeric_limits<int>::max()));
-'''
-new = '''
-  item->quantity = static_cast<int>(candidate);
-'''
+file = "src/ui/pages/PartsPage.cpp"
+old = "  valid = result >= 0 && result <="
+new = "  valid = result <="
 run = "app"
 
 [[break]]
@@ -312,12 +284,8 @@ id = "rack-delete-only-empty"
 decision = "A rack that holds parts is not deleted when the delete is confirmed"
 loss = "Parts lose their place"
 file = "src/app/racks/AppRackActions.cpp"
-old = '''
-  if (rackOccupiedSlotCount(store_, *it) != 0) {
-'''
-new = '''
-  if (false) {
-'''
+old = "  if (rack == racks.end() || rackOccupiedSlotCount(store_, *rack) != 0) return;"
+new = "  if (rack == racks.end()) return;"
 run = "app"
 accepted = "The question is only asked for an empty rack, which rack-delete-asks-only-when-empty covers. A part that the app places into the rack in the seconds before the answer is placed into another one by the save."
 
@@ -630,13 +598,9 @@ run = "bom,transfer,storage"
 id = "rack-delete-asks-only-when-empty"
 decision = "A rack that holds parts cannot be deleted"
 loss = "The user no longer finds where the parts are"
-file = "src/app/racks/AppRackActions.cpp"
-old = '''
-  if (rackOccupiedSlotCount(store_, rack) != 0) {
-'''
-new = '''
-  if (false) {
-'''
+file = "src/ui/pages/StoragePage.cpp"
+old = "  if (const int parts = rackOccupiedSlotCount(store_, *rack); parts > 0) {"
+new = "  if (const int parts = 0; parts > 0) {"
 run = "app"
 
 [[break]]
@@ -656,22 +620,18 @@ run = "app"
 id = "receive-prefill-ordered"
 decision = "The receive prompt offers the ordered amount"
 loss = "Enter books fewer pieces than arrived"
-file = "src/app/bom/AppBomSteps.cpp"
-old = '''
-to_string(row.order.has_value() ? row.order->quantity : row.toBuy)'''
-new = '''
-to_string(row.toBuy)'''
+file = "src/ui/pages/BuyingPages.cpp"
+old = "    ui_.buying.words = to_string(orderedPieces(row));"
+new = "    ui_.buying.words = to_string(row.toBuy);"
 run = "app"
 
 [[break]]
 id = "receive-selected-order"
 decision = "Receiving books the order under the cursor"
 loss = "Pieces go to another part and the wrong order closes"
-file = "src/app/bom/AppBomSteps.cpp"
-old = '''
-const auto& row = *rows[min(projects_.receiveSelection, rows.size() - 1)];'''
-new = '''
-const auto& row = *rows.front();'''
+file = "src/ui/pages/BuyingPages.cpp"
+old = "    const auto& row = *rows[min(projects_.receiveSelection, rows.size() - 1)];"
+new = "    const auto& row = *rows.front();"
 run = "app"
 
 [[break]]
@@ -815,9 +775,9 @@ run = "mouser"
 id = "pick-slot-adds-up"
 decision = "A slot in Find in racks shows what all lines take from it"
 loss = "The user takes too few parts out of the drawer"
-file = "src/ui/pages/bom/BomProjectPageRender.cpp"
-old = '''takeBySlot[slot] += pick.quantity;'''
-new = '''takeBySlot[slot] = pick.quantity;'''
+file = "src/ui/pages/ProjectPages.cpp"
+old = "takes[*slot] += pick.quantity;"
+new = "takes[*slot] = pick.quantity;"
 run = "app"
 
 [[break]]
@@ -864,4 +824,175 @@ loss = "The user buys what is in the drawer"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''if (match.sufficient || (match.needsConfirmation() && match.check == BomCheckReason::SimilarNumber)) continue;'''
 new = '''if (match.sufficient) continue;'''
+run = "app"
+
+[[break]]
+id = "search-value-with-a-space"
+decision = "A value typed with a space is one value"
+loss = "The user searches 22 ohm and takes a part that has nothing to do with it"
+file = "src/ui/pages/PartsPage.cpp"
+old = "const bool together = !number.empty() && look::typedValue(number + word).has_value();"
+new = "const bool together = false;"
+run = "app"
+
+[[break]]
+id = "search-value-not-by-letters"
+decision = "A value that is not in stock is not looked for in the text of other parts"
+loss = "The user searches 100p and gets resistors with 100PPM"
+file = "src/ui/pages/PartsPage.cpp"
+old = "  const bool valueOnly = byValue || ofAPassivePart;"
+new = "  const bool valueOnly = byValue;"
+run = "app"
+
+[[break]]
+id = "project-question-names-it"
+decision = "The question before a project is deleted is about that project"
+loss = "Another project is deleted, and nothing brings it back"
+file = "src/ui/pages/ProjectPages.cpp"
+old = '''
+  if (const auto* shown = chosenProject(); shown == nullptr || shown->id != id) ui_.projectQuery.clear();
+'''
+new = '''
+  ;
+'''
+run = "app"
+
+[[break]]
+id = "collect-the-chosen-project"
+decision = "Collecting does not start for another project when the chosen one cannot be read"
+loss = "Parts are taken out of the stock for the wrong board"
+file = "src/ui/pages/ProjectPages.cpp"
+old = '''
+      if (projects_.view == BomView::Overview) beginCollect();
+'''
+new = '''
+      beginCollect();
+'''
+run = "app"
+
+[[break]]
+id = "collecting-says-what-is-left"
+decision = "After collecting, the user hears which lines are still open"
+loss = "The user thinks that every part is in the bag"
+file = "src/ui/pages/ProjectPages.cpp"
+old = '''
+        if (!left.empty()) setMessage(left, 8, UiMessageSeverity::Warning);
+'''
+new = '''
+        ;
+'''
+run = "app"
+
+[[break]]
+id = "answer-belongs-to-its-store"
+decision = "An answer of a store is dropped once the user has chosen another store"
+loss = "A part is ordered at a store that does not sell it"
+file = "src/app/bom/AppBomPartPicker.cpp"
+old = '''
+  if (result.lineKey != projects_.picker.lineKey || result.store != projects_.picker.store) return;
+'''
+new = '''
+  if (result.lineKey != projects_.picker.lineKey) return;
+'''
+run = "app"
+
+[[break]]
+id = "dropped-list-ends-the-question"
+decision = "A parts list that is dropped on the terminal ends the open question"
+loss = "The y for one project marks the parts of another one as ordered"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+  ui_.mode = PageState::Mode::Browse;
+  ui_.buying = {};
+  ui_.takingBack = {};
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "scan-keeps-the-answer"
+decision = "A scan does not change which part Enter confirms"
+loss = "A board gets another resistor than the one on the screen"
+file = "src/ui/pages/PageShell.cpp"
+old = '''
+  keepProjectCursor();
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "scanned-bag-arrives-once"
+decision = "A bag that was scanned while its order was open is not received again"
+loss = "The stock says 200 and there are 100"
+file = "src/ui/pages/ProjectPages.cpp"
+old = '''
+  if (projects_.view == BomView::Receive) refreshWaitingOrders();
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "old-answer-is-dropped"
+decision = "An answer for the part number from before is dropped"
+loss = "The part gets the details of another one"
+file = "src/app/inventory/AppVendorLookup.cpp"
+old = '''
+  if (batch.query != storeQuery()) {
+'''
+new = '''
+  if (false) {
+'''
+run = "app"
+
+[[break]]
+id = "going-back-follows-the-orders"
+decision = "Going back to an older state opens and closes the orders that belong to it"
+loss = "A delivery is received twice, or never"
+file = "src/app/persistence/AppHistoryPersistence.cpp"
+old = '''
+  draft.message = (everything ? "Restored snapshot from commit #" : "Reversed changes from commit #") + to_string(detail.commit.sequence);
+'''
+new = '''
+  draft.message = (everything ? "Back to the snapshot of commit #" : "Reversed changes from commit #") + to_string(detail.commit.sequence);
+'''
+run = "app"
+
+[[break]]
+id = "store-answer-closes-the-order"
+decision = "A bag closes its order once the store has said what is in it"
+loss = "The pieces of the bag are in the stock twice"
+file = "src/app/scanner/AppScanEnrichment.cpp"
+old = '''
+        if (merged || placed) stockHasChanged();
+'''
+new = '''
+'''
+run = "app"
+
+[[break]]
+id = "missing-rows-are-named"
+decision = "Rows of a parts list that could not be read are named"
+loss = "The board is ordered without the parts of these rows"
+file = "src/ui/pages/ProjectPages.cpp"
+old = '''
+  const auto& unclear = projects_.file.warnings;
+'''
+new = '''
+  const vector<string> unclear;
+'''
+run = "app"
+
+[[break]]
+id = "list-over-an-order"
+decision = "A parts list that is dropped on an open order is shown"
+loss = "The user answers about the project and adds the order"
+file = "src/app/bom/AppBomProjectActions.cpp"
+old = '''
+  import_ = {};  // changePage() stays on a review that is open
+'''
+new = '''
+'''
 run = "app"

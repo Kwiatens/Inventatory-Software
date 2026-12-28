@@ -76,16 +76,16 @@ bool decodeCsvBytes(const string& bytes, string& utf8, string& error) {
   const auto byteAt = [&](size_t index) { return static_cast<unsigned char>(bytes[index]); };
   if (bytes.size() >= 2 && ((byteAt(0) == 0xFF && byteAt(1) == 0xFE) || (byteAt(0) == 0xFE && byteAt(1) == 0xFF))) {
     if (bytes.size() >= 4 && byteAt(0) == 0xFF && byteAt(1) == 0xFE && byteAt(2) == 0 && byteAt(3) == 0) {
-      error = "CSV is encoded as UTF-32; save it as CSV UTF-8 and import it again";
+      error = "save it as \"CSV UTF-8\" and open it again";
       return false;
     }
     if (!decodeUtf16(bytes, byteAt(0) == 0xFF, utf8)) {
-      error = "CSV looks like UTF-16 but is truncated or corrupt; save it as CSV UTF-8 and import it again";
+      error = "it's damaged. Save it as \"CSV UTF-8\" and open it again";
       return false;
     }
     // A NUL byte would cut text short wherever it is used as a C string.
     if (utf8.find('\0') != string::npos) {
-      error = "CSV contains NUL characters; save it as CSV UTF-8 and import it again";
+      error = "save it as \"CSV UTF-8\" and open it again";
       utf8.clear();
       return false;
     }
@@ -94,19 +94,17 @@ bool decodeCsvBytes(const string& bytes, string& utf8, string& error) {
 
   // An Excel workbook (.xlsx is a zip, .xls an OLE file) is not text; Altium offers Excel beside CSV.
   if (bytes.compare(0, 4, "PK\x03\x04") == 0 || bytes.compare(0, 4, "\xD0\xCF\x11\xE0") == 0) {
-    error = "This is an Excel workbook, not a CSV file; export the BOM as CSV and import it again";
+    error = "it's an Excel file. Save it as CSV and open it again";
     return false;
   }
 
   auto text = stripByteOrderMark(bytes);
   if (text.find('\0') != string::npos) {
-    error = "CSV contains NUL bytes, so it is probably UTF-16 without a byte order mark; save it as CSV UTF-8 and "
-            "import it again";
+    error = "save it as \"CSV UTF-8\" and open it again";
     return false;
   }
   if (!isValidUtf8(text)) {
-    error = "CSV is not valid UTF-8 (a legacy Windows code page such as Windows-1250?); save it as CSV UTF-8 and "
-            "import it again";
+    error = "its letters aren't in UTF-8. Save it as \"CSV UTF-8\" and open it again";
     return false;
   }
   utf8 = move(text);
@@ -116,18 +114,18 @@ bool decodeCsvBytes(const string& bytes, string& utf8, string& error) {
 bool readCsvFile(const filesystem::path& path, string& utf8, string& error) {
   ifstream input(path, ios::binary);
   if (!input) {
-    error = "Unable to open " + path.filename().u8string();
+    error = "Couldn't open " + path.filename().u8string();
     return false;
   }
   error_code fileError;
   if (const auto size = filesystem::file_size(path, fileError); fileError || size > kMaximumCsvInputBytes) {
-    error = "CSV import exceeds the 25 MiB safety limit";
+    error = "This file is bigger than 25 MB";
     return false;
   }
   ostringstream buffer;
   buffer << input.rdbuf();
   if (decodeCsvBytes(buffer.str(), utf8, error)) return true;
-  error = "CSV import failed: " + error;
+  error = "This file can't be read: " + error;
   return false;
 }
 
@@ -203,7 +201,7 @@ vector<vector<string>> scanCsv(const string& text, char delimiter, string& error
     return {};
   }
   if (text.size() > kMaximumCsvInputBytes) {
-    error = "CSV exceeds the 25 MiB safety limit";
+    error = "it's bigger than 25 MB";
     return {};
   }
 
@@ -218,7 +216,7 @@ vector<vector<string>> scanCsv(const string& text, char delimiter, string& error
 
   const auto fieldTooLarge = [&]() {
     if (field.size() > kMaximumCsvFieldBytes) {
-      error = "CSV contains a field larger than the 1 MiB safety limit";
+      error = "one of its cells is too big";
       return true;
     }
     return false;
@@ -228,16 +226,16 @@ vector<vector<string>> scanCsv(const string& text, char delimiter, string& error
     row.push_back(trim(field));
     field.clear();
     if (row.size() > kMaximumCsvFieldsPerRow) {
-      error = "CSV row contains too many fields";
+      error = "it has too many columns";
       return false;
     }
     if (!row.empty() && !(row.size() == 1 && row.front().empty())) {
       if (totalCells + row.size() > kMaximumCsvCells) {
-        error = "CSV has too many cells";
+        error = "it's too big";
         return false;
       }
       if (rows.size() >= kMaximumCsvRows) {
-        error = "CSV contains too many rows";
+        error = "it has too many rows";
         return false;
       }
       totalCells += row.size();
@@ -294,11 +292,11 @@ vector<vector<string>> scanCsv(const string& text, char delimiter, string& error
       row.push_back(trim(field));
       field.clear();
       if (row.size() > kMaximumCsvFieldsPerRow) {
-        error = "CSV row contains too many fields";
+        error = "it has too many columns";
         return {};
       }
       if (totalCells + row.size() > kMaximumCsvCells) {
-        error = "CSV has too many cells";
+        error = "it's too big";
         return {};
       }
     } else if (ch == '\n') {
@@ -313,7 +311,7 @@ vector<vector<string>> scanCsv(const string& text, char delimiter, string& error
   }
 
   if (inQuotes) {
-    error = "CSV has an unterminated quoted field";
+    error = "a quotation mark in it never ends";
     return {};
   }
 

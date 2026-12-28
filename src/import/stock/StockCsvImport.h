@@ -42,8 +42,6 @@ enum class StockCsvField {
 
 // Every field in the order the mapping list offers them, Skip first.
 const vector<StockCsvField>& stockCsvFields();
-// Short label for the mapping list, such as "Part name" or "Not imported".
-string stockCsvFieldLabel(StockCsvField field);
 
 struct StockCsvColumns {
   vector<string> headers;
@@ -58,9 +56,6 @@ bool readStockCsvColumns(const string& text, StockCsvColumns& columns, string& e
 // One field per header, guessed from the header names. Unknown headers stay Skip. `samples` (one per header, as
 // readStockCsvColumns gives them) tells an older DigiKey "Part Number" column from a manufacturer part number.
 vector<StockCsvField> guessStockCsvMapping(const vector<string>& headers, const vector<string>& samples = {});
-
-// Sets `column` to `field` and clears any other column that held it. Skip never clears others.
-void assignStockCsvField(vector<StockCsvField>& mapping, size_t column, StockCsvField field);
 
 // Empty when the mapping can be imported; otherwise the reason, such as "Choose the Quantity column".
 string stockCsvMappingProblem(const vector<StockCsvField>& mapping);

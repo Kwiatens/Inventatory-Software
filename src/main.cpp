@@ -22,6 +22,13 @@ void reportLaunchProblem(const std::string& message, int holdMs) {
   inventatory::waitForAcknowledgement(holdMs);
 }
 
+constexpr const char* kCloseItYourself =
+#ifdef _WIN32
+    "Close 'inventatory' in the Task Manager and start Inventatory again.";
+#else
+    "Close the 'inventatory' process in the system monitor, or with `pkill -x inventatory`, and start Inventatory again.";
+#endif
+
 // Announces the wait with a dot per second, so a slow handover does not look like a hang.
 std::function<void(int)> waitingDots(const char* announcement, bool& announced) {
   return [announcement, &announced](int) {
@@ -41,22 +48,20 @@ bool takeOverFromBackgroundService(inventatory::BackgroundController& controller
   constexpr int kForcedMs = 3000;
   bool announced = false;
   const auto result = controller.stopBackgroundService(
-      kGracefulMs, kForcedMs, waitingDots("Stopping the Inventatory background service", announced));
+      kGracefulMs, kForcedMs, waitingDots("Closing Inventatory in the background", announced));
   if (announced) std::cout << '\n';
   switch (result) {
     case inventatory::BackgroundStopResult::NotRunning:
     case inventatory::BackgroundStopResult::Stopped:
       return true;
     case inventatory::BackgroundStopResult::Forced:
-      std::cerr << "The Inventatory background service did not respond and was terminated.\n";
+      std::cerr << "Inventatory in the background didn't respond, so it was closed.\n";
       return true;
     case inventatory::BackgroundStopResult::Failed:
       break;
   }
   reportLaunchProblem(
-      "Inventatory could not stop its background service, so the workspace was not opened to avoid two "
-      "processes using it.\nEnd the 'inventatory' background process (for example with the system monitor "
-      "or `pkill -x inventatory`) and start Inventatory again.",
+      std::string("Inventatory is still running in the background and couldn't be closed.\n") + kCloseItYourself,
       60000);
   return false;
 }
@@ -82,8 +87,7 @@ bool takeOverFromOtherWindow(inventatory::BackgroundController& controller) {
       break;
   }
   reportLaunchProblem(
-      "Inventatory is still open in another window and couldn't be closed.\nClose the 'inventatory' process "
-      "yourself (for example in the system monitor, or with `pkill -x inventatory`) and start Inventatory again.",
+      std::string("Inventatory is still open in another window and couldn't be closed.\n") + kCloseItYourself,
       60000);
   return false;
 }
@@ -139,7 +143,7 @@ int main(int argc, char* argv[]) {
     // The background service draws no UI, so a missing UTF-8 locale must not stop it.
     // A restart loop would silently disable Scan R1 bridging.
     if (!startInBackground) {
-      std::cerr << "Inventatory requires a UTF-8 terminal locale. Set LANG to an installed UTF-8 locale and retry.\n";
+      std::cerr << "Inventatory needs a terminal with UTF-8. Set LANG to a UTF-8 locale, like en_US.UTF-8, and start it again.\n";
       return 1;
     }
   }

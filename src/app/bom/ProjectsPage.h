@@ -18,8 +18,6 @@
 #include "core/vendor/VendorOffer.h"
 #include "import/kicad/KicadBom.h"
 
-#include <ftxui/screen/box.hpp>
-
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -36,7 +34,7 @@ namespace inventatory {
 
 // Projects page views. A project opens on its Overview: Find in racks, what is in stock, and the steps
 // that get the rest. Each step is its own view; Lines is the full table.
-enum class BomView { List, Overview, Lines, StartNotice, Confirm, Choose, Order, Receive, Build, Browse };
+enum class BomView { List, Overview, Lines, Confirm, Choose, Order, Receive, Build };
 
 // One BOM line that stock does not cover: what is chosen or ordered for it, and what it costs now.
 struct BomPurchase {
@@ -49,7 +47,7 @@ struct BomPurchase {
   std::optional<VendorOffer> offer;  // the chosen part's offer that can be bought now
   std::optional<OfferCost> cost;
   std::optional<BomOrder> order;
-  std::string stockPart;  // Receive: "adds to <name>" or "new: <name>"
+  std::string stockPart;  // Receive: the part in the stock that gets the pieces
   std::string goesTo;     // Receive: where the part will be put
   bool buyable() const { return offer.has_value() && cost.has_value(); }
 };
@@ -82,8 +80,6 @@ struct BomPartPicker {
 struct ProjectsPage {
   // The project list
   std::size_t projectSelection = 0;
-  std::string deleteConfirmationProjectId;
-  std::time_t deleteConfirmationUntil = 0;
 
   // The open project, compared with stock
   std::string activeProjectId;
@@ -101,8 +97,6 @@ struct ProjectsPage {
 
   // All lines
   std::size_t splitSelection = 0;
-  // The comparison table owns wheel/key navigation.
-  mutable ftxui::Box tableBounds;
 
   // Confirm matches and Choose parts to buy
   // The lines a Confirm or Choose step walks, fixed when it opens so answers do not reorder it.
@@ -112,10 +106,6 @@ struct ProjectsPage {
   std::size_t stepSkipped = 0;
   std::size_t confirmSelection = 0;
   BomPartPicker picker;
-  // The all-parts list opened from a Confirm or Choose step: the step it returns to and the row under the cursor.
-  BomView browseReturn = BomView::Confirm;
-  std::size_t browseSelection = 0;
-  bool stepFromBrowse = false;  // the step was entered from the all-parts list, so Esc goes back to it
 
   // Order
   std::size_t orderSelection = 0;
@@ -124,12 +114,9 @@ struct ProjectsPage {
 
   // Receive
   std::size_t receiveSelection = 0;
-  std::string receiveLineKey;
 
   // Find in racks
   std::size_t buildStep = 0;
-  // Rows the map is scrolled past the picks it centres on. Reset at each stop.
-  mutable int mapScroll = 0;
   bool deductPrompt = false;
   // Picks frozen when the walkthrough began; finish deducts only if stock still matches.
   // Taken amounts are indexed by commit, so re-sorting the analysis cannot move them.

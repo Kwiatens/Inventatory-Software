@@ -51,7 +51,7 @@ bool exportInventoryCsv(const InventoryStore& store, const filesystem::path& pat
 
   string writeError;
   if (!writeFileAtomically(path, output.str(), &writeError)) {
-    error = "Unable to write " + path.u8string() + (writeError.empty() ? string() : ": " + writeError);
+    error = "Couldn't write " + path.u8string() + (writeError.empty() ? string() : ": " + writeError);
     return false;
   }
   return true;

@@ -13,11 +13,11 @@ int StocktakeCount::result(int quantity) const {
   return static_cast<int>(std::clamp<long long>(now, 0, std::numeric_limits<int>::max()));
 }
 
-int applyStocktakeCounts(Stocktake& stocktake, InventoryStore& store, std::time_t now) {
+int applyStocktakeCounts(StocktakeCounts& counts, InventoryStore& store, std::time_t now) {
   int changed = 0;
   for (auto& item : store.items()) {
-    const auto count = stocktake.counts.find(item.id);
-    if (count == stocktake.counts.end()) continue;
+    const auto count = counts.find(item.id);
+    if (count == counts.end()) continue;
     const int quantity = count->second.result(item.quantity);
     count->second = {quantity, quantity};
     if (quantity == item.quantity) continue;

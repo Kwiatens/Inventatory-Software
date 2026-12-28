@@ -82,24 +82,24 @@ InventoryItem stockPart(const string& id, const string& name, int quantity, cons
   return item;
 }
 
-void openStep(AppDriver& app, Step step) {
-  app.press("4");
+void openFirstProject(AppDriver& app) {
+  app.press("3");
   app.press(KeyType::Escape, 2);  // from any page of a project back to the list
-  app.press("4");
   app.press(KeyType::Up, 10);
-  app.press(KeyType::Enter);
-  app.press(KeyType::Down, static_cast<int>(step));
   app.press(KeyType::Enter);
 }
 
+void openStep(AppDriver& app, Step step) {
+  openFirstProject(app);
+  if (step == Step::Choose) app.press(KeyType::Enter);
+  if (step == Step::Order) app.press("o");
+  if (step == Step::Receive) app.press("r");
+}
+
 void walkToTheEndOfTheBuild(AppDriver& app) {
-  app.press("4");
-  app.press(KeyType::Escape, 2);
-  app.press("4");
-  app.press(KeyType::Up, 10);
-  app.press(KeyType::Enter);
-  app.press("f");
-  for (int stop = 0; stop < 10 && !app.shows("y deduct"); ++stop) app.press(KeyType::Enter);
+  openFirstProject(app);
+  app.press("c");
+  for (int stop = 0; stop < 10 && !app.shows("out of your stock?"); ++stop) app.press(KeyType::Enter);
 }
 
 string capacitorsAtDigiKey(const vector<string>& numbers) {

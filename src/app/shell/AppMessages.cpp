@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// The message in the bottom row.
+// The message above the keys.
 
 #include "App.h"
 
@@ -17,14 +17,13 @@ namespace inventatory {
 using namespace std;
 
 void App::setMessage(string text, int seconds) {
-  setMessage(move(text), seconds, kLegacyMessageSeverity);
+  setMessage(move(text), seconds, UiMessageSeverity::Info);
 }
 
 void App::setMessage(string text, int seconds, UiMessageSeverity severity) {
   message_ = move(text);
   messageSeverity_ = severity;
   messageUntil_ = time(nullptr) + seconds;
-  messageFlashStartedAt_ = uiAnimationTicks();
   dirty_ = true;
 }
 
@@ -35,8 +34,7 @@ bool App::messageVisible() const {
 void App::clearMessageIfExpired() {
   if (!messageVisible() && !message_.empty()) {
     message_.clear();
-    messageSeverity_ = kLegacyMessageSeverity;
-    messageFlashStartedAt_ = -1;
+    messageSeverity_ = UiMessageSeverity::Info;
     dirty_ = true;
   }
 }

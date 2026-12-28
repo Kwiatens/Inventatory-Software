@@ -7,6 +7,7 @@
 #include "core/parts/DecimalParse.h"
 #include "core/parts/PartDescriptor.h"
 #include "core/parts/PhysicalValue.h"
+#include "core/text/AsciiText.h"
 #include "ui/shared/AppUiShared.h"
 
 #include <algorithm>
@@ -74,14 +75,18 @@ string withoutPlusMinus(string text) {
 
 string groupName(const string& category) {
   const auto name = upTo(displayCategory(category), {",", " ("});
-  if (name.empty()) return "Other parts";
+  if (name.empty() || name == "Unclassified Component" || name == "Unsorted") return "Other parts";
   if (name == "Integrated Circuits") return "ICs";
   if (name == "Discrete Semiconductor Products") return "Diodes and transistors";
   string sentence = name;
+  // Somebody types "Resistor", and an order says "Resistors".
+  for (const char* one : {"Capacitor", "Connector", "Crystal", "Diode", "Fuse", "Inductor", "Oscillator", "Resistor", "Sensor", "Transistor"}) {
+    if (containsInsensitive(one, name) && name.size() == string(one).size()) sentence = string(one) + "s";
+  }
   for (size_t index = 1; index < sentence.size(); ++index) {
     const bool startsWord = sentence[index - 1] == ' ';
     const bool shortForm = index + 1 < sentence.size() && isupper(static_cast<unsigned char>(sentence[index + 1])) != 0;
-    if (startsWord && !shortForm) sentence[index] = static_cast<char>(tolower(static_cast<unsigned char>(sentence[index])));
+    if (startsWord && !shortForm) sentence[index] = static_cast<char>(asciiToLower(static_cast<unsigned char>(sentence[index])));
   }
   return sentence;
 }
@@ -131,7 +136,7 @@ string sentenceCase(string text) {
   for (size_t index = 1; index < text.size(); ++index) {
     const bool shortForm = isupper(static_cast<unsigned char>(text[index - 1])) != 0 ||
                            (index + 1 < text.size() && isupper(static_cast<unsigned char>(text[index + 1])) != 0);
-    if (text[index - 1] == ' ' && !shortForm) text[index] = static_cast<char>(tolower(static_cast<unsigned char>(text[index])));
+    if (text[index - 1] == ' ' && !shortForm) text[index] = static_cast<char>(asciiToLower(static_cast<unsigned char>(text[index])));
   }
   return text;
 }
@@ -191,7 +196,7 @@ string typedValueText(const string& typed, const PhysicalValue& value) {
   const auto unitAt = text.find_first_not_of("0123456789. ");
   const bool farad = value.type == PhysicalValueType::Capacitance;
   if (unitAt != string::npos && (farad || value.type == PhysicalValueType::Inductance)) {
-    const char prefix = static_cast<char>(tolower(static_cast<unsigned char>(text[unitAt])));
+    const char prefix = static_cast<char>(asciiToLower(static_cast<unsigned char>(text[unitAt])));
     const double unit = prefix == 'p' ? 1e-12 : prefix == 'n' ? 1e-9 : 0.0;
     if (unit > 0.0) return plainNumber(value.value / unit) + " " + prefix + (farad ? "F" : "H");
   }
@@ -321,7 +326,7 @@ string placeText(const InventoryItem& item, const vector<InventatoryRack>& racks
   const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
   if (rack != racks.end() && !item.rackSlot.empty()) return rackTitle(*rack) + ", " + item.rackSlot;
   const auto place = storageLocation(item, racks);
-  return place.empty() ? "No place yet" : place;
+  return place.empty() ? "No slot yet" : place;
 }
 
 }  // namespace inventatory::look

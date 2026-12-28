@@ -73,9 +73,6 @@ void setValue(map<string, string>& values, const string& key, const string& valu
   else values[key] = value;
 }
 
-// "1 part", "3 parts": every count on the project page counts BOM lines.
-string parts(int count) { return voiceCount(count, "part", "parts"); }
-
 }  // namespace
 
 string bomOrderKey(const string& lineKey) { return "@order:" + lineKey; }
@@ -203,53 +200,6 @@ BomProjectProgress bomProjectProgress(const BomAnalysis& analysis, const map<str
     }
   }
   return progress;
-}
-
-vector<BomStepRow> bomProjectSteps(const BomProjectProgress& progress, const string& orderCost, const string& orderStores) {
-  vector<BomStepRow> rows;
-  const auto todo = [](int count) { return to_string(count) + " to do"; };
-
-  BomStepRow confirm{"Confirm matches", "Nothing to confirm.", "Done", false};
-  if (progress.toConfirm > 0) {
-    confirm.sentence = parts(progress.toConfirm) + " may already be in stock.";
-    confirm.count = todo(progress.toConfirm);
-    confirm.open = true;
-  }
-  rows.push_back(confirm);
-
-  BomStepRow choose{"Choose parts to buy", "Nothing to buy.", "Done", false};
-  const int buying = progress.toChoose + progress.chosen;
-  if (buying > 0) {
-    choose.sentence = parts(buying) + (buying == 1 ? " is not in stock." : " are not in stock.");
-    if (progress.chosen > 0) {
-      choose.sentence += " " + to_string(progress.chosen) + " chosen" + (orderStores.empty() ? string() : " at " + orderStores) + ".";
-    }
-    choose.count = progress.toChoose > 0 ? todo(progress.toChoose) : "Done";
-    choose.open = progress.toChoose > 0;
-  } else if (progress.ordered > 0) {
-    choose.sentence = "Every part to buy is ordered.";
-  }
-  rows.push_back(choose);
-
-  BomStepRow order{"Order", "Nothing chosen to order.", "-", false};
-  if (progress.chosen > 0) {
-    order.sentence = parts(progress.chosen) + " chosen";
-    if (!orderCost.empty()) order.sentence += ", about " + orderCost;
-    if (!orderStores.empty()) order.sentence += " at " + orderStores;
-    order.sentence += ".";
-    order.count = todo(progress.chosen);
-    order.open = true;
-  }
-  rows.push_back(order);
-
-  BomStepRow receive{"Receive", "Nothing ordered yet.", "-", false};
-  if (progress.ordered > 0) {
-    receive.sentence = parts(progress.ordered) + " ordered, not received yet.";
-    receive.count = todo(progress.ordered);
-    receive.open = true;
-  }
-  rows.push_back(receive);
-  return rows;
 }
 
 }  // namespace inventatory

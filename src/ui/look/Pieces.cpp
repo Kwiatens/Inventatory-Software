@@ -42,6 +42,13 @@ string letter(int index) { return string(1, static_cast<char>('A' + index)); }
 
 string fit(const string& words, int columns) { return columns <= 0 ? string() : ellipsize(words, static_cast<size_t>(columns)); }
 
+string fitPlace(const string& place, int columns) {
+  const auto comma = place.rfind(", ");
+  if (width(place) <= columns || comma == string::npos || !isValidRackSlot(place.substr(comma + 2))) return fit(place, columns);
+  const auto slot = place.substr(comma);
+  return fit(place.substr(0, comma), columns - width(slot)) + slot;
+}
+
 PageCanvas::PageCanvas(int width, int height, string hovered, function<void(const KeyEvent&)> press,
                        function<void(int)> openPage)
     : canvas(width, height), left(max(0, (width - kColumnWidth) / 2)), text(left + 3), right(left + 89),
@@ -77,7 +84,11 @@ void PageCanvas::frame(const FrameText& about) {
   int at = text;
   if (about.searchable && about.text.empty() && !about.typing) at = canvas.put(at, lineRow, "/", Ink::Accent, true) + 2;
   const int room = right - at - (about.note.empty() ? 0 : width(about.note) + 3);
-  if (!about.text.empty()) at = canvas.put(at, lineRow, fit(about.text, room), Ink::Text, true);
+  if (!about.text.empty()) {
+    const auto shown = fit(about.text, room);
+    if (about.typing && about.chosen) canvas.fill(at, lineRow, width(shown), 1, Ink::Selected);
+    at = canvas.put(at, lineRow, shown, Ink::Text, true);
+  }
   if (about.typing) {
     canvas.fill(at, lineRow, 1, 1, Ink::Accent);
     at += 2;
@@ -88,7 +99,7 @@ void PageCanvas::frame(const FrameText& about) {
     canvas.click(left, lineTop, kColumnWidth, lineHeight, "line", [press = press_] { press(KeyEvent{KeyType::Character, '/', "/"}); });
   }
 
-  if (!about.notice.empty()) canvas.put(text, bottom + 1, fit(about.notice, right - text + 1), about.noticeInk);
+  if (!about.notice.empty()) canvas.put(text, canvas.height() - (small ? 2 : 3), fit(about.notice, right - text + 1), about.noticeInk);
 
   const int keyRow = canvas.height() - (small ? 1 : 2);
   x = text;
@@ -187,7 +198,7 @@ void partRow(PageCanvas& page, int y, const PartRow& part, RowLook look, bool re
   canvas.put(page.text + 11, y, fit(facts.type, 13), ink);
   canvas.put(page.text + 25, y, fit(facts.package, 8), ink);
   canvas.put(page.text + 34, y, fit(facts.rating, 24), ink);
-  canvas.put(page.text + 59, y, fit(part.place, 20), part.placed ? ink : Ink::Dim);
+  canvas.put(page.text + 59, y, fitPlace(part.place, 20), part.placed ? ink : Ink::Dim);
   page.pieces(y, part.count, faint && part.countInk == Ink::Text ? ink : part.countInk, !faint);
 }
 

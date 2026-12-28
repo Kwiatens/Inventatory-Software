@@ -9,73 +9,13 @@
 #include "support/TestRegistry.h"
 
 #include "core/inventory/Inventory.h"
-#include "core/racks/StorageGridLayout.h"
 #include "ui/shared/AppUiShared.h"
-#include "ui/shared/UiFocus.h"
 
 using namespace inventatory;
 using namespace inventatory_test;
 using namespace std;
 
 namespace {
-
-// One Storage field: rack slots, organizer slots, named places, AUTO and blank.
-void testStorageGridFillsThenScrolls() {
-  const auto request = [](int letters, int numbers, int width, int height, vector<pair<int, int>> focus, int scroll = 0) {
-    StorageGridRequest value;
-    value.letters = letters;
-    value.numbers = numbers;
-    value.width = width;
-    value.height = height;
-    value.focus = move(focus);
-    value.scroll = scroll;
-    return value;
-  };
-  // A 5x5 rack on a 100x30 terminal keeps its three-line, seven-column cells.
-  auto fit = fitStorageGrid(request(5, 5, 39, 21, {{0, 0}}));
-  assert(fit.cellHeight == 3);
-  assert(fit.cellWidth == 7);
-  assert(!fit.windowed());
-  // 5 rows x 7 columns on a tall screen: the rows share the whole height, so no more than a divider's worth
-  // of lines is left under the grid.
-  fit = fitStorageGrid(request(7, 5, 120, 41, {{0, 0}}));
-  assert(!fit.windowed());
-  assert(fit.numberCount == 5);
-  assert(fit.cellHeight == 7);
-  assert(41 - fit.usedHeight() < fit.numberCount);
-  // 7 rows on a 100x30 terminal do not fit at three lines each: they scroll between two bars around the cursor.
-  fit = fitStorageGrid(request(5, 7, 39, 21, {{2, 6}}));
-  assert(fit.scrollBars);
-  assert(fit.numberCount == 5);
-  assert(fit.rowsAbove() == 2);
-  assert(fit.rowsBelow() == 0);
-  assert(fit.usedHeight() <= 21);
-  assert(fit.cellHeight == 3);
-  // 10 letters do not fit at 100 columns: readable columns around the cursor, letters marked as hidden.
-  fit = fitStorageGrid(request(10, 4, 39, 21, {{9, 0}}));
-  assert(fit.letterCount == 4);
-  assert(fit.letterStart == 6);
-  assert(fit.hiddenLeft());
-  assert(!fit.hiddenRight());
-  // Every pick of a stop stays on the map when the rows fit.
-  fit = fitStorageGrid(request(5, 7, 39, 31, {{0, 0}, {2, 3}, {4, 6}}));
-  assert(fit.hiddenFocus.empty());
-  assert(!fit.scrollBars);
-  // Picks too far apart: the first stays in view and the others are reported, never silently dropped.
-  fit = fitStorageGrid(request(10, 10, 39, 21, {{0, 0}, {0, 9}}));
-  assert(fit.numberStart == 0);
-  assert(fit.hiddenFocus.size() == 1);
-  assert(fit.hiddenFocus.front().second == 9);
-  // Scrolling by hand moves the window and stops at the last row.
-  fit = fitStorageGrid(request(10, 10, 39, 21, {{0, 0}, {0, 9}}, 99));
-  assert(fit.rowsBelow() == 0);
-  assert(fit.hiddenFocus.size() == 1);
-  assert(fit.hiddenFocus.front().second == 0);
-  // An empty grid has nothing to draw.
-  fit = fitStorageGrid(request(0, 5, 39, 21, {}));
-  assert(fit.letterCount == 0);
-  assert(fit.numberCount == 0);
-}
 
 void testStorageFieldResolvesSlotsPlacesAndOrganizers() {
   InventoryStore store;
@@ -147,7 +87,7 @@ void testStorageFieldResolvesSlotsPlacesAndOrganizers() {
   assert(resolveStorageInput(store, nuts, "R1-B2", choice, error));
   assert(choice.display == "R1-B2");
   assert(!resolveStorageInput(store, nuts, "R9-A1", choice, error));
-  assert(error.find("does not exist") != string::npos);
+  assert(error.find("doesn't exist") != string::npos);
   // A space works like the dash, and a rack slot may be written together with its rack.
   assert(resolveStorageInput(store, nuts, "R1 B3", choice, error));
   assert(choice.display == "R1-B3");
@@ -155,10 +95,21 @@ void testStorageFieldResolvesSlotsPlacesAndOrganizers() {
   assert(choice.display == "R1-B4");
   assert(resolveStorageInput(store, nuts, "Red case c7", choice, error));
   assert(choice.display == "Red case-C7");
-  assert(!resolveStorageInput(store, nuts, "R10 A2", choice, error));
-  assert(error == "Rack R10 does not exist");
-  assert(!resolveStorageInput(store, nuts, "r10a2", choice, error));
-  assert(error == "Rack R10 does not exist");
+  for (const char* missing : {"R10 A2", "r10a2", "Rack 10, A2", "rack 10"}) {
+    assert(!resolveStorageInput(store, nuts, missing, choice, error));
+    assert(error == "Rack 10 doesn't exist");
+  }
+  // The way the app shows a place works too, for a rack and for an organizer.
+  for (const char* shown : {"Rack 1, B2", "rack 1 b2", "Rack 1-B2", "Red case, C7", "red case,c7"}) {
+    assert(resolveStorageInput(store, nuts, shown, choice, error));
+    assert(choice.display == (toLower(shown).rfind("rack", 0) == 0 ? "R1-B2" : "Red case-C7"));
+  }
+  assert(resolveStorageInput(store, nuts, "Rack 1", choice, error));
+  assert(choice.kind == StorageChoice::Kind::Slot && choice.pickedFreeSlot);
+  for (const char* place : {"Rack 1 in the garage", "Rack 1b", "Rack", "Racks 2"}) {
+    assert(resolveStorageInput(store, nuts, place, choice, error));
+    assert(choice.kind == StorageChoice::Kind::Place && choice.place == place);
+  }
   string name;
   string slot;
   assert(splitTrailingSlot("Tray2 a2", name, slot));
@@ -199,7 +150,8 @@ void testStorageFieldResolvesSlotsPlacesAndOrganizers() {
   // Inboxes are not places to offer; organizers come first.
   assert(storageLocation(store.items()[1], store.racks()).empty());
   const auto all = storageSuggestions(store, "", 10);
-  assert(all == vector<string>{"Red case", "Guitar shelf", "R1"});
+  assert(all == vector<string>{"Red case", "Guitar shelf", "Rack 1"});
+  assert(storageSuggestions(store, "r1", 10) == vector<string>{"Rack 1"});
   assert(storageSuggestions(store, "shelf", 10) == vector<string>{"Guitar shelf"});
   const auto free = freeStorageSlots(store, "red case", nullptr, 3);
   assert(free == vector<string>{"A2", "A3", "A4"});
@@ -292,7 +244,7 @@ void testRackAssignmentAndSlots() {
   reconcileRackAssignment(rackStore, rackStore.items()[0]);
   assert(rackStore.items()[0].rackAssignment == RackAssignmentMode::Unassigned);
   assert(rackLocation(rackStore.items()[0], rackStore.racks()).empty());
-  restoreAutomaticRackAssignment(rackStore, rackStore.items()[0]);
+  assert(moveItemToRackSlot(rackStore, rackStore.items()[0], rackStore.racks()[0], "A1", moveError));
   assert(rackStore.items()[0].rackAssignment == RackAssignmentMode::Manual);
   assert(rackLocation(rackStore.items()[0], rackStore.racks()) == "R1-A1");
   rackStore.items()[0].category = "Capacitors";
@@ -417,7 +369,7 @@ void testRackAssignmentAndSlots() {
   assert(!moveItemToRackSlot(rackStore, manuallyPlaced, *rackTwo, "A1", error));
   assert(error.find("occupied") != string::npos);
   assert(!moveItemToRackSlot(rackStore, manuallyPlaced, *rackTwo, "Z9", error));
-  assert(error.find("does not contain slot Z9") != string::npos);
+  assert(error.find("has no slot Z9") != string::npos);
   assert(!moveItemToRackSlot(rackStore, manuallyPlaced, *rackTwo, "9Z", error));
   assert(error.find("letter and a number") != string::npos);
 
@@ -425,15 +377,13 @@ void testRackAssignmentAndSlots() {
   reconcileRackAssignment(rackStore, manuallyPlaced);
   assert(manuallyPlaced.rackAssignment == RackAssignmentMode::Unassigned);
   assert(rackLocation(manuallyPlaced, rackStore.racks()).empty());
-  assert(restoreAutomaticRackAssignment(rackStore, manuallyPlaced));
+  manuallyPlaced.rackAssignment = RackAssignmentMode::Automatic;
+  assert(reconcileRackAssignment(rackStore, manuallyPlaced));
   assert(manuallyPlaced.rackAssignment == RackAssignmentMode::Manual);
   assert(!rackLocation(manuallyPlaced, rackStore.racks()).empty());
   const auto automaticLocation = rackLocation(manuallyPlaced, rackStore.racks());
   assert(matchesQuery(manuallyPlaced, "rack:" + automaticLocation, rackStore.racks()));
   assert(matchesQuery(manuallyPlaced, automaticLocation, rackStore.racks()));
-  const auto coreFields = detailCoreFields(manuallyPlaced, automaticLocation);
-  assert(!coreFields.empty());
-  assert(coreFields.front().value == automaticLocation);
 
   const auto tempPath = testTempRoot() / "inventatory-rack-roundtrip.db";
   assert(rackStore.save(tempPath));
@@ -549,7 +499,6 @@ void testTwoAutomaticPartsInOneSlotAreSeparated() {
 void inventatory_test::registerStorageLocationTests(TestList& tests) {
   tests.add("inventory", "RackAssignmentAndSlots", testRackAssignmentAndSlots);
   tests.add("inventory", "StorageFieldResolvesSlotsPlacesAndOrganizers", testStorageFieldResolvesSlotsPlacesAndOrganizers);
-  tests.add("inventory", "StorageGridFillsThenScrolls", testStorageGridFillsThenScrolls);
   tests.add("inventory", "BulkRackAllocationStaysFast", testBulkRackAllocationStaysFast);
   tests.add("inventory", "ScanPlaceholderStaysPendingForRacking", testScanPlaceholderStaysPendingForRacking);
   tests.add("inventory", "TwoAutomaticPartsInOneSlotAreSeparated", testTwoAutomaticPartsInOneSlotAreSeparated);
