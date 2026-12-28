@@ -327,7 +327,7 @@ void App::askDelete(const string& id) {
 void App::askRackDelete() {
   const auto* rack = selectedRack();
   if (rack == nullptr) return;
-  if (const int parts = rackOccupiedSlotCount(store_, *rack); parts > 0) {
+  if (const auto parts = static_cast<int>(rackOccupiedSlotCount(store_, *rack)); parts > 0) {
     setMessage(rackTitle(*rack) + " still has " + voiceCount(parts, "part", "parts") + " in it. Move " + (parts == 1 ? "it" : "them") + " first", 7,
                UiMessageSeverity::Warning);
     return;
@@ -338,7 +338,7 @@ void App::askRackDelete() {
 void App::handleDeleteKey(const KeyEvent& key) {
   // Nothing brings a project back, so for that one Enter isn't enough.
   const bool forGood = page_ == Page::Projects;
-  const char ch = key.type == KeyType::Character ? asciiToLower(static_cast<unsigned char>(key.ch)) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
   const bool yes = forGood ? ch == 'y' : key.type == KeyType::Enter;
   if (!yes && key.type != KeyType::Escape && !(forGood && ch == 'x')) return;
   dirty_ = true;

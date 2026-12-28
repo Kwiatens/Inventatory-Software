@@ -459,9 +459,9 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
     if (columnOf(mapping, StockCsvField::Parameters) >= 0) {
       item.parameters = deserializeParametersFromStorage(cell(row, StockCsvField::Parameters));
     }
-    for (const auto& [parameter, text] : {pair<const char*, string>{"Value", value}, {"Package", package}}) {
+    for (const auto& [parameter, words] : {pair<const char*, string>{"Value", value}, {"Package", package}}) {
       const bool known = any_of(item.parameters.begin(), item.parameters.end(), [name = string(parameter)](const Parameter& each) { return each.name == name; });
-      if (!text.empty() && !known) item.parameters.push_back({parameter, text});
+      if (!words.empty() && !known) item.parameters.push_back({parameter, words});
     }
     item.datasheetUrl = cell(row, StockCsvField::DatasheetUrl);
     item.productUrl = cell(row, StockCsvField::ProductUrl);

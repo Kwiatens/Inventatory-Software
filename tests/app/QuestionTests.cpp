@@ -125,7 +125,8 @@ void testATypedCountStaysWithItsPart() {
   app.click("R2");
   app.press(KeyType::Enter);
   assert(!app.shows("isn't here any more"));
-  for (const auto& item : folder.load().items()) assert(item.quantity == 10);
+  const auto stock = folder.load();
+  for (const auto& item : stock.items()) assert(item.quantity == 10);
 }
 
 void testDeletingARackEndsWhenAnotherIsClicked() {
@@ -355,7 +356,8 @@ void testADroppedFileAsksAboutTheOpenRow() {
   assert(app.shows("Save the change?"));
   app.press(KeyType::Enter, 2);
   int pieces = 0;
-  for (const auto& item : folder.load().items()) pieces += item.quantity;
+  const auto stock = folder.load();
+  for (const auto& item : stock.items()) pieces += item.quantity;
   assert(pieces == 37);
 }
 
@@ -877,7 +879,8 @@ void testTheAnswerOfTheStoreClosesTheOrder() {
   assert(app.waitUntil([&] { return !app.shows("On the way for psu"); }));
   app.press("fy");
   int pieces = 0;
-  for (const auto& item : folder.load().items()) pieces += item.quantity;
+  const auto stock = folder.load();
+  for (const auto& item : stock.items()) pieces += item.quantity;
   assert(pieces == 105);
 }
 
@@ -920,7 +923,8 @@ void testScansGoOnWhileTheStoresAreAsked() {
   const auto before = entries();
   released->store(true);
   assert(app.waitUntil([&] { return app.shows("DigiKey updated 3 parts"); }));
-  for (const auto& item : folder.load().items()) assert(item.manufacturer == "Maker");
+  const auto stock = folder.load();
+  for (const auto& item : stock.items()) assert(item.manufacturer == "Maker");
   assert(folder.count("p1") == 15);
   assert(entries() == before + 1);  // hundreds of them would hide what the user did
   assert(app.shows("Updated"));
@@ -984,7 +988,8 @@ void testClosingWithoutSavingSavesNothing() {
   }
   stores.released->store(true);
   assert(stores.app->quit());
-  for (const auto& item : stores.folder.load().items()) assert(item.quantity == 10);
+  const auto stock = stores.folder.load();
+  for (const auto& item : stock.items()) assert(item.quantity == 10);
 }
 
 // The user corrects the number of a part while the store still looks for the old one.

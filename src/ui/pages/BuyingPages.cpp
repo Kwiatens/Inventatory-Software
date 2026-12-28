@@ -259,7 +259,7 @@ void App::handleBuyingAnswer(const KeyEvent& key) {
 }
 
 void App::handleBuyingKey(const KeyEvent& key) {
-  const char ch = key.type == KeyType::Character ? asciiToLower(static_cast<unsigned char>(key.ch)) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
   if (key.type == KeyType::Escape) {
     openBomOverview();
     return;

@@ -10,6 +10,7 @@
 #include "core/text/Voice.h"
 #include "core/vendor/VendorRateLimits.h"
 #include "label_printer/symbols/RackSymbols.h"
+#include "platform/system/Environment.h"
 #include "app/settings/SettingsNotice.h"
 #include "ui/shared/AppUiShared.h"
 
@@ -32,8 +33,7 @@ string onOff(bool on) { return on ? "On" : "Off"; }
 
 string fromHome(const filesystem::path& path) {
   auto text = path.u8string();
-  const char* home = getenv("HOME");
-  const string prefix = home == nullptr ? string() : home;
+  const auto prefix = environmentValue("HOME").value_or("");
   if (!prefix.empty() && text.rfind(prefix, 0) == 0 && (text.size() == prefix.size() || text[prefix.size()] == '/')) {
     text = "~" + text.substr(prefix.size());
   }
@@ -457,7 +457,7 @@ void App::handleSettingsKey(const KeyEvent& key) {
   dirty_ = true;
   auto& state = ui_.settings;
   if (const auto question = settingQuestion()) {
-    const char ch = key.type == KeyType::Character ? asciiToLower(static_cast<unsigned char>(key.ch)) : '\0';
+    const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
     if (ch == 'y') {
       answerYes(question->yes);
     } else if (ch == 'x' || key.type == KeyType::Escape) {

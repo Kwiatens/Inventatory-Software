@@ -599,7 +599,7 @@ id = "rack-delete-asks-only-when-empty"
 decision = "A rack that holds parts cannot be deleted"
 loss = "The user no longer finds where the parts are"
 file = "src/ui/pages/StoragePage.cpp"
-old = "  if (const int parts = rackOccupiedSlotCount(store_, *rack); parts > 0) {"
+old = "  if (const auto parts = static_cast<int>(rackOccupiedSlotCount(store_, *rack)); parts > 0) {"
 new = "  if (const int parts = 0; parts > 0) {"
 run = "app"
 

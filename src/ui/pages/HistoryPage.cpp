@@ -489,7 +489,7 @@ void App::askTakeBack(const string& commitId, const string& what, bool everythin
 void App::handleTakeBackKey(const KeyEvent& key) {
   dirty_ = true;
   auto& asked = ui_.takingBack;
-  const char ch = key.type == KeyType::Character ? asciiToLower(static_cast<unsigned char>(key.ch)) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
   if (key.type == KeyType::Up || key.type == KeyType::Down) {
     asked.scroll = clamp(asked.scroll + (key.type == KeyType::Down ? 1 : -1), 0, max(0, static_cast<int>(asked.rows.size()) - 1));
   } else if (ch == 'y') {

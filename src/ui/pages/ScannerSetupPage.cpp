@@ -457,7 +457,7 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
   }
 
   if (question_ == "pair-with-scans") {
-    const char ch = key.type == KeyType::Character ? asciiToLower(static_cast<unsigned char>(key.ch)) : '\0';
+    const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
     if (ch == 'y') answerYes([this] { provisionSelectedBleSetupDevice(); });
     if (ch == 'x') question_.clear();
     dirty_ = true;

@@ -173,19 +173,19 @@ PageState::Found App::findParts(const string& typed) const {
   if (!wanted.has_value()) return found;
   found.value = look::typedValueText(query, *wanted);
   const auto distance = [&](size_t index) { return abs(log10(found.facts[index].size / wanted->value)); };
-  vector<size_t> near;
+  vector<size_t> closest;
   for (size_t index = 0; index < items.size(); ++index) {
     const auto& facts = found.facts[index];
     if (!facts.measured || facts.kind != wanted->type || facts.size <= 0.0 || distance(index) > kCloseDecades) continue;
-    if (find(found.parts.begin(), found.parts.end(), index) == found.parts.end()) near.push_back(index);
+    if (find(found.parts.begin(), found.parts.end(), index) == found.parts.end()) closest.push_back(index);
   }
-  sort(near.begin(), near.end(), [&](size_t lhs, size_t rhs) {
+  sort(closest.begin(), closest.end(), [&](size_t lhs, size_t rhs) {
     if (distance(lhs) != distance(rhs)) return distance(lhs) < distance(rhs);
     if (items[lhs].quantity != items[rhs].quantity) return items[lhs].quantity > items[rhs].quantity;
     return items[lhs].id < items[rhs].id;
   });
-  if (near.size() > kCloseParts) near.resize(kCloseParts);
-  found.closeTo = move(near);
+  if (closest.size() > kCloseParts) closest.resize(kCloseParts);
+  found.closeTo = move(closest);
   return found;
 }
 
