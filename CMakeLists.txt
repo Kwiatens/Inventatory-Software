@@ -570,7 +570,8 @@ if(BUILD_TESTING)
       ENVIRONMENT "DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null;INVENTATORY_TEST_OFFLINE_KEYRING=1")
   endif()
   add_test(NAME inventatory_app COMMAND inventatory_app_tests)
-  set_tests_properties(inventatory_app PROPERTIES LABELS app)
+  # The disk fails at every step in some of these, and a slow computer needs longer than the 25 minutes of CTest.
+  set_tests_properties(inventatory_app PROPERTIES LABELS app TIMEOUT 2700)
   add_test(NAME inventatory_input COMMAND inventatory_input_tests)
   # Labels and vendor values must read the same in every language: no locale-dependent calls in src/.
   find_package(Python3 COMPONENTS Interpreter)

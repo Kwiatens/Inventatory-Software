@@ -31,6 +31,12 @@ int storeRequests = 0;
 
 }  // namespace
 
+#ifndef _WIN32
+// Takes the place of the function of the C library in this program. No test cuts the power, so none has to
+// wait for the disk (DiskFaults.cpp does the same for the database).
+extern "C" int fsync(int) { return 0; }
+#endif
+
 namespace inventatory_test {
 
 Keyring& keyring() {

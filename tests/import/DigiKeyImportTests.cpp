@@ -408,18 +408,17 @@ void testPackageGHardening() {
     assert(!digikey_detail::resolveSearchResult(*root, "resistor").has_value());
   }
 
-#ifdef _WIN32
   {
     string error;
     const string oversizedField = "\"" + string(1024U * 1024U + 1U, 'x') + "\"\n";
     assert(parseCsv(oversizedField, ',', error).empty());
-    assert(error.find("1 MiB") != string::npos);
+    assert(error.find("one of its cells is too big") != string::npos);
 
     string oversizedRow = "field";
     for (size_t index = 0; index < 512; ++index) oversizedRow += ",x";
     oversizedRow.push_back('\n');
     assert(parseCsv(oversizedRow, ',', error).empty());
-    assert(error.find("too many fields") != string::npos);
+    assert(error.find("too many columns") != string::npos);
 
     string oversizedRows = "field\n";
     oversizedRows.reserve(210000);
@@ -429,7 +428,7 @@ void testPackageGHardening() {
 
     const string oversizedText(25U * 1024U * 1024U + 1U, 'x');
     assert(parseCsv(oversizedText, ',', error).empty());
-    assert(error.find("25 MiB") != string::npos);
+    assert(error.find("25 MB") != string::npos);
 
     const string duplicateQuantityCsv =
         "Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
@@ -443,7 +442,7 @@ void testPackageGHardening() {
 
     const auto oversizedDigiKey = parseDigiKeyCsvText(oversizedText, {});
     assert(!oversizedDigiKey.ok);
-    assert(oversizedDigiKey.error.find("25 MiB") != string::npos);
+    assert(oversizedDigiKey.error.find("25 MB") != string::npos);
 
     const auto oversizedCsvPath = testTempRoot() / "inventatory-package-g-oversized.csv";
     error_code fileError;
@@ -458,9 +457,9 @@ void testPackageGHardening() {
     string fileMessage;
     assert(!readCsvFile(oversizedCsvPath, fileText, fileMessage));
     assert(fileText.empty());
-    assert(fileMessage == "it's bigger than 25 MB");
+    assert(fileMessage == "This file is bigger than 25 MB");
     assert(!readCsvFile(testTempRoot() / "no-such-file.csv", fileText, fileMessage));
-    assert(fileMessage == "Unable to open no-such-file.csv");
+    assert(fileMessage == "Couldn't open no-such-file.csv");
     filesystem::remove(oversizedCsvPath, fileError);
     assert(!fileError);
   }
@@ -478,7 +477,7 @@ void testPackageGHardening() {
     const auto designatorResult = parseKicadBomText(tooManyDesignators, "bounded");
     assert(!designatorResult.ok);
     assert(any_of(designatorResult.warnings.begin(), designatorResult.warnings.end(),
-                  [](const string& warning) { return warning.find("too many designators") != string::npos; }));
+                  [](const string& warning) { return warning.find("too many references") != string::npos; }));
 
     const auto oversizedQuantity = parseKicadBomText(
         "Designator,Designation,Quantity\nR1,10k,2147483648\n", "overflow");
@@ -488,7 +487,7 @@ void testPackageGHardening() {
     const string oversizedText(25U * 1024U * 1024U + 1U, 'x');
     const auto oversizedTextResult = parseKicadBomText(oversizedText, "oversized");
     assert(!oversizedTextResult.ok);
-    assert(oversizedTextResult.error.find("25 MiB") != string::npos);
+    assert(oversizedTextResult.error.find("25 MB") != string::npos);
     const auto oversizedNumber = packageFromFootprint("JST_PH_999999999999999999999x999999999999999999999");
     assert(oversizedNumber == "JST PH");
     assert(packageFromFootprint("JST_PH_B8B-PH-K_1x08_P2.00mm") == "JST PH 8");
@@ -616,7 +615,6 @@ void testPackageGHardening() {
     writeMalformed("quick_label_revision=1\nquick_label=\"unterminated\n");
     filesystem::remove(path, cleanupError);
   }
-#endif
 }
 
 void testDigiKeyCsvConflictLookup() {

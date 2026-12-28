@@ -19,6 +19,8 @@
 #include "core/transfer/InventoryTransfer.h"
 #include "platform/security/CredentialStore.h"
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #ifndef _WIN32
 #include <unistd.h>
@@ -482,6 +484,15 @@ void testABackupComesBackNextToADamagedFolder() {
 
 // A folder that is not there
 
+// A long path goes on in the next line, so it is looked for without the spaces and line ends.
+bool showsPath(const AppDriver& app, const filesystem::path& path) {
+  const auto squeezed = [](string text) {
+    text.erase(remove_if(text.begin(), text.end(), [](unsigned char ch) { return isspace(ch) != 0; }), text.end());
+    return text;
+  };
+  return squeezed(app.screen()).find(squeezed(path.u8string())) != string::npos;
+}
+
 void testAMissingFolderIsNotReplacedByAnEmptyInventory() {
   AppFolder folder("missing-folder");
   folder.save({mergeTestItem("led", "Red LED", 5)});
@@ -500,8 +511,8 @@ void testAMissingFolderIsNotReplacedByAnEmptyInventory() {
   settings.printerQueue = kTestPrinterName;
   assert(saveAppSettings(appSettingsPath(), settings));
   AppDriver app(folder);
-  assert(app.shows(folder.data().u8string()));  // It names the folder,
-  assert(!app.shows("printer"));                // and talks about nothing else.
+  assert(showsPath(app, folder.data()));  // It names the folder,
+  assert(!app.shows("printer"));          // and talks about nothing else.
   filesystem::rename(unplugged, folder.data());  // The drive is plugged in.
   assert(app.waitUntil([&] { return app.shows("Red LED"); }));
   app.setCount(6);
@@ -878,8 +889,9 @@ void testAnInventoryFromANewerVersionSaysSo() {
   assert(app.shows("newer version of Inventatory"));
 }
 
-void testAFolderThatCantBeReadIsNotAskedAbout() {
 #ifndef _WIN32
+void testAFolderThatCantBeReadIsNotAskedAbout() {
+  if (geteuid() == 0) return;
   AppFolder folder("no-access-chosen");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   const auto closed = folder.root() / "closed";
@@ -891,8 +903,8 @@ void testAFolderThatCantBeReadIsNotAskedAbout() {
   filesystem::permissions(closed, filesystem::perms::owner_all);
   assert(app.shows("You aren't allowed to open that folder"));
   assert(!app.shows("Start a new, empty one"));
-#endif
 }
+#endif
 
 }  // namespace
 
@@ -932,7 +944,9 @@ void inventatory_test::registerAppFolderTests(TestList& tests) {
   tests.add("app", "AChangeThatCannotBeSavedKeepsTheFolder", testAChangeThatCannotBeSavedKeepsTheFolder);
   tests.add("app", "ADamagedActivityListIsPutAside", testADamagedActivityListIsPutAside);
   tests.add("app", "AnInventoryFromANewerVersionSaysSo", testAnInventoryFromANewerVersionSaysSo);
+#ifndef _WIN32
   tests.add("app", "AFolderThatCantBeReadIsNotAskedAbout", testAFolderThatCantBeReadIsNotAskedAbout);
+#endif
   tests.add("app", "DamagedProjectsAreLeftAlone", testDamagedProjectsAreLeftAlone);
   tests.add("app", "AChangeThatCannotBeSavedStopsARestore", testAChangeThatCannotBeSavedStopsARestore);
   tests.add("app", "AChangeThatCannotBeSavedStopsABackup", testAChangeThatCannotBeSavedStopsABackup);

@@ -154,7 +154,7 @@ void testDiskFaultWhileRestoring() {
       [&] {
         app.reset();
         // Everything that the restore before this one has left behind goes out of the way.
-        const auto old = folder.root() / ("round-" + to_string(++round));
+        const auto old = folder.root() / "rounds" / to_string(++round);
         filesystem::create_directories(old);
         for (const auto& entry : filesystem::directory_iterator(folder.root())) {
           const auto name = entry.path().filename().u8string();

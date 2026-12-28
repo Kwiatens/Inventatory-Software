@@ -80,9 +80,9 @@ const sqlite3_io_methods& faultyMethods() {
       if (fails("truncate", file, false)) return SQLITE_IOERR_TRUNCATE;
       return real(file)->pMethods->xTruncate(real(file), size);
     };
-    io.xSync = [](sqlite3_file* file, int flags) {
-      if (fails("flush", file, true)) return writeError(SQLITE_IOERR_FSYNC);
-      return real(file)->pMethods->xSync(real(file), flags);
+    // Waiting for the disk only helps when the power goes out, and here it takes most of the time.
+    io.xSync = [](sqlite3_file* file, int) {
+      return fails("flush", file, true) ? writeError(SQLITE_IOERR_FSYNC) : SQLITE_OK;
     };
     io.xFileSize = [](sqlite3_file* file, sqlite3_int64* size) {
       if (fails("size", file, false)) return SQLITE_IOERR_FSTAT;
@@ -120,9 +120,9 @@ int openFaultyFile(sqlite3_vfs*, const char* name, sqlite3_file* file, int flags
   return result;
 }
 
-int deleteFaultyFile(sqlite3_vfs*, const char* name, int syncDirectory) {
+int deleteFaultyFile(sqlite3_vfs*, const char* name, int) {
   if (mustFail("delete", name, false)) return SQLITE_IOERR_DELETE;
-  return realDisk().xDelete(&realDisk(), name, syncDirectory);
+  return realDisk().xDelete(&realDisk(), name, 0);
 }
 
 }  // namespace
