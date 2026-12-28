@@ -111,7 +111,7 @@ void App::leaveCount() {
   ui_.counting.typed.clear();
   const auto counts = static_cast<int>(ui_.counting.counts.size());
   if (counts > 0) {
-    setMessage("Your " + voiceCount(counts, "count is", "counts are") + " kept until you close the app. Press Space to go on or save them", 8);
+    setMessage("Your " + voiceCount(counts, "count is", "counts are") + " kept until you close the app. Press Space to go on or save " + (counts == 1 ? "it" : "them"), 8);
   }
 }
 

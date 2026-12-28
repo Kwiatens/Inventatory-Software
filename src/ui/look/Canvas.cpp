@@ -24,7 +24,7 @@ struct InkValue {
 };
 
 // In the order of Ink.
-constexpr array<InkValue, 30> kInks = {{
+constexpr array<InkValue, 31> kInks = {{
     {0x1F2A35, 0xC9D1D8},  // Page
     {0x263340, 0xD8DEE3},  // Panel
     {0x2F3D4B, 0xB4BFC9},  // Raised
@@ -33,6 +33,7 @@ constexpr array<InkValue, 30> kInks = {{
     {0x5CC8E6, 0x14587A},  // Accent
     {0x2F7FA3, 0x1F7399},  // Lit
     {0xFFFFFF, 0xFFFFFF},  // LitText
+    {0x5CC8E6, 0xFFFFFF},  // LitCursor, because the light accent is nearly the colour of a lit slot
     {0xEEF3F6, 0x0E1821},  // Text
     {0xC9D3DC, 0x22303C},  // Second
     {0x9FB0BF, 0x435261},  // Muted

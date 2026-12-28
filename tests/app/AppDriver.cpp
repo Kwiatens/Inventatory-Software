@@ -15,9 +15,12 @@
 #include <ftxui/component/mouse.hpp>
 #include <ftxui/dom/node.hpp>
 #include <ftxui/screen/screen.hpp>
+#include <ftxui/screen/terminal.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
+#include <sstream>
 
 using namespace inventatory;
 using namespace std;
@@ -231,6 +234,35 @@ string AppDriver::screen() const {
     text += '\n';
   }
   return text;
+}
+
+double AppDriver::contrastOf(const string& sign) const {
+  ftxui::Terminal::SetColorSupport(ftxui::Terminal::Color::TrueColor);
+  auto screen = ftxui::Screen::Create(ftxui::Dimension::Fixed(140), ftxui::Dimension::Fixed(45));
+  ftxui::Render(screen, app_->renderUi());
+  // A colour prints itself as "38;2;red;green;blue".
+  const auto brightness = [](const ftxui::Color& color) {
+    istringstream numbers(color.Print(false));
+    string number;
+    vector<double> parts;
+    while (getline(numbers, number, ';')) parts.push_back(stod(number) / 255.0);
+    assert(parts.size() == 5);
+    const auto linear = [](double part) { return part <= 0.03928 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4); };
+    return 0.2126 * linear(parts[2]) + 0.7152 * linear(parts[3]) + 0.0722 * linear(parts[4]) + 0.05;
+  };
+  double lowest = 0.0;
+  for (int y = 0; y < screen.dimy(); ++y) {
+    for (int x = 0; x < screen.dimx(); ++x) {
+      const auto& pixel = screen.PixelAt(x, y);
+      if (pixel.character != sign) continue;
+      const auto front = brightness(pixel.foreground_color);
+      const auto back = brightness(pixel.background_color);
+      const auto contrast = max(front, back) / min(front, back);
+      lowest = lowest == 0.0 ? contrast : min(lowest, contrast);
+    }
+  }
+  assert(lowest > 0.0);  // otherwise the sign isn't on the screen
+  return lowest;
 }
 
 }  // namespace inventatory_test

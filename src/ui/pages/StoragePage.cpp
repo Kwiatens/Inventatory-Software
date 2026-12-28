@@ -312,7 +312,9 @@ void App::drawStorage(look::PageCanvas& page, look::FrameText& about) const {
   if (!problem.empty() || !sized) {
     page.buttonsRight(buttonRow, {{"Cancel", "Esc"}});
   } else {
-    page.buttonsRight(buttonRow, {{isNew ? "Add " + look::fit(name, 18) : string("Save"), "Enter", look::ButtonKind::Main}, {"Cancel", "Esc"}});
+    const bool unnamed = form.organizer && typedName.empty();
+    const auto add = unnamed ? string("Add it") : "Add " + look::fit(name, 18);
+    page.buttonsRight(buttonRow, {{isNew ? add : string("Save"), "Enter", look::ButtonKind::Main}, {"Cancel", "Esc"}});
   }
 }
 

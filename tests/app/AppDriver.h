@@ -102,6 +102,8 @@ class AppDriver {
 
   // What is on the screen, as plain text.
   std::string screen() const;
+  // The lowest contrast between this sign and the colour behind it, 1 when both are the same.
+  double contrastOf(const std::string& sign) const;
   bool shows(const std::string& text) const { return screen().find(text) != std::string::npos; }
 
   // True once a key made the app close. quit() then does what the app does last.

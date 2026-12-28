@@ -761,6 +761,25 @@ void testCountsARack() {
   assert(folder.count("r10") == 20);
 }
 
+// All free slots are lit while a part moves, and the cursor is on one of them.
+void testTheCursorIsSeenOnALitSlot() {
+  AppFolder folder("look-lit-cursor");
+  folder.save({resistor("r10", "10k", 20)});
+  AppDriver app(folder);
+  for (int theme = 0; theme < 2; ++theme) {
+    app.openSetting("theme");
+    app.press("2");
+    app.press("m");
+    app.press(KeyType::Right);
+    assert(app.shows("Free slot"));
+    const auto contrast = app.contrastOf("▌");
+    setTestNote("contrast " + to_string(contrast));
+    assert(contrast > 2.0);
+    app.press(KeyType::Escape);
+  }
+  setTestNote("");
+}
+
 // Counts are the work of an hour, so Esc, another page and one press of q all keep them.
 void testKeepsCounts() {
   AppFolder folder("look-count-keep");
@@ -771,6 +790,7 @@ void testKeepsCounts() {
   app.press("18");
   app.press(KeyType::Enter);
   app.press(KeyType::Escape);
+  assert(app.shows("Press Space to go on or save it"));
   app.press("1");
   app.press("q");
   assert(!app.closing());
@@ -971,9 +991,11 @@ void testAddsChangesAndDeletesStorage() {
   AppDriver app(folder);
   app.press("2n");
   assert(app.shows("New storage"));
+  assert(app.shows("Add it"));
   app.press(KeyType::Enter);
   assert(app.shows("It needs a name"));
   app.press("Drawers");
+  assert(app.shows("Add Drawers"));
   app.press(KeyType::Tab);
   app.press("12");
   assert(app.shows("1 to 10"));
@@ -1072,6 +1094,7 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "FormRefusesATakenSlot", testFormRefusesATakenSlot);
   tests.add("app", "CountsARack", testCountsARack);
   tests.add("app", "KeepsCounts", testKeepsCounts);
+  tests.add("app", "TheCursorIsSeenOnALitSlot", testTheCursorIsSeenOnALitSlot);
   tests.add("app", "CountAndAScan", testCountAndAScan);
   tests.add("app", "CountsPartsOutsideRacks", testCountsPartsOutsideRacks);
   tests.add("app", "AddsAnOrder", testAddsAnOrder);
