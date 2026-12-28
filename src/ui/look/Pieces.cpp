@@ -358,7 +358,7 @@ void slotGrid(PageCanvas& page, int y, const StoreFace& store, const SlotAt& act
         }
       }
       if (here) {
-        for (int line = 0; line < lines; ++line) canvas.put(x, row + line, kCursorEdge, Ink::Accent);
+        for (int line = 0; line < lines; ++line) canvas.put(x, row + line, kCursorEdge, lit ? Ink::LitCursor : Ink::Accent);
       }
       canvas.click(x, row, cell, lines, id, [choose, slot] { choose(slot); });
     }

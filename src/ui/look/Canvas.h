@@ -16,7 +16,7 @@ namespace inventatory::look {
 
 // Colours by what they mean. The values for both themes are in Canvas.cpp.
 enum class Ink : std::uint8_t {
-  Page, Panel, Raised, Line, Selected, Accent, Lit, LitText, Text, Second, Muted, Dim, Good, Stripe,
+  Page, Panel, Raised, Line, Selected, Accent, Lit, LitText, LitCursor, Text, Second, Muted, Dim, Good, Stripe,
   Used, UsedStripe, Counted, Empty, EmptyStripe, BarStock, BarConfirm, BarChosen, BarOrdered, BarOpen, Warn, Bad, Link,
   Paper, PaperText, PaperMuted,
 };
