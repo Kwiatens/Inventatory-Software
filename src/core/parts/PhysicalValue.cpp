@@ -336,16 +336,6 @@ std::optional<PhysicalValueComparison> comparePhysicalValues(const std::string& 
                                  relativeDifference, signedRelativeDifference, band};
 }
 
-const char* physicalValueMatchBandName(PhysicalValueMatchBand band) {
-  switch (band) {
-    case PhysicalValueMatchBand::None: return "Other";
-    case PhysicalValueMatchBand::Exact: return "Exact";
-    case PhysicalValueMatchBand::Workable: return "Workable";
-    case PhysicalValueMatchBand::Possible: return "Possible";
-  }
-  return "Other";
-}
-
 PhysicalValueType parameterNameToType(const std::string& name) {
   string lower = toLower(trimValue(name));
 

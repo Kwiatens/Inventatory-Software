@@ -66,7 +66,7 @@ KicadBomFile parseEasyEdaBomText(const string& text, const string& projectName) 
 
   const auto columns = mapEasyEdaColumns(rows.front());
   if (columns.name < 0 || columns.designator < 0 || columns.footprint < 0) {
-    bom.error = "BOM is missing the Name, Value or Comment, Designator or Footprint column";
+    bom.error = "one of the columns Name, Designator or Footprint is missing";
     return bom;
   }
 
@@ -82,8 +82,8 @@ KicadBomFile parseEasyEdaBomText(const string& text, const string& projectName) 
     if (!readRequiredBomDesignators(csvCell(row, columns.designator), rowLabel, line, bom)) return bom;
     line.designation = csvCell(row, columns.name);
     if (line.designation.empty()) {
-      bom.error = rowLabel + "has no Name for " + join(line.designators, ',') +
-                  ". Fix the BOM export and import it again.";
+      bom.error = rowLabel + "the value is missing for " + join(line.designators, ',') +
+                  ". Export it again";
       return bom;
     }
     line.footprint = csvCell(row, columns.footprint);
@@ -98,7 +98,7 @@ KicadBomFile parseEasyEdaBomText(const string& text, const string& projectName) 
       return isNonOrderableDesignator(ref, line.footprint);
     });
     if (!hasPartNumber && (allNonOrderable || isNonElectricalFootprint(line.footprint))) {
-      bom.warnings.push_back(rowLabel + line.designation + " is not orderable");
+      bom.notBought.push_back(rowLabel + line.designation + " is nothing you buy");
       continue;
     }
 

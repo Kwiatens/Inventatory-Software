@@ -80,7 +80,7 @@ GVariant* callBluez(GDBusConnection* connection, const std::string& objectPath, 
                                               &error);
   if (result == nullptr) {
     if (errorText != nullptr) {
-      *errorText = error == nullptr ? "Bluetooth service request failed" : error->message;
+      *errorText = error == nullptr ? "Bluetooth on this computer didn't answer. Try again" : error->message;
     }
     if (errorName != nullptr && error != nullptr) {
       gchar* remoteError = g_dbus_error_get_remote_error(error);
@@ -277,7 +277,7 @@ class BluezAgent final {
       std::unique_lock<std::mutex> lock(mutex_);
       readyChanged_.wait_for(lock, std::chrono::seconds(5), [this] { return ready_; });
       if (!ready_ || connection_ == nullptr || registrationId_ == 0) {
-        error = startupError_.empty() ? "Linux Bluetooth agent is unavailable" : startupError_;
+        error = startupError_.empty() ? "Bluetooth on this computer didn't answer. Try again" : startupError_;
         lock.unlock();
         stop();
         return false;
@@ -338,7 +338,7 @@ class BluezAgent final {
                                               g_variant_new("(s)", kBluezName), G_VARIANT_TYPE("(s)"),
                                               G_DBUS_CALL_FLAGS_NONE, 5000, nullptr, &ownerError);
     if (reply == nullptr) {
-      error = ownerError == nullptr ? "Bluetooth service owner is unavailable" : ownerError->message;
+      error = ownerError == nullptr ? "Bluetooth on this computer didn't answer. Try again" : ownerError->message;
       if (ownerError != nullptr) g_error_free(ownerError);
       return false;
     }
@@ -348,7 +348,7 @@ class BluezAgent final {
     std::string owner = name != nullptr ? name : "";
     g_variant_unref(reply);
     if (owner.empty()) {
-      error = "Bluetooth service owner is unavailable";
+      error = "Bluetooth on this computer didn't answer. Try again";
       return false;
     }
     std::lock_guard<std::mutex> lock(mutex_);
@@ -811,14 +811,14 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
   if (!validAsciiWifiText(request.wifiSsid, 32U) || request.wifiSsid.empty() ||
       !validAsciiWifiText(request.wifiPassword, 63U) || !validToken(request.deviceToken) ||
       !validPairingCode(request.pairingCode)) {
-    publicError = "Enter a Wi-Fi name, valid pairing code, and generated device token";
+    publicError = "Type the Wi-Fi name and the six digits on the scanner's screen";
     return BleProvisioningOutcome::Failed;
   }
   GError* connectionError = nullptr;
   auto* connection = g_bus_get_sync(G_BUS_TYPE_SYSTEM, nullptr, &connectionError);
   if (connection == nullptr) {
     if (connectionError != nullptr) g_error_free(connectionError);
-    publicError = "Linux Bluetooth service is unavailable; check that BlueZ is running";
+    publicError = "Bluetooth isn't running on this computer. Turn it on, and check that BlueZ is installed";
     return BleProvisioningOutcome::Failed;
   }
   if (connectionError != nullptr) g_error_free(connectionError);
@@ -826,14 +826,14 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
   auto* objects = managedObjects(connection);
   if (objects == nullptr) {
     g_object_unref(connection);
-    publicError = "Linux Bluetooth service could not discover the scanner";
+    publicError = "Bluetooth couldn't look for the scanner. Is it turned on?";
     return BleProvisioningOutcome::Failed;
   }
   auto devicePath = findDevicePath(objects, request.address);
   g_variant_unref(objects);
   if (devicePath.empty()) {
     g_object_unref(connection);
-    publicError = "Scanner is no longer nearby; refresh Bluetooth discovery and retry";
+    publicError = "The scanner is gone. Keep it close and turned on";
     return BleProvisioningOutcome::Failed;
   }
 
@@ -841,7 +841,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
   BluezAgent agent(request.pairingCode, devicePath);
   if (!agent.start(agentError)) {
     g_object_unref(connection);
-    publicError = "Secure Bluetooth pairing could not start; check the desktop Bluetooth service";
+    publicError = "The pairing didn't start. Turn Bluetooth on this computer off and on";
     return BleProvisioningOutcome::Failed;
   }
 
@@ -898,7 +898,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     if (refreshedPath.empty()) {
       agent.stop();
       g_object_unref(connection);
-      publicError = "The scanner could not be rediscovered after clearing its old Bluetooth pairing";
+      publicError = "The scanner is gone since its old pairing was deleted. Turn it off and on, then try again";
       return BleProvisioningOutcome::Failed;
     }
     devicePath = refreshedPath;
@@ -912,7 +912,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     if (paired != nullptr) g_variant_unref(paired);
     agent.stop();
     g_object_unref(connection);
-    publicError = "Secure Bluetooth pairing was not completed with the code shown on the scanner";
+    publicError = "The pairing didn't work. Check the code on the scanner's screen";
     return BleProvisioningOutcome::Failed;
   }
   g_variant_unref(paired);
@@ -931,7 +931,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     if (!isConnected) {
       agent.stop();
       g_object_unref(connection);
-      publicError = "The scanner could not open a secure Bluetooth connection";
+      publicError = "The scanner couldn't connect. Keep it close and try again";
       return BleProvisioningOutcome::Failed;
     }
   } else {
@@ -953,7 +953,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
   if (!foundCharacteristics) {
     agent.stop();
     g_object_unref(connection);
-    publicError = "Scanner setup service is unavailable; keep the R1 nearby and retry";
+    publicError = "The scanner isn't ready. Turn it off and on, then try again";
     return BleProvisioningOutcome::Failed;
   }
 
@@ -962,7 +962,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
   if (subscription == 0) {
     agent.stop();
     g_object_unref(connection);
-    publicError = "Scanner setup confirmation channel is unavailable";
+    publicError = "The scanner isn't ready. Turn it off and on, then try again";
     return BleProvisioningOutcome::Failed;
   }
   auto* notifyReply = callBluez(connection, statusPath, "org.bluez.GattCharacteristic1", "StartNotify", nullptr,
@@ -971,7 +971,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     agent.unsubscribeStatus(subscription);
     agent.stop();
     g_object_unref(connection);
-    publicError = "Scanner setup confirmation channel is unavailable";
+    publicError = "The scanner isn't ready. Turn it off and on, then try again";
     return BleProvisioningOutcome::Failed;
   }
   g_variant_unref(notifyReply);
@@ -1020,7 +1020,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
 
   if (resultWasTerminal) {
     if (resultSucceeded) return BleProvisioningOutcome::Succeeded;
-    publicError = "The scanner rejected the Wi-Fi setup request";
+    publicError = "The scanner didn't take the Wi-Fi settings. Try again";
     return BleProvisioningOutcome::Failed;
   }
   if (writeDelivered || writeTimedOut) {
@@ -1031,7 +1031,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     publicError = "Scanner setup may have been accepted, but Bluetooth did not confirm the final result";
     return BleProvisioningOutcome::Indeterminate;
   }
-  publicError = "Secure setup request was rejected; keep the scanner nearby and retry";
+  publicError = "The scanner didn't take the Wi-Fi settings. Try again";
   return BleProvisioningOutcome::Failed;
 }
 

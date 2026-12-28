@@ -81,6 +81,8 @@ bool waitFor(const Done& done) {
 
 // A test that runs many cases says here which one it is at, and a failed assert prints it.
 void setTestNote(const std::string& note);
+// What a failed assert prints at the end, such as the screen of the app. Empty for nothing.
+void setTestPicture(std::function<std::string()> picture);
 
 // Runs an action on scope exit, or before a failing assert exits the process. Use it for
 // state outside the temp root (for example credential-store entries) that would otherwise leak.

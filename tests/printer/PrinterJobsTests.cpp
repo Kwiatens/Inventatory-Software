@@ -193,7 +193,7 @@ void testPrinterJobThatThrowsStillEnds() {
   const auto result = takeResult(jobs);
   assert(!result.success);
   assert(result.job.text == "throws");
-  assert(result.error == "Printer operation failed unexpectedly");
+  assert(result.error == "the printer gave no reason");
 }
 
 }  // namespace

@@ -45,7 +45,7 @@ bool App::finishRestoreInto(const filesystem::path& folder, string& notice) {
   } else if (loadAppSettings(settingsPath_, settingsOnDisk)) {
     settings_ = settingsOnDisk;
   }
-  if (!finished) setMessage(notice, 8, UiMessageSeverity::Error);
+  if (!finished) setMessage("The last restore into this folder was cut off and can't be finished: " + notice, 8, UiMessageSeverity::Error);
   return finished;
 }
 
@@ -57,17 +57,13 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   error_code manifestError;
   const bool selectedIsBackupBundle = filesystem::exists(selectedPath / "manifest.tsv", manifestError);
   if (manifestError) {
-    setMessage(manifestError == errc::permission_denied ? "You are not allowed to open that folder"
-                                                        : "That folder cannot be read: " + manifestError.message(),
+    setMessage(manifestError == errc::permission_denied ? "You aren't allowed to open that folder"
+                                                        : "That folder can't be read: " + manifestError.message(),
                6, UiMessageSeverity::Error);
     return false;
   }
-  if (selectedIsBackupBundle && inventoryRecoveryRequired_) {
-    offerBackup(selectedPath);
-    return false;
-  }
   if (selectedIsBackupBundle) {
-    setMessage("That folder is a backup bundle; use Settings > Restore backup", 6);
+    offerBackup(selectedPath);
     return false;
   }
 
@@ -81,7 +77,7 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   if (selectedQuickLabelsError ||
       (selectedQuickLabelsExists &&
        !loadQuickLabels(selectedQuickLabelsPath, selectedQuickLabels, selectedQuickLabelRevision))) {
-    setMessage("The selected folder contains unreadable Quick Labels settings", 6);
+    setMessage("The quick labels in that folder can't be read", 6);
     return false;
   }
   vector<ActivityEntry> selectedActivities;
@@ -90,20 +86,20 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   const bool selectedActivityExists = filesystem::exists(selectedActivityPath, selectedActivityError);
   if (selectedActivityError ||
       (selectedActivityExists && !loadActivities(selectedActivityPath, selectedActivities))) {
-    setMessage("The selected folder contains unreadable activity history", 6);
+    setMessage("The history in that folder can't be read", 6);
     return false;
   }
   error_code selectedPrinterError;
   const auto selectedPrinterPath = selectedDataDirectory / "printer.conf";
   const bool selectedPrinterExists = filesystem::exists(selectedPrinterPath, selectedPrinterError);
   if (selectedPrinterError) {
-    setMessage("Unable to inspect the selected printer settings", 6);
+    setMessage("The printer settings in that folder can't be read", 6);
     return false;
   }
   if (selectedPrinterExists) {
     LabelPrinterService selectedPrinter;
     if (!selectedPrinter.loadConfig(selectedPrinterPath)) {
-      setMessage("The selected folder contains unreadable printer settings", 6);
+      setMessage("The printer settings in that folder can't be read", 6);
       return false;
     }
   }
@@ -115,7 +111,7 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   error_code selectedInventoryError;
   const bool selectedInventoryExists = filesystem::exists(selectedInventoryPath, selectedInventoryError);
   if (selectedInventoryError) {
-    setMessage("Unable to inspect the selected inventory database", 6);
+    setMessage("The inventory in that folder can't be read", 6);
     return false;
   }
   if (!selectedInventoryExists && inventoryRecoveryRequired_ && !newIsFine) {
@@ -126,12 +122,12 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
     SqliteConnection candidateConnection;
     string candidateValidationError;
     if (!openDatabaseReadOnly(selectedInventoryPath, candidateConnection)) {
-      setMessage("The selected folder contains an inventory database Inventatory cannot load", 6);
+      setMessage("The inventory in that folder can't be read", 6);
       return false;
     }
     if (!validateInventoryDatabase(candidateConnection, &candidateValidationError) ||
         !candidate.load(selectedInventoryPath)) {
-      setMessage("The selected folder contains an inventory database Inventatory cannot load", 6);
+      setMessage("The inventory in that folder can't be read", 6);
       return false;
     }
   }
@@ -151,7 +147,7 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   } else if (!switchInventatoryDataPathsAfterSaving(activePaths, selectedInventoryPath.parent_path(),
                                                      [this] { return saveWhatWaits(); })) {
     if (serviceWasRunning) restartDeviceService();
-    setMessage(persistenceError_.empty() ? "Unable to save the current Inventatory data" : persistenceError_, 5);
+    setMessage(persistenceError_.empty() ? "Your last changes couldn't be saved" : persistenceError_, 5);
     return false;
   }
   activePaths.inventory = selectedInventoryPath;
@@ -160,7 +156,7 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   // A damaged settings file can be why the app is locked. It stays as it is until the new folder works.
   if (!wasLocked && !saveAppSettings(settingsPath_, candidateSettings)) {
     if (serviceWasRunning) restartDeviceService();
-    setMessage("Unable to save the selected data folder path; the previous workspace remains active", 5);
+    setMessage("The new folder couldn't be saved in the settings, so you are still in the one from before", 5);
     return false;
   }
   settings_ = candidateSettings;
@@ -174,7 +170,6 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
 
   printerQueues_.clear();
   printerCheck_ = {};
-  searchQuery_.clear();
   inputBuffer_.clear();
   inputMode_ = InputMode::None;
   page_ = Page::Stock;
@@ -194,11 +189,11 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
     else reloadOldFolder();
     if (!rollbackSaved) {
       appSettingsSavePending_ = true;
-      persistenceError_ = "Unable to restore the previous application settings; press R to retry saving.";
+      persistenceError_ = "The settings from before aren't saved yet";
     }
     if (serviceWasRunning) restartDeviceService();
-    setMessage(rollbackSaved ? "That folder cannot be used" + (whyNot.empty() ? string() : ": " + whyNot) + ". Nothing was changed"
-                             : "Selected folder failed and previous settings could not be restored; press R to retry saving",
+    setMessage(rollbackSaved ? "That folder can't be used" + (whyNot.empty() ? string() : ": " + whyNot) + ". Nothing was changed"
+                             : "That folder couldn't be opened, and the settings from before aren't saved yet. Press R to try again",
                7, UiMessageSeverity::Error);
     return false;
   }
@@ -224,6 +219,5 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   if (!restoreNotice.empty()) setMessage(restoreNotice, 8, UiMessageSeverity::Warning);
   return true;
 }
-
 
 }  // namespace inventatory

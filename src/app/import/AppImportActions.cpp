@@ -12,6 +12,7 @@
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/security/CredentialStore.h"
 #include "ui/shared/AppUiShared.h"
+#include "ui/shared/ConfirmGuard.h"
 
 #include <algorithm>
 #include <chrono>
@@ -33,7 +34,7 @@ using namespace app_actions;
 void App::beginCsvImport() {
   filesystem::path selectedPath;
   const auto result = openCsvFileDialog(selectedPath);
-  choosePath(result, selectedPath, {PathKind::OpenFile, "CSV file", "CSV import cancelled",
+  choosePath(result, selectedPath, {PathKind::OpenFile, "CSV file", "Nothing was added",
                                     [this](const filesystem::path& path) { beginCsvImportFile(path); }, {}});
 }
 
@@ -47,19 +48,20 @@ bool App::importDroppedText(const string& text) {
 
 // A file can be dropped on any page at any time, so it has to ask what changePage() asks.
 bool App::finishBeforeImport() {
-  if (stocktake_.active) {
-    setMessage("Finish or cancel the stocktake before leaving Stock", 5);
-    return true;
-  }
+  if ((page_ != Page::Import || formOpen()) && pagesAreBusy()) return true;
   if (import_.commitPending) {
-    setMessage("Import is not saved yet. Press R to retry or Q to cancel it.", 6);
+    setMessage("The last order isn't saved yet. Press R to try again, or Esc to drop it", 6, UiMessageSeverity::Warning);
     return true;
   }
   if (importSyncRunning_) {
-    setMessage("Wait for DigiKey sync to finish or cancel it first", 4);
+    setMessage("DigiKey is still filling in the last order", 4);
     return true;
   }
-  return !confirmImportDiscard();
+  if (import_.stageActive && import_.changes > 0) {
+    setMessage("Finish this order first, you have changed " + voiceCount(import_.changes, "row", "rows") + " in it", 6, UiMessageSeverity::Warning);
+    return true;
+  }
+  return false;
 }
 
 void App::beginCsvImportFile(const filesystem::path& selectedPath) {
@@ -78,19 +80,22 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
     return;
   }
   if (format == CsvFormat::BomMissingValue) {
-    setMessage("BOM import failed: no value column. Export it with Name (EasyEDA), Value (KiCad), or Comment or "
-               "Description (Altium) included.",
-               8);
+    setMessage("This file has no column with values. Export it again with Value (KiCad), Name (EasyEDA) or Comment (Altium)", 8);
     return;
   }
 
   const auto result = parseDigiKeyCsvText(text, store_.items());
   if (!result.ok) {
-    setMessage("CSV import failed: " + result.error, 6);
+    beginColumns(text, selectedPath);
     return;
   }
+  startImportReview(result, selectedPath);
+}
 
+void App::startImportReview(const CsvImportResult& result, const filesystem::path& selectedPath) {
+  ui_.columns = {};
   import_ = {};
+  import_.unreadRows = result.warnings;
   import_.sourcePath = selectedPath;
   import_.reference = importReference(selectedPath.filename().u8string(), result.fingerprint);
   import_.onBackorder = result.onBackorder;
@@ -118,10 +123,14 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
 
   string summary = voiceCount(static_cast<int>(import_.candidates.size()), "part", "parts") + " to look through";
   if (!result.warnings.empty()) {
-    summary += ". " + voiceCount(static_cast<int>(result.warnings.size()), "row", "rows") + " could not be read";
+    summary += ". " + voiceCount(static_cast<int>(result.warnings.size()), "row", "rows") + " can't be read";
   }
   if (!import_.onBackorder.empty()) summary += ". " + backorderText();
   setMessage(summary, 6, import_.onBackorder.empty() ? UiMessageSeverity::Info : UiMessageSeverity::Warning);
+  ui_.mode = PageState::Mode::Browse;
+  ui_.arrived.clear();
+  sortImport();
+  if (import_.onBackorder.empty()) message_.clear();
 }
 
 vector<CsvImportCandidate> App::rowsWithoutPieces(vector<CsvImportCandidate> rows,
@@ -188,10 +197,29 @@ bool App::cancelImportSession() {
   return cancelled;
 }
 
+// What was changed in the review is only in memory, so leaving asks once.
+void App::requestImportDiscard() {
+  const bool ask = import_.stageActive && import_.changes > 0;
+  if (!confirm_guard::confirmed(time(nullptr), import_.discardArmedUntil, 6, ask)) {
+    setMessage("You have changed " + voiceCount(import_.changes, "row", "rows") + ". Press Esc again to leave without adding anything", 6,
+               UiMessageSeverity::Warning);
+    return;
+  }
+  leaveCancelledImport();
+  message_.clear();
+}
+
+void App::answerRepeatedImport(RepeatedImport answer) {
+  import_.repeatPrompt = false;
+  dirty_ = true;
+  if (answer == RepeatedImport::None) leaveCancelledImport();
+  if (answer == RepeatedImport::OnlyTheRest) import_.candidates = move(import_.notImportedThen);
+}
+
 void App::leaveCancelledImport() {
   const bool cancelled = cancelImportSession();
   changePage(Page::Stock);
-  setMessage(cancelled ? "CSV import cancelled" : "CSV import closed; inventory changes were already saved", 3);
+  setMessage(cancelled ? "Nothing was added" : "The parts you added are saved", 3);
 }
 
 bool App::commitImportStage() {
@@ -207,18 +235,19 @@ bool App::commitImportStage() {
   }
   if (!saveState("import", import_.reference)) {
     import_.commitPending = true;
-    setMessage("Import is staged but not saved. Press R to retry or Q to cancel.", 7, UiMessageSeverity::Error);
+    setMessage("The order isn't saved yet. Press R to try again, or Esc to drop it", 7, UiMessageSeverity::Error);
     dirty_ = true;
     return false;
   }
   import_.stageActive = false;
   import_.commitPending = false;
   import_.before.reset();
+  if (!inventoryCommits_.empty()) import_.commitId = inventoryCommits_.front().id;
   if (!import_.mergeNotices.empty()) {
     for (const auto& notice : import_.mergeNotices) logActivity("import conflict", notice);
-    setMessage("Import saved. " + import_.mergeNotices.front() +
+    setMessage("Saved. " + import_.mergeNotices.front() +
                    (import_.mergeNotices.size() > 1
-                        ? " (+" + to_string(import_.mergeNotices.size() - 1) + " more in Activity)"
+                        ? " (+" + to_string(import_.mergeNotices.size() - 1) + " more in History)"
                         : string()),
                8, UiMessageSeverity::Warning);
     import_.mergeNotices.clear();
@@ -254,6 +283,32 @@ void App::moveImportSelection(int delta) {
   dirty_ = true;
 }
 
+// Puts one row into `store` and returns the id of its part. `merged`: it went to a part that was there already.
+string App::putImportRow(InventoryStore& store, const CsvImportCandidate& row, bool& merged) const {
+  merged = false;
+  if (row.hasConflict) {
+    if (auto* existing = store.findById(row.existingItemId)) {
+      existing->quantity = row.item.quantity > 0 && existing->quantity > numeric_limits<int>::max() - row.item.quantity
+                               ? numeric_limits<int>::max()
+                               : max(0, existing->quantity + row.item.quantity);
+      existing->lastUpdated = time(nullptr);
+      mergeImportedMetadata(*existing, row.item);
+      if (row.item.rackAssignment != RackAssignmentMode::Automatic) {
+        existing->rackId = row.item.rackId;
+        existing->rackSlot = row.item.rackSlot;
+        existing->rackAssignment = row.item.rackAssignment;
+        existing->location = row.item.location;
+      }
+      reconcileRackAssignment(store, *existing);
+      merged = true;
+      return existing->id;
+    }
+  }
+  store.items().push_back(row.item);
+  reconcileRackAssignment(store, store.items().back());
+  return store.items().back().id;
+}
+
 void App::acceptImportCandidate() {
   auto* candidate = currentImportCandidate();
   if (candidate == nullptr) {
@@ -261,33 +316,10 @@ void App::acceptImportCandidate() {
     return;
   }
 
-  string acceptedId;
-  if (candidate->hasConflict) {
-      auto* existing = import_.stagedStore.findById(candidate->existingItemId);
-    if (existing != nullptr) {
-      existing->quantity = candidate->item.quantity > 0 &&
-                                  existing->quantity > numeric_limits<int>::max() - candidate->item.quantity
-                              ? numeric_limits<int>::max()
-                              : max(0, existing->quantity + candidate->item.quantity);
-      existing->lastUpdated = time(nullptr);
-      mergeImportedMetadata(*existing, candidate->item);
-      if (candidate->item.rackAssignment != RackAssignmentMode::Automatic) {
-        existing->rackId = candidate->item.rackId;
-        existing->rackSlot = candidate->item.rackSlot;
-        existing->rackAssignment = candidate->item.rackAssignment;
-      }
-      reconcileRackAssignment(import_.stagedStore, *existing);
-      acceptedId = existing->id;
-      ++import_.mergedCount;
-    }
-  }
-
-  if (acceptedId.empty()) {
-    import_.stagedStore.items().push_back(candidate->item);
-    reconcileRackAssignment(import_.stagedStore, import_.stagedStore.items().back());
-    acceptedId = import_.stagedStore.items().back().id;
-    ++import_.createdCount;
-  }
+  bool merged = false;
+  const auto acceptedId = putImportRow(import_.stagedStore, *candidate, merged);
+  if (merged) ++import_.mergedCount;
+  else ++import_.createdCount;
 
   import_.acceptedItemIds.push_back(acceptedId);
   import_.candidates.erase(import_.candidates.begin() + static_cast<ptrdiff_t>(import_.selection));
@@ -297,8 +329,6 @@ void App::acceptImportCandidate() {
 
   if (import_.candidates.empty()) {
     finishImportReview();
-  } else {
-    setMessage("Accepted import row", 2, UiMessageSeverity::Success);
   }
   dirty_ = true;
 }
@@ -311,6 +341,7 @@ void App::skipImportCandidate() {
 
   import_.candidates.erase(import_.candidates.begin() + static_cast<ptrdiff_t>(import_.selection));
   ++import_.skippedCount;
+  ++import_.changes;
   if (import_.selection >= import_.candidates.size() && !import_.candidates.empty()) {
     import_.selection = import_.candidates.size() - 1;
   }
@@ -318,7 +349,7 @@ void App::skipImportCandidate() {
   if (import_.candidates.empty()) {
     finishImportReview();
   } else {
-    setMessage("Skipped import row", 2, UiMessageSeverity::Info);
+    setMessage("Left it out", 2, UiMessageSeverity::Info);
   }
   dirty_ = true;
 }
@@ -330,10 +361,7 @@ void App::finishImportReview() {
     finishCsvImport(false);
     return;
   }
-  if (!digiKeyReady()) {
-    finishCsvImport(false);
-    return;
-  }
+  // It shows where everything goes, also when there is nothing to ask DigiKey.
   import_.syncPrompt = true;
   page_ = Page::Import;
   inputMode_ = InputMode::None;
@@ -342,17 +370,12 @@ void App::finishImportReview() {
 
 void App::beginImportSync(bool retryFailed) {
   if (importSyncRunning_) {
-    setMessage("DigiKey import sync is already running", 3);
+    setMessage("DigiKey is still filling in the last order", 3);
     return;
   }
-  if (!settings_.digiKeyEnabled) {
-    setMessage("DigiKey is off; turn it on in Settings > Vendors", 4);
-    return;
-  }
-
   const auto itemIds = retryFailed ? import_.syncFailedItemIds : import_.acceptedItemIds;
   if (itemIds.empty()) {
-    setMessage(retryFailed ? "There are no failed DigiKey rows to retry" : "No accepted rows need DigiKey sync", 3);
+    setMessage(retryFailed ? "There is nothing left to ask DigiKey" : "DigiKey has nothing to fill in here", 3);
     return;
   }
 
@@ -391,13 +414,13 @@ void App::beginImportSync(bool retryFailed) {
     import_.syncCompleted = import_.syncTotal;
     import_.syncHasRun = true;
     import_.syncPrompt = true;
-    setMessage("No accepted rows had a DigiKey identifier; press Enter to finish", 5);
+    setMessage("None of these parts has a DigiKey number", 5);
     return;
   }
 
   const auto context = currentWorkspaceContext();
   if (context == nullptr) {
-    setMessage("DigiKey sync unavailable while the workspace is changing", 5);
+    setMessage("Your inventory is just being opened. Try again in a moment", 5);
     return;
   }
   importSyncGeneration_ = context->generation;
@@ -410,7 +433,7 @@ void App::beginImportSync(bool retryFailed) {
     // Credential reads can block on a locked keyring, so they run off the UI thread.
     const auto config = loadDigiKeyConfig();
     if (!config.valid()) {
-      batch.unavailableReason = "DigiKey API credentials are not configured";
+      batch.unavailableReason = "it isn't connected yet";
       for (const auto& request : requests) batch.failedItemIds.push_back(request.first);
       return batch;
     }
@@ -434,7 +457,7 @@ void App::beginImportSync(bool retryFailed) {
   });
   importSyncRunning_ = true;
   import_.syncPrompt = false;
-  setMessage("DigiKey sync is running in the background; the terminal remains available", 5);
+  setMessage("DigiKey is filling in the details. Press Esc if you don't want to wait", 5);
   dirty_ = true;
 }
 
@@ -448,7 +471,7 @@ void App::processImportSync() {
     importSyncCancelFlag_.reset();
     import_.syncPrompt = false;
     import_.syncFailedItemIds.clear();
-    setMessage("DigiKey sync result discarded because the workspace changed", 5);
+    setMessage("You opened another inventory, so DigiKey's answer was dropped", 5);
     dirty_ = true;
     return;
   }
@@ -478,13 +501,14 @@ void App::processImportSync() {
   import_.syncHasRun = true;
   importSyncCancelFlag_.reset();
   if (!cancelled && !batch.results.empty() && !saveState("digikey", "import sync", "DigiKey enrichment batch")) {
-    setMessage("DigiKey metadata is in memory; press R to retry saving", 6, UiMessageSeverity::Error);
+    setMessage("The details from DigiKey aren't saved yet. Press R to try again", 6, UiMessageSeverity::Error);
   } else if (!batch.unavailableReason.empty()) {
-    setMessage("DigiKey sync unavailable: " + batch.unavailableReason + "; press R to retry after configuring it", 6,
+    setMessage("Couldn't ask DigiKey: " + batch.unavailableReason, 6,
                UiMessageSeverity::Warning);
   } else {
-    const auto message = cancelled ? "DigiKey sync cancelled; press R to retry failed rows"
-                                   : "DigiKey sync finished; press R to retry failed rows or Enter to finish";
+    const auto message = import_.syncFailedItemIds.empty() ? "DigiKey filled in " + voiceCount(static_cast<int>(import_.syncedCount), "part", "parts")
+                         : cancelled                       ? string("Stopped. Press R to ask DigiKey about the rest")
+                                                           : string("DigiKey didn't answer for some parts. Press R to ask again");
     setMessage(message, 6, cancelled || !import_.syncFailedItemIds.empty() ? UiMessageSeverity::Warning
                                                                            : UiMessageSeverity::Success);
   }
@@ -494,7 +518,7 @@ void App::processImportSync() {
 
 void App::retryImportSync() {
   if (import_.syncFailedItemIds.empty()) {
-    setMessage("There are no failed DigiKey rows to retry", 3, UiMessageSeverity::Warning);
+    setMessage("There is nothing left to ask DigiKey", 3, UiMessageSeverity::Warning);
     return;
   }
   beginImportSync(true);
@@ -506,7 +530,7 @@ void App::finishCsvImport(bool syncWithDigiKey) {
     return;
   }
   if (importSyncRunning_) {
-    setMessage("Wait for DigiKey sync to finish or cancel it first", 4);
+    setMessage("DigiKey is still filling in the details. Wait for it or stop it first", 4);
     return;
   }
 

@@ -17,7 +17,6 @@
 #include "core/transfer/CsvExport.h"
 #include "core/transfer/InventoryTransfer.h"
 #include "core/transfer/InventoryTransferPrivate.h"
-#include "ui/shared/UiFocus.h"
 
 #ifndef _WIN32
 #include <unistd.h>
@@ -1208,7 +1207,7 @@ void testBackupAndRestoreCheckFreeSpace() {
   assert(filesystem::equivalent(space.folder, bundle.parent_path()));
   available = space.required - 1U;
   assert(!createInventatoryBackup(data, settingsPath, bundle, "1.0.0", error, &hooks));
-  assert(error.find("Not enough free space") == 0);
+  assert(error.find("there isn't enough space") == 0);
   assert(entries(bundle.parent_path()) == 0);
   available = space.required;
   assert(createInventatoryBackup(data, settingsPath, bundle, "1.0.0", error, &hooks));
@@ -1229,7 +1228,7 @@ void testBackupAndRestoreCheckFreeSpace() {
   const auto before = entries(root);
   available = 1U;
   assert(!restoreInventatoryBackup(bundle, data, settingsPath, error, &hooks));
-  assert(error.find("Not enough free space") == 0);
+  assert(error.find("there isn't enough space") == 0);
   assert(entries(root) == before);
   InventoryStore current;
   assert(current.load(data / "inventory.db"));
@@ -1251,7 +1250,7 @@ void testBackupBundleEnumerationFailure() {
   string error;
   // A bundle folder that does not exist cannot be scanned, so validation must not pass.
   assert(!transferDetail::validateEntries(root / "missing-bundle", noEntries, error));
-  assert(error.rfind("Unable to enumerate backup bundle", 0) == 0);
+  assert(error.rfind("it can't be read", 0) == 0);
   // A regular file is not a folder and fails the same way.
   const auto notFolder = root / "not-a-folder";
   {
@@ -1260,7 +1259,7 @@ void testBackupBundleEnumerationFailure() {
   }
   error.clear();
   assert(!transferDetail::validateEntries(notFolder, noEntries, error));
-  assert(error.rfind("Unable to enumerate backup bundle", 0) == 0);
+  assert(error.rfind("it can't be read", 0) == 0);
   filesystem::remove_all(root, cleanupError);
 }
 
@@ -1662,7 +1661,7 @@ void testFilesThatCannotBeDeletedDoNotLockTheApp() {
     assert(inventory_transfer_detail::writeRestoreJournal(journalPath, journal, {}, error));
 
     assert(recoverInventatoryRestore(restore.workspace, restore.settings, error));
-    assert(error.find("could not be deleted") != string::npos);
+    assert(error.find("couldn't be deleted") != string::npos);
     assert(restore.pieces() == 7);
     assert(filesystem::exists(journalPath));
     filesystem::permissions(locked, filesystem::perms::owner_all);

@@ -20,19 +20,9 @@ namespace inventatory {
 
 using namespace std;
 
-bool App::printSelectedLabel() {
-  if (selectedItem() != nullptr) ensureInventoryIdentifiers(store_.items());
-  const auto* item = selectedItem();
-  if (item == nullptr) {
-    setMessage("No item selected", 2);
-    return false;
-  }
-  return printLabelForItem(*item, "Printed label for ", true);
-}
-
 bool App::printLabelForItem(const InventoryItem& item, const string& successPrefix, bool openSetupOnMissingPrinter) {
   if (!printerService_.hasConfiguredPrinter()) {
-    setMessage("No printer configured", 3);
+    setMessage("Choose your label printer first", 3);
     if (openSetupOnMissingPrinter) {
       openPrinterSetup();
     }
@@ -47,32 +37,15 @@ bool App::printLabelForItem(const InventoryItem& item, const string& successPref
   return queuePrinterJob(move(*job));
 }
 
-bool App::printSelectedRackPartLabel() {
-  auto* item = selectedRackItem();
-  if (item == nullptr) {
-    setMessage("No part in this slot", 2);
-    return false;
-  }
-  // Print the slot's own part, not the Stock selection, which is a sorted position.
-  const auto itemId = item->id;
-  ensureInventoryIdentifiers(store_.items());
-  const auto* printable = store_.findById(itemId);
-  if (printable == nullptr) {
-    setMessage("Selected part is no longer available", 2);
-    return false;
-  }
-  return printLabelForItem(*printable, "Printed label for ", true);
-}
-
 bool App::printSelectedRackLabel() {
   const auto* rack = selectedRack();
   if (rack == nullptr) {
-    setMessage("No rack selected", 2);
+    setMessage("Choose a rack first", 2);
     return false;
   }
 
   if (!printerService_.hasConfiguredPrinter()) {
-    setMessage("No printer configured", 3);
+    setMessage("Choose your label printer first", 3);
     openPrinterSetup();
     return false;
   }
@@ -86,8 +59,8 @@ bool App::printSelectedRackLabel() {
 
 bool App::printWireLabel(const string& text) {
   if (!printerService_.hasConfiguredPrinter()) {
-    setMessage("No printer configured", 3);
-    openSettings(SettingsCategory::Printer);
+    setMessage("Choose your label printer first", 3);
+    openSettings("printer");
     return false;
   }
   auto job = beginPrinterJob(PrinterJobKind::PrintWire);
@@ -101,11 +74,11 @@ bool App::printWireLabel(const string& text) {
 optional<PrinterJob> App::beginPrinterJob(PrinterJobKind kind) {
   const auto context = currentWorkspaceContext();
   if (context == nullptr) {
-    setMessage("Printer unavailable while the workspace is changing", 4);
+    setMessage("Your inventory is just being opened. Try again in a moment", 4);
     return nullopt;
   }
   if (printerJobs_.running()) {
-    setMessage("A printer job is already running; try again shortly", 3);
+    setMessage("The printer is still busy, try again in a moment", 3);
     return nullopt;
   }
   PrinterJob job;
@@ -139,8 +112,7 @@ void App::refreshPrinterState() {
     setMessage("The printer is still busy, try again in a moment", 4);
     return;
   }
-  printerCheck_ = {false, kPrinterCheckMessage};
-  setMessage(kPrinterCheckMessage, 3);
+  printerCheck_ = {false, "Checking the printer..."};
   dirty_ = true;
 }
 
@@ -165,6 +137,18 @@ void App::processPrinterWork() {
   if (const auto finished = printerJobs_.takeFinished()) finishPrinterJob(*finished);
   const auto context = currentWorkspaceContext();
   printerJobs_.startNext(context == nullptr ? 0 : context->generation);
+  // Two bags can be scanned faster than one label is printed.
+  if (scanLabels_.empty() || printerJobs_.running()) return;
+  const auto itemId = scanLabels_.front();
+  scanLabels_.erase(scanLabels_.begin());
+  if (const auto* item = store_.findById(itemId); item != nullptr && settings_.autoPrintScannedLabels) {
+    printLabelForItem(*item, "Auto-printed label for ", false);
+  }
+}
+
+void App::openPrinterSetup() {
+  openSettings("printer");
+  setMessage("Choose your label printer first", 5, UiMessageSeverity::Warning);
 }
 
 // Shows the outcome of a job and logs a printed label.
@@ -174,29 +158,13 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
     case PrinterJobKind::Refresh:
       printerQueues_ = result.queues;
       printerCheck_ = result.check;
-      if (!result.job.printerName.empty()) {
-        const auto configuredName = toLower(trim(result.job.printerName));
-        const auto it = find_if(printerQueues_.begin(), printerQueues_.end(), [&](const PrinterQueueInfo& entry) {
-          return toLower(trim(entry.name)) == configuredName;
-        });
-        if (it != printerQueues_.end()) {
-          printerSelection_ = static_cast<size_t>(distance(printerQueues_.begin(), it));
-        }
-      }
-      if (printerSelection_ >= printerQueues_.size()) printerSelection_ = 0;
       if (!result.success && printerCheck_.message.empty()) {
-        printerCheck_.message = result.error.empty() ? "Printer check failed" : result.error;
-      }
-      // Settings shows the result too. Keep a message that came after the check started, such as a restore.
-      if (!messageVisible() || message_ == kPrinterCheckMessage) {
-        setMessage(result.success ? (printerCheck_.ok ? "Printer check complete" : "Printer needs attention")
-                                  : (printerCheck_.message.empty() ? "Printer check failed" : printerCheck_.message),
-                   4);
+        printerCheck_.message = result.error.empty() ? "The printer didn't answer" : result.error;
       }
       break;
     case PrinterJobKind::Probe:
       printerCheck_ = result.check;
-      setMessage(result.check.message.empty() ? (result.success ? "Printer is ready" : "Printer check failed")
+      setMessage(result.check.message.empty() ? (result.success ? "Printer is ready" : "The printer didn't answer")
                                               : result.job.printerName + ": " + printerStatusWords(result.check.message),
                  4);
       break;
@@ -219,10 +187,10 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
         const bool saved = saveState();
         setMessage(saved ? result.job.successPrefix + result.job.item.partName
                          : result.job.successPrefix + result.job.item.partName +
-                               "; activity not saved, press R to retry",
+                               ", but it isn't in your history yet. Press R to try again",
                    saved ? 3 : 6);
       } else {
-        setMessage("Print failed: " + (result.error.empty() ? string("Printer failed") : result.error), 4);
+        setMessage("Couldn't print it: " + (result.error.empty() ? string("the printer gave no reason") : result.error), 4);
       }
       break;
     case PrinterJobKind::PrintWire:
@@ -231,19 +199,19 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
         const bool saved = saveActivitiesChecked(false);
         if (result.job.quickLabel.has_value()) {
           scannerLink_.quickLabelEnded(*result.job.quickLabel, true, {});
-          setMessage(saved ? "Quick label sent" : "Quick label sent; activity not saved, press R to retry",
+          setMessage(saved ? "Quick label sent" : "Quick label sent, but it isn't in your history yet. Press R to try again",
                      saved ? 3 : 6);
         } else {
           const auto message = result.job.successPrefix.empty() ? string("Wire label sent") : result.job.successPrefix;
-          setMessage(saved ? message : message + "; activity not saved, press R to retry", saved ? 3 : 6);
+          setMessage(saved ? message : message + ", but it isn't in your history yet. Press R to try again", saved ? 3 : 6);
         }
       } else {
-        const auto error = result.error.empty() ? string("Printer failed") : result.error;
+        const auto error = result.error.empty() ? string("the printer gave no reason") : result.error;
         if (result.job.quickLabel.has_value()) {
           scannerLink_.quickLabelEnded(*result.job.quickLabel, false, error);
-          setMessage("Quick label failed: " + error, 4);
+          setMessage("Couldn't print the label: " + error, 4);
         } else {
-          setMessage(error, 4);
+          setMessage("Couldn't print the label: " + error, 4);
         }
       }
       break;
@@ -252,9 +220,9 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
         logActivity("print", result.job.rack.code + " rack label printed");
         const bool saved = saveState();
         const auto message = "Label sent for " + result.job.rack.code;
-        setMessage(saved ? message : message + "; activity not saved, press R to retry", saved ? 3 : 6);
+        setMessage(saved ? message : message + ", but it isn't in your history yet. Press R to try again", saved ? 3 : 6);
       } else {
-        setMessage("Print failed: " + (result.error.empty() ? string("Printer failed") : result.error), 4);
+        setMessage("Couldn't print it: " + (result.error.empty() ? string("the printer gave no reason") : result.error), 4);
       }
       break;
   }
@@ -280,7 +248,7 @@ void App::recordStoppedPrinterJob(const PrinterJobResult& result) {
       if (sent && workspaceCurrent) logActivity("print", "wire label printed");
       if (result.job.quickLabel.has_value()) {
         scannerLink_.quickLabelEnded(*result.job.quickLabel, sent,
-                                     result.error.empty() ? string("Printer failed") : result.error);
+                                     result.error.empty() ? string("the printer gave no reason") : result.error);
       }
       break;
     case PrinterJobKind::Refresh:

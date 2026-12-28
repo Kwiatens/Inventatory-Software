@@ -1446,19 +1446,18 @@ void testInventorySaverTakesAChangeBack() {
 void testStocktakeCountsGoInOnce() {
   InventoryStore store;
   for (const auto* id : {"part-a", "part-b", "part-c"}) store.items().push_back(mergeTestItem(id, id, 5));
-  Stocktake stocktake;
-  stocktake.counts = {{"part-a", {5, 5}}, {"part-b", {7, 5}}};
-  assert(applyStocktakeCounts(stocktake, store, 100) == 1);
+  StocktakeCounts counts = {{"part-a", {5, 5}}, {"part-b", {7, 5}}};
+  assert(applyStocktakeCounts(counts, store, 100) == 1);
   assert(store.findById("part-b")->quantity == 7);
   assert(store.findById("part-b")->lastUpdated == 100);
   assert(store.findById("part-a")->quantity == 5);
   assert(store.findById("part-c")->quantity == 5);
 
   store.findById("part-b")->quantity = 8;  // the first save worked after all, then a scan added one
-  assert(applyStocktakeCounts(stocktake, store, 200) == 0);
+  assert(applyStocktakeCounts(counts, store, 200) == 0);
   assert(store.findById("part-b")->quantity == 8);
-  stocktake.counts["part-a"] = {9, 5};
-  assert(applyStocktakeCounts(stocktake, store, 300) == 1);
+  counts["part-a"] = {9, 5};
+  assert(applyStocktakeCounts(counts, store, 300) == 1);
   assert(store.findById("part-a")->quantity == 9);
   assert(store.findById("part-b")->quantity == 8);
 }
@@ -2021,21 +2020,18 @@ void testSameNamePartsGetADetail() {
       inbox,
       part("alone", "Crystal", "Abracon", "ABS07"),
   };
-  const auto details = sameNameDetails(items, {});
-  assert(details.at("yageo") == "CC0603KRX7R7BB104");
-  assert(details.at("kemet") == "C0603C104K4RACTU");
+  const auto detail = [&](const string& id) {
+    return sameNameDetail(*find_if(items.begin(), items.end(), [&](const InventoryItem& item) { return item.id == id; }), items, {});
+  };
+  assert(detail("yageo") == "CC0603KRX7R7BB104");
+  assert(detail("kemet") == "C0603C104K4RACTU");
   // One part number on both: the maker tells them apart.
-  assert(details.at("same-a") == "Wurth");
-  assert(details.at("same-b") == "Harwin");
+  assert(detail("same-a") == "Wurth");
+  assert(detail("same-b") == "Harwin");
   // Only the place is left, and an inbox is not a place.
-  assert(details.at("drawer") == "Drawer 2");
-  assert(details.count("inbox") == 0);
-  assert(details.count("alone") == 0);
-  assert(details.size() == 5);
-  for (const auto& item : items) {
-    const auto found = details.find(item.id);
-    assert(sameNameDetail(item, items, {}) == (found == details.end() ? string() : found->second));
-  }
+  assert(detail("drawer") == "Drawer 2");
+  assert(detail("inbox").empty());
+  assert(detail("alone").empty());
 }
 
 // The R1 must name the part before and after the change in the same words, with the part number whole.
@@ -3092,14 +3088,14 @@ void testScanFirmwareTransferProgress() {
 }
 
 void testScanFirmwareOutcomeText() {
-  assert(scanFirmwareReasonText("battery_low") == "battery too low");
+  assert(scanFirmwareReasonText("battery_low") == "its battery is too low");
   assert(scanFirmwareReasonText("bad_signature") == "bad signature");
   assert(scanFirmwareReasonText("").empty());
-  assert(scanFirmwareOutcomeText("installed", "0.2.0", "") == "Scanner installed firmware 0.2.0");
-  assert(scanFirmwareOutcomeText("declined", "0.2.0", "") == "Scanner declined firmware 0.2.0");
+  assert(scanFirmwareOutcomeText("installed", "0.2.0", "") == "The scanner now has version 0.2.0");
+  assert(scanFirmwareOutcomeText("declined", "0.2.0", "") == "The scanner didn't take version 0.2.0");
   assert(scanFirmwareOutcomeText("failed", "0.2.0", "battery_low") ==
-         "Scanner could not install firmware 0.2.0: battery too low");
-  assert(scanFirmwareOutcomeText("failed", "0.2.0", "") == "Scanner could not install firmware 0.2.0");
+         "The scanner couldn't install version 0.2.0: its battery is too low");
+  assert(scanFirmwareOutcomeText("failed", "0.2.0", "") == "The scanner couldn't install version 0.2.0");
   assert(scanFirmwareOutcomeText("installing", "0.2.0", "").empty());
 }
 

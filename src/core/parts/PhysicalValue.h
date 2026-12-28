@@ -45,8 +45,6 @@ std::optional<PhysicalValue> parsePhysicalValue(const std::string& text);
 std::optional<PhysicalValueComparison> comparePhysicalValues(const std::string& candidate,
                                                              const std::string& target);
 
-// Label for a band, as shown in the Stock result groups.
-const char* physicalValueMatchBandName(PhysicalValueMatchBand band);
 
 // Maps a parameter name, including common aliases such as "res" or "cap", to its value type.
 PhysicalValueType parameterNameToType(const std::string& name);

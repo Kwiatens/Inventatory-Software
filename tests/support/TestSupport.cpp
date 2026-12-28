@@ -5,6 +5,8 @@
 
 #include "platform/security/CredentialStore.h"
 
+#include <utility>
+
 namespace inventatory_test {
 
 namespace {
@@ -17,8 +19,14 @@ std::string& testNote() {
   static std::string instance;
   return instance;
 }
+std::function<std::string()>& testPicture() {
+  static std::function<std::string()> instance;
+  return instance;
+}
 
 }  // namespace
+
+void setTestPicture(std::function<std::string()> picture) { testPicture() = std::move(picture); }
 
 void setTestNote(const std::string& note) {
   const std::lock_guard<std::mutex> lock(testNoteMutex());
@@ -32,6 +40,8 @@ void testAssertionFailed(const char* expression, const std::string& values, cons
     const std::lock_guard<std::mutex> lock(testNoteMutex());
     if (!testNote().empty()) std::cerr << "  case:  " << testNote() << '\n';
   }
+  // An assert in the picture itself must not start over here.
+  if (const auto picture = std::exchange(testPicture(), nullptr)) std::cerr << picture() << '\n';
   TestCleanup::runAllPending();
   std::exit(1);
 }

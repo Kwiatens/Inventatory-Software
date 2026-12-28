@@ -13,7 +13,7 @@
 #include "core/inventory/Inventory.h"
 #include "core/scanner/InventatoryScanProtocol.h"
 #include "core/transfer/InventoryTransfer.h"
-#include "ui/pages/settings/SettingsPagePrivate.h"
+#include "app/settings/SettingsNotice.h"
 #include "ui/shared/AppUiShared.h"
 
 #include <ftxui/dom/node.hpp>
@@ -26,17 +26,16 @@ using namespace std;
 namespace {
 
 void testSettingsBridgeNotice() {
-  using settings_page_detail::settingsBridgeNotice;
   const auto restarted = settingsBridgeNotice(DeviceServiceRestart::Restarted);
-  assert(string(restarted.text) == "Settings saved; device bridge restarted");
+  assert(string(restarted.text) == "Settings saved");
   assert(restarted.severity == UiMessageSeverity::Success);
   // A workspace without a usable pairing is not a failed restart.
   const auto unpaired = settingsBridgeNotice(DeviceServiceRestart::DisabledUntilPaired);
-  assert(string(unpaired.text).find("could not restart") == string::npos);
-  assert(string(unpaired.text).find("until this workspace is paired") != string::npos);
+  assert(string(unpaired.text).find("can't connect") == string::npos);
+  assert(string(unpaired.text).find("after you pair it") != string::npos);
   assert(unpaired.severity == UiMessageSeverity::Info);
   const auto failed = settingsBridgeNotice(DeviceServiceRestart::Failed);
-  assert(string(failed.text).find("could not restart") != string::npos);
+  assert(string(failed.text).find("can't connect") != string::npos);
   assert(failed.severity == UiMessageSeverity::Warning);
 }
 
@@ -183,13 +182,6 @@ void testAppSettingsRoundTrip() {
   assert(parsedColor == 0xFFFFFF);
   assert(!parseAppearanceColorHex("#12345", parsedColor));
   assert(!parseAppearanceColorHex("#12345G", parsedColor));
-
-  applyUiAppearance(expected.appearance);
-  assert(uiCanvasBg() == ftxui::Color::RGB(0x12, 0x34, 0x56));
-  assert(uiAccentColor() == ftxui::Color::RGB(0xAB, 0xCD, 0xEF));
-  assert(uiPanelLeftBg() == uiSurfaceBg());
-  assert(uiRowSelectedBg() == uiSelectionBg());
-  applyUiAppearance(AppearanceSettings{});
 
   ifstream persisted(path);
   const string text((istreambuf_iterator<char>(persisted)), istreambuf_iterator<char>());

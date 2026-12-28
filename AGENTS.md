@@ -15,13 +15,12 @@ This file is the operating guide for coding agents. Other sources:
   the workflows. Do not split `App` or add a new state scheme for an ordinary feature.
   State that only one job may touch has its own class, such as `InventorySaver`. Page state that names
   items, racks or projects starts over in `App::startPagesOver()`.
-- `src/ui/pages/` is page-local rendering and input. `src/ui/shared/` holds shared roles
-  and formatting.
+- `src/ui/pages/` draws the pages and takes their keys. `src/ui/look/` has the pieces that all pages
+  are made of, and `src/ui/shared/` the formatting.
 - `src/core/` owns models, SQLite, restore and the scanner protocol. Never duplicate a
   database or protocol rule in UI code.
 - `src/import/`, `src/platform/` and `src/label_printer/` hold the importers, the OS code
   and the label printer.
-- Keep `src/app/shell/AppNavigation.h` and the UI guide in step on the six destinations.
 
 ## Threading
 
@@ -154,37 +153,16 @@ moving branch or tag.
 
 ## Terminal UI
 
-- Read `docs/ui-guide.md` before changing anything that is rendered. It is
-  binding. In short: ASCII text only (no dots, arrows, chevrons, ticks, or bracketed
-  values), fixed aligned columns, status as words, calm status colours that match the
-  petrol-cyan base, and a plain-sentence header voice built from tested templates.
-  Run its review checklist on every UI change.
-- Pages and page-local input go in `src/ui/pages/`. Shared roles and formatting go in
-  `src/ui/shared/AppUiShared.{h,cpp}`. Prefer the existing role helpers over new
-  literal RGB colors.
-- Register contextual commands through `currentActions()`. Keep labels, keys,
-  action-sheet entries and direct-key behavior in sync. `App::Action::id` is
-  identity: keep it when you change wording or layout, and never put user data,
-  secrets or inventory contents in it.
-- Register mouse targets through `App::target`. A target needs a keyboard
-  equivalent or must be intentionally non-actionable. The UI is keyboard-first but
-  fully usable with a mouse. Do not add a mouse-only workflow or a hidden focus trap.
-- Render and hit-test overlays in reverse visual order.
-- Settings panels carry settings and state only. No explainer notes, hint lines or
-  descriptive copy under a setting. Status values that report real state are not
-  explainers. Setup guidance belongs in the setup wizard, longer text in `docs/`.
-- No explainers anywhere in the UI, not only in settings. Do not add hint lines,
-  helper sentences, "how to" notes, placeholder explanations or descriptive copy under
-  a field, button, form or panel. If something needs explaining, rename its label. State
-  that reports something real (a count, an error after a failed action) is not an
-  explainer. Show key hints only in the shared status line.
-- Anything the user can type into or edit must look like an input: a filled box with its
-  own background, visible when empty and when not focused, with the focused one in the
-  selection colour. Plain text beside a label must never be editable. Plain text that
-  cannot be edited must never look like a box.
-- The supported minimum is 100x30 cells. Test fresh maximized-terminal captures at
-  100x30, 120x30 and a wider size when a layout changes. Smaller terminals show the
-  existing resize notice.
+- Read `docs/ui-guide.md` before you change anything on the screen. It has the frame, the shared pieces,
+  the keys, the colours and the wording, and a list to go through before you are done.
+- Draw with the pieces in `src/ui/look/`. If two pages need the same thing, it belongs there.
+- A letter means the same on every page. Everything that can be clicked has a key, and every key is
+  visible on a button, in the last row or in the list behind Space.
+- Never put user data, secrets or inventory contents in the id of a click area.
+- Whatever the user can type into looks like a field, also when it is empty. Nothing else does.
+- No text that explains how the app works. If something needs an explanation, rename it. Setup
+  guidance goes in the setup, longer text in `docs/`.
+- The smallest window is 100x30. Look at 100x30, 120x30 and a wide window when a layout changes.
 - Do not reintroduce the retired browser scanner.
 
 ## Secrets and the scanner boundary

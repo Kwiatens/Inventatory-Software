@@ -627,14 +627,14 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
   error.clear();
   const auto assetName = releaseAssetOfUrl(url);
   if (assetName.empty()) {
-    error = "The update asset URL is not an approved GitHub download";
+    error = "The download isn't from the right place on GitHub, so it was stopped";
     return false;
   }
 #ifdef _WIN32
   URL_COMPONENTS components{};
   std::wstring wideUrl;
   if (!parseHttpsUrl(url, components, wideUrl)) {
-    error = "The update asset URL is invalid";
+    error = "The update on GitHub isn't complete. Try again later";
     return false;
   }
   const auto host = wideToUtf8(components.lpszHostName, components.dwHostNameLength);
@@ -643,18 +643,18 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
   const auto wideHost = utf8ToWide(host);
   const auto widePath = utf8ToWide(path + wideToUtf8(components.lpszExtraInfo, components.dwExtraInfoLength));
   if (wideHost.empty() || widePath.empty()) {
-    error = "The update asset URL is invalid";
+    error = "The update on GitHub isn't complete. Try again later";
     return false;
   }
 
   std::error_code filesystemError;
   std::filesystem::create_directories(destination.parent_path(), filesystemError);
   if (filesystemError) {
-    error = "Could not create the update download folder";
+    error = "The folder for the download couldn't be made";
     return false;
   }
   HINTERNET session = openUpdaterWinHttpSession();
-  if (session == nullptr) { error = "Could not start the update download"; return false; }
+  if (session == nullptr) { error = "The download didn't start. Are you online?"; return false; }
   WinHttpSetTimeouts(session, 5000, 5000, 5000, 15000);
   HINTERNET connection = WinHttpConnect(session, wideHost.c_str(), components.nPort, 0);
   HINTERNET request = connection == nullptr
@@ -668,7 +668,7 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
                     WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) &&
                     WinHttpReceiveResponse(request, nullptr);
   if (!sent) {
-    error = "Could not connect to the GitHub update asset";
+    error = "GitHub didn't answer. Are you online?";
     if (request != nullptr) WinHttpCloseHandle(request);
     if (connection != nullptr) WinHttpCloseHandle(connection);
     WinHttpCloseHandle(session);
@@ -680,14 +680,14 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
   if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX) ||
       status < 200 || status >= 300 || !queryContentLength(request, total)) {
-    error = "GitHub did not return a valid update asset";
+    error = "GitHub didn't send the update. Try again later";
     WinHttpCloseHandle(request); WinHttpCloseHandle(connection); WinHttpCloseHandle(session);
     return false;
   }
 
   std::ofstream output(destination, std::ios::binary | std::ios::trunc);
   if (!output) {
-    error = "Could not create the downloaded update asset";
+    error = "The download couldn't be saved";
     WinHttpCloseHandle(request); WinHttpCloseHandle(connection); WinHttpCloseHandle(session);
     return false;
   }
@@ -708,49 +708,49 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
     if (!output) { successful = false; break; }
     downloaded += read;
     if (progress && !progress(assetName, downloaded, total)) {
-      error = "Update download cancelled";
+      error = "The download was stopped";
       successful = false;
       break;
     }
   }
   output.close();
   if (successful && output.fail()) {
-    error = "Could not write the update asset";
+    error = "The download couldn't be saved";
     successful = false;
   }
   WinHttpCloseHandle(request); WinHttpCloseHandle(connection); WinHttpCloseHandle(session);
   if (!successful) {
-    if (error.empty()) error = "The update download was interrupted";
+    if (error.empty()) error = "The download stopped halfway. Try again";
     std::filesystem::remove(destination, filesystemError);
     return false;
   }
   if (total != 0 && downloaded != total) {
-    error = "The downloaded update asset was incomplete";
+    error = "The download stopped halfway. Try again";
     std::filesystem::remove(destination, filesystemError);
     return false;
   }
   if (progress && !progress(assetName, downloaded, total)) {
-    error = "Update download cancelled";
+    error = "The download was stopped";
     std::filesystem::remove(destination, filesystemError);
     return false;
   }
   return true;
 #else
   if (!curlReady()) {
-    error = "Could not start the update download";
+    error = "The download didn't start. Are you online?";
     return false;
   }
   std::error_code filesystemError;
   if (!destination.parent_path().empty()) {
     std::filesystem::create_directories(destination.parent_path(), filesystemError);
     if (filesystemError) {
-      error = "Could not create the update download folder";
+      error = "The folder for the download couldn't be made";
       return false;
     }
   }
   std::ofstream output(destination, std::ios::binary | std::ios::trunc);
   if (!output) {
-    error = "Could not create the downloaded update asset";
+    error = "The download couldn't be saved";
     return false;
   }
   struct DownloadContext {
@@ -766,7 +766,7 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
   if (request == nullptr) {
     output.close();
     std::filesystem::remove(destination, filesystemError);
-    error = "Could not start the update download";
+    error = "The download didn't start. Are you online?";
     return false;
   }
   const auto receive = +[](char* data, size_t size, size_t count, void* userData) -> size_t {
@@ -826,20 +826,20 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
   output.close();
   if (transfer != CURLE_OK || status < 200 || status >= 300 || !output || context.oversized || context.cancelled) {
     std::filesystem::remove(destination, filesystemError);
-    if (context.cancelled) error = "Update download cancelled";
-    else if (context.oversized) error = "The update asset exceeds the 512 MiB safety limit";
-    else error = "Could not complete the GitHub update download";
+    if (context.cancelled) error = "The download was stopped";
+    else if (context.oversized) error = "The download is bigger than an update can be, so it was stopped";
+    else error = "The download didn't finish. Are you online?";
     return false;
   }
   context.total = total > 0 ? static_cast<std::uint64_t>(total) : context.total;
   if (context.total != 0 && context.downloaded != context.total) {
     std::filesystem::remove(destination, filesystemError);
-    error = "The downloaded update asset was incomplete";
+    error = "The download stopped halfway. Try again";
     return false;
   }
   if (progress && !progress(assetName, context.downloaded, context.total)) {
     std::filesystem::remove(destination, filesystemError);
-    error = "Update download cancelled";
+    error = "The download was stopped";
     return false;
   }
   return true;
@@ -849,13 +849,13 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
 bool verifyReleaseFileSha256(const std::filesystem::path& path, const std::string& expectedHash,
                              std::string& error) {
   if (!isSha256Text(expectedHash)) {
-    error = "The release checksum is invalid";
+    error = "The update on GitHub isn't complete. Try again later";
     return false;
   }
   std::string actualHash;
   if (!inventory_transfer_detail::sha256File(path, actualHash, error)) return false;
   if (toLower(actualHash) != toLower(expectedHash)) {
-    error = "The downloaded update failed checksum verification";
+    error = "The download is damaged, so it wasn't installed";
     return false;
   }
   return true;
@@ -868,14 +868,14 @@ bool verifyReleaseFiles(const std::filesystem::path& checksumsFile, const std::f
   if (input) input.read(checksums.data(), static_cast<std::streamsize>(checksums.size()));
   checksums.resize(static_cast<size_t>(input.gcount()));
   if (!input.is_open() || checksums.size() > kMaximumReleaseMetadataBytes) {
-    error = "The checksum manifest is missing or too large.";
+    error = "The update on GitHub isn't complete. Try again later";
     return false;
   }
   std::string archiveHash;
   std::string installerHash;
   if (!parseSha256Checksum(checksums, kUpdateArchiveAsset, archiveHash) ||
       !parseSha256Checksum(checksums, kUpdateInstallerAsset, installerHash)) {
-    error = "The release checksum manifest does not contain the update assets.";
+    error = "The update on GitHub isn't complete. Try again later";
     return false;
   }
   return verifyReleaseFileSha256(archive, archiveHash, error) &&
@@ -958,18 +958,18 @@ bool launchUpdateInstaller(const std::filesystem::path& installerPath,
   if (!std::filesystem::is_regular_file(installerPath, filesystemError) ||
       !std::filesystem::is_regular_file(archivePath, filesystemError) ||
       !std::filesystem::is_regular_file(checksumsPath, filesystemError)) {
-    error = "The verified update package is incomplete";
+    error = "A file of the update is gone. Download it again";
     return false;
   }
 #ifdef _WIN32
   wchar_t systemDirectory[MAX_PATH]{};
   const UINT length = GetSystemDirectoryW(systemDirectory, MAX_PATH);
-  if (length == 0 || length >= MAX_PATH) { error = "Could not locate PowerShell"; return false; }
+  if (length == 0 || length >= MAX_PATH) { error = "Windows needs PowerShell to install the update, and it wasn't found"; return false; }
   const std::filesystem::path powershell = std::filesystem::path(systemDirectory) / "WindowsPowerShell" /
                                            "v1.0" / "powershell.exe";
   const auto repository = utf8ToWide(Inventatory_RELEASE_REPOSITORY);
   const auto version = utf8ToWide(releaseVersion);
-  if (repository.empty() || version.empty()) { error = "The update release identity is invalid"; return false; }
+  if (repository.empty() || version.empty()) { error = "The update on GitHub isn't complete. Try again later"; return false; }
   std::wstring command = quoteWindowsArgument(powershell.wstring()) +
                          L" -NoLogo -NoProfile -ExecutionPolicy Bypass -File " + quoteWindowsArgument(installerPath.wstring()) +
                          L" -Repository " + quoteWindowsArgument(repository) + L" -UpdateMode -ArchivePath " +
@@ -985,7 +985,7 @@ bool launchUpdateInstaller(const std::filesystem::path& installerPath,
   PROCESS_INFORMATION process{};
   if (!CreateProcessW(powershell.wstring().c_str(), mutableCommand.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
                       nullptr, nullptr, &startup, &process)) {
-    error = "Could not start the update installer";
+    error = "The installer didn't start";
     return false;
   }
   CloseHandle(process.hThread);
@@ -996,7 +996,7 @@ bool launchUpdateInstaller(const std::filesystem::path& installerPath,
       std::any_of(releaseVersion.begin(), releaseVersion.end(), [](unsigned char ch) {
         return !(std::isalnum(ch) || ch == '.' || ch == '-' || ch == '+');
       })) {
-    error = "The update release identity is invalid";
+    error = "The update on GitHub isn't complete. Try again later";
     return false;
   }
   int handshake[2]{-1, -1};
@@ -1004,7 +1004,7 @@ bool launchUpdateInstaller(const std::filesystem::path& installerPath,
   if (pipe2(handshake, O_CLOEXEC) != 0) {
     if (handshake[0] >= 0) close(handshake[0]);
     if (handshake[1] >= 0) close(handshake[1]);
-    error = "Could not start the Linux update installer";
+    error = "The installer didn't start";
     return false;
   }
   const auto installer = installerPath.u8string();
@@ -1018,7 +1018,7 @@ bool launchUpdateInstaller(const std::filesystem::path& installerPath,
   if (child < 0) {
     close(handshake[0]);
     close(handshake[1]);
-    error = "Could not start the Linux update installer";
+    error = "The installer didn't start";
     return false;
   }
   if (child == 0) {
@@ -1053,11 +1053,11 @@ bool launchUpdateInstaller(const std::filesystem::path& installerPath,
   if (count > 0) {
     int status = 0;
     while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
-    error = "Could not start the Linux update installer";
+    error = "The installer didn't start";
     return false;
   }
   if (count < 0) {
-    error = "Could not confirm the Linux update installer started";
+    error = "The installer didn't start";
     return false;
   }
   return true;
@@ -1097,7 +1097,7 @@ UpdateCheckResult checkLatestScanFirmwareRelease(const std::string& installedVer
 bool downloadScanFirmwarePackage(const std::string& tag, const std::filesystem::path& destination,
                                  const UpdateDownloadProgress& progress, std::string& error) {
   if (!validRepository(kScanFirmwareRepository) || !validReleaseTag(tag)) {
-    error = "Scan R1 firmware releases are not configured";
+    error = "This copy of Inventatory can't look for scanner updates";
     return false;
   }
   const auto url = buildReleaseAssetUrl(kScanFirmwareRepository, tag, kScanFirmwareAsset);

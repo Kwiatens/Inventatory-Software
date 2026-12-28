@@ -220,9 +220,7 @@ bool tableColumnExists(SqliteConnection& connection, const string& tableName, co
 
 namespace {
 
-
 }  // namespace
-
 
 bool sqliteInt32(sqlite3_stmt* statement, int column, int& value) {
   if (sqliteApi().column_type(statement, column) != SQLITE_INTEGER) return false;

@@ -25,7 +25,6 @@ using namespace std;
 
 namespace {
 
-
 struct ColumnMap {
   int digikeyPart = -1;
   int manufacturerPart = -1;
@@ -308,7 +307,7 @@ CsvImportCandidate candidateFromRow(const vector<string>& row, const ColumnMap& 
 CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryItem>& existingItems) {
   CsvImportResult result;
   if (text.size() > kMaximumCsvInputBytes) {
-    result.error = "CSV import exceeds the 25 MiB safety limit";
+    result.error = "it's bigger than 25 MB";
     return result;
   }
   string parseError;
@@ -319,13 +318,13 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
     return result;
   }
   if (rows.size() < 2) {
-    result.error = "CSV does not contain a header and product rows";
+    result.error = "it needs a row with the column names and at least one part";
     return result;
   }
 
   const auto columns = mapColumns(rows.front());
   if (!isRequiredColumnSetPresent(columns) || !canBeSupplierOrder(rows.front())) {
-    result.error = "not a DigiKey order or a BOM. Your own list cannot be imported yet";
+    result.error = "it's no DigiKey order and no parts list";
     return result;
   }
 
@@ -347,12 +346,12 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
       if (candidate.item.quantity > 0) result.candidates.push_back(move(candidate));
       else result.onBackorder.push_back(candidate.item.partName);
     } else if (!isTotalRow(row, columns)) {
-      result.warnings.push_back("Skipped row " + to_string(rowIndex + 1) + ": not a valid DigiKey product line");
+      result.warnings.push_back("Skipped row " + to_string(rowIndex + 1) + ": it's no part of an order");
     }
   }
 
   if (compatibleRows == 0) {
-    result.error = "CSV headers were recognized, but no valid DigiKey product rows were found";
+    result.error = "it looks like a DigiKey order, but there are no parts in it";
     return result;
   }
 
@@ -431,5 +430,7 @@ void mergeImportedMetadata(InventoryItem& target, const InventoryItem& source) {
     }
   }
 }
+
+string inferCategoryFromDescription(const string& description) { return inferCategory(description); }
 
 }  // namespace inventatory

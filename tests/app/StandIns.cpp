@@ -31,6 +31,12 @@ int storeRequests = 0;
 
 }  // namespace
 
+#ifndef _WIN32
+// Takes the place of the function of the C library in this program. No test cuts the power, so none has to
+// wait for the disk (DiskFaults.cpp does the same for the database).
+extern "C" int fsync(int) { return 0; }
+#endif
+
 namespace inventatory_test {
 
 Keyring& keyring() {
@@ -100,6 +106,7 @@ bool MdnsService::running() const { return running_; }
 
 CredentialLookup CredentialStore::lookup(const std::string& key) {
   const std::lock_guard<std::mutex> lock(standInMutex());
+  if (keyring().missing) return {CredentialReadStatus::Unavailable, std::nullopt};
   const auto found = keyring().secrets.find(key);
   if (keyring().locked) {
     if (found != keyring().secrets.end()) ++keyring().questions;
@@ -113,13 +120,13 @@ std::optional<std::string> CredentialStore::read(const std::string& key) { retur
 
 bool CredentialStore::mayHold(const std::string& key) {
   const std::lock_guard<std::mutex> lock(standInMutex());
-  return keyring().secrets.count(key) != 0;
+  return keyring().missing || keyring().secrets.count(key) != 0;
 }
 
 bool CredentialStore::write(const std::string& key, const std::string& secret) {
   if (secret.empty()) return erase(key);
   const std::lock_guard<std::mutex> lock(standInMutex());
-  if (keyring().locked) {
+  if (keyring().locked || keyring().missing) {
     ++keyring().refusedWrites;
     return false;
   }
@@ -129,7 +136,7 @@ bool CredentialStore::write(const std::string& key, const std::string& secret) {
 
 bool CredentialStore::erase(const std::string& key) {
   const std::lock_guard<std::mutex> lock(standInMutex());
-  if (keyring().locked) return false;
+  if (keyring().locked || keyring().missing) return false;
   keyring().secrets.erase(key);
   return true;
 }
@@ -163,9 +170,14 @@ namespace {
 class StandInPrinter final : public PrinterBackend {
  public:
   std::vector<PrinterQueueInfo> enumeratePrinters() const override {
-    PrinterQueueInfo queue;
-    queue.name = inventatory_test::kTestPrinterName;
-    return {queue};
+    const std::lock_guard<std::mutex> lock(standInMutex());
+    std::vector<PrinterQueueInfo> queues;
+    for (const auto& name : desktop().printers) {
+      PrinterQueueInfo queue;
+      queue.name = name;
+      queues.push_back(queue);
+    }
+    return queues;
   }
   PrinterCheckResult probePrinter(const std::string&) const override { return {true, "Ready"}; }
   bool sendRawJob(const std::string&, const std::string&, const std::string& zpl, std::string*) const override {

@@ -30,7 +30,6 @@ using namespace std;
 
 namespace {
 
-
 KeyEvent translateEvent(const ftxui::Event& event) {
   static const std::pair<ftxui::Event, KeyType> kKeys[] = {
       {ftxui::Event::Return, KeyType::Enter},
@@ -64,7 +63,6 @@ KeyEvent translateEvent(const ftxui::Event& event) {
 
 }  // namespace
 
-
 int App::run() {
 #if defined(_WIN32)
   // Windows Terminal does not advertise truecolor, so set it before any RGB color is built.
@@ -89,7 +87,7 @@ int App::run() {
   if (settings_.backgroundConsentAsked || settings_.backgroundServiceEnabled) {
     string startupError;
     if (!setBackgroundStartupEnabled(settings_.backgroundServiceEnabled, startupError)) {
-      setMessage("Unable to update the background startup service: " + startupError, 5);
+      setMessage("Couldn't change what starts with your computer: " + startupError, 5);
     }
   }
   // Windows sign-in launches with --background: no FTXUI, only the Scan R1 bridge and tray.
@@ -113,7 +111,7 @@ int App::run() {
     if (!saveAppSettings(settingsPath_, settings_)) {
       appSettingsSavePending_ = true;
     }
-    setMessage("Background service unavailable; it was disabled", 7);
+    setMessage("The background service doesn't work here, so it's off now", 7);
   }
 
   if (backgroundServiceUnavailable) {
@@ -159,8 +157,8 @@ bool App::stopAndSave() {
   // Without the folder nothing was loaded, so there is nothing to save either.
   if (discardOnExit_ || folderTrouble_ != FolderTrouble::None || saveWhatWaits()) return true;
   // No frame is left to show this, so report on stderr and keep the state until App destruction.
-  cerr << "Inventatory shutdown save failed: "
-       << (persistenceError_.empty() ? "unknown persistence error" : persistenceError_) << '\n';
+  cerr << "Your last changes couldn't be saved: "
+       << (persistenceError_.empty() ? "there was no reason given" : persistenceError_) << '\n';
   return false;
 }
 
@@ -173,22 +171,20 @@ void App::processBackgroundWork() {
   processDeviceRequests();
   if (!discardOnExit_ && inventorySaver_.retryDue(chrono::steady_clock::now())) {
     retrySaveState(true);
-    if (exitSavePending_ && !hasPendingPersistence()) {
-      exitSavePending_ = false;
-      inputMode_ = InputMode::None;
-    }
+    if (inputMode_ == InputMode::ExitConfirmation && !hasPendingPersistence()) inputMode_ = InputMode::None;
   }
   processDeviceSyncEvents();
   clearMessageIfExpired();
+  updatePages();
   processUpdateCheck();
   processSoftwareUpdate();
   processScanFirmwareCheck();
   processScanFirmwareDownload();
   processScanFirmwareTransfer();
   processBleProvisioning();
-  finishSupplierTest(digiKeyTestFuture_, "DigiKey");
-  finishSupplierTest(tmeTestFuture_, "TME");
-  finishSupplierTest(mouserTestFuture_, "Mouser");
+  finishSupplierTest(VendorSetupVendor::DigiKey, "DigiKey");
+  finishSupplierTest(VendorSetupVendor::Tme, "TME");
+  finishSupplierTest(VendorSetupVendor::Mouser, "Mouser");
   processScanDigiKeyEnrichment();
   processDigiKeyRefresh();
   processTmeRefresh();
@@ -228,14 +224,10 @@ void App::runInteractiveLoop() {
   droppingInput_ = 0;
   setAfterWaitingInput([&screen](function<void()> task) { screen.Post(move(task)); });
   time_t drawnSecond = 0;
-  bool animating = false;
-  auto renderer = ftxui::Renderer([this, &drawnSecond, &animating] {
+  auto renderer = ftxui::Renderer([this, &drawnSecond] {
     dirty_ = false;
     drawnSecond = time(nullptr);
-    uiTakeAnimationClockRead();
-    auto frame = renderUi();
-    animating = uiTakeAnimationClockRead();
-    return frame;
+    return renderUi();
   });
   // A file dropped on the terminal arrives as typed characters. A path-looking start is held back for a
   // moment; if the burst turns out to be a file path the import starts, otherwise the keys are replayed.
@@ -272,7 +264,7 @@ void App::runInteractiveLoop() {
         return true;
       }
       if (!held.keys.empty()) flushHeld();
-      if (held.keys.empty() && character && inputMode_ == InputMode::None && droppingInput_ == 0 &&
+      if (held.keys.empty() && character && inputMode_ == InputMode::None && !formOpen() && droppingInput_ == 0 &&
           (typed.ch == '/' || typed.ch == '\'' || typed.ch == '"')) {
         held.keys.push_back(typed);
         held.text.push_back(typed.ch);
@@ -299,7 +291,7 @@ void App::runInteractiveLoop() {
   // Background work, ten times a second. FTXUI draws a frame for every event but not for a posted
   // function, so an idle window is drawn only when something changed, while something moves, and
   // once a second for the clock in the header, ages and progress counters.
-  const auto tick = [this, &screen, &held, &flushHeld, &drawnSecond, &animating] {
+  const auto tick = [this, &screen, &held, &flushHeld, &drawnSecond] {
     if (!held.keys.empty()) {
       flushHeld();
       dirty_ = true;
@@ -313,13 +305,12 @@ void App::runInteractiveLoop() {
       screen.ExitLoopClosure()();
       return;
     }
-    updateWizardTransition();
     processBackgroundWork();
     if (!running_) {
       screen.ExitLoopClosure()();
       return;
     }
-    if (dirty_ || animating || time(nullptr) != drawnSecond) screen.PostEvent(ftxui::Event::Custom);
+    if (dirty_ || time(nullptr) != drawnSecond) screen.PostEvent(ftxui::Event::Custom);
   };
 
   thread ticker([this, &screen, &tick] {

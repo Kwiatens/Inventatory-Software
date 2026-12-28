@@ -190,24 +190,6 @@ void testPrinterConfigAtomicReplacement() {
   assert(!cleanupError);
 }
 
-void testPrinterQueueSelectionStaging() {
-  const vector<PrinterQueueInfo> queues = {
-      {"Queue A", "Driver A", "PORTA", "Ready", false, true},
-      {"Queue B", "Driver B", "PORTB", "Ready", false, true},
-  };
-  string draft = "Existing queue";
-  bool dirty = false;
-  assert(stagePrinterQueueSelection(queues, 1, draft, dirty));
-  assert(draft == "Queue B");
-  assert(dirty);
-
-  draft = "Existing queue";
-  dirty = false;
-  assert(!stagePrinterQueueSelection(queues, queues.size(), draft, dirty));
-  assert(draft == "Existing queue");
-  assert(!dirty);
-}
-
 void testCupsQueueLineParsing() {
   // CUPS lpstat -p lines (parsed under LC_ALL=C): a disabled queue must not be ready.
   const auto idle = parseCupsQueueLine("printer Zebra is idle.  enabled since Tue 05 Oct 2026 10:00:00");
@@ -243,6 +225,5 @@ void inventatory_test::registerPrinterSetupTests(TestList& tests) {
   tests.add("printer", "CupsBackendRunsBoundedHelpers", testCupsBackendRunsBoundedHelpers);
 #endif
   tests.add("printer", "PrinterConfigAtomicReplacement", testPrinterConfigAtomicReplacement);
-  tests.add("printer", "PrinterQueueSelectionStaging", testPrinterQueueSelectionStaging);
   tests.add("printer", "CupsQueueLineParsing", testCupsQueueLineParsing);
 }

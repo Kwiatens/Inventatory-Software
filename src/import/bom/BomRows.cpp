@@ -60,7 +60,7 @@ optional<int> parseBomCount(const string& value) {
 bool readBomRows(const string& text, bool backslashQuotes, vector<vector<string>>& rows,
                  vector<size_t>& rowLines, KicadBomFile& bom) {
   if (text.size() > kMaximumCsvInputBytes) {
-    bom.error = "BOM import exceeds the 25 MiB safety limit";
+    bom.error = "it's bigger than 25 MB";
     return false;
   }
   const auto cleaned = stripByteOrderMark(text);
@@ -73,7 +73,7 @@ bool readBomRows(const string& text, bool backslashQuotes, vector<vector<string>
     return false;
   }
   if (rows.size() < 2) {
-    bom.error = "BOM does not contain a header and component rows";
+    bom.error = "it needs a row with the column names and at least one part";
     return false;
   }
   return true;
@@ -81,11 +81,11 @@ bool readBomRows(const string& text, bool backslashQuotes, vector<vector<string>
 
 bool readRequiredBomDesignators(const string& cell, const string& rowLabel, BomLine& line, KicadBomFile& bom) {
   if (!splitBomDesignators(cell, line.designators)) {
-    bom.error = rowLabel + "too many designators on one row. Fix the BOM export and import it again.";
+    bom.error = rowLabel + "too many references in one row. Export it again";
     return false;
   }
   if (line.designators.empty()) {
-    bom.error = rowLabel + "has no designator, so its parts cannot be placed. Fix the BOM export and import it again.";
+    bom.error = rowLabel + "the reference is missing. Export it again";
     return false;
   }
   return true;
@@ -95,8 +95,8 @@ bool claimBomDesignators(const BomLine& line, unordered_map<string, size_t>& des
   for (const auto& designator : line.designators) {
     const auto [seen, inserted] = designatorRows.emplace(designator, line.sourceRow);
     if (!inserted) {
-      bom.error = "Designator " + designator + " appears on rows " + to_string(seen->second) + " and " +
-                  to_string(line.sourceRow) + ". Fix the BOM export and import it again.";
+      bom.error = "Designator " + designator + " is in the rows " + to_string(seen->second) + " and " +
+                  to_string(line.sourceRow) + ". Export it again";
       return false;
     }
   }
@@ -109,15 +109,15 @@ bool applyBomQuantity(const string& quantityText, const string& rowLabel, BomLin
   if (!trim(quantityText).empty()) {
     const auto parsed = parseBomCount(quantityText);
     if (!parsed) {
-      bom.error = rowLabel + "Quantity \"" + quantityText +
-                  "\" is not a whole number. Fix the BOM export and import it again.";
+      bom.error = rowLabel + "the count \"" + quantityText +
+                  "\" isn't a whole number. Export it again";
       return false;
     }
     requested = *parsed;
     if (requested != designatorCount) {
       line.quantityConflict = true;
       bom.warnings.push_back(rowLabel + line.designation + " lists " + to_string(designatorCount) +
-                             " designators but Quantity " + to_string(requested) + "; confirm the match");
+                             " references but a count of " + to_string(requested));
     }
   }
   line.quantityPerBoard = max(requested, designatorCount);
@@ -259,7 +259,7 @@ bool inferBomLayout(const vector<vector<string>>& rows, BomLayout& layout) {
 
 void finishBom(KicadBomFile& bom) {
   if (bom.lines.empty()) {
-    bom.error = "BOM headers were recognized, but no orderable component rows were found";
+    bom.error = "there is nothing in it that you could buy";
   } else {
     bom.ok = true;
   }

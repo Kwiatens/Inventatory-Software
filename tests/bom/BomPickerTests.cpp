@@ -11,7 +11,6 @@
 #include "core/bom/BomVendorMatch.h"
 #include "core/inventory/Inventory.h"
 #include "core/inventory/VendorProvider.h"
-#include "core/text/AsciiFold.h"
 #include "core/vendor/VendorOffer.h"
 #include "core/vendor/VendorPurchase.h"
 #include "platform/digikey/DigiKeyApiPrivate.h"
@@ -278,25 +277,6 @@ void testBomPickerCommaDecimalLocale() {
   setlocale(LC_ALL, previous.c_str());
 }
 
-void testVendorTextAscii() {
-  // Letters with marks keep their base letter, as the picker reads them.
-  assert(foldToAscii("W\xC3\xBCrth Elektronik") == "Wurth Elektronik");
-  assert(foldToAscii("\xC5\x81\xC3\xB3" "d\xC5\xBA") == "Lodz");                   // Łódź
-  assert(foldToAscii("Stra\xC3\x9F"
-                     "e") == "Strasse");                                         // Straße
-  assert(foldToAscii("\xC3\x85ngstr\xC3\xB6m") == "Angstrom");                  // Ångström
-  assert(foldToAscii("\xC4\x8C" "esk\xC3\xA1") == "Ceska");                        // Česká
-  assert(foldToAscii("\xC5\x9E" "al\xC4\xB1") == "Sali");                          // Şalı
-  assert(foldToAscii("Caf\xC3\xA9") == "Cafe");                                 // Café
-  // Units and symbols keep their ASCII reading; no other character is guessed.
-  assert(foldToAscii("100 \xC2\xB5"
-                     "F") == "100 uF");
-  assert(foldToAscii("\xC2\xB1" "1%") == "+/-1%");
-  assert(foldToAscii("\xCE\xA9 \xE2\x84\xA6") == "Ohm Ohm");
-  assert(foldToAscii("\xE4\xB8\xAD") == "?");                                   // a CJK character
-  assert(foldToAscii("\xC3") == "?");                                           // truncated UTF-8
-}
-
 void testBomPickerSearchWords() {
   // Resistor notation reads as written: R280 is 0.28 ohm, 280R is 280 ohm and 4k7 is 4.7 kohm.
   const auto line = syntheticBomLine("280R", "R_0603_1608Metric");
@@ -505,7 +485,6 @@ void inventatory_test::registerBomPickerTests(TestList& tests) {
   tests.add("bom", "BomPickerSearchWords", testBomPickerSearchWords);
   tests.add("bom", "BomPickerTypedWords", testBomPickerTypedWords);
   tests.add("bom", "BomPickerCommaDecimalLocale", testBomPickerCommaDecimalLocale);
-  tests.add("bom", "VendorTextAscii", testVendorTextAscii);
   tests.add("bom", "OrderableOffer", testOrderableOffer);
   tests.add("bom", "BomPickerObsoleteInStock", testBomPickerObsoleteInStock);
   tests.add("bom", "BomPickerSummaryWords", testBomPickerSummaryWords);

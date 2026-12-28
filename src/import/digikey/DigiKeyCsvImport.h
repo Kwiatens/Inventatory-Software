@@ -39,6 +39,9 @@ struct CsvImportResult {
   string fingerprint;
 };
 
+// "Resistors" for "RES 10K OHM 1% 1/10W 0603". Empty when the description doesn't say.
+string inferCategoryFromDescription(const string& description);
+
 CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryItem>& existingItems);
 
 void mergeImportedMetadata(InventoryItem& target, const InventoryItem& source);

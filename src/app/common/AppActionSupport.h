@@ -9,6 +9,7 @@
 #include "platform/security/CredentialStore.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "core/parts/PhysicalValue.h"
+#include "core/text/Voice.h"
 #include "platform/mouser/MouserApi.h"
 #include "platform/mouser/MouserDescription.h"
 #include "platform/tme/TmeApi.h"
@@ -550,7 +551,7 @@ struct DigiKeyApiHandle {
 inline DigiKeyApiHandle createDigiKeyApi() {
   const auto config = loadDigiKeyConfig();
   if (!config.valid()) {
-    return {nullptr, "DigiKey API credentials are not configured"};
+    return {nullptr, "DigiKey isn't connected yet"};
   }
 
   return {std::make_unique<DigiKeyApiClient>(config), {}};
@@ -578,11 +579,7 @@ template <typename Run, typename MakeClient, typename LookupFor>
 void App::beginSupplierRefresh(Run& run, const std::string& supplier, MakeClient makeClient, LookupFor lookupFor,
                                const std::string& nothingToRefresh) {
   if (run.running()) {
-    setMessage(supplier + " inventory refresh is already running", 3);
-    return;
-  }
-  if (settingsDirty_) {
-    setMessage("Save " + supplier + " settings before refreshing inventory data", 4);
+    setMessage(supplier + " is already being asked about your parts", 3);
     return;
   }
   auto client = makeClient();
@@ -593,21 +590,44 @@ void App::beginSupplierRefresh(Run& run, const std::string& supplier, MakeClient
   const auto context = currentWorkspaceContext();
   if (context == nullptr) {
     run.stop();
-    setMessage(supplier + " refresh unavailable while the workspace is changing", 5);
+    setMessage("Your inventory is just being opened. Try again in a moment", 5);
     return;
   }
   run.generation = context->generation;
   for (const auto& item : store_.items()) {
-    if (auto lookup = lookupFor(item)) run.queue.emplace_back(item.id, std::move(*lookup));
+    if (auto lookup = lookupFor(item)) {
+      run.askedFor[item.id] = askedNumber(*lookup);
+      run.queue.emplace_back(item.id, std::move(*lookup));
+    }
   }
+  run.all = true;
   run.total = run.queue.size();
   if (run.total == 0) {
     run.client.reset();
     setMessage(nothingToRefresh, 5);
     return;
   }
-  setMessage("Refreshing " + supplier + " data for " + std::to_string(run.total) + " inventory items", 8);
+  setMessage("Asking " + supplier + " about " + voiceCount(static_cast<int>(run.total), "part", "parts"), 8);
   dirty_ = true;
+}
+
+template <typename Run>
+void App::saveStoreAnswers(Run& run, const std::string& source, const std::string& supplier) {
+  run.found.clear();
+  if (!std::exchange(run.changed, false)) return;
+  if (!saveState(source, "inventory refresh", supplier + " refresh batch")) run.lastError = persistenceError_;
+  stockHasChanged();
+  dirty_ = true;
+}
+
+template <typename Run>
+bool App::dropOldAnswer(Run& run, const std::string& itemId, const std::string& number) {
+  if (!run.numberHasChanged(itemId, number)) return false;
+  const auto old = std::remove_if(run.found.begin(), run.found.end(), [&](const auto& answer) { return answer.itemId == itemId; });
+  if (old == run.found.end()) return false;
+  run.leftAlone += static_cast<std::size_t>(run.found.end() - old);
+  run.found.erase(old, run.found.end());
+  return true;
 }
 
 template <typename Run, typename Result, typename Conflict, typename Merge>
@@ -622,24 +642,21 @@ void App::applyCatalogueResult(Run& run, const Result& result, const std::string
     } else {
       ++run.errors;
     }
-    run.lastError = result.error.empty() ? supplier + " returned no product details" : result.error;
+    run.lastError = result.error.empty() ? supplier + " has no details for this part" : result.error;
     return;
   }
   auto* item = store_.findById(result.itemId);
   if (item == nullptr) {
-    ++run.errors;
-    run.lastError = "An inventory item disappeared during refresh";
+    run.lastError = "A part was deleted in the meantime";
   } else if (const auto field = conflict(*item, *result.details); !field.empty()) {
     // A record for a different part: nothing from it is merged.
-    ++run.errors;
-    run.lastError = supplier + "'s " + field + " for " + item->partName + " disagrees with the stored part; not merged";
+    ++run.leftAlone;
+    run.lastError = supplier + " has another " + field + " for " + item->partName + ", so nothing was changed";
     logActivity("sync", run.lastError);
   } else {
-    keepStockSelection([&] {
-      if (merge(*item, *result.details)) run.changed = true;
-      // Reconcile now, so a label printed next shows the part's merged slot.
-      if (reconcileRackAssignment(store_, *item)) run.changed = true;
-    });
+    if (merge(*item, *result.details)) run.changed = true;
+    // Reconcile now, so a label printed next shows the part's merged slot.
+    if (reconcileRackAssignment(store_, *item)) run.changed = true;
     ++run.succeeded;
   }
 }

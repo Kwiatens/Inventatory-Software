@@ -172,7 +172,7 @@ const JsonPtr* elementFor(const JsonValue::Array* elements, const string& symbol
 
 string productStatusText(const string& flag) {
   if (flag == "NOT_IN_OFFER") return "Not in offer";
-  if (flag == "CANNOT_BE_ORDERED") return "Cannot be ordered";
+  if (flag == "CANNOT_BE_ORDERED") return "Can't be ordered";
   if (flag == "BLOCKED_FOR_ZBL_BACKORDERS") return "Blocked for backorders";
   if (flag == "HARDLY_AVAILABLE") return "Hardly available";
   if (flag == "AVAILABLE_WHILE_STOCKS_LAST") return "Available while stocks last";
@@ -304,7 +304,7 @@ bool parseTmeProductResponse(const string& body, vector<TmeProductDetails>& prod
   string parseError;
   const auto root = parseJson(body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    return setError(error, "Unable to parse the TME response" + (parseError.empty() ? string() : ": " + parseError));
+    return setError(error, "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
   }
   if (!checkEnvelope(*root, error)) return false;
 
@@ -312,7 +312,7 @@ bool parseTmeProductResponse(const string& body, vector<TmeProductDetails>& prod
   if (records == nullptr) {
     const auto* data = findMember(*root, "data");
     const auto fields = data == nullptr ? string() : objectKeys(*data);
-    return setError(error, "The TME response has no product list" +
+    return setError(error, "TME sent something that can't be read" +
                                (fields.empty() ? string() : " (data fields: " + fields + ")"));
   }
 
@@ -385,7 +385,7 @@ bool parseTmeParameterResponse(const string& body, const string& symbol, TmeProd
   string parseError;
   const auto root = parseJson(body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    return setError(error, "Unable to parse the TME parameters" + (parseError.empty() ? string() : ": " + parseError));
+    return setError(error, "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
   }
   if (!checkEnvelope(*root, error)) return false;
 
@@ -435,7 +435,7 @@ bool parseTmeDocumentResponse(const string& body, const string& symbol, TmeProdu
   string parseError;
   const auto root = parseJson(body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    return setError(error, "Unable to parse the TME documents" + (parseError.empty() ? string() : ": " + parseError));
+    return setError(error, "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
   }
   if (!checkEnvelope(*root, error)) return false;
 
@@ -507,7 +507,7 @@ bool parseTmeStockAndPriceResponse(const string& body, const string& symbol, Tme
   string parseError;
   const auto root = parseJson(body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    return setError(error, "Unable to parse the TME stock and prices" +
+    return setError(error, "TME sent something that can't be read" +
                                (parseError.empty() ? string() : ": " + parseError));
   }
   if (!checkEnvelope(*root, error)) return false;
@@ -548,7 +548,7 @@ bool parseTmeStockAndPriceResponse(const string& body, const string& symbol, Tme
 TmeApiClient::TmeApiClient(TmeConfig config) : config_(move(config)) {}
 
 bool TmeApiClient::fetchAccessToken(string* error) {
-  if (!config_.valid()) return setError(error, "TME configuration is incomplete or too large");
+  if (!config_.valid()) return setError(error, "The keys for TME aren't complete");
   // The token is the Basic user name and the secret the password, as the v2 token request expects.
   const auto credentials = base64Encode(config_.token + ":" + config_.applicationSecret);
   HttpResponse response;
@@ -568,13 +568,13 @@ bool TmeApiClient::fetchAccessToken(string* error) {
   const bool isObject = root.has_value() && asObject(*root) != nullptr;
   if (isObject && !checkEnvelope(*root, error)) return false;
   if (!isObject || response.statusCode >= 400) {
-    return setError(error, "TME token request failed (HTTP " + to_string(response.statusCode) + ")");
+    return setError(error, "TME refused the token (HTTP " + to_string(response.statusCode) + ")");
   }
 
   // The standard token fields sit at the top level; a data wrapper is accepted as well.
   auto token = firstText(*root, {"access_token"});
   if (token.empty()) token = trim(readStringPath(*root, {"data", "access_token"}).value_or(""));
-  if (token.empty()) return setError(error, "TME did not return an access token");
+  if (token.empty()) return setError(error, "TME didn't accept the token");
 
   auto lifetimeText = firstText(*root, {"expires_in"});
   if (lifetimeText.empty()) lifetimeText = trim(readStringPath(*root, {"data", "expires_in"}).value_or(""));
@@ -602,7 +602,7 @@ bool TmeApiClient::getProducts(const vector<pair<string, string>>& query, string
 
 bool TmeApiClient::getEndpoint(const string& path, const vector<pair<string, string>>& query, string& body,
                                string* error) {
-  if (!config_.valid()) return setError(error, "TME configuration is incomplete or too large");
+  if (!config_.valid()) return setError(error, "The keys for TME aren't complete");
   string url = string(kTmeApiBase) + path + "?country=" + percentEncode(config_.country);
   for (const auto& [name, value] : query) {
     url += "&" + percentEncode(name) + "=" + percentEncode(value);
@@ -693,7 +693,7 @@ bool TmeApiClient::testConnection(string* error) {
   string parseError;
   const auto root = parseJson(body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    return setError(error, "Unable to parse the TME response" + (parseError.empty() ? string() : ": " + parseError));
+    return setError(error, "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
   }
   // Any status other than an authorization failure means TME accepted the token.
   const auto status = envelopeStatus(*root);
@@ -708,7 +708,7 @@ optional<TmeProductDetails> TmeApiClient::lookupBySymbol(const string& symbol, T
   outcome = TmeLookupOutcome::Failed;
   const auto identifier = trim(symbol);
   if (identifier.empty() || identifier.size() > kMaximumTmeIdentifierBytes) {
-    setError(error, "TME symbol is empty or too long");
+    setError(error, "TME can't look up this number");
     return nullopt;
   }
   string body;
@@ -736,7 +736,7 @@ optional<TmeProductDetails> TmeApiClient::lookupByPartNumber(const string& partN
   outcome = TmeLookupOutcome::Failed;
   const auto identifier = trim(partNumber);
   if (identifier.empty() || identifier.size() > kMaximumTmeIdentifierBytes) {
-    setError(error, "TME part number is empty or too long");
+    setError(error, "TME can't look up this part number");
     return nullopt;
   }
   // Queries TME by part number and keeps the products whose numbers match.

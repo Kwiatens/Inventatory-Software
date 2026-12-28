@@ -89,7 +89,7 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
 
   const auto columns = mapAltiumColumns(rows.front());
   if (columns.designator < 0 || (columns.comment < 0 && columns.description < 0)) {
-    bom.error = "BOM is missing the Designator column, or both the Comment and Description columns";
+    bom.error = "the column Designator is missing, or both Comment and Description";
     return bom;
   }
 
@@ -128,7 +128,7 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
     // skipped row may also be a part that lost its designator.
     const auto filledCells = count_if(row.begin(), row.end(), [](const string& cell) { return !trim(cell).empty(); });
     if (filledCells == 1 && csvCell(row, columns.designator).empty() && !designationFor(row, columns).empty()) {
-      bom.warnings.push_back(rowLabel + "\"" + designationFor(row, columns) +
+      bom.notBought.push_back(rowLabel + "\"" + designationFor(row, columns) +
                              "\" has no designator and looks like a heading, so it was skipped");
       continue;
     }
@@ -138,8 +138,8 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
     if (!readRequiredBomDesignators(csvCell(row, columns.designator), rowLabel, line, bom)) return bom;
     line.designation = designationFor(row, columns);
     if (line.designation.empty()) {
-      bom.error = rowLabel + "has no Comment, Description or Name for " + join(line.designators, ',') +
-                  ". Fix the BOM export and import it again.";
+      bom.error = rowLabel + "the value is missing for " + join(line.designators, ',') +
+                  ". Export it again";
       return bom;
     }
     line.footprint = csvCell(row, columns.footprint);
@@ -160,7 +160,7 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
       return isNonOrderableDesignator(ref, line.footprint);
     });
     if (excluded) {
-      bom.warnings.push_back(rowLabel + line.designation + " (" + join(line.designators, ',') + ") is not orderable");
+      bom.notBought.push_back(rowLabel + line.designation + " (" + join(line.designators, ',') + ") is nothing you buy");
       continue;
     }
 

@@ -28,13 +28,14 @@ using namespace std;
 
 namespace {
 
-const vector<string> kParts = {"cap", "led", "res"};  // In the order of the Stock page.
+const vector<string> kParts = {"cap", "led", "res"};
+const map<string, string> kNames = {{"cap", "CAP-100N"}, {"led", "B LED"}, {"res", "RES-10K"}};
 using Counts = map<string, int>;
 
 // What the inventory should be. Every change that is saved is one entry of the history.
 struct Model {
   vector<Counts> history;    // The counts after each change, oldest first.
-  vector<size_t> undoable;   // Which of them Ctrl+Z takes back next, last one first.
+  vector<size_t> undoable;   // Which of them u takes back next, last one first.
   optional<string> ordered;  // The order for resistors that is on its way.
   vector<string> deliveries;             // The orders that were received, oldest first,
   vector<set<size_t>> received = {{}};   // and which of them the stock holds after each change.
@@ -54,9 +55,19 @@ struct Model {
     save(counts);
     received.back().insert(deliveries.size() - 1);
   }
-  void restore(size_t state) {
-    save(history[state]);
-    follow(received[state]);
+  // Everything that was saved in this step goes back, and what came after it stays.
+  void takeBack(size_t step) {
+    auto counts = now();
+    for (auto& [part, count] : counts) count += history[step - 1].at(part) - history[step].at(part);
+    auto held = received.back();
+    for (const auto delivery : received[step]) {
+      if (received[step - 1].count(delivery) == 0) held.erase(delivery);
+    }
+    for (const auto delivery : received[step - 1]) {
+      if (received[step].count(delivery) == 0) held.insert(delivery);
+    }
+    save(counts);
+    follow(held);
   }
   void undo() {
     if (undoable.empty()) return;
@@ -104,14 +115,15 @@ class RandomWork {
   void step() {
     const auto part = kParts[pick(3)];
     auto next = model_.now();
-    switch (pick(10)) {
+    switch (pick(11)) {
       case 0:
       case 1: {
         const bool more = pick(2) == 0 || next[part] == 0;
         say(part + (more ? "+1" : "-1"));
         next[part] += more ? 1 : -1;
         select(part);
-        app_->press(more ? "+" : "-");
+        if (more) app_->setCount(next[part]);
+        else app_->take(1);
         model_.change(next);
         break;
       }
@@ -119,7 +131,7 @@ class RandomWork {
         next[part] = pick(50);
         say(part + "=" + to_string(next[part]));
         select(part);
-        setCount(next[part]);
+        app_->setCount(next[part]);
         model_.change(next);
         break;
       }
@@ -129,7 +141,7 @@ class RandomWork {
         select(part);
         {
           const DiskFaults faults(DiskFaults::Kind::DiskFull);
-          setCount(next[part]);
+          app_->setCount(next[part]);
         }
         app_->press("R");
         model_.change(next);
@@ -147,24 +159,38 @@ class RandomWork {
       }
       case 5:
         say("undo");
-        app_->press("1");
-        app_->press(KeyType::CtrlZ);
+        app_->press("1u");
+        if (app_->shows("Press u again")) app_->press("u");
         model_.undo();
         break;
-      case 6: {  // Any state of the history can come back.
-        const int back = pick(static_cast<int>(min<size_t>(model_.history.size(), 6)));
-        say("restore the state " + to_string(back) + " changes ago");
-        app_->press("5");
-        app_->press(KeyType::Up, 100);
-        app_->press(KeyType::Down, back);
-        app_->press("s");
-        app_->press(KeyType::Enter);
-        app_->press(KeyType::Escape);  // When nothing would change, the question is still open.
-        // The counts may be the same as now and only a date differ. That is saved as a change as well.
-        const auto target = model_.history[model_.history.size() - 1 - static_cast<size_t>(back)];
-        if (target != model_.now() || commitsOnDisk() > model_.history.size()) {
-          model_.restore(model_.history.size() - 1 - static_cast<size_t>(back));
+      case 6: {  // Any earlier count of a part can come back.
+        const int back = pick(6);
+        openHistory(part, back);
+        const auto shown = app_->screen();
+        const string words = "go back to ";
+        const auto offer = shown.find("b  " + words);
+        if (offer == string::npos) break;
+        next[part] = stoi(shown.substr(offer + 3 + words.size()));
+        say(part + " back to " + to_string(next[part]));
+        app_->press("b");
+        ++wentBack;
+        model_.change(next);
+        break;
+      }
+      case 9: {  // A delivery or a build goes back as a whole, if nothing later is in the way.
+        openHistory(part, pick(6));
+        app_->press(" take back the whole");
+        if (!app_->shows("This change")) {
+          app_->press(KeyType::Escape);
+          break;
         }
+        app_->press(KeyType::Enter);
+        if (app_->shows("Take back the whole")) app_->press("y");
+        if (commitsOnDisk() == model_.history.size()) break;
+        const auto step = takenBack();
+        say("take back step " + to_string(step));
+        model_.takeBack(step);
+        ++tookBack;
         break;
       }
       case 7:
@@ -173,13 +199,13 @@ class RandomWork {
         if (model_.ordered.has_value()) {
           say("receive");
           openStep(*app_, Step::Receive);
-          app_->press("a");
+          app_->press("fy");
           next["res"] += static_cast<int>(decodeBomOrder(*model_.ordered)->quantity);
           model_.receive(next);
         } else {
           say("order");
           openStep(*app_, Step::Order);
-          app_->press("my");
+          app_->press("fy");
           model_.ordered = orderText();
           assert(decodeBomOrder(*model_.ordered)->quantity == static_cast<uint64_t>(3 - next["res"]));
           app_->press(KeyType::Escape);
@@ -204,6 +230,9 @@ class RandomWork {
     check();
   }
 
+  int wentBack = 0;  // one part, and
+  int tookBack = 0;  // a whole delivery or build
+
  private:
   int pick(int count) { return static_cast<int>(random_() % static_cast<unsigned>(count)); }
   void say(const string& step) {
@@ -211,13 +240,18 @@ class RandomWork {
     setTestNote(note_);
   }
   void select(const string& part) {
-    app_->press("1");
-    app_->press(KeyType::Up, 3);
-    app_->press(KeyType::Down, static_cast<int>(find(kParts.begin(), kParts.end(), part) - kParts.begin()));
-  }
-  void setCount(int count) {
-    app_->press("a" + to_string(count));
+    app_->press("1/");
+    app_->press(KeyType::Escape);
+    app_->press("/" + kNames.at(part));
     app_->press(KeyType::Enter);
+  }
+  // The newest day of this part, and in it the change that is this many below the newest one.
+  void openHistory(const string& part, int down) {
+    app_->press("14/");
+    app_->press(KeyType::Escape);
+    app_->press("/" + kNames.at(part));
+    app_->press(KeyType::Enter, 2);
+    app_->press(KeyType::Down, down);
   }
   // The open order for the resistors as it is stored, with the time of it.
   optional<string> orderText() const {
@@ -229,6 +263,14 @@ class RandomWork {
     vector<InventoryCommit> commits;
     assert(loadInventoryCommits(folder_.database(), commits));
     return commits.size();
+  }
+  // The step that the newest entry of the history says it takes back.
+  size_t takenBack() const {
+    vector<InventoryCommit> commits;
+    assert(loadInventoryCommits(folder_.database(), commits));
+    const auto found = find_if(commits.begin(), commits.end(), [&](const InventoryCommit& each) { return each.id == commits.front().revertedCommitId; });
+    assert(found != commits.end());
+    return static_cast<size_t>(commits.end() - found) - 1;
   }
   void check() {
     const auto store = folder_.load();
@@ -254,10 +296,17 @@ void testRandomWork() {
     first = static_cast<unsigned>(stoul(text.substr(0, dash)));
     last = dash == string::npos ? first : static_cast<unsigned>(stoul(text.substr(dash + 1)));
   }
+  int wentBack = 0;
+  int tookBack = 0;
   for (unsigned seed = first; seed <= last; ++seed) {
     RandomWork work(seed);
     for (int step = 0; step < 60; ++step) work.step();
+    wentBack += work.wentBack;
+    tookBack += work.tookBack;
   }
+  // One seed alone may never get there. The six that always run do.
+  assert(last - first < 5 || (wentBack > 0 && tookBack > 0));
+  cout << "went back " << wentBack << " times, and " << tookBack << " times with everything\n";
 }
 
 }  // namespace

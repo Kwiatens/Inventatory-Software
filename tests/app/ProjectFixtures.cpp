@@ -4,6 +4,7 @@
 #include "support/TestSupport.h"
 #include "app/ProjectFixtures.h"
 #include "support/InventoryFixtures.h"
+#include "app/StandIns.h"
 
 #include "core/bom/BomMatch.h"
 #include "core/bom/BomProjectProgress.h"
@@ -81,24 +82,46 @@ InventoryItem stockPart(const string& id, const string& name, int quantity, cons
   return item;
 }
 
-void openStep(AppDriver& app, Step step) {
-  app.press("4");
+void openFirstProject(AppDriver& app) {
+  app.press("3");
   app.press(KeyType::Escape, 2);  // from any page of a project back to the list
-  app.press("4");
   app.press(KeyType::Up, 10);
-  app.press(KeyType::Enter);
-  app.press(KeyType::Down, static_cast<int>(step));
   app.press(KeyType::Enter);
 }
 
+void openStep(AppDriver& app, Step step) {
+  openFirstProject(app);
+  if (step == Step::Choose) app.press(KeyType::Enter);
+  if (step == Step::Order) app.press("o");
+  if (step == Step::Receive) app.press("r");
+}
+
 void walkToTheEndOfTheBuild(AppDriver& app) {
-  app.press("4");
-  app.press(KeyType::Escape, 2);
-  app.press("4");
-  app.press(KeyType::Up, 10);
-  app.press(KeyType::Enter);
-  app.press("f");
-  for (int stop = 0; stop < 10 && !app.shows("y deduct"); ++stop) app.press(KeyType::Enter);
+  openFirstProject(app);
+  app.press("c");
+  for (int stop = 0; stop < 10 && !app.shows("out of your stock?"); ++stop) app.press(KeyType::Enter);
+}
+
+string capacitorsAtDigiKey(const vector<string>& numbers) {
+  string products;
+  for (const auto& number : numbers) {
+    products += (products.empty() ? "" : ",") +
+                string(R"j({"Description":{"ProductDescription":"CAP 0.1UF 0603"},"Manufacturer":{"Name":"Maker"},
+      "ManufacturerProductNumber":")j") + number + R"j(","ProductStatus":{"Status":"Active"},"QuantityAvailable":500,
+      "Parameters":[{"ParameterText":"Capacitance","ValueText":"0.1 uF"},
+      {"ParameterText":"Package / Case","ValueText":"0603 (1608 Metric)"}],"ProductVariations":[
+      {"DigiKeyProductNumber":")j" + number + R"j(-ND","PackageType":{"Name":"Cut Tape (CT)"},"MinimumOrderQuantity":1,
+      "QuantityAvailableforPackageType":500,"StandardPricing":[{"BreakQuantity":1,"UnitPrice":0.09}],"MarketPlace":false}]})j";
+  }
+  return R"({"SearchLocaleUsed":{"Currency":"EUR"},"ExactMatches":[],"Products":[)" + products + "]}";
+}
+
+void setUpDigiKey() {
+  AppSettings settings;
+  assert(loadAppSettings(appSettingsPath(), settings));
+  settings.digiKeyClientId = "my-id";
+  assert(saveAppSettings(appSettingsPath(), settings));
+  keyring().secrets["digikey-client-secret"] = "my-secret";
 }
 
 }  // namespace inventatory_test

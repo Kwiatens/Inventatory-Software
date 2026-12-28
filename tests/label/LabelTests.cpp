@@ -774,10 +774,10 @@ void testLabelSpecificParameterNamesWin() {
 // lpstat reads a name that starts with a dash as an option, for example to ask another computer.
 void testAPrinterNameIsNotAnOption() {
   const auto backend = createPlatformPrinterBackend();
-  assert(backend->probePrinter("-h").message == "No printer configured");
+  assert(backend->probePrinter("-h").message == "Choose your label printer first");
   string error;
   assert(!backend->sendRawJob("-h", "label", "^XA^XZ", &error));
-  assert(error == "Printer job details are invalid");
+  assert(error == "the label can't be printed like this");
 }
 #endif
 

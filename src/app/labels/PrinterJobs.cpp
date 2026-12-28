@@ -91,7 +91,7 @@ void PrinterJobs::startNext(WorkspaceGeneration current) {
         result = run(job);
       } catch (...) {
         result.success = false;
-        result.error = "Printer operation failed unexpectedly";
+        result.error = "the printer gave no reason";
       }
       lock_guard<mutex> lock(slot->mutex);
       if (!slot->cancelled) slot->result = move(result);
@@ -99,7 +99,7 @@ void PrinterJobs::startNext(WorkspaceGeneration current) {
   } catch (...) {
     // The job still ends with a result, so a scanner that waits for its label gets an answer.
     PrinterJobResult result;
-    result.error = "Printer worker could not be started";
+    result.error = "printing didn't start";
     lock_guard<mutex> lock(slot_->mutex);
     slot_->result = move(result);
   }

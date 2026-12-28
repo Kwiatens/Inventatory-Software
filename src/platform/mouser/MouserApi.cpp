@@ -77,9 +77,9 @@ bool setError(string* error, string message) {
 // Messages name the vendor as the app shows it, never another vendor.
 string mouserName() { return vendorDisplayName(kVendorProviderMouser); }
 
-string missingKeyMessage() { return mouserName() + " API key is missing or not valid"; }
-string unreachableMessage() { return "Unable to reach " + mouserName(); }
-string unparsableMessage() { return "Unable to parse the " + mouserName() + " response"; }
+string missingKeyMessage() { return mouserName() + " has no API key that can be used"; }
+string unreachableMessage() { return mouserName() + " can't be reached"; }
+string unparsableMessage() { return mouserName() + " sent something that can't be read"; }
 // mouserLimitReached matches this prefix.
 string limitReachedPrefix() { return mouserName() + " request limit reached"; }
 // Says when the limit ends, once the request tracker knows; otherwise "try again later".
@@ -93,7 +93,7 @@ string keyRejectedMessage(uint32_t status) {
 }
 
 string requestFailedMessage(uint32_t status) {
-  return mouserName() + " request failed (HTTP " + to_string(status) + ")";
+  return mouserName() + " refused the request (HTTP " + to_string(status) + ")";
 }
 
 // Text of a string or number; other JSON values give an empty string.

@@ -148,7 +148,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
   if (!validAsciiWifiText(request.wifiSsid, 32) || request.wifiSsid.empty() ||
       !validAsciiWifiText(request.wifiPassword, 63) || !validToken(request.deviceToken) ||
       !validPairingCode(request.pairingCode)) {
-    publicError = "Enter a Wi-Fi name, valid pairing code, and generated device token";
+    publicError = "Type the Wi-Fi name and the six digits on the scanner's screen";
     return BleProvisioningOutcome::Failed;
   }
 #ifdef _WIN32
@@ -161,7 +161,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
 
     auto device = BluetoothLEDevice::FromBluetoothAddressAsync(request.address).get();
     if (!device) {
-      publicError = "Scanner is no longer nearby";
+      publicError = "The scanner is gone. Keep it close and turned on";
       return BleProvisioningOutcome::Failed;
     }
     auto info = DeviceInformation::CreateFromIdAsync(device.DeviceId()).get();
@@ -178,7 +178,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
       }
     }
     if (!info) {
-      publicError = "Windows could not open the scanner";
+      publicError = "Windows couldn't connect to the scanner. Keep it close and try again";
       return BleProvisioningOutcome::Failed;
     }
     const auto pairDevice = [&](const DeviceInformation& pairingInfo) {
@@ -192,7 +192,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
       return result.Status() == DevicePairingResultStatus::Paired;
     };
     if (!pairDevice(info)) {
-      publicError = "Secure Bluetooth pairing was not completed";
+      publicError = "The pairing didn't work. Check the code on the scanner's screen";
       return BleProvisioningOutcome::Failed;
     }
 
@@ -200,14 +200,14 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     // Discovery retries briefly.
     device = BluetoothLEDevice::FromBluetoothAddressAsync(request.address).get();
     if (!device) {
-      publicError = "Windows could not reopen the paired scanner";
+      publicError = "Windows couldn't connect to the scanner. Keep it close and try again";
       return BleProvisioningOutcome::Failed;
     }
     // The R1 pairs only with LE Secure Connections. The older way lets a device in between pass as the
     // scanner without the code, so a pairing that fell back to it was not with an R1.
     if (!device.WasSecureConnectionUsedForPairing()) {
       info.Pairing().UnpairAsync().get();
-      publicError = "Secure Bluetooth pairing was not completed";
+      publicError = "The pairing didn't work. Check the code on the scanner's screen";
       return BleProvisioningOutcome::Failed;
     }
 
@@ -233,18 +233,18 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     };
     const auto services = discoverServices();
     if (!services) {
-      publicError = "Scanner setup service is unavailable";
+      publicError = "The scanner isn't ready. Turn it off and on, then try again";
       return BleProvisioningOutcome::Failed;
     }
     const auto service = services->Services().GetAt(0);
     const auto statuses = service.GetCharacteristicsForUuidAsync(statusUuid, BluetoothCacheMode::Uncached).get();
     if (statuses.Status() != GattCommunicationStatus::Success || statuses.Characteristics().Size() == 0) {
-      publicError = "Scanner setup confirmation channel is unavailable";
+      publicError = "The scanner isn't ready. Turn it off and on, then try again";
       return BleProvisioningOutcome::Failed;
     }
     const auto characteristics = service.GetCharacteristicsForUuidAsync(requestUuid, BluetoothCacheMode::Uncached).get();
     if (characteristics.Status() != GattCommunicationStatus::Success || characteristics.Characteristics().Size() == 0) {
-      publicError = "Scanner secure setup channel is unavailable";
+      publicError = "The scanner isn't ready. Turn it off and on, then try again";
       return BleProvisioningOutcome::Failed;
     }
 
@@ -254,7 +254,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     const auto notificationStatus = statusCharacteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
         GattClientCharacteristicConfigurationDescriptorValue::Notify).get();
     if (notificationStatus != GattCommunicationStatus::Success) {
-      publicError = "Scanner setup confirmations could not be enabled";
+      publicError = "The scanner isn't ready. Turn it off and on, then try again";
       return BleProvisioningOutcome::Failed;
     }
 
@@ -341,7 +341,7 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
 
     if (resultWasTerminal) {
       if (resultWasSuccess) return BleProvisioningOutcome::Succeeded;
-      publicError = "The scanner rejected the Wi-Fi setup request";
+      publicError = "The scanner didn't take the Wi-Fi settings. Try again";
       return BleProvisioningOutcome::Failed;
     }
     if (!writeThrew && writeStatus == GattCommunicationStatus::Success) {
@@ -352,14 +352,14 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
       publicError = "Scanner setup may have been accepted, but Bluetooth did not confirm the final result";
       return BleProvisioningOutcome::Indeterminate;
     }
-    publicError = "Encrypted setup request was rejected";
+    publicError = "The scanner didn't take the Wi-Fi settings. Try again";
     return BleProvisioningOutcome::Failed;
   } catch (...) {
-    publicError = "Bluetooth setup failed; keep the scanner nearby and retry";
+    publicError = "Bluetooth stopped halfway. Keep the scanner close and try again";
     return BleProvisioningOutcome::Failed;
   }
 #else
-  publicError = "Bluetooth setup is supported on Windows only";
+  publicError = "Setting up over Bluetooth doesn't work on this system";
   return BleProvisioningOutcome::Failed;
 #endif
 }

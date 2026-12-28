@@ -5,6 +5,7 @@
 
 #include "core/storage/PrivateFiles.h"
 #include "core/vendor/VendorRateLimits.h"
+#include "platform/system/Environment.h"
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/mouser/MouserApi.h"
 #include "platform/security/CredentialStore.h"
@@ -43,24 +44,23 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   const bool loadedSettings = loadAppSettings(settingsPath_, settings_);
   if (settingsFileError) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Inventatory could not inspect its application settings: " + settingsPath_.u8string();
-    persistenceError_ = inventoryRecoveryDetail_ + ". The existing workspace was not changed.";
+    inventoryRecoveryDetail_ = "The settings can't be read: " + settingsPath_.u8string();
+    persistenceError_ = inventoryRecoveryDetail_ + ". Your inventory wasn't changed.";
   } else if (settingsFileExists && !loadedSettings) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Inventatory could not read its application settings and cannot verify the data location";
-    persistenceError_ = inventoryRecoveryDetail_ + ". The existing workspace was not changed.";
+    inventoryRecoveryDetail_ = "The settings can't be read, so Inventatory doesn't know where your inventory is";
+    persistenceError_ = inventoryRecoveryDetail_ + ". Your inventory wasn't changed.";
   }
-  applyUiAppearance(settings_.appearance);
   if (loadedSettings && !settings_.dataDirectory.empty()) {
     // Relative paths resolve against the working directory, so the app and service could differ.
     if (!settings_.dataDirectory.is_absolute()) {
       inventoryRecoveryRequired_ = true;
 #ifdef _WIN32
-      inventoryRecoveryDetail_ = "The configured inventory folder is not an absolute path";
+      inventoryRecoveryDetail_ = "The inventory folder in the settings isn't a full path";
 #else
-      inventoryRecoveryDetail_ = "The configured Linux inventory folder is not an absolute path";
+      inventoryRecoveryDetail_ = "The Linux inventory folder in the settings isn't a full path";
 #endif
-      persistenceError_ = inventoryRecoveryDetail_ + ". Choose the folder containing your inventory.";
+      persistenceError_ = inventoryRecoveryDetail_ + ". Choose the folder with your inventory.";
     } else {
     dataPath_ = settings_.dataDirectory;
     inventoryPath_ = dataPath_ / "inventory.db";
@@ -72,8 +72,8 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   } else {
     if (loadedSettings) {
       inventoryRecoveryRequired_ = true;
-      inventoryRecoveryDetail_ = "The configured inventory folder is empty";
-      persistenceError_ = inventoryRecoveryDetail_ + ". Choose the folder containing your inventory.";
+      inventoryRecoveryDetail_ = "The settings don't say where your inventory is";
+      persistenceError_ = inventoryRecoveryDetail_ + ". Choose the folder with your inventory.";
     }
     settings_.dataDirectory = dataPath_;
   }
@@ -81,8 +81,8 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   if (!recoverInventatoryRestore(dataPath_, settingsPath_, restoreRecoveryNotice)) {
     inventoryRecoveryRequired_ = true;
     inventoryRecoveryDetail_ = restoreRecoveryNotice.empty()
-                                   ? "An interrupted restore could not be recovered safely"
-                                   : restoreRecoveryNotice;
+                                   ? "The last restore was cut off and can't be finished"
+                                   : "The last restore was cut off and can't be finished: " + restoreRecoveryNotice;
   }
   // A rollback puts the settings file back too. Saving the ones loaded above would undo that.
   AppSettings settingsAfterRecovery;
@@ -104,12 +104,11 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
        (quickLabelsFileExists &&
         !loadQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)))) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Inventatory could not read Quick Labels settings: " + quickLabelsPath_.u8string() +
-                               ". The original file was preserved.";
+    inventoryRecoveryDetail_ = "Your quick labels can't be read: " + quickLabelsPath_.u8string() +
+                               ". The file wasn't changed.";
     persistenceError_ = inventoryRecoveryDetail_;
   }
   settingsDraft_ = settings_;
-  autoPrintScannedLabels_ = settings_.autoPrintScannedLabels;
   mouserKeyFromEnvironment_ = mouserKeyFromEnvironment();
   loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
   if (!inventoryRecoveryRequired_) loadState();
@@ -126,11 +125,11 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
     if (!settingsFileExists && !settingsFileError) {
       if (!saveAppSettings(settingsPath_, settings_)) {
         appSettingsSavePending_ = true;
-        persistenceError_ = "Could not save initial application settings; they remain in memory.";
-        setMessage(persistenceError_ + " Press R to retry.", 6);
+        persistenceError_ = "Your settings aren't saved yet";
+        setMessage(persistenceError_ + ". Press R to try again", 6);
       }
     } else {
-      setMessage("Settings file is invalid; defaults are in use temporarily. Finish setup or reset it explicitly.", 8);
+      setMessage("The settings file is damaged, so Inventatory uses the defaults until you finish the setup", 8);
     }
   } else if (!settings_.printerQueue.empty()) {
     printerService_.setConfiguredPrinter(settings_.printerQueue);
@@ -154,13 +153,13 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
       inventatoryScanConfig_.setupComplete && !inventatoryScanConfig_.token.empty() &&
       !scannerCredentialSavePending_) {
     if (!startScannerServer()) {
-      setMessage("Inventatory Scanner R1 service failed to start; terminal still works", 5);
+      setMessage("The scanner can't connect right now. Everything else works", 5);
     } else {
       const auto boundAddresses = server_.addresses();
       if (!boundAddresses.empty() && mdnsService_.start(server_.port(), boundAddresses.front())) {
-        setMessage("Inventatory Scanner R1 service ready", 5);
+        setMessage("Ready for the scanner", 5);
       } else {
-        setMessage("Inventatory Scanner R1 service ready; network discovery unavailable", 5);
+        setMessage("Ready for the scanner, but it may not find this computer by itself", 5);
       }
     }
   } else if (!inventoryRecoveryRequired_ &&

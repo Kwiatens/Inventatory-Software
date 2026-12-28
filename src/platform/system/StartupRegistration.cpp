@@ -114,7 +114,7 @@ std::wstring buildDesktopShortcutPath(const std::wstring& desktopDirectory) {
 bool createDesktopShortcut(std::string& error) {
   const auto executablePath = currentExecutablePath();
   if (executablePath.empty()) {
-    error = "Unable to find the Inventatory executable";
+    error = "the program file is gone";
     return false;
   }
 
@@ -184,7 +184,7 @@ bool setBackgroundStartupEnabled(bool enabled, std::string& error) {
   HKEY key = nullptr;
   const LONG openResult = RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr);
   if (openResult != ERROR_SUCCESS) {
-    error = "Unable to open Windows startup settings: " + systemError(openResult);
+    error = "Windows didn't open its startup settings: " + systemError(openResult);
     return false;
   }
 
@@ -193,14 +193,14 @@ bool setBackgroundStartupEnabled(bool enabled, std::string& error) {
     const auto executablePath = currentExecutablePath();
     if (executablePath.empty()) {
       RegCloseKey(key);
-      error = "Unable to find the Inventatory executable for Windows startup";
+      error = "the program file is gone";
       return false;
     }
     const auto launcherPath = buildBackgroundStartupLauncherPath(executablePath);
     const DWORD launcherAttributes = GetFileAttributesW(launcherPath.c_str());
     if (launcherAttributes == INVALID_FILE_ATTRIBUTES || (launcherAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
       RegCloseKey(key);
-      error = "Unable to find the Inventatory background launcher for Windows startup";
+      error = "the file that starts it in the background is gone";
       return false;
     }
     const auto command = buildBackgroundStartupCommand(launcherPath);
@@ -223,7 +223,7 @@ bool setBackgroundStartupEnabled(bool enabled, std::string& error) {
   }
   RegCloseKey(key);
   if (result != ERROR_SUCCESS) {
-    error = "Unable to update Windows startup: " + systemError(result);
+    error = "Windows didn't take the change: " + systemError(result);
     return false;
   }
   return true;

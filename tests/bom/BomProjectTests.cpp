@@ -17,7 +17,6 @@
 #include "core/inventory/VendorProvider.h"
 #include "core/storage/InventorySqlite.h"
 #include "import/kicad/KicadBom.h"
-#include "ui/shared/ConfirmGuard.h"
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -125,20 +124,20 @@ void testBomPickCommitsAndProblems() {
   store.items()[0].quantity = 10;
   const auto shortage = bomPickProblems(commits, {5, 7}, store);
   assert(shortage.size() == 1);
-  assert(shortage.front().find("has 10 on hand, but the walkthrough takes 12") != string::npos);
+  assert(shortage.front().find("has only 10 left, and you took 12") != string::npos);
 
   // An item edited after the walkthrough began is reported as changed.
   store.items()[0].quantity = 20;
   store.items()[0].partName = "RES 10K 0.1% 0402";
   const auto changed = bomPickProblems(commits, {5, 7}, store);
   assert(!changed.empty());
-  assert(changed.front().find("changed since the walkthrough began") != string::npos);
+  assert(changed.front().find("has changed since you started") != string::npos);
 
   // An item that has gone is reported. A pick the user took zero from is not a problem.
   store.items().clear();
   const auto gone = bomPickProblems(commits, {5, 7}, store);
   assert(!gone.empty());
-  assert(gone.front().find("is no longer in stock") != string::npos);
+  assert(gone.front().find("isn't in your stock any more") != string::npos);
   assert(bomPickProblems(commits, {0, 0}, store).empty());
 
   // The commit list differs when the plan does, so a deduction against a changed plan is refused.
@@ -404,15 +403,6 @@ void testBomProjectProgress() {
   progress = bomProjectProgress(analysis, enrichment, store);
   assert(progress.toChoose == 1);
   assert(progress.chosen == 1);
-  auto steps = bomProjectSteps(progress, "1.20 EUR", "TME");
-  assert(steps.size() == 4);
-  assert(steps[0].count == "1 to do");
-  assert(steps[0].open);
-  assert(steps[1].sentence == "2 parts are not in stock. 1 chosen at TME.");
-  assert(steps[1].count == "1 to do");
-  assert(steps[2].sentence == "1 part chosen, about 1.20 EUR at TME.");
-  assert(steps[3].count == "-");
-  assert(!steps[3].open);
   const BomOrder order{kVendorProviderTme, "CL21A226MAQNNNE", 10, 1700000000};
   assert(decodeBomOrder(encodeBomOrder(order))->quantity == 10);
   assert(!decodeBomOrder("tme\x1fpart\x1fx\x1f" "1").has_value());
@@ -420,10 +410,6 @@ void testBomProjectProgress() {
   progress = bomProjectProgress(analysis, enrichment, store);
   assert(progress.chosen == 0);
   assert(progress.ordered == 1);
-  steps = bomProjectSteps(progress, "", "");
-  assert(steps[2].count == "-");
-  assert(steps[3].sentence == "1 part ordered, not received yet.");
-  assert(steps[3].open);
 
   // "None of these" sends the line to buying. A part confirmed for a line counts though the matcher would not list it.
   confirmations[bomLineKey(bom.lines[3])] = kBomNotInStock;

@@ -41,7 +41,10 @@ std::vector<RegisterTests> testFiles();  // CoreTestFiles.cpp or app/AppTestFile
 void registerAppDiskFaultTests(TestList& tests);    // app/DiskFaultTests.cpp
 void registerAppFolderTests(TestList& tests);       // app/FolderTests.cpp
 void registerAppImportTests(TestList& tests);       // app/ImportTests.cpp
+void registerAppPageTests(TestList& tests);         // app/PageTests.cpp
 void registerAppOrderTests(TestList& tests);        // app/OrderTests.cpp
+void registerAppQuestionTests(TestList& tests);     // app/QuestionTests.cpp
+void registerAppCheckpointTests(TestList& tests);     // app/CheckpointTests.cpp
 void registerAppRandomWorkTests(TestList& tests);   // app/RandomWorkTests.cpp
 void registerAppScanTests(TestList& tests);         // app/ScanTests.cpp
 void registerAppStockTests(TestList& tests);        // app/StockTests.cpp
@@ -56,6 +59,7 @@ void registerDigiKeyTests(TestList& tests);         // digikey/DigiKeyTests.cpp
 void registerCommitTests(TestList& tests);          // history/CommitTests.cpp
 void registerHistoryTests(TestList& tests);         // history/HistoryRowsTests.cpp
 void registerCsvReaderTests(TestList& tests);       // import/CsvReaderTests.cpp
+void registerStockCsvTests(TestList& tests);        // import/StockCsvTests.cpp
 void registerDigiKeyImportTests(TestList& tests);   // import/DigiKeyImportTests.cpp
 void registerInventorySearchTests(TestList& tests); // inventory/InventorySearchTests.cpp
 void registerInventoryTests(TestList& tests);       // inventory/InventoryTests.cpp

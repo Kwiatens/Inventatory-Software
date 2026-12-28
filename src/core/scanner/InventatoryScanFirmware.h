@@ -78,7 +78,7 @@ bool parseScanFirmwareStatusJson(const std::string& body, ScanFirmwareStatusRepo
 // The offer answer. An empty `packageHex` means that nothing is offered.
 std::string scanFirmwareOfferJson(const std::string& packageHex);
 
-// Plain words for a scanner's failure reason code: "battery too low" for "battery_low". Empty stays empty.
+// Plain words for a scanner's failure reason code: "its battery is too low" for "battery_low". Empty stays empty.
 std::string scanFirmwareReasonText(const std::string& reason);
 // The message for a scanner's install state. Empty for states that need no message, such as "installing".
 std::string scanFirmwareOutcomeText(const std::string& state, const std::string& version, const std::string& reason);

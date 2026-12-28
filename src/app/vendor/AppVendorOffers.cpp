@@ -35,7 +35,7 @@ OfferAnswer askDigiKey(const string& productNumber) {
   auto answer = unanswered(kVendorProviderDigiKey, productNumber);
   const auto config = loadDigiKeyConfig();
   if (!config.valid()) {
-    answer.error = "DigiKey is not set up";
+    answer.error = "DigiKey isn't connected yet";
     return answer;
   }
   DigiKeyApiClient client(config);
@@ -54,7 +54,7 @@ OfferAnswer askMouser(const string& partNumber, const string& manufacturer) {
   auto answer = unanswered(kVendorProviderMouser, partNumber);
   const auto config = loadMouserConfig();
   if (!config.valid()) {
-    answer.error = "Mouser is not set up";
+    answer.error = "Mouser isn't connected yet";
     return answer;
   }
   MouserApiClient client(config);
@@ -76,7 +76,7 @@ OfferAnswer askTme(const string& symbol) {
   auto answer = unanswered(kVendorProviderTme, symbol);
   const auto config = loadTmeConfig();
   if (!config.valid()) {
-    answer.error = "TME is not set up";
+    answer.error = "TME isn't connected yet";
     return answer;
   }
   TmeApiClient client(config);
@@ -104,24 +104,22 @@ vector<pair<string, string>> offerLookups(const InventoryItem& item, const AppSe
 
 }  // namespace
 
-void App::beginOfferRefresh() {
+void App::beginOfferRefresh(const InventoryItem& item) {
   if (offerRefreshFuture_.valid()) {
     setMessage("Already checking prices", 3);
     return;
   }
-  const auto* item = selectedItem();
-  if (item == nullptr) return;
-  const auto lookups = offerLookups(*item, settings_);
+  const auto lookups = offerLookups(item, settings_);
   if (lookups.empty()) {
-    setMessage("This part has no number at an enabled vendor to check prices with", 4);
+    setMessage("None of your stores has a number for this part", 4);
     return;
   }
   const auto context = currentWorkspaceContext();
   if (context == nullptr) return;
   // An "Unknown" manufacturer does not help tell Mouser's products apart.
-  const auto manufacturer = trim(item->manufacturer) == "Unknown" ? string() : trim(item->manufacturer);
+  const auto manufacturer = trim(item.manufacturer) == "Unknown" ? string() : trim(item.manufacturer);
   // The worker reads credentials too: the keyring can block.
-  offerRefreshFuture_ = async(launch::async, [itemId = item->id, generation = context->generation, lookups,
+  offerRefreshFuture_ = async(launch::async, [itemId = item.id, generation = context->generation, lookups,
                                               manufacturer] {
     OfferRefreshResult result;
     result.itemId = itemId;
@@ -137,12 +135,12 @@ void App::beginOfferRefresh() {
         }
       } catch (...) {
         // Exception text could carry a request URL with a key, so it is not passed on.
-        result.answers.push_back(unanswered(provider, number, vendorDisplayName(provider) + " price check failed"));
+        result.answers.push_back(unanswered(provider, number, vendorDisplayName(provider) + " didn't answer"));
       }
     }
     return result;
   });
-  setMessage("Checking prices for " + item->partName, 3);
+  setMessage("Checking prices for " + item.partName, 3);
   dirty_ = true;
 }
 
@@ -186,15 +184,15 @@ void App::beginAllVendorRefresh() {
     if (mouserRefresh_.running()) started.push_back("Mouser");
   }
   if (started.empty()) {
-    setMessage(askDigiKey || tmeReady || mouserReady ? "No parts with a number at an enabled vendor were found"
-                                                       : "Turn on and set up a vendor first",
+    setMessage(askDigiKey || tmeReady || mouserReady ? "None of your parts has a number at your stores"
+                                                       : "Connect a store in the settings first",
                4);
   } else {
     string names;
     for (size_t index = 0; index < started.size(); ++index) {
       names += (index == 0 ? "" : index + 1 == started.size() ? " and " : ", ") + started[index];
     }
-    setMessage("Refreshing parts at " + names, 4);
+    setMessage("Asking " + names + " about your parts", 4);
   }
   dirty_ = true;
 }
@@ -216,8 +214,8 @@ void App::processOfferRefresh() {
     const auto name = vendorDisplayName(answer.provider);
     string saveError;
     if (!answer.answered) {
-      // Most errors already start with the vendor's name ("DigiKey is not set up").
-      const auto error = answer.error.empty() ? name + " did not answer" : answer.error;
+      // Most errors already start with the vendor's name ("DigiKey isn't connected yet").
+      const auto error = answer.error.empty() ? name + " didn't answer" : answer.error;
       if (failure.empty()) failure = error.rfind(name, 0) == 0 ? error : name + ": " + error;
     } else if (!keepOffers(answer.provider, answer.lookupKey, answer.offers, &saveError)) {
       if (failure.empty()) failure = name + ": " + saveError;
@@ -238,13 +236,13 @@ void App::processOfferRefresh() {
     return text;
   };
   if (!failure.empty()) {
-    setMessage((updated.empty() ? "Prices not checked. " : "Prices updated from " + joined(updated) + ". ") + failure,
+    setMessage((updated.empty() ? "The prices couldn't be checked. " : "Prices updated from " + joined(updated) + ". ") + failure,
                6, UiMessageSeverity::Warning);
   } else if (updated.empty()) {
     setMessage(joined(withoutOffer) + " had no price for this part", 4);
   } else {
     setMessage("Prices updated from " + joined(updated) +
-                   (withoutOffer.empty() ? string() : "; " + joined(withoutOffer) + " had none"),
+                   (withoutOffer.empty() ? string() : ". " + joined(withoutOffer) + " had none"),
                4, UiMessageSeverity::Success);
   }
 }
@@ -322,15 +320,12 @@ vector<string> App::bomVendorChoices() const {
   return choices;
 }
 
-const vector<VendorOffer>& App::selectedItemOffers() const {
-  static const vector<VendorOffer> kNone;
-  const auto* item = selectedItem();
-  if (item == nullptr) return kNone;
-  if (offerCacheValid_ && offerCacheItemId_ == item->id) return offerCache_;
+const vector<VendorOffer>& App::itemOffers(const InventoryItem& item) const {
+  if (offerCacheValid_ && offerCacheItemId_ == item.id) return offerCache_;
   offerCache_.clear();
-  offerCacheItemId_ = item->id;
+  offerCacheItemId_ = item.id;
   offerCacheValid_ = true;
-  for (const auto& [provider, number] : offerLookups(*item, settings_)) {
+  for (const auto& [provider, number] : offerLookups(item, settings_)) {
     for (const auto& offer : knownOffers(provider, number)) {
       if (!offer.breaks.empty()) offerCache_.push_back(offer);  // the list shows prices
     }

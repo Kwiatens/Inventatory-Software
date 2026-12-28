@@ -90,7 +90,7 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
     // Another language or renamed columns: find them from the cells instead.
     BomLayout layout;
     if (!inferBomLayout(rows, layout)) {
-      bom.error = "Could not find the reference and value columns in this BOM";
+      bom.error = "the columns with the references and the values are missing";
       return bom;
     }
     columns.designator = layout.designator;
@@ -107,7 +107,7 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
     BomLine line;
     line.sourceRow = sourceRow;
     if (!splitBomDesignators(csvCell(row, columns.designator), line.designators)) {
-      bom.warnings.push_back("Row " + to_string(sourceRow) + ": too many designators");
+      bom.warnings.push_back("Row " + to_string(sourceRow) + ": too many references");
       continue;
     }
     line.footprint = csvCell(row, columns.footprint);
@@ -118,7 +118,7 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
     const auto parsedQuantity = parseBomCount(quantityText);
     if (columns.quantity >= 0 && !trim(quantityText).empty() && !parsedQuantity) {
       bom.warnings.push_back("Row " + to_string(sourceRow) + ": " + line.designation +
-                             " has an invalid explicit quantity");
+                             " has a count that can't be read");
       continue;
     }
     line.quantityPerBoard = parsedQuantity.value_or(static_cast<int>(line.designators.size()));
@@ -132,7 +132,7 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
     });
     if (excluded) {
       const auto& label = line.designation.empty() ? join(line.designators, ',') : line.designation;
-      bom.warnings.push_back("Row " + to_string(sourceRow) + ": " + label + " is not orderable");
+      bom.notBought.push_back("Row " + to_string(sourceRow) + ": " + label + " is nothing you buy");
       continue;
     }
 

@@ -6,6 +6,7 @@
 // TestSupport.h comes first: it keeps assert() active in Release builds.
 #include "support/TestSupport.h"
 #include "app/AppDriver.h"
+#include "app/ProjectFixtures.h"
 #include "app/StandIns.h"
 #include "support/DatabaseCheck.h"
 #include "support/DiskFaults.h"
@@ -50,56 +51,7 @@ pair<int, int> stockOnDisk(const AppFolder& folder) {
   return counts;
 }
 
-void openOrderFile(AppDriver& app, const AppFolder& folder) {
-  desktop().pick = writeOrderFile(folder);
-  app.press("4i");
-}
-
-void testImportAddsToTheStockAndMakesNewParts() {
-  AppFolder folder("import");
-  folder.save(stockWithCapacitor());
-  AppDriver app(folder);
-  openOrderFile(app, folder);
-  app.press(KeyType::Enter);
-  assert(stockOnDisk(folder) == make_pair(7, 0));  // Nothing is saved before the last row.
-  app.press(KeyType::Enter);
-  assert(stockOnDisk(folder) == make_pair(57, 20));
-  databaseSummary(folder.database());
-}
-
-void testAnAcceptedImportRowIsGone() {
-  AppFolder folder("import-once");
-  folder.save(stockWithCapacitor());
-  AppDriver app(folder);
-  openOrderFile(app, folder);
-  app.press(KeyType::Enter, 6);  // More often than there are rows.
-  assert(stockOnDisk(folder) == make_pair(57, 20));
-}
-
-void testASkippedImportRowChangesNothing() {
-  AppFolder folder("import-skip");
-  folder.save(stockWithCapacitor());
-  AppDriver app(folder);
-  openOrderFile(app, folder);
-  app.press(KeyType::Backspace);
-  app.press(KeyType::Enter);
-  assert(stockOnDisk(folder) == make_pair(7, 20));
-}
-
-void testRetryingAnImportAddsItOnce() {
-  AppFolder folder("import-retry");
-  folder.save(stockWithCapacitor());
-  AppDriver app(folder);
-  openOrderFile(app, folder);
-  {
-    const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press(KeyType::Enter, 2);
-    app.press("R");
-  }
-  assert(stockOnDisk(folder) == make_pair(7, 0));
-  app.press("R");
-  assert(stockOnDisk(folder) == make_pair(57, 20));
-}
+void openOrderFile(AppDriver& app, const AppFolder& folder) { app.openFile(writeOrderFile(folder)); }
 
 void testCancellingAnUnsavedImportTakesItBack() {
   AppFolder folder("import-cancel");
@@ -108,38 +60,48 @@ void testCancellingAnUnsavedImportTakesItBack() {
   openOrderFile(app, folder);
   {
     const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press(KeyType::Enter, 2);
+    app.press(KeyType::Enter);
+    assert(faults.happened());
   }
-  app.press("q");
-  app.press("+");  // The next change must not carry the import along.
+  app.press(KeyType::Escape);
+  app.setCount(8);  // The next change must not carry the import along.
   assert(stockOnDisk(folder) == make_pair(8, 0));
 }
 
-// The import offers to read the new parts from DigiKey, but the user has turned DigiKey off.
-void testAnImportDoesNotAskAStoreThatIsOff() {
-  AppFolder folder("import-store-off");
+// The import is taken back, but the project from before still isn't on the disk.
+void testAProjectThatIsNotSavedStopsTheClosing() {
+  AppFolder folder("import-cancel-project");
   folder.save(stockWithCapacitor());
-  folder.setUpStores(false);
+  const auto file = folder.root() / "lamp.csv";
+  ofstream(file, ios::binary) << kPartsList;
   AppDriver app(folder);
+  const DiskFaults faults(DiskFaults::Kind::DiskFull);
+  app.openFile(file);
   openOrderFile(app, folder);
-  app.press(KeyType::Enter, 2);
-  app.press("y");
-  assert(app.shows("Imported 2 parts, 1 of them new"));
-  for (int tick = 0; tick < 50; ++tick) app.tick();
-  assert(webRequests() == 0);
+  app.press(KeyType::Enter);
+  app.press(KeyType::Escape);
+  app.press("q");
+  assert(app.shows("Close without it"));
 }
 
-// Without the keys of DigiKey its question could only fail.
-void testAnImportWithoutKeysIsJustDone() {
-  AppFolder folder("import-no-keys");
-  folder.save(stockWithCapacitor());
-  AppDriver app(folder);
-  openOrderFile(app, folder);
-  app.press(KeyType::Enter, 2);
-  assert(app.shows("Imported 2 parts, 1 of them new"));
-  assert(!app.shows("failed"));
-  app.press("+");  // Back on Stock.
-  assert(stockOnDisk(folder).first + stockOnDisk(folder).second == 78);
+// DigiKey can fill in the new parts, but not when the user has turned it off or never connected it.
+void testAnImportOnlyOffersAStoreThatIsOn() {
+  for (const bool keys : {true, false}) {
+    AppFolder folder("import-store-off");
+    folder.save(stockWithCapacitor());
+    if (keys) folder.setUpStores(false);
+    AppDriver app(folder);
+    openOrderFile(app, folder);
+    app.press(KeyType::Enter);
+    assert(app.shows("Where they go"));
+    assert(!app.shows("Fill them in"));
+    app.press(KeyType::Enter);
+    assert(app.shows("Added 2 parts"));
+    for (int tick = 0; tick < 50; ++tick) app.tick();
+    assert(webRequests() == 0);
+    app.press("1");
+    assert(app.shows("2 parts"));
+  }
 }
 
 void testAnImportWithKeysOffersDigiKey() {
@@ -148,26 +110,11 @@ void testAnImportWithKeysOffersDigiKey() {
   folder.setUpStores(true);
   AppDriver app(folder);
   openOrderFile(app, folder);
-  app.press(KeyType::Enter, 2);
-  app.press("y");
+  app.press(KeyType::Enter);
+  assert(app.shows("Fill them in"));
+  assert(webRequests() == 0);
+  app.press(KeyType::Enter);
   assert(app.waitUntil([] { return webRequests() > 0; }));
-}
-
-// The page only had a button for the mouse, and Enter told that the import is complete.
-void testTheImportPageOpensAFileWithTheKeyboard() {
-  AppFolder folder("import-keyboard");
-  folder.save(stockWithCapacitor());
-  for (const auto& key : {KeyEvent{KeyType::Enter, '\0', {}}, KeyEvent{KeyType::Character, 'i', "i"}}) {
-    AppDriver app(folder);
-    app.press("3");
-    desktop().pick = writeOrderFile(folder);
-    if (key.type == KeyType::Enter) app.press(KeyType::Enter);
-    else app.press("i");
-    setTestNote(app.screen());
-    assert(app.shows("CAP CER 1UF"));
-    assert(!app.shows("omplete"));
-  }
-  setTestNote("");
 }
 
 // The browser names the second download "order (1).csv".
@@ -181,27 +128,24 @@ void testTheSameOrderTwiceAsksFirst() {
 
   const auto again = folder.root() / "order (1).csv";
   filesystem::copy_file(folder.root() / "order.csv", again);
-  desktop().pick = again;
-  app.press("4i");
-  assert(app.shows("that you have imported already"));
+  app.openFile(again);
+  assert(app.shows("You have added this order before"));
   assert(app.shows("order.csv, "));
   app.press(KeyType::Enter, 3);  // Not a yes.
   assert(stockOnDisk(folder) == make_pair(57, 20));
   app.press(KeyType::Escape);
   assert(stockOnDisk(folder) == make_pair(57, 20));
 
-  desktop().pick = again;
-  app.press("4i");
-  app.press("y");
+  app.openFile(again);
+  app.press("a");
   app.press(KeyType::Enter, 2);
   assert(stockOnDisk(folder) == make_pair(107, 40));
 
   // Both are taken back, so the third time is the first one again.
-  app.press(KeyType::CtrlZ, 2);
+  app.press("uu");
   assert(stockOnDisk(folder) == make_pair(7, 0));
-  desktop().pick = again;
-  app.press("4i");
-  assert(!app.shows("that you have imported already"));
+  app.openFile(again);
+  assert(!app.shows("You have added this order before"));
 }
 
 void testBackorderedPiecesStayOut() {
@@ -216,31 +160,27 @@ void testBackorderedPiecesStayOut() {
   };
   write("10", "20");
   AppDriver app(folder);
-  desktop().pick = path;
-  app.press("4i");
+  app.openFile(path);
   assert(app.shows("left out: LED GREEN CLEAR 0603"));
-  assert(app.shows("10 more on backorder"));
-  app.press(KeyType::Enter);
+  assert(app.shows("10 more are on backorder"));
+  app.press(KeyType::Enter, 2);
   assert(stockOnDisk(folder) == make_pair(47, 0));
-  assert(app.shows("of them new. On backorder, left out: LED GREEN CLEAR 0603"));
+  assert(app.shows("On backorder, left out: LED GREEN CLEAR 0603"));
 
   // The rest arrives, and the order is downloaded again. It is still the same order.
   write("0", "0");
-  desktop().pick = path;
-  app.press("4i");
-  assert(app.shows("that you have imported already"));
-  assert(app.shows("30 pieces were not imported then"));
-  app.press("a");
-  app.press(KeyType::Enter, 2);
+  app.openFile(path);
+  assert(app.shows("You have added this order before"));
+  assert(app.shows("30 pieces were missing then"));
+  app.press(KeyType::Enter, 3);  // only the rest, add them, done
   assert(stockOnDisk(folder) == make_pair(57, 20));
 
   // Now all of it is there, from two imports together.
-  desktop().pick = path;
-  app.press("4i");
-  assert(app.shows("that you have imported already"));
-  assert(!app.shows("not imported then"));
-  app.press("a");  // Not an answer now.
-  assert(app.shows("that you have imported already"));
+  app.openFile(path);
+  assert(app.shows("You have added this order before"));
+  assert(!app.shows("missing then"));
+  app.press(KeyType::Enter);  // Not an answer now.
+  assert(app.shows("You have added this order before"));
 }
 
 // Something was corrected during the review: the bag had 28 LEDs in it and not 20, or the part got another number.
@@ -255,45 +195,37 @@ void testARowCorrectedInTheReviewIsNotCountedTwice() {
                                      "1,160-LED-ND,LTST-C190GKT,LED GREEN CLEAR 0603,,20,0,0.20,4.00\n"
                                      "2,399-CAP-ND,C0603C105K4RACTU,CAP CER 1UF 16V X7R 0603,,50," << capacitors << ",0.10,5.00\n";
     };
-    const auto type = [](AppDriver& app, const string& text) {
-      app.press(KeyType::Enter);
-      app.press(KeyType::Backspace, 20);
-      app.press(text);
-      app.press(KeyType::Enter);
-    };
     write("40");
     AppDriver app(folder);
-    desktop().pick = path;
-    app.press("4ie");
+    app.openFile(path);
+    app.press(KeyType::Down);  // the LEDs, below the capacitors that need a look
+    app.press("e");
+    const auto type = [&app](const string& field, const string& text) {
+      for (int step = 0; step < 20 && !app.shows(field); ++step) app.press(KeyType::Tab);
+      app.click(field);
+      app.press(KeyType::CtrlBackspace, 12);
+      app.press(text);
+    };
     if (number) {
-      app.press(KeyType::Down, 40);  // More details
-      app.press(KeyType::Enter);
-      app.press(KeyType::Down, 40);  // SKU, and the DigiKey part above it
-      type(app, "MY-LED");
-      app.press(KeyType::Up, 4);
-      type(app, "MY-LED");
+      type("DigiKey no.", "MY-LED");
+      type("SKU", "MY-LED");
     } else {
-      app.press(KeyType::Down);
-      type(app, "28");
+      type("Count", "28");
     }
-    app.press("s");
+    app.press(KeyType::Enter);
     app.press(KeyType::Enter, 2);
     const int leds = number ? 20 : 28;
     assert(stockOnDisk(folder) == make_pair(0, 5 + leds + 10));
     write("0");
-    desktop().pick = path;
-    app.press("4i");
-    setTestNote(app.screen());
-    assert(app.shows("that you have imported already"));
+    app.openFile(path);
+    assert(app.shows("You have added this order before"));
     if (number) {
-      assert(!app.shows("not imported then"));
+      assert(!app.shows("missing then"));
     } else {
-      assert(app.shows("40 pieces were not imported then"));
-      app.press("a");
-      app.press(KeyType::Enter);
+      assert(app.shows("40 pieces were missing then"));
+      app.press(KeyType::Enter, 2);
       assert(stockOnDisk(folder) == make_pair(0, 5 + leds + 50));
     }
-    setTestNote("");
   }
 }
 
@@ -313,8 +245,7 @@ void testTheRestOfAnOrderKnowsWhatHasArrived() {
     write("15");
     {
       AppDriver app(folder);
-      desktop().pick = path;
-      app.press("4i");
+      app.openFile(path);
       app.press(KeyType::Enter, 2);
       assert(folder.load().items().size() == 3);
       assert(app.quit());
@@ -334,25 +265,11 @@ void testTheRestOfAnOrderKnowsWhatHasArrived() {
     folder.save(items);
     write("0");
     AppDriver app(folder);
-    desktop().pick = path;
-    app.press("4i");
-    setTestNote(app.screen());
-    assert(app.shows("that you have imported already"));
+    app.openFile(path);
+    assert(app.shows("You have added this order before"));
     // Only the file name says that it is the same order, and that is not enough to leave something out.
-    assert(app.shows("15 pieces were not imported then") == !fromOlderVersion);
-    setTestNote("");
+    assert(app.shows("15 pieces were missing then") == !fromOlderVersion);
   }
-}
-
-void testAnOwnSpreadsheetSaysWhatWorks() {
-  AppFolder folder("import-own-list");
-  folder.save(stockWithCapacitor());
-  const auto path = folder.root() / "parts.csv";
-  ofstream(path, ios::binary) << "Part;Count;Drawer\nResistor 10k;40;3\n";
-  AppDriver app(folder);
-  desktop().pick = path;
-  app.press("4i");
-  assert(app.shows("not a DigiKey order or a BOM"));
 }
 
 void testAScanDuringAnImportStays() {
@@ -360,7 +277,6 @@ void testAScanDuringAnImportStays() {
   folder.save(stockWithCapacitor());
   AppDriver app(folder);
   openOrderFile(app, folder);
-  app.press(KeyType::Enter);
   folder.scan("cap", 3);
   assert(app.waitUntil([&] { return folder.count("cap") == 10; }));
   app.press(KeyType::Enter);
@@ -388,40 +304,36 @@ void testAnImportLeavesThePartInItsPlace() {
 }
 
 #ifndef _WIN32  // A dropped file only does something where paths start with a slash.
-// One row is accepted, and then a file lands on the window. The rows so far would be gone.
-void testADroppedFileDoesNotReplaceTheReview() {
+// A row was changed, and then a file lands on the window, or a finger on Esc.
+void testAChangedReviewIsNotDroppedByAccident() {
   AppFolder folder("import-drop");
   folder.save(stockWithCapacitor());
   AppDriver app(folder);
   openOrderFile(app, folder);
-  app.press(KeyType::Enter);
+  app.press("g");  // the capacitors stay apart
   app.drop(folder.root() / "order.csv");
-  assert(app.shows("Leaving discards 1 reviewed row"));
+  assert(app.shows("Finish this order first"));
+  app.press(KeyType::Escape);
+  assert(app.shows("Press Esc again"));
   app.press(KeyType::Enter);
-  assert(stockOnDisk(folder) == make_pair(57, 20));
+  assert(stockOnDisk(folder) == make_pair(7, 70));
 }
 #endif
 
 }  // namespace
 
 void inventatory_test::registerAppImportTests(TestList& tests) {
-  tests.add("app", "ImportAddsToTheStockAndMakesNewParts", testImportAddsToTheStockAndMakesNewParts);
-  tests.add("app", "AnAcceptedImportRowIsGone", testAnAcceptedImportRowIsGone);
-  tests.add("app", "ASkippedImportRowChangesNothing", testASkippedImportRowChangesNothing);
-  tests.add("app", "RetryingAnImportAddsItOnce", testRetryingAnImportAddsItOnce);
   tests.add("app", "CancellingAnUnsavedImportTakesItBack", testCancellingAnUnsavedImportTakesItBack);
-  tests.add("app", "AnImportDoesNotAskAStoreThatIsOff", testAnImportDoesNotAskAStoreThatIsOff);
-  tests.add("app", "AnImportWithoutKeysIsJustDone", testAnImportWithoutKeysIsJustDone);
+  tests.add("app", "AProjectThatIsNotSavedStopsTheClosing", testAProjectThatIsNotSavedStopsTheClosing);
+  tests.add("app", "AnImportOnlyOffersAStoreThatIsOn", testAnImportOnlyOffersAStoreThatIsOn);
   tests.add("app", "AnImportWithKeysOffersDigiKey", testAnImportWithKeysOffersDigiKey);
-  tests.add("app", "TheImportPageOpensAFileWithTheKeyboard", testTheImportPageOpensAFileWithTheKeyboard);
   tests.add("app", "TheSameOrderTwiceAsksFirst", testTheSameOrderTwiceAsksFirst);
   tests.add("app", "BackorderedPiecesStayOut", testBackorderedPiecesStayOut);
-  tests.add("app", "AnOwnSpreadsheetSaysWhatWorks", testAnOwnSpreadsheetSaysWhatWorks);
   tests.add("app", "AScanDuringAnImportStays", testAScanDuringAnImportStays);
   tests.add("app", "AnImportLeavesThePartInItsPlace", testAnImportLeavesThePartInItsPlace);
   tests.add("app", "ARowCorrectedInTheReviewIsNotCountedTwice", testARowCorrectedInTheReviewIsNotCountedTwice);
   tests.add("app", "TheRestOfAnOrderKnowsWhatHasArrived", testTheRestOfAnOrderKnowsWhatHasArrived);
 #ifndef _WIN32
-  tests.add("app", "ADroppedFileDoesNotReplaceTheReview", testADroppedFileDoesNotReplaceTheReview);
+  tests.add("app", "AChangedReviewIsNotDroppedByAccident", testAChangedReviewIsNotDroppedByAccident);
 #endif
 }

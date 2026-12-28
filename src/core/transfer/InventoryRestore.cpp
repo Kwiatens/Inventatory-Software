@@ -43,7 +43,7 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     if (filesystem::is_symlink(destinationDirectory, linkError) && !linkError) {
       const auto resolved = filesystem::canonical(destinationDirectory, linkError);
       if (linkError || !filesystem::is_directory(resolved, linkError) || linkError) {
-        error = "Restore destination is a link that does not lead to a folder";
+        error = "the link to your inventory folder leads nowhere";
         return false;
       }
       return restoreInventatoryBackupImpl(backupDirectory, resolved, recordedDirectory, appSettingsPath, error,
@@ -55,23 +55,23 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
   bool overlap = false;
   if (!pathsOverlap(backupDirectory, destinationDirectory, overlap, error)) return false;
   if (overlap) {
-    error = "Backup source overlaps restore destination";
+    error = "it is inside your inventory folder. Move it somewhere else first";
     return false;
   }
   if (!pathsOverlap(backupDirectory, appSettingsPath, overlap, error)) return false;
   if (overlap) {
-    error = "Backup source overlaps application settings";
+    error = "the settings of Inventatory are inside it. Move it somewhere else first";
     return false;
   }
   if (!pathsOverlap(destinationDirectory, appSettingsPath, overlap, error)) return false;
   if (overlap) {
-    error = "Restore destination overlaps application settings";
+    error = "the settings of Inventatory are inside your inventory folder";
     return false;
   }
   const auto journalPath = restoreJournalPath(appSettingsPath);
   error_code journalError;
   if (filesystem::exists(journalPath, journalError)) {
-    error = "Another restore is pending recovery";
+    error = "the last restore isn't finished yet. Start Inventatory again first";
     RestoreJournal pending;
     string ignored;
     if (!readRestoreJournal(journalPath, pending, ignored)) return false;
@@ -90,7 +90,7 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     return false;
   }
   if (journalError) {
-    error = "Unable to inspect restore journal: " + journalError.message();
+    error = "the note about the last restore can't be read: " + journalError.message();
     return false;
   }
   // The staged copy lands beside the data folder. Its size is known without reading the bundle.
@@ -107,23 +107,23 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
   error_code filesystemError;
   const bool destinationExists = filesystem::exists(destinationDirectory, filesystemError);
   if (filesystemError) {
-    error = "Unable to inspect restore destination: " + filesystemError.message();
+    error = "your inventory folder can't be read: " + filesystemError.message();
     return false;
   }
   if (destinationExists && isLinkedOrReparseArtifact(destinationDirectory, filesystemError)) {
-    error = "Restore destination must not be a link or reparse point";
+    error = "your inventory folder is only a link";
     return false;
   }
   if (filesystemError) {
-    error = "Unable to inspect restore destination: " + filesystemError.message();
+    error = "your inventory folder can't be read: " + filesystemError.message();
     return false;
   }
   if (destinationExists && !filesystem::is_directory(destinationDirectory, filesystemError)) {
-    error = "Restore destination is not a directory";
+    error = "your inventory folder is a file";
     return false;
   }
   if (filesystemError) {
-    error = "Unable to inspect restore destination: " + filesystemError.message();
+    error = "your inventory folder can't be read: " + filesystemError.message();
     return false;
   }
   // Refuse before any artifact exists if an unmanaged entry cannot be carried over.
@@ -133,7 +133,7 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
   }
   createPrivateDirectories(destinationDirectory.parent_path(), filesystemError);
   if (filesystemError) {
-    error = "Unable to create staging parent: " + filesystemError.message();
+    error = "a folder couldn't be made: " + filesystemError.message();
     return false;
   }
   RestoreJournal journal;
@@ -148,7 +148,7 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
   journal.destinationExisted = destinationExists;
   journal.settingsExisted = filesystem::exists(appSettingsPath, filesystemError);
   if (filesystemError) {
-    error = "Unable to inspect application settings: " + filesystemError.message();
+    error = "your settings can't be read: " + filesystemError.message();
     return false;
   }
   journal.state = "prepared";
@@ -182,7 +182,7 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     // If somebody else made a folder with this name just now, it is not ours to remove.
     string cleanupError;
     ops.removeAll(journalPath, cleanupError);
-    error = "Unable to allocate a unique staging directory";
+    error = "a folder for the copy couldn't be made";
     return false;
   }
   if (!ops.copy(backupDirectory / "manifest.tsv", staging / "manifest.tsv", error)) return discardStage(error);
@@ -195,7 +195,7 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
   const auto stagedInventory = staging / "inventory.db";
   if (filesystem::exists(stagedInventory, filesystemError) &&
       !holdDeviceScansForReview(stagedInventory, DeviceScanHold::NewAndWaitingScans)) {
-    return discardStage("Unable to set aside the scans waiting in the backup");
+    return discardStage("the scans that wait in the backup couldn't be set aside");
   }
   if (journal.settingsExisted && !ops.copy(appSettingsPath, journal.settingsBackup, error)) return discardStage(error);
   // The restored folder takes the place of the old one, also for those the old one was shared with.
@@ -219,7 +219,7 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     string rollbackError;
     const bool rolledBack = rollbackRestore(journal, ops, rollbackError);
     if (rolledBack && replacementWorkspaceActiveOnFailure != nullptr) *replacementWorkspaceActiveOnFailure = false;
-    error = primary + (rollbackError.empty() ? string() : "; rollback failed: " + rollbackError);
+    error = primary + (rollbackError.empty() ? string() : "; going back failed: " + rollbackError);
     return false;
   };
   if (!primaryError.empty()) return failWithRollback(primaryError);
@@ -241,7 +241,7 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
 
   AppSettings restoredSettings;
   if (!loadAppSettings(destinationDirectory / "settings.conf", restoredSettings)) {
-    primaryError = "Restored settings are invalid";
+    primaryError = "the settings in the backup can't be used";
   } else {
     restoredSettings.dataDirectory = recordedDirectory;
     // These describe this computer, not the workspace. Keep the local values so no startup
@@ -262,7 +262,7 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
     journal.state = "writing_settings";
     if (!writeRestoreJournal(journalPath, journal, ops, primaryError) ||
         !saveRestoreSettings(appSettingsPath, restoredSettings, ops, primaryError)) {
-      if (primaryError.empty()) primaryError = "Unable to activate restored settings";
+      if (primaryError.empty()) primaryError = "the settings couldn't be put back";
     }
   }
   if (!primaryError.empty()) return failWithRollback(primaryError);
@@ -271,10 +271,10 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
 
   // Bundle files are removed only after the active DB and settings are validated and journaled.
   if (!validateWorkspaceData(destinationDirectory, primaryError)) {
-    if (primaryError.empty()) primaryError = "Restored workspace data could not be validated";
+    if (primaryError.empty()) primaryError = "the restored inventory can't be read";
   }
   if (primaryError.empty() && !validateWorkspaceSettings(appSettingsPath, destinationDirectory, primaryError)) {
-    if (primaryError.empty()) primaryError = "Restored application settings could not be validated";
+    if (primaryError.empty()) primaryError = "the restored settings can't be read";
   }
   if (!primaryError.empty()) return failWithRollback(primaryError);
   if (filesystem::exists(destinationDirectory / "manifest.tsv") &&
@@ -288,15 +288,15 @@ bool restoreInventatoryBackupImpl(const filesystem::path& backupDirectory, const
 
   journal.state = "cleanup_pending";
   if (!writeRestoreJournal(journalPath, journal, ops, primaryError)) {
-    error = "Restored data is active, but cleanup is pending: " + primaryError;
+    error = kRestoreLeftovers;
     return false;
   }
   return cleanupCommittedRestore(journal, ops, error);
   } catch (const filesystem::filesystem_error& exception) {
-    error = string("Restore filesystem error: ") + exception.what();
+    error = string("the files couldn't be copied: ") + exception.what();
     return false;
   } catch (const exception& exception) {
-    error = string("Restore error: ") + exception.what();
+    error = string("it went wrong: ") + exception.what();
     return false;
   }
 }

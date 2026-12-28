@@ -376,7 +376,17 @@ bool upgradeSchema(SqliteConnection& connection, int version, string* error) {
   }
   return true;
 }
+// Shown after "This backup can't be restored: ".
+constexpr const char* kNewerVersion = "it's from a newer Inventatory, so update first";
+
 }  // namespace
+
+bool inventoryIsNewer(const filesystem::path& path) {
+  SqliteConnection connection;
+  sqlite3_int64 version = 0;
+  return openDatabaseReadOnly(path, connection) && queryInt64(connection, "PRAGMA user_version", version) &&
+         version > kInventoryDatabaseSchemaVersion;
+}
 
 bool ensureInventoryDatabaseSchema(SqliteConnection& connection, string* error) {
   if (connection.db == nullptr) {
@@ -384,7 +394,15 @@ bool ensureInventoryDatabaseSchema(SqliteConnection& connection, string* error) 
     return false;
   }
   sqlite3_int64 version = 0;
-  if (!queryInt64(connection, "PRAGMA user_version", version) || version > kInventoryDatabaseSchemaVersion) {
+  if (!queryInt64(connection, "PRAGMA user_version", version)) {
+    setSqlError(connection, error, "Unsupported Inventatory SQLite schema version");
+    return false;
+  }
+  if (version > kInventoryDatabaseSchemaVersion) {
+    if (error != nullptr) *error = kNewerVersion;
+    return false;
+  }
+  if (version < 0) {
     setSqlError(connection, error, "Unsupported Inventatory SQLite schema version");
     return false;
   }
@@ -442,8 +460,12 @@ bool validateInventoryDatabase(SqliteConnection& connection, string* error) {
     return false;
   }
   sqlite3_int64 version = 0;
-  if (!queryInt64(connection, "PRAGMA user_version", version) ||
-      version < kInventoryOldestSchemaVersion || version > kInventoryDatabaseSchemaVersion) {
+  const bool known = queryInt64(connection, "PRAGMA user_version", version);
+  if (known && version > kInventoryDatabaseSchemaVersion) {
+    if (error != nullptr) *error = kNewerVersion;
+    return false;
+  }
+  if (!known || version < kInventoryOldestSchemaVersion) {
     setSqlError(connection, error, "Unsupported Inventatory SQLite schema version");
     return false;
   }

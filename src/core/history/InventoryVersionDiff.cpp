@@ -226,7 +226,7 @@ bool inventoryHasChanges(const InventoryStore& before, const InventoryStore& aft
 bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const InventoryStore& current,
                                    InventoryStore& reversed, string& conflict) {
   if (!detail.hasParent || detail.changes.empty()) {
-    conflict = detail.hasParent ? "The selected commit has no inventory changes" : "The initial inventory cannot be reversed";
+    conflict = detail.hasParent ? "There is nothing in this change to take back" : "This is where your history starts";
     return false;
   }
 
@@ -251,7 +251,7 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
       const auto* now = findValue(currentItems, id);
       if (before == nullptr && after != nullptr) {
         if (now == nullptr || !sameItemRecord(*now, *after)) {
-          conflict = "Part " + after->partName + " changed after the selected commit";
+          conflict = after->partName + " has changed since then, so this can't be taken back";
           return false;
         }
         reversed.items().erase(remove_if(reversed.items().begin(), reversed.items().end(),
@@ -259,13 +259,13 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
                               reversed.items().end());
       } else if (before != nullptr && after == nullptr) {
         if (now != nullptr) {
-          conflict = "Part " + before->partName + " changed after the selected commit";
+          conflict = before->partName + " has changed since then, so this can't be taken back";
           return false;
         }
         reversed.items().push_back(*before);
       } else if (before != nullptr && after != nullptr) {
         if (now == nullptr || !sameItemRecord(*now, *after)) {
-          conflict = "Part " + after->partName + " changed after the selected commit";
+          conflict = after->partName + " has changed since then, so this can't be taken back";
           return false;
         }
         for (auto& item : reversed.items()) {
@@ -278,7 +278,7 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
       const auto* now = findValue(currentRacks, id);
       if (before == nullptr && after != nullptr) {
         if (now == nullptr || !sameRackRecord(*now, *after)) {
-          conflict = "Rack " + after->code + " changed after the selected commit";
+          conflict = rackTitle(*after) + " has changed since then, so this can't be taken back";
           return false;
         }
         reversed.racks().erase(remove_if(reversed.racks().begin(), reversed.racks().end(),
@@ -286,13 +286,13 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
                               reversed.racks().end());
       } else if (before != nullptr && after == nullptr) {
         if (now != nullptr) {
-          conflict = "Rack " + before->code + " changed after the selected commit";
+          conflict = rackTitle(*before) + " has changed since then, so this can't be taken back";
           return false;
         }
         reversed.racks().push_back(*before);
       } else if (before != nullptr && after != nullptr) {
         if (now == nullptr || !sameRackRecord(*now, *after)) {
-          conflict = "Rack " + after->code + " changed after the selected commit";
+          conflict = rackTitle(*after) + " has changed since then, so this can't be taken back";
           return false;
         }
         for (auto& rack : reversed.racks()) {
@@ -303,9 +303,8 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
   }
 
   // Later changes can make the reversed state invalid, e.g. a restored part whose slot is taken.
-  string invalid;
-  if (!validateSnapshotSemantics(reversed, &invalid)) {
-    conflict = "Later changes conflict with this commit; " + invalid;
+  if (!validateSnapshotSemantics(reversed, nullptr)) {
+    conflict = "This can't be taken back, because its slot is taken or gone by now";
     return false;
   }
   return true;

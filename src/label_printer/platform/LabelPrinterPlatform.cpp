@@ -191,7 +191,7 @@ string printerStatusWords(const string& statusText) {
 
 PrinterCheckResult LabelPrinterService::probeConfiguredPrinter() const {
   if (backend_ == nullptr) {
-    return {false, "Printer backend unavailable"};
+    return {false, "printing doesn't work on this computer"};
   }
   return backend_->probePrinter(configuredPrinter_);
 }

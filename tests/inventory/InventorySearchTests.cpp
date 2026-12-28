@@ -237,9 +237,6 @@ void testLowStockClassification() {
 
   const auto summary = summarize(items, 3);
   assert(summary.lowStockCount == 1);
-  const auto history = makeInventoryHistoryPoint(items, 3, 1710000000);
-  assert(history.lowStockCount == 1);
-  assert(history.outOfStockCount == 1);
 
   InventoryItem customThreshold;
   customThreshold.id = "custom-threshold";

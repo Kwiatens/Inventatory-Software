@@ -168,7 +168,7 @@ string VendorRateLimits::limitMessageLocked(Vendor vendor, int64_t now) const {
   const auto& spec = vendorSpec(vendor);
   const auto at = availableAtLocked(vendor, now);
   string text = string(spec.name) + " request limit reached";
-  if (at == 0) return text + "; try again later";
+  if (at == 0) return text + ". Try again later";
   // Name the window that holds the vendor back, when it is one we count.
   const auto snap = snapshotLocked(vendor, now);
   for (const auto& window : snap.windows) {
@@ -177,7 +177,7 @@ string VendorRateLimits::limitMessageLocked(Vendor vendor, int64_t now) const {
       break;
     }
   }
-  return text + "; available again at " + formatTime(at, now);
+  return text + ". You can ask again at " + formatTime(at, now);
 }
 
 void VendorRateLimits::queueLimitNoticeLocked(Vendor vendor, int64_t now) {

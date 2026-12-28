@@ -3,36 +3,36 @@
 
 #pragma once
 
-#include "platform/system/Console.h"
 #include "ui/shared/AppUiShared.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdint>
 #include <sstream>
 #include <string>
 #include <vector>
 
 namespace inventatory {
 
-struct UpdatePreviewControlHints {
-  const char* title = "Inventatory Update Available";
-  const char* releaseNotesHeading = "Release notes";
-  const char* start = "Enter";
-  const char* cancel = "Esc";
-  const char* readNotes = "Up/Down read notes";
-};
-
-inline UpdatePreviewControlHints updatePreviewControlHints() {
-  return {};
+// "2 min 5 s left"
+inline std::string formatEta(double seconds) {
+  if (!(seconds > 0.0) || !std::isfinite(seconds)) return "almost done";
+  const auto rounded = static_cast<std::uint64_t>(std::max(1.0, std::ceil(seconds)));
+  const auto minutes = rounded / 60U;
+  const auto remaining = rounded % 60U;
+  if (minutes == 0) return std::to_string(remaining) + " s left";
+  return std::to_string(minutes) + " min " + std::to_string(remaining) + " s left";
 }
 
-inline std::string updatePreviewVersionLine(const std::string& installedVersion,
-                                            const std::string& newVersion) {
-  return installedVersion + " -> " + newVersion;
-}
-
-inline bool updatePreviewStartsOnKey(const KeyEvent& key) {
-  return key.type == KeyType::Enter;
+inline std::string previewNotes(const std::string& notes) {
+  if (notes.empty()) return "This version has no notes about what's new.";
+  constexpr std::size_t kPreviewCharacters = 1800U;
+  if (notes.size() <= kPreviewCharacters) return notes;
+  // Back up to a UTF-8 character boundary so no multi-byte character is split.
+  std::size_t cut = kPreviewCharacters;
+  while (cut > 0 && (static_cast<unsigned char>(notes[cut]) & 0xC0U) == 0x80U) --cut;
+  return notes.substr(0, cut) + "\n\n... and more";
 }
 
 enum class UpdateNoteLineKind {
@@ -85,7 +85,7 @@ inline std::string cleanMarkdownInline(const std::string& input) {
 inline std::vector<UpdateNoteLine> formatUpdateNotes(const std::string& notes, int width) {
   std::vector<UpdateNoteLine> result;
   if (notes.empty()) {
-    result.push_back({UpdateNoteLineKind::Paragraph, "No release notes were provided for this release."});
+    result.push_back({UpdateNoteLineKind::Paragraph, "This version has no notes about what's new."});
     return result;
   }
   const int safeWidth = std::max(20, width);
@@ -182,32 +182,6 @@ inline std::vector<UpdateNoteLine> formatUpdateNotes(const std::string& notes, i
   }
 
   return result;
-}
-
-inline int updateNotesLineWidth(const UpdateNoteLine& line) {
-  switch (line.kind) {
-    case UpdateNoteLineKind::Heading:
-      return 2 + static_cast<int>(displayWidth(line.text)) + 2;
-    case UpdateNoteLineKind::BulletStart:
-      return 4 + static_cast<int>(displayWidth(line.text)) + 2;
-    case UpdateNoteLineKind::BulletContinuation:
-      return 4 + static_cast<int>(displayWidth(line.text)) + 2;
-    case UpdateNoteLineKind::Paragraph:
-      return 2 + static_cast<int>(displayWidth(line.text)) + 2;
-    case UpdateNoteLineKind::Empty:
-      return 0;
-  }
-  return 0;
-}
-
-inline int updateNotesPanelWidth(const std::vector<UpdateNoteLine>& lines, int availableWidth, int minWidth = 56) {
-  int maxLineWidth = 0;
-  for (const auto& line : lines) {
-    maxLineWidth = std::max(maxLineWidth, updateNotesLineWidth(line));
-  }
-  const int safeAvailable = std::max(20, availableWidth);
-  const int safeMin = std::min(minWidth, safeAvailable);
-  return std::clamp(maxLineWidth, safeMin, safeAvailable);
 }
 
 }  // namespace inventatory

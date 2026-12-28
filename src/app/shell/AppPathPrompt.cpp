@@ -18,19 +18,6 @@ namespace inventatory {
 
 using namespace std;
 
-namespace {
-
-// The end of a long path, so the part being typed stays on screen.
-string visibleTail(const string& text) {
-  constexpr size_t kVisibleBytes = 56;
-  if (text.size() <= kVisibleBytes) return text;
-  auto start = text.size() - kVisibleBytes;
-  while (start < text.size() && (static_cast<unsigned char>(text[start]) & 0xC0U) == 0x80U) ++start;
-  return "..." + text.substr(start);
-}
-
-}  // namespace
-
 void App::choosePath(PathDialogResult result, const filesystem::path& selected, PathPrompt prompt) {
   if (result != PathDialogResult::Unavailable && afterWaitingInput_) {
     discardTypedInput();
@@ -51,7 +38,7 @@ void App::choosePath(PathDialogResult result, const filesystem::path& selected, 
                      ? (selected.empty() ? "~/Inventatory." + pathPrompt_.extension : selected.u8string())
                      : string();
   inputMode_ = InputMode::PathEntry;
-  setMessage("No file dialog is available here. Type the full path", 6);
+  setMessage("There is no file window here. Type the full path", 6);
 }
 
 void App::handlePathEntryKey(const KeyEvent& key) {
@@ -83,7 +70,7 @@ void App::handlePathEntryKey(const KeyEvent& key) {
   const auto status = filesystem::status(*path, error);
   const bool exists = filesystem::exists(status);
   if (error && status.type() != filesystem::file_type::not_found) {
-    setMessage("Unable to open " + path->u8string() + ": " + error.message(), 6);
+    setMessage("Couldn't open " + path->u8string() + ": " + error.message(), 6);
     return;
   }
   switch (pathPrompt_.kind) {
@@ -106,11 +93,11 @@ void App::handlePathEntryKey(const KeyEvent& key) {
       }
       if (!confirmed) {
         pathPromptConfirm_ = *path;
-        setMessage("That folder does not exist. Press Enter again to create it", 8);
+        setMessage("That folder doesn't exist yet. Press Enter again to make it", 8);
         return;
       }
       if (!createPrivateDirectories(*path, error) && error) {
-        setMessage("Unable to create the folder: " + error.message(), 6);
+        setMessage("Couldn't make the folder: " + error.message(), 6);
         return;
       }
       break;
@@ -137,20 +124,6 @@ void App::handlePathEntryKey(const KeyEvent& key) {
   // The callback may ask for another path.
   const auto prompt = exchange(pathPrompt_, {});
   prompt.chosen(*path);
-}
-
-string App::pathPromptText() const {
-  return pathPrompt_.label + ": " + visibleTail(inputBuffer_) + "_";
-}
-
-ftxui::Elements App::pathPromptRows() const {
-  ftxui::Elements rows;
-  if (inputMode_ == InputMode::PathEntry) {
-    rows.push_back(styledText(pathPromptText(), uiLinkColor()));
-    rows.push_back(styledText("Enter accept   Esc cancel", uiMutedText()));
-  }
-  if (messageVisible()) rows.push_back(styledText(message_, uiSecondaryText()));
-  return rows;
 }
 
 }  // namespace inventatory

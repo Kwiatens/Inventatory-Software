@@ -179,19 +179,19 @@ class WindowsPrinterBackend final : public PrinterBackend {
   PrinterCheckResult probePrinter(const string& printerName) const override {
     PrinterCheckResult result;
     if (trim(printerName).empty()) {
-      result.message = "No printer configured";
+      result.message = "Choose your label printer first";
       return result;
     }
 
     const auto wideName = utf8ToWide(printerName);
     if (wideName.empty()) {
-      result.message = "Printer name could not be converted";
+      result.message = "the name of the printer can't be used";
       return result;
     }
 
     HANDLE handle = openInstalledPrinter(wideName);
     if (handle == nullptr) {
-      result.message = "Unable to open printer queue: " + windowsErrorText(GetLastError());
+      result.message = "the printer can't be opened: " + windowsErrorText(GetLastError());
       return result;
     }
 
@@ -201,19 +201,19 @@ class WindowsPrinterBackend final : public PrinterBackend {
       // Expect ERROR_INSUFFICIENT_BUFFER here; any other error must not be reported as ready.
       const DWORD sizingError = GetLastError();
       if (sizingError != ERROR_INSUFFICIENT_BUFFER) {
-        result.message = "Unable to query printer status: " + windowsErrorText(sizingError);
+        result.message = "the printer can't be asked: " + windowsErrorText(sizingError);
         return result;
       }
     }
     if (bytesNeeded == 0) {
       result.ok = true;
-      result.message = "Printer queue opened";
+      result.message = "ready";
       return result;
     }
 
     vector<BYTE> buffer(bytesNeeded);
     if (!GetPrinterW(handle, 2, buffer.data(), bytesNeeded, &bytesNeeded)) {
-      result.message = "Unable to query printer status: " + windowsErrorText(GetLastError());
+      result.message = "the printer can't be asked: " + windowsErrorText(GetLastError());
       return result;
     }
 
@@ -231,7 +231,7 @@ class WindowsPrinterBackend final : public PrinterBackend {
     const auto wideName = utf8ToWide(printerName);
     if (wideName.empty()) {
       if (error != nullptr) {
-        *error = "Printer name could not be converted";
+        *error = "the name of the printer can't be used";
       }
       return false;
     }
@@ -239,7 +239,7 @@ class WindowsPrinterBackend final : public PrinterBackend {
     HANDLE handle = openInstalledPrinter(wideName);
     if (handle == nullptr) {
       if (error != nullptr) {
-        *error = "Unable to open printer queue: " + windowsErrorText(GetLastError());
+        *error = "the printer can't be opened: " + windowsErrorText(GetLastError());
       }
       return false;
     }
@@ -255,7 +255,7 @@ class WindowsPrinterBackend final : public PrinterBackend {
 
     if (StartDocPrinterW(handle, 1, reinterpret_cast<LPBYTE>(&doc)) == 0) {
       if (error != nullptr) {
-        *error = "Unable to start printer job: " + windowsErrorText(GetLastError());
+        *error = "printing didn't start: " + windowsErrorText(GetLastError());
       }
       return false;
     }
@@ -266,7 +266,7 @@ class WindowsPrinterBackend final : public PrinterBackend {
     do {
       if (!StartPagePrinter(handle)) {
         if (error != nullptr) {
-          *error = "Unable to start printer page: " + windowsErrorText(GetLastError());
+          *error = "printing didn't start: " + windowsErrorText(GetLastError());
         }
         break;
       }
@@ -275,14 +275,14 @@ class WindowsPrinterBackend final : public PrinterBackend {
       if (!WritePrinter(handle, const_cast<char*>(zpl.data()), static_cast<DWORD>(zpl.size()), &bytesWritten) ||
           bytesWritten != zpl.size()) {
         if (error != nullptr) {
-          *error = "Unable to write print data: " + windowsErrorText(GetLastError());
+          *error = "the printer stopped halfway: " + windowsErrorText(GetLastError());
         }
         break;
       }
 
       if (!EndPagePrinter(handle)) {
         if (error != nullptr) {
-          *error = "Unable to finish printer page: " + windowsErrorText(GetLastError());
+          *error = "the printer stopped halfway: " + windowsErrorText(GetLastError());
         }
         break;
       }
@@ -293,7 +293,7 @@ class WindowsPrinterBackend final : public PrinterBackend {
     const bool documentClosed = endDoc();
     if (success && !documentClosed) {
       if (error != nullptr) {
-        *error = "Unable to finish printer job: " + windowsErrorText(GetLastError());
+        *error = "the printer stopped halfway: " + windowsErrorText(GetLastError());
       }
       success = false;
     }

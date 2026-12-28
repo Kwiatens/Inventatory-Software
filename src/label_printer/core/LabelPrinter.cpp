@@ -330,7 +330,7 @@ string LabelPrinterService::buildWireLabelZpl(const string& text) const {
 bool LabelPrinterService::printWireLabel(const string& text, string* error) const {
   const auto zpl = buildWireLabelZpl(text);
   if (zpl.empty()) {
-    if (error != nullptr) *error = "Wire label text is empty";
+    if (error != nullptr) *error = "there is nothing to print";
     return false;
   }
   return sendLabel("Inventatory Wire Label", zpl, error);
@@ -338,11 +338,11 @@ bool LabelPrinterService::printWireLabel(const string& text, string* error) cons
 
 bool LabelPrinterService::sendLabel(const string& jobName, const string& zpl, string* error) const {
   if (backend_ == nullptr) {
-    if (error != nullptr) *error = "Printer backend unavailable";
+    if (error != nullptr) *error = "printing doesn't work on this computer";
     return false;
   }
   if (!hasConfiguredPrinter()) {
-    if (error != nullptr) *error = "No printer configured";
+    if (error != nullptr) *error = "Choose your label printer first";
     return false;
   }
   return backend_->sendRawJob(configuredPrinter_, jobName, zpl, error);

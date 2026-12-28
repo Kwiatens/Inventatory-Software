@@ -42,7 +42,6 @@ struct PendingClient {
   uint32_t address = 0;
 };
 
-
 }  // namespace
 
 LocalHttpServer::~LocalHttpServer() {
@@ -401,6 +400,5 @@ bool LocalHttpServer::sendAll(NativeSocket clientSocket, const string& response)
   }
   return true;
 }
-
 
 }  // namespace inventatory

@@ -37,6 +37,19 @@ bool looksLikeRackCode(const string& text) {
          all_of(code.begin() + 1, code.end(), [](char ch) { return isdigit(static_cast<unsigned char>(ch)) != 0; });
 }
 
+// The app says "Rack 2, C3", so people type it like that too. This gives "R2 C3", and any other text as it is.
+string rackCodeFromWords(const string& text) {
+  constexpr size_t kWord = 5;
+  if (toLower(text.substr(0, kWord)) != "rack ") return text;
+  const auto rest = trim(text.substr(kWord));
+  const auto digits = rest.find_first_not_of("0123456789");
+  if (digits == 0) return text;
+  const auto after = digits == string::npos ? string::npos : rest.find_first_not_of(" ,-", digits);
+  const auto slot = after == string::npos ? string() : rest.substr(after);
+  if (!slot.empty() && !isValidRackSlot(slot)) return text;  // "Rack 2 in the garage"
+  return "R" + rest.substr(0, digits) + (slot.empty() ? "" : " " + slot);
+}
+
 // The spelling of an existing place that matches `text` regardless of case, else empty.
 string existingPlace(const InventoryStore& store, const string& text, const InventoryItem* except) {
   const auto wanted = toLower(trim(text));
@@ -160,11 +173,12 @@ bool resolveStorageInput(const InventoryStore& store, const InventoryItem& item,
                          StorageChoice& choice, string& error) {
   choice = {};
   error.clear();
-  const auto typed = trim(text);
+  auto typed = trim(text);
   if (typed.empty()) {
     choice.kind = StorageChoice::Kind::NotStored;
     return true;
   }
+  if (findStorageByCode(store, typed) == nullptr && existingPlace(store, typed, &item).empty()) typed = rackCodeFromWords(typed);
   if (toLower(typed) == "auto") {
     choice.kind = StorageChoice::Kind::Automatic;
     choice.display = "AUTO";
@@ -180,7 +194,7 @@ bool resolveStorageInput(const InventoryStore& store, const InventoryItem& item,
       } else {
         const auto free = freeStorageSlots(store, rack.code, &item, 1);
         if (free.empty()) {
-          error = rack.code + " is full";
+          error = rackTitle(rack) + " is full";
           return false;
         }
         slot = free.front();
@@ -190,10 +204,10 @@ bool resolveStorageInput(const InventoryStore& store, const InventoryItem& item,
       error = "A slot is a letter and a number, such as B4";
       return false;
     } else if (!storageHasSlot(rack, slot)) {
-      error = rack.code + " has no slot " + slot;
+      error = rackTitle(rack) + " has no slot " + slot;
       return false;
     } else if (slotTaken(store, rack.id, slot, &item)) {
-      error = rack.code + "-" + slot + " already holds another part";
+      error = rackTitle(rack) + ", " + slot + " already holds another part";
       return false;
     }
     choice.kind = StorageChoice::Kind::Slot;
@@ -204,11 +218,13 @@ bool resolveStorageInput(const InventoryStore& store, const InventoryItem& item,
   };
 
   if (const auto* rack = findStorageByCode(store, typed)) return placeIn(*rack, string());
-  // The slot follows the name after a dash or a space: "R10-A2", "R10 A2", "Red case B4".
-  for (const char separator : {'-', ' '}) {
+  // The slot follows the name after a dash, a space or a comma: "R10-A2", "R10 A2", "Red case, B4".
+  for (const char separator : {'-', ' ', ','}) {
     const auto at = typed.rfind(separator);
     if (at == string::npos) continue;
-    if (const auto* rack = findStorageByCode(store, trim(typed.substr(0, at)))) {
+    auto name = trim(typed.substr(0, at));
+    if (!name.empty() && name.back() == ',') name.pop_back();
+    if (const auto* rack = findStorageByCode(store, name)) {
       return placeIn(*rack, typed.substr(at + 1));
     }
   }
@@ -221,16 +237,16 @@ bool resolveStorageInput(const InventoryStore& store, const InventoryItem& item,
       if (const auto* rack = findStorageByCode(store, typed.substr(0, digitsEnd))) {
         return placeIn(*rack, typed.substr(digitsEnd));
       }
-      error = "Rack " + toUpper(typed.substr(0, digitsEnd)) + " does not exist";
+      error = "Rack " + typed.substr(1, digitsEnd - 1) + " doesn't exist";
       return false;
     }
   }
   if (looksLikeRackCode(typed)) {
-    error = "Rack " + toUpper(trim(typed.substr(0, typed.find_first_of("- ")))) + " does not exist";
+    error = "Rack " + trim(typed.substr(1, typed.find_first_of("- ") - 1)) + " doesn't exist";
     return false;
   }
   if (utf8Length(typed) > kStorageNameMaxLength) {
-    error = "A place name is at most " + to_string(kStorageNameMaxLength) + " characters";
+    error = "The name of a location is at most " + to_string(kStorageNameMaxLength) + " characters";
     return false;
   }
   const auto known = existingPlace(store, typed, &item);
@@ -272,10 +288,11 @@ void applyStorageChoice(InventoryItem& item, const StorageChoice& choice) {
 
 bool splitTrailingSlot(const string& text, string& name, string& slot) {
   const auto typed = trim(text);
-  const auto at = typed.find_last_of("- ");
+  const auto at = typed.find_last_of("-, ");
   if (at == string::npos || at == 0) return false;
   const auto tail = trim(typed.substr(at + 1));
-  const auto head = trim(typed.substr(0, at));
+  auto head = trim(typed.substr(0, at));
+  if (!head.empty() && head.back() == ',') head = trim(head.substr(0, head.size() - 1));
   if (head.empty() || !isValidRackSlot(tail)) return false;
   name = head;
   slot = toUpper(tail);
@@ -287,10 +304,10 @@ vector<string> storageSuggestions(const InventoryStore& store, const string& typ
   vector<string> prefixHits;
   vector<string> innerHits;
   unordered_set<string> seen;
-  const auto consider = [&](const string& name) {
+  const auto consider = [&](const string& name, const string& code = {}) {
     const auto key = toLower(trim(name));
     if (key.empty() || !seen.insert(key).second) return;
-    if (wanted.empty() || key.rfind(wanted, 0) == 0) {
+    if (wanted.empty() || key.rfind(wanted, 0) == 0 || toLower(code).rfind(wanted, 0) == 0) {
       prefixHits.push_back(trim(name));
     } else if (key.find(wanted) != string::npos) {
       innerHits.push_back(trim(name));
@@ -304,7 +321,7 @@ vector<string> storageSuggestions(const InventoryStore& store, const string& typ
     if (!isPlaceholderLocation(item.location)) consider(item.location);
   }
   for (const auto& rack : store.racks()) {
-    if (!isOrganizer(rack)) consider(rack.code);
+    if (!isOrganizer(rack)) consider(rackTitle(rack), rack.code);
   }
   prefixHits.insert(prefixHits.end(), innerHits.begin(), innerHits.end());
   if (prefixHits.size() > limit) prefixHits.resize(limit);

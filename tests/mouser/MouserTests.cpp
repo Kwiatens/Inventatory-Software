@@ -18,7 +18,6 @@
 #include "label_printer/core/LabelPrinter.h"
 #include "platform/mouser/MouserApi.h"
 #include "platform/mouser/MouserDescription.h"
-#include "ui/pages/history/HistoryPagePrivate.h"
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -514,7 +513,7 @@ void testMouserErrorsListFails() {
   assert(error == "Mouser rejected the API key");
   assert(!parseMouserSearchResponse(R"({"Errors":[{"Message":"Maximum calls per minute exceeded"}]})", products,
                                     &error));
-  assert(error == "Mouser request limit reached; try again later");
+  assert(error == "Mouser request limit reached. Try again later");
   // The request's keyword field is not the key.
   assert(!parseMouserSearchResponse(R"({"Errors":[{"Message":"Keyword is required"}]})", products, &error));
   assert(error == "Mouser: Keyword is required");
@@ -538,7 +537,7 @@ void testMouserNonObjectBodyFails() {
     error.clear();
     assert(!parseMouserSearchResponse(body, products, &error));
     assert(products.empty());
-    assert(error == "Unable to parse the Mouser response");
+    assert(error == "Mouser sent something that can't be read");
   }
 }
 
@@ -795,7 +794,6 @@ void testMouserPartNumberOf() {
   mouserItem.vendorMetadata.providerProductNumber = " 999-SYN-0001 ";
   mouserItem.vendorMetadata.productUrl = "https://example.invalid/mouser/999-SYN-0001";
   assert(mouserPartNumberOf(mouserItem) == "999-SYN-0001");
-  assert(mouserProductUrlOf(mouserItem) == "https://example.invalid/mouser/999-SYN-0001");
 
   // From a Mouser record kept beside a DigiKey part.
   InventoryItem digiKeyItem;
@@ -804,14 +802,12 @@ void testMouserPartNumberOf() {
   digiKeyItem.vendorMetadata.providerProductNumber = "SYN-0001-ND";
   digiKeyItem.vendorMetadata.productUrl = "https://example.invalid/digikey/SYN-0001-ND";
   assert(mouserPartNumberOf(digiKeyItem).empty());
-  assert(mouserProductUrlOf(digiKeyItem).empty());
   VendorProductMetadata mouserRecord;
   mouserRecord.provider = "mouser";
   mouserRecord.providerProductNumber = "999-SYN-0002";
   mouserRecord.productUrl = "https://example.invalid/mouser/999-SYN-0002";
   digiKeyItem.vendorSources.push_back(mouserRecord);
   assert(mouserPartNumberOf(digiKeyItem) == "999-SYN-0002");
-  assert(mouserProductUrlOf(digiKeyItem) == "https://example.invalid/mouser/999-SYN-0002");
 
   // Empty for a part with no Mouser record.
   InventoryItem tmeItem;
@@ -903,24 +899,6 @@ void testMouserRefreshUsesOriginOnly() {
   assert(app_actions::mouserRefreshLookup(unbound).empty());
 }
 
-// History names Mouser commits and filters them apart from the other vendors.
-void testMouserHistoryFilter() {
-  using history_page_detail::HistorySourceFilter;
-  InventoryCommit tme;
-  tme.id = "tme-id";
-  tme.source = "tme";
-  tme.message = "TME refresh batch";
-  InventoryCommit mouser;
-  mouser.id = "mouser-id";
-  mouser.source = "mouser";
-  mouser.message = "Mouser refresh batch";
-  const vector<InventoryCommit> commits = {tme, mouser};
-  assert(history_page_detail::historyCommitType(mouser) == "MOUSER");
-  assert(history_page_detail::filteredHistoryIndices(commits, {}, HistorySourceFilter::Mouser) ==
-          vector<size_t>{1});
-  assert(history_page_detail::filteredHistoryIndices(commits, {}, HistorySourceFilter::Tme) == vector<size_t>{0});
-}
-
 // A Mouser commit without a message gets the Mouser wording, and the record survives a reload.
 void testMouserCommitIsRecorded() {
   const auto path = testTempRoot() / "inventatory-mouser-commit-test.db";
@@ -972,7 +950,7 @@ void testMouserLimitReachedWording() {
   assert(!mouserLimitReached(error));
   assert(!parseMouserSearchResponse("<html>Service unavailable</html>", products, &error));
   assert(!mouserLimitReached(error));
-  assert(!mouserLimitReached("Unable to reach Mouser"));
+  assert(!mouserLimitReached("Mouser can't be reached"));
   assert(!mouserLimitReached("Mouser has no product with part number 999-SYN-OPA-0001"));
   assert(!mouserLimitReached(""));
 }
@@ -1048,8 +1026,8 @@ void testMouserKeyRejectedWording() {
   assert(!parseMouserSearchResponse("<html>Service unavailable</html>", products, &error));
   assert(!mouserKeyRejected(error));
   assert(!mouserKeyRejected("Mouser request failed (HTTP 500)"));
-  assert(!mouserKeyRejected("Mouser request limit reached; try again later"));
-  assert(!mouserKeyRejected("Unable to reach Mouser"));
+  assert(!mouserKeyRejected("Mouser request limit reached. Try again later"));
+  assert(!mouserKeyRejected("Mouser can't be reached"));
   assert(!mouserKeyRejected("Mouser has no product with part number 999-SYN-OPA-0001"));
   assert(!mouserKeyRejected(""));
   // The wording must open the text: a message that only mentions it is not a rejected key.
@@ -1078,27 +1056,27 @@ void testMouserKeyAcceptedChecksTheAnswer() {
     for (const char* body : {"", "<html>Service unavailable</html>", R"({"Errors":[],"SearchResults":{"Parts":[]}})"}) {
       error.clear();
       assert(!mouserKeyAccepted(status, body, &error));
-      assert(error == "Mouser request failed (HTTP " + to_string(status) + ")");
+      assert(error == "Mouser refused the request (HTTP " + to_string(status) + ")");
     }
   }
   // A client error other than 401, 403 and 429 is not a pass either.
   for (const uint32_t status : {400U, 404U, 408U}) {
     error.clear();
     assert(!mouserKeyAccepted(status, "{}", &error));
-    assert(error == "Mouser request failed (HTTP " + to_string(status) + ")");
+    assert(error == "Mouser refused the request (HTTP " + to_string(status) + ")");
   }
   // A redirect or informational status is no answer, even with a clean JSON body.
   for (const uint32_t status : {100U, 301U, 302U, 307U}) {
     error.clear();
     assert(!mouserKeyAccepted(status, "{}", &error));
-    assert(error == "Mouser request failed (HTTP " + to_string(status) + ")");
+    assert(error == "Mouser refused the request (HTTP " + to_string(status) + ")");
   }
 
   // A 2xx answer that is not a JSON object is not a pass.
   for (const char* body : {"<html>Service unavailable</html>", "[1,2]", R"("text")", "", "{\"Errors\":"}) {
     error.clear();
     assert(!mouserKeyAccepted(200, body, &error));
-    assert(error == "Unable to parse the Mouser response");
+    assert(error == "Mouser sent something that can't be read");
   }
   assert(!mouserKeyAccepted(204, "", &error));
   // A 2xx answer with an Errors entry is not a pass; a key entry reads as a rejected key.
@@ -1165,7 +1143,6 @@ void inventatory_test::registerMouserTests(TestList& tests) {
   tests.add("mouser", "MouserRecordConflictGuard", testMouserRecordConflictGuard);
   tests.add("mouser", "MouserPartNumberOf", testMouserPartNumberOf);
   tests.add("mouser", "MouserRefreshUsesOriginOnly", testMouserRefreshUsesOriginOnly);
-  tests.add("mouser", "MouserHistoryFilter", testMouserHistoryFilter);
   tests.add("mouser", "MouserCommitIsRecorded", testMouserCommitIsRecorded);
   tests.add("mouser", "MouserLimitReachedWording", testMouserLimitReachedWording);
   tests.add("mouser", "MouserKeepMatchesNeedMouserNumber", testMouserKeepMatchesNeedMouserNumber);

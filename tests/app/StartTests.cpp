@@ -101,16 +101,15 @@ void testTheFirstStartStaysOffline() {
   assert(saveAppSettings(appSettingsPath(), settings));
   {
     AppDriver app(folder);
-    assert(app.shows("asks GitHub if there is a new version"));
+    assert(app.shows("asks GitHub for a new version"));
     app.press(KeyType::Escape);  // Ends the setup.
-    app.press("6");
-    app.press(KeyType::Right, 2);  // Updates
-    assert(app.shows("not been checked yet"));
+    app.openSetting("version");
+    assert(!app.shows("looking for updates"));
+    assert(app.shows("Never"));
   }
   AppDriver app(folder);
-  app.press("6");
-  app.press(KeyType::Right, 2);
-  assert(app.waitUntil([&] { return app.shows("update check failed"); }));
+  app.openSetting("version");
+  assert(app.waitUntil([&] { return app.shows("looking for updates didn't work"); }));
 }
 
 // Without internet the update check fails a moment after the start. The warning about the keyring is the
@@ -128,9 +127,8 @@ void testAFailedUpdateCheckHidesNoWarning() {
   assert(saveInventatoryScanConfig(folder.data() / "inventatory_scanner.conf", config));
   keyring().locked = true;
   AppDriver app(folder);
-  app.press("6");
-  app.press(KeyType::Right, 2);  // Updates
-  assert(app.waitUntil([&] { return app.shows("update check failed"); }));
+  app.openSetting("version");
+  assert(app.waitUntil([&] { return app.shows("looking for updates didn't work"); }));
   assert(app.shows("keyring is locked"));
 }
 #endif
@@ -149,11 +147,9 @@ void testALockedKeyringAsksOnce() {
   setTestNote(to_string(keyring().questions) + " questions");
   assert(keyring().questions == 1);
   // Changing the theme has nothing to do with the keys.
-  app.press("6");
-  app.press(KeyType::Right);  // Appearance
-  app.press("ts");
+  app.openSetting("theme");
   setTestNote(to_string(keyring().questions) + " questions after saving the settings");
-  assert(app.shows("Settings saved"));
+  assert(app.shows("The theme is"));
   assert(keyring().questions == 1);
   setTestNote("");
 }
@@ -174,7 +170,7 @@ void testAKeyringThatWasRefusedStaysQuiet() {
   assert(keyring().questions == 1);
   filesystem::rename(unplugged, folder.data());
   assert(app.waitUntil([&] { return app.shows("Red LED"); }));
-  app.press("616161");
+  app.press("515151");
   setTestNote(to_string(keyring().questions) + " questions");
   assert(keyring().questions == 1);
   setTestNote("");

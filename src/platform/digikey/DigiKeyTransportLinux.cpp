@@ -81,7 +81,7 @@ bool requestHttpOnce(const std::string& method, const std::string& url, const st
   }
   CURL* handle = curl_easy_init();
   if (handle == nullptr) {
-    if (error != nullptr) *error = "Unable to initialize the " + service + " HTTPS request";
+    if (error != nullptr) *error = service + " can't be reached. Are you online?";
     return false;
   }
   CurlResponse received;
@@ -95,7 +95,7 @@ bool requestHttpOnce(const std::string& method, const std::string& url, const st
       if (appendedHeaders == nullptr) {
         curl_slist_free_all(headerList);
         curl_easy_cleanup(handle);
-        if (error != nullptr) *error = "Unable to prepare " + service + " request headers";
+        if (error != nullptr) *error = service + " can't be reached. Are you online?";
         return false;
       }
       headerList = appendedHeaders;
@@ -130,9 +130,9 @@ bool requestHttpOnce(const std::string& method, const std::string& url, const st
   curl_easy_cleanup(handle);
   if (result != CURLE_OK) {
     if (error != nullptr) {
-      *error = received.oversized                  ? service + " response exceeds the 4 MiB safety limit"
-               : result == CURLE_OPERATION_TIMEDOUT ? service + " did not answer in time"
-                                                    : "Unable to complete the " + service + " HTTPS request";
+      *error = received.oversized                  ? service + " sent more than fits"
+               : result == CURLE_OPERATION_TIMEDOUT ? service + " took too long to answer"
+                                                    : service + " can't be reached. Are you online?";
     }
     return false;
   }
@@ -172,7 +172,7 @@ string narrow(const wstring& value) {
 bool requestHttp(const wstring& method, const wstring& url, const wstring& headers, const string& body,
                  HttpResponse& response, string* error, const string& service) {
   if (!curlReady()) {
-    if (error != nullptr) *error = "Unable to initialize the Linux HTTPS transport";
+    if (error != nullptr) *error = "The internet can't be used from here";
     return false;
   }
   const auto encodedMethod = narrow(method);

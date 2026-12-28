@@ -21,7 +21,7 @@ using namespace std;
 
 bool App::testStagedTme() {
   if (tmeTestFuture_.valid()) {
-    setMessage("TME test is already running", 3);
+    setMessage("Already testing TME", 3);
     return false;
   }
   TmeConfig config;
@@ -35,7 +35,7 @@ bool App::testStagedTme() {
     return false;
   }
   if (!config.valid()) {
-    setMessage("TME token and application secret are required", 4);
+    setMessage("Add the TME token and application secret first", 4);
     return false;
   }
   return startSupplierTest(tmeTestFuture_, "TME", [config](string& error) {
@@ -46,7 +46,7 @@ bool App::testStagedTme() {
 
 void App::beginTmeRefresh() {
   if (!settings_.tmeEnabled) {
-    setMessage("TME is off; turn it on in Settings > Vendors", 4);
+    setMessage("TME is off. You can turn it on in the settings", 4);
     return;
   }
   beginSupplierRefresh(
@@ -54,7 +54,7 @@ void App::beginTmeRefresh() {
       [this]() -> unique_ptr<TmeApiClient> {
         const auto config = loadTmeConfig();
         if (config.valid()) return make_unique<TmeApiClient>(config);
-        setMessage("TME refresh unavailable: TME credentials are not configured", 5);
+        setMessage("Connect TME in the settings first", 5);
         return nullptr;
       },
       [](const InventoryItem& item) -> optional<TmeIdentifier> {
@@ -75,7 +75,7 @@ bool App::enqueueTmeScanLookup(const string& itemId, const string& symbol) {
     }
     const auto config = loadTmeConfig();
     if (!config.valid()) {
-      setMessage("TME lookup skipped: TME credentials are not configured", 5, UiMessageSeverity::Warning);
+      setMessage("TME wasn't asked because it isn't connected", 5, UiMessageSeverity::Warning);
       return false;
     }
     const auto context = currentWorkspaceContext();
@@ -85,9 +85,31 @@ bool App::enqueueTmeScanLookup(const string& itemId, const string& symbol) {
     tmeRefresh_.generation = context->generation;
   }
   tmeRefresh_.queue.emplace_back(itemId, TmeIdentifier{true, symbol, {}});
+  tmeRefresh_.scanned.insert(itemId);
   ++tmeRefresh_.total;
   dirty_ = true;
   return true;
+}
+
+void App::writeTmeAnswers() {
+  auto& run = tmeRefresh_;
+  for (const auto& answer : run.found) {
+    if (const auto* part = store_.findById(answer.itemId); part != nullptr && run.numberHasChanged(part->id, app_actions::tmeRefreshIdentifier(*part).value)) {
+      ++run.leftAlone;
+      finishScanAutoPrint(answer.itemId, true);
+      continue;
+    }
+    applyCatalogueResult(run, answer, "TME", app_actions::tmeRecordConflict, app_actions::mergeTmeMetadata);
+    // The lookup already carried the price, so it is saved without another request.
+    if (answer.details) {
+      if (const auto* item = store_.findById(answer.itemId); item != nullptr && app_actions::tmeRecordConflict(*item, *answer.details).empty()) {
+        saveItemOffers(*item, kVendorProviderTme,
+                       answer.details->offer ? vector<VendorOffer>{*answer.details->offer} : vector<VendorOffer>{});
+      }
+    }
+    finishScanAutoPrint(answer.itemId, answer.details.has_value());
+  }
+  saveStoreAnswers(run, "tme", "TME");
 }
 
 void App::processTmeRefresh() {
@@ -102,21 +124,13 @@ void App::processTmeRefresh() {
     }
     if (!settings_.tmeEnabled) app_actions::dropDetails(*result, "TME");
     ++run.completed;
-    applyCatalogueResult(run, *result, "TME", app_actions::tmeRecordConflict, app_actions::mergeTmeMetadata);
-    // The lookup already carried the price, so it is saved without another request.
-    if (result->details) {
-      if (const auto* item = store_.findById(result->itemId); item != nullptr && app_actions::tmeRecordConflict(*item, *result->details).empty()) {
-        saveItemOffers(*item, kVendorProviderTme,
-                       result->details->offer ? vector<VendorOffer>{*result->details->offer} : vector<VendorOffer>{});
-      }
-    }
-    finishScanAutoPrint(result->itemId, result->details.has_value());
     // A reached limit would fail the rest the same way; drop the run.
     if (!result->details && isVendorLimitMessage(result->error)) run.queue.clear();
+    run.found.push_back(move(*result));
+    if (run.timeToWrite()) writeTmeAnswers();
     if (run.queue.empty()) {
       run.client.reset();
-      finishSupplierRefresh(run.changed, run.lastError, "tme", "TME",
-                            "TME refresh complete: " + catalogueRefreshCounts(run));
+      finishSupplierRefresh(refreshWords("TME", run.succeeded, run.notFound + run.ambiguous, run.errors, run.leftAlone));
       return;
     }
   }
@@ -129,7 +143,7 @@ void App::processTmeRefresh() {
                                                                        identifier.manufacturer);
     } catch (...) {
       result.details.reset();
-      result.error = "TME lookup failed unexpectedly";
+      result.error = "TME didn't answer";
     }
     result.outcome = outcome;
   });

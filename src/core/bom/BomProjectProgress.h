@@ -82,24 +82,9 @@ struct BomProjectProgress {
   int toChoose = 0;
   int chosen = 0;
   int ordered = 0;
-  int notCovered() const { return lines - inStock; }
 };
 
 BomProjectProgress bomProjectProgress(const BomAnalysis& analysis, const std::map<std::string, std::string>& enrichment,
                                       const InventoryStore& store);
-
-// One row of the project page's steps.
-struct BomStepRow {
-  std::string name;      // "Confirm matches"
-  std::string sentence;  // "2 parts may already be in stock."
-  std::string count;     // "2 to do", "Done" or "-"
-  bool open = false;     // the step has work left
-};
-
-// The four steps, in order: Confirm matches, Choose parts to buy, Order, Receive. `orderCost` is the
-// chosen parts' total with its currency ("14.20 EUR"), empty when unknown; `orderStores` names their
-// stores ("TME").
-std::vector<BomStepRow> bomProjectSteps(const BomProjectProgress& progress, const std::string& orderCost,
-                                        const std::string& orderStores);
 
 }  // namespace inventatory

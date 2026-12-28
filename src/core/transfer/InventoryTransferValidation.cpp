@@ -37,17 +37,17 @@ bool validateEntries(const filesystem::path& directory, const vector<BackupEntry
     error_code entryError;
     if (filesystem::is_symlink(current, entryError) || entryError ||
         !filesystem::is_regular_file(current, entryError) || entryError) {
-      error = "Backup bundle contains an unexpected entry";
+      error = "something in it doesn't belong there";
       return false;
     }
     const auto name = current.filename().u8string();
     if (name != "manifest.tsv" && listed.find(name) == listed.end()) {
-      error = "Backup bundle contains an unlisted file: " + name;
+      error = "this file doesn't belong in it: " + name;
       return false;
     }
   }
   if (enumerationError) {
-    error = "Unable to enumerate backup bundle: " + enumerationError.message();
+    error = "it can't be read: " + enumerationError.message();
     return false;
   }
   for (const auto& entry : entries) {
@@ -56,19 +56,19 @@ bool validateEntries(const filesystem::path& directory, const vector<BackupEntry
     if (filesystem::is_symlink(path, filesystemError) || filesystemError ||
         !filesystem::is_regular_file(path, filesystemError) || filesystemError ||
         filesystem::file_size(path, filesystemError) != entry.size || filesystemError) {
-      error = "Backup file is missing or has the wrong size: " + entry.name;
+      error = "a file is missing or damaged: " + entry.name;
       return false;
     }
     string actualHash;
     if (!sha256File(path, actualHash, error) || toLower(actualHash) != toLower(entry.hash)) {
-      if (error.empty()) error = "Backup file hash mismatch: " + entry.name;
+      if (error.empty()) error = "a file is damaged or was changed: " + entry.name;
       return false;
     }
   }
   if (!validateWorkspaceData(directory, error)) return false;
   AppSettings settings;
   if (!loadAppSettings(directory / "settings.conf", settings)) {
-    error = "Backup settings are invalid";
+    error = "its settings can't be read";
     return false;
   }
   return true;
@@ -152,16 +152,16 @@ bool validateWorkspaceData(const filesystem::path& directory, string& error) {
     const auto status = filesystem::symlink_status(path, statusError);
     if (status.type() == filesystem::file_type::not_found) return true;
     if (statusError) {
-      error = "Unable to inspect workspace " + string(label) + ": " + statusError.message();
+      error = "the " + string(label) + " can't be read: " + statusError.message();
       return false;
     }
     error_code linkError;
     if (isLinkedOrReparseArtifact(path, linkError)) {
-      error = "Workspace " + string(label) + " must not be a link or reparse point";
+      error = "the " + string(label) + " is only a link";
       return false;
     }
     if (linkError) {
-      error = "Unable to inspect workspace " + string(label) + ": " + linkError.message();
+      error = "the " + string(label) + " can't be read: " + linkError.message();
       return false;
     }
     return true;
@@ -170,11 +170,11 @@ bool validateWorkspaceData(const filesystem::path& directory, string& error) {
   SqliteConnection connection;
   if (!openDatabaseReadOnly(directory / "inventory.db", connection) ||
       !validateInventoryDatabase(connection, &error)) {
-    if (error.empty()) error = "Workspace inventory database could not be validated";
+    if (error.empty()) error = "the inventory in it can't be read";
     return false;
   }
   if (!validateBomProjects(connection, &error)) {
-    if (error.empty()) error = "Workspace BOM project data could not be validated";
+    if (error.empty()) error = "the projects in it can't be read";
     return false;
   }
 
@@ -187,47 +187,47 @@ bool validateWorkspaceData(const filesystem::path& directory, string& error) {
   }
   if (filesystem::exists(optionalPath("activity.tsv"), filesystemError)) {
     if (filesystemError) {
-      error = "Unable to inspect workspace activity history: " + filesystemError.message();
+      error = "the list of activities can't be read: " + filesystemError.message();
       return false;
     }
     vector<ActivityEntry> activities;
     if (!loadActivities(optionalPath("activity.tsv"), activities)) {
-      error = "Workspace activity history is invalid";
+      error = "the list of activities in it can't be read";
       return false;
     }
   } else if (filesystemError) {
-    error = "Unable to inspect workspace activity history: " + filesystemError.message();
+    error = "the list of activities can't be read: " + filesystemError.message();
     return false;
   }
   filesystemError.clear();
   if (filesystem::exists(optionalPath("quick_labels.conf"), filesystemError)) {
     if (filesystemError) {
-      error = "Unable to inspect workspace Quick Labels settings: " + filesystemError.message();
+      error = "the quick labels can't be read: " + filesystemError.message();
       return false;
     }
     vector<string> presets;
     uint32_t revision = 1;
     if (!loadQuickLabels(optionalPath("quick_labels.conf"), presets, revision)) {
-      error = "Workspace Quick Labels settings are invalid";
+      error = "the quick labels in it can't be read";
       return false;
     }
   } else if (filesystemError) {
-    error = "Unable to inspect workspace Quick Labels settings: " + filesystemError.message();
+    error = "the quick labels can't be read: " + filesystemError.message();
     return false;
   }
   filesystemError.clear();
   if (filesystem::exists(optionalPath("printer.conf"), filesystemError)) {
     if (filesystemError) {
-      error = "Unable to inspect workspace printer settings: " + filesystemError.message();
+      error = "the printer settings can't be read: " + filesystemError.message();
       return false;
     }
     LabelPrinterService printer;
     if (!printer.loadConfig(optionalPath("printer.conf"))) {
-      error = "Workspace printer settings are invalid";
+      error = "the printer settings in it can't be read";
       return false;
     }
   } else if (filesystemError) {
-    error = "Unable to inspect workspace printer settings: " + filesystemError.message();
+    error = "the printer settings can't be read: " + filesystemError.message();
     return false;
   }
   return true;
@@ -238,11 +238,11 @@ bool validateWorkspaceSettings(const filesystem::path& settingsPath, const files
   error.clear();
   AppSettings settings;
   if (!loadAppSettings(settingsPath, settings)) {
-    error = "Workspace application settings are invalid";
+    error = "its settings can't be read";
     return false;
   }
   if (!equivalentPath(settings.dataDirectory, dataDirectory)) {
-    error = "Workspace application settings point to a different data directory";
+    error = "its settings point to another folder";
     return false;
   }
   return true;
@@ -255,7 +255,7 @@ bool pathContains(const filesystem::path& ancestor, const filesystem::path& cand
   const auto ancestorAbsolute = filesystem::weakly_canonical(ancestor, ancestorError).lexically_normal();
   const auto candidateAbsolute = filesystem::weakly_canonical(candidate, candidateError).lexically_normal();
   if (ancestorError || candidateError) {
-    error = "Unable to resolve backup path overlap: " +
+    error = "the folder can't be read: " +
             (ancestorError ? ancestorError.message() : candidateError.message());
     return false;
   }

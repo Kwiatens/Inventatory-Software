@@ -13,15 +13,6 @@ using namespace std;
 
 namespace {
 
-string listPhrase(const vector<string>& names) {
-  string text;
-  for (size_t index = 0; index < names.size(); ++index) {
-    if (index > 0) text += index + 1 == names.size() ? " and " : ", ";
-    text += names[index];
-  }
-  return text;
-}
-
 }  // namespace
 
 int BomPickStop::pieces() const {
@@ -75,7 +66,7 @@ BomPickPlan planBomPicks(const BomAnalysis& analysis, const InventoryStore& stor
                         any_of(store.racks().begin(), store.racks().end(),
                                [&](const InventatoryRack& rack) { return rack.id == item->rackId; });
     if (!racked) {
-      pick.slot = isPlaceholderLocation(item->location) ? string("No location") : trim(item->location);
+      pick.slot = isPlaceholderLocation(item->location) ? string("No slot yet") : trim(item->location);
       loose.picks.push_back(move(pick));
       continue;
     }
@@ -167,11 +158,11 @@ vector<string> bomPickProblems(const vector<BomPickCommit>& commits, const vecto
     if (units <= 0) continue;
     const auto* item = store.findById(commit.itemId);
     if (item == nullptr) {
-      problems.push_back(commit.designation + " is no longer in stock.");
+      problems.push_back(commit.designation + " isn't in your stock any more.");
     } else if (bomItemFingerprint(*item) != commit.fingerprint) {
-      problems.push_back(commit.designation + " changed since the walkthrough began.");
+      problems.push_back(commit.designation + " has changed since you started.");
     } else if (drawn[commit.itemId] > item->quantity && reportedItems.insert(commit.itemId).second) {
-      problems.push_back(item->partName + " has " + to_string(item->quantity) + " on hand, but the walkthrough takes " +
+      problems.push_back(item->partName + " has only " + to_string(item->quantity) + " left, and you took " +
                          to_string(drawn[commit.itemId]) + ".");
     }
   }
@@ -180,54 +171,6 @@ vector<string> bomPickProblems(const vector<BomPickCommit>& commits, const vecto
 
 namespace {
 
-// Two lines of the parts list can take from the same slot.
-int slotCount(const BomPickStop& stop) {
-  set<string> slots;
-  for (const auto& pick : stop.picks) slots.insert(pick.slot);
-  return static_cast<int>(slots.size());
-}
-
 }  // namespace
-
-VoiceLine bomPickStopTitle(const BomPickStop& stop) {
-  const auto parts = voiceCount(stop.pieces(), "piece", "pieces");
-  const auto slots = voiceCount(slotCount(stop), "slot", "slots");
-  if (stop.rackId.empty()) return {{"Collect "}, {parts, VoiceTone::Strong}, {" kept outside racks"}};
-  return {{stop.title, VoiceTone::Slot}, {": take "}, {parts, VoiceTone::Strong}, {" from "},
-          {slots, VoiceTone::Strong}};
-}
-
-VoiceLine bomPickNextStop(const BomPickPlan& plan, size_t stopIndex) {
-  if (stopIndex + 1 >= plan.stops.size()) return {{"This is the last stop."}};
-  const auto& next = plan.stops[stopIndex + 1];
-  const auto parts = voiceCount(next.pieces(), "piece", "pieces");
-  if (next.rackId.empty()) return {{"Then "}, {parts, VoiceTone::Strong}, {" kept outside racks."}};
-  return {{"Then "},
-          {next.title, VoiceTone::Slot},
-          {": " + parts + " from " + voiceCount(slotCount(next), "slot.", "slots.")}};
-}
-
-VoiceLine bomPickFinishTitle(int taken, int planned) {
-  if (taken == planned) return {{"All "}, {voiceCount(planned, "piece is", "pieces are"), VoiceTone::Strong}, {" picked"}};
-  return {{to_string(taken) + " of " + voiceCount(planned, "piece is", "pieces are"), VoiceTone::Strong}, {" picked"}};
-}
-
-VoiceLine bomPickFinishGuide(const vector<string>& lowAfter, size_t shortLines) {
-  VoiceLine line;
-  if (lowAfter.empty()) {
-    line.push_back({"Nothing runs low after deducting."});
-  } else {
-    line.push_back({"Deducting leaves "});
-    line.push_back({lowAfter.size() <= 3 ? listPhrase(lowAfter) : voiceCount(static_cast<int>(lowAfter.size()), "part", "parts"),
-                    VoiceTone::Warning});
-    line.push_back({" low."});
-  }
-  if (shortLines > 0) {
-    line.push_back({" "});
-    line.push_back({voiceCount(static_cast<int>(shortLines), "line", "lines"), VoiceTone::Danger});
-    line.push_back({shortLines == 1 ? " is still on the shopping list." : " are still on the shopping list."});
-  }
-  return line;
-}
 
 }  // namespace inventatory

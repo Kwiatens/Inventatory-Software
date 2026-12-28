@@ -69,7 +69,7 @@ bool writeWindowsFile(const filesystem::path& temporary, string_view contents, s
   if (handle == INVALID_HANDLE_VALUE) {
     const DWORD errorCode = GetLastError();
     collision = errorCode == ERROR_FILE_EXISTS || errorCode == ERROR_ALREADY_EXISTS;
-    if (!collision) setError(error, win32ErrorText("Unable to create temporary file", errorCode));
+    if (!collision) setError(error, win32ErrorText("the file couldn't be written", errorCode));
     return false;
   }
   collision = false;
@@ -82,18 +82,18 @@ bool writeWindowsFile(const filesystem::path& temporary, string_view contents, s
     const DWORD requested = static_cast<DWORD>(min<size_t>(remaining, numeric_limits<DWORD>::max()));
     DWORD written = 0;
     if (WriteFile(handle, contents.data() + offset, requested, &written, nullptr) == 0 || written != requested) {
-      setError(error, win32ErrorText("Unable to write temporary file", GetLastError()));
+      setError(error, win32ErrorText("the file couldn't be written", GetLastError()));
       success = false;
       break;
     }
     offset += written;
   }
   if (success && FlushFileBuffers(handle) == 0) {
-    setError(error, win32ErrorText("Unable to flush temporary file", GetLastError()));
+    setError(error, win32ErrorText("the disk didn't finish writing", GetLastError()));
     success = false;
   }
   if (CloseHandle(handle) == 0 && success) {
-    setError(error, win32ErrorText("Unable to close temporary file", GetLastError()));
+    setError(error, win32ErrorText("the disk didn't finish writing", GetLastError()));
     success = false;
   }
   return success;
@@ -136,7 +136,7 @@ bool writePosixFile(const filesystem::path& temporary, string_view contents, str
   if (descriptor < 0) {
     collision = errno == EEXIST;
     if (!collision) {
-      setError(error, systemErrorText("Unable to create temporary file", error_code(errno, generic_category())));
+      setError(error, systemErrorText("the file couldn't be written", error_code(errno, generic_category())));
     }
     return false;
   }
@@ -150,7 +150,7 @@ bool writePosixFile(const filesystem::path& temporary, string_view contents, str
     // Signals can interrupt a write (the background service gets several); retry.
     if (written < 0 && errno == EINTR) continue;
     if (written <= 0) {
-      setError(error, systemErrorText("Unable to write temporary file",
+      setError(error, systemErrorText("the file couldn't be written",
                                       error_code(written < 0 ? errno : ENOSPC, generic_category())));
       success = false;
       break;
@@ -158,11 +158,11 @@ bool writePosixFile(const filesystem::path& temporary, string_view contents, str
     offset += static_cast<size_t>(written);
   }
   if (success && !fsyncDescriptor(descriptor)) {
-    setError(error, systemErrorText("Unable to flush temporary file", error_code(errno, generic_category())));
+    setError(error, systemErrorText("the disk didn't finish writing", error_code(errno, generic_category())));
     success = false;
   }
   if (close(descriptor) != 0 && success) {
-    setError(error, systemErrorText("Unable to close temporary file", error_code(errno, generic_category())));
+    setError(error, systemErrorText("the disk didn't finish writing", error_code(errno, generic_category())));
     success = false;
   }
   return success;
@@ -216,7 +216,7 @@ bool writeFileAtomically(const filesystem::path& destination, string_view conten
 
   try {
     if (destination.filename().empty()) {
-      setError(error, "Unable to write file: destination has no filename");
+      setError(error, "the file has no name");
       return false;
     }
 #ifndef _WIN32
@@ -231,11 +231,11 @@ bool writeFileAtomically(const filesystem::path& destination, string_view conten
     error_code filesystemError;
     createPrivateDirectories(parent, filesystemError);
     if (filesystemError) {
-      setError(error, systemErrorText("Unable to create destination directory", filesystemError));
+      setError(error, systemErrorText("the folder couldn't be made", filesystemError));
       return false;
     }
     if (!filesystem::is_directory(parent, filesystemError) || filesystemError) {
-      setError(error, systemErrorText("Destination parent is not a directory", filesystemError));
+      setError(error, systemErrorText("there is no such folder", filesystemError));
       return false;
     }
     // The rename that put it there may not have reached the disk yet.
@@ -259,21 +259,21 @@ bool writeFileAtomically(const filesystem::path& destination, string_view conten
       }
     }
     if (!written) {
-      setError(error, "Unable to reserve and write a unique temporary file");
+      setError(error, "the file couldn't be written");
       return false;
     }
 
 #ifdef _WIN32
     unsigned long moveError = 0;
     if (!moveFileReplacing(temporary, destination, moveError)) {
-      setError(error, win32ErrorText("Unable to replace destination file", static_cast<DWORD>(moveError)));
+      setError(error, win32ErrorText("the file couldn't be replaced", static_cast<DWORD>(moveError)));
       removeOwnedTemporary(temporary);
       return false;
     }
 #else
     filesystem::rename(temporary, destination, filesystemError);
     if (filesystemError) {
-      setError(error, systemErrorText("Unable to replace destination file", filesystemError));
+      setError(error, systemErrorText("the file couldn't be replaced", filesystemError));
       removeOwnedTemporary(temporary);
       return false;
     }
@@ -286,10 +286,10 @@ bool writeFileAtomically(const filesystem::path& destination, string_view conten
 #endif
     return true;
   } catch (const filesystem::filesystem_error& exception) {
-    setError(error, string("Unable to write file: ") + exception.what());
+    setError(error, string("the file couldn't be written: ") + exception.what());
     return false;
   } catch (const exception& exception) {
-    setError(error, string("Unable to write file: ") + exception.what());
+    setError(error, string("the file couldn't be written: ") + exception.what());
     return false;
   }
 }
@@ -300,14 +300,14 @@ bool syncFile(const filesystem::path& file, string* error) {
   HANDLE handle = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (handle == INVALID_HANDLE_VALUE) {
-    setError(error, win32ErrorText("Unable to open file for flushing", GetLastError()));
+    setError(error, win32ErrorText("the disk didn't finish writing", GetLastError()));
     return false;
   }
   const bool flushed = FlushFileBuffers(handle) != 0;
   const DWORD flushError = flushed ? 0 : GetLastError();
   CloseHandle(handle);
   if (!flushed) {
-    setError(error, win32ErrorText("Unable to flush file", flushError));
+    setError(error, win32ErrorText("the disk didn't finish writing", flushError));
     return false;
   }
   return true;
@@ -317,14 +317,14 @@ bool syncFile(const filesystem::path& file, string* error) {
     descriptor = open(file.c_str(), O_RDONLY | O_CLOEXEC);
   } while (descriptor < 0 && errno == EINTR);
   if (descriptor < 0) {
-    setError(error, systemErrorText("Unable to open file for flushing", error_code(errno, generic_category())));
+    setError(error, systemErrorText("the disk didn't finish writing", error_code(errno, generic_category())));
     return false;
   }
   const bool flushed = fsyncDescriptor(descriptor);
   const int flushError = errno;
   close(descriptor);
   if (!flushed) {
-    setError(error, systemErrorText("Unable to flush file", error_code(flushError, generic_category())));
+    setError(error, systemErrorText("the disk didn't finish writing", error_code(flushError, generic_category())));
     return false;
   }
   return true;
@@ -343,7 +343,7 @@ bool syncDirectory(const filesystem::path& directory, string* error) {
     descriptor = open(target.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   } while (descriptor < 0 && errno == EINTR);
   if (descriptor < 0) {
-    setError(error, systemErrorText("Unable to open directory for flushing", error_code(errno, generic_category())));
+    setError(error, systemErrorText("the disk didn't finish writing", error_code(errno, generic_category())));
     return false;
   }
   const bool flushed = fsyncDescriptor(descriptor);
@@ -351,7 +351,7 @@ bool syncDirectory(const filesystem::path& directory, string* error) {
   close(descriptor);
   // Some filesystems cannot flush directories; nothing more can be done there.
   if (!flushed && flushError != EINVAL && flushError != ENOTSUP && flushError != EROFS) {
-    setError(error, systemErrorText("Unable to flush directory", error_code(flushError, generic_category())));
+    setError(error, systemErrorText("the disk didn't finish writing", error_code(flushError, generic_category())));
     return false;
   }
   return true;

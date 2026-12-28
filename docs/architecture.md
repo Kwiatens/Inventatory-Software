@@ -8,8 +8,9 @@ lives. Read this before you change a workflow. Rules for contributors are in
 
 `App` (`src/App.h`) is the running program. It holds the open inventory and the state of every
 page, and its functions are the workflows. They live in `src/app/<area>/` and
-`src/ui/pages/<page>/`, in the file named after the job. A page with a lot of state keeps it in one
-struct: `ProjectsPage` and `ImportReview`.
+`src/ui/pages/`, in the file named after the job. Where the user is on the pages, and what they have
+typed and not saved yet, is in `PageState`. Projects and imports have a struct of their own on top:
+`ProjectsPage` and `ImportReview`.
 
 Some jobs have a class of their own, because they have state that nobody else should touch:
 
@@ -57,8 +58,8 @@ has the same ids, so anything left over would act on the wrong stock.
 **One edit.** From the key press until the inventory is on disk. If the save fails, the edit stays in
 `App::store_`, and `InventorySaver` remembers what still has to be saved.
 
-**A change that can be discarded.** A stocktake or an import whose save failed can still be taken back
-with Q. It keeps an `InventoryBefore`, the inventory from just before it. Once any save has worked,
+**A change that can be discarded.** An import or an undo whose save failed can still be taken back. It
+keeps an `InventoryBefore`, the inventory from just before it. Once any save has worked,
 the change is on disk and only History can revert it, so `InventorySaver::takeBack()` refuses.
 
 ## Three workflows, from start to end
@@ -71,10 +72,10 @@ the change is on disk and only History can revert it, so `InventorySaver::takeBa
 3. If that fails, the edit waits. When the database was locked or the disk full, an ordinary edit is
    tried again 1, 3, 7, 15 and 30 seconds after the first failure. After that, and for a build, an
    import, a receipt, a stocktake or an undo, R tries again. Stock that another program has changed
-   is never written over.
+   is never written over. R then loads the file again, and the edit is dropped.
 4. Projects with changes are saved after the stock, never before it (`App::saveUnsavedBomProjects()`).
    Otherwise a received order could be gone from the disk while its parts are only in memory.
-5. `InventorySaver::status()` is what the bottom row shows.
+5. `InventorySaver::status()` is what the line above the keys shows.
 
 To change how saving works, read `InventorySaver.h`.
 

@@ -41,7 +41,7 @@ bool payloadSize(const filesystem::path& directory, uintmax_t& total, string& er
     if (!sizeError) {
       total = added(total, size);
     } else if (sizeError != errc::no_such_file_or_directory) {
-      error = string("Unable to read the size of ") + name + ": " + sizeError.message();
+      error = string("the size can't be read of ") + name + ": " + sizeError.message();
       return false;
     }
   }
@@ -54,7 +54,7 @@ bool freeSpace(const filesystem::path& target, const InventoryTransferTestHooks*
   error_code pathError;
   auto folder = filesystem::absolute(target, pathError);
   if (pathError) {
-    error = "Unable to inspect " + target.u8string() + ": " + pathError.message();
+    error = "this can't be read: " + target.u8string() + ", " + pathError.message();
     return false;
   }
   while (!filesystem::is_directory(folder, pathError) && folder != folder.parent_path()) folder = folder.parent_path();
@@ -65,7 +65,7 @@ bool freeSpace(const filesystem::path& target, const InventoryTransferTestHooks*
   }
   const auto info = filesystem::space(folder, pathError);
   if (pathError) {
-    error = "Unable to read the free space of " + folder.u8string() + ": " + pathError.message();
+    error = "Inventatory can't see how much space is left in " + folder.u8string() + ": " + pathError.message();
     return false;
   }
   space.available = info.available;
@@ -87,7 +87,7 @@ bool sameFilesystem(const filesystem::path& first, const filesystem::path& secon
 }  // namespace
 
 string transferSpaceError(const TransferSpace& space) {
-  return "Not enough free space in " + space.folder.u8string() + ": " + formatBytes(space.required) + " needed, " +
+  return "there isn't enough space in " + space.folder.u8string() + ": " + formatBytes(space.required) + " needed, " +
          formatBytes(space.available) + " free";
 }
 

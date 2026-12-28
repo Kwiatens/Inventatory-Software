@@ -45,7 +45,7 @@ vector<DetailField> electricalFieldsForItem(const InventoryItem& item) {
   vector<DetailField> fields;
   const auto addField = [&](const string& label, optional<string> value) {
     if (value && !isPlaceholder(*value)) {
-      fields.push_back({label + ": ", *value, uiLabelColor(), uiTitleColor()});
+      fields.push_back({label + ": ", *value});
     }
   };
   const auto addValueAndPackage = [&](const string& label, optional<string> value,
@@ -309,36 +309,12 @@ vector<DetailField> electricalFieldsForItem(const InventoryItem& item) {
 
   if (primaryValue && !primaryValue->empty()) {
     fields.insert(fields.begin(),
-                  DetailField{primaryLabel.value_or("Value") + ": ", *primaryValue, uiLabelColor(), uiTitleColor()});
+                  DetailField{primaryLabel.value_or("Value") + ": ", *primaryValue});
   } else if (package && !package->empty()) {
-    fields.insert(fields.begin(), DetailField{"Package: ", *package, uiLabelColor(), uiTitleColor()});
+    fields.insert(fields.begin(), DetailField{"Package: ", *package});
   }
 
   return fields;
-}
-
-vector<DetailField> detailCoreFields(const InventoryItem& item, string rack) {
-  const bool rackAssigned = !rack.empty();
-  return {
-      {"Inventatory rack: ", rackAssigned ? rack : "NOT ASSIGNED", uiAccentColor(),
-       rackAssigned ? uiTitleColor() : uiWarnColor()},
-      {"Name: ", item.partName, uiInfoColor(), uiTitleColor()},
-      {"At a glance: ", partShortDescription(item), uiLabelColor(), uiTitleColor()},
-      {"Manufacturer: ", item.manufacturer, uiInfoColor(), uiTitleColor()},
-      {"Category: ", displayCategory(item.category), uiLabelColor(), uiTitleColor()},
-      {"Quantity: ", to_string(item.quantity), uiSuccessColor(), uiTitleColor()},
-      {"Location: ", item.location, uiMutedColor(), uiTitleColor()},
-  };
-}
-
-ftxui::Element detailFieldLine(const DetailField& field, int width) {
-  const int valueWidth = max(0, width - static_cast<int>(displayWidth(field.label)) - 1);
-  return ftxui::hbox({
-             styledText(field.label, field.labelColor),
-             uiHeaderText(ellipsize(field.value, static_cast<size_t>(valueWidth)), field.valueColor),
-             ftxui::filler(),
-         }) |
-         ftxui::size(ftxui::WIDTH, ftxui::EQUAL, width);
 }
 
 }  // namespace inventatory

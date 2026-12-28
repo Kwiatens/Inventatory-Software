@@ -121,15 +121,6 @@ struct InventorySearchMatch {
   bool hasPhysicalComparison = false;
 };
 
-struct InventoryHistoryPoint {
-  time_t timestamp = 0;
-  size_t itemCount = 0;
-  size_t totalUnits = 0;
-  size_t lowStockCount = 0;
-  size_t outOfStockCount = 0;
-  size_t dataErrorCount = 0;
-};
-
 // Quantity deltas kept apart from the stock snapshot. Item fields are copied in, so history
 // survives renames and deletes.
 struct InventoryMovement {
@@ -242,10 +233,7 @@ vector<size_t> filterItems(const vector<InventoryItem>& items, const string& que
                            const vector<InventatoryRack>& racks, int lowStockThreshold);
 vector<InventorySearchMatch> rankedFilterItems(const vector<InventoryItem>& items, const string& query,
                                                const vector<InventatoryRack>& racks, int lowStockThreshold);
-vector<InventorySearchMatch> findClosestPhysicalValues(const vector<InventoryItem>& items, const string& target);
 Summary summarize(const vector<InventoryItem>& items, int lowStockThreshold);
-InventoryHistoryPoint makeInventoryHistoryPoint(const vector<InventoryItem>& items, int lowStockThreshold,
-                                                time_t timestamp = 0);
 
 bool matchesQuery(const InventoryItem& item, const string& query);
 bool matchesQuery(const InventoryItem& item, const string& query, const vector<InventatoryRack>& racks);
@@ -253,11 +241,6 @@ vector<size_t> filterItems(const vector<InventoryItem>& items, const string& que
 vector<size_t> filterItems(const vector<InventoryItem>& items, const string& query,
                            const vector<InventatoryRack>& racks);
 Summary summarize(const vector<InventoryItem>& items);
-InventoryHistoryPoint makeInventoryHistoryPoint(const vector<InventoryItem>& items, time_t timestamp = 0);
-bool loadInventoryHistory(const filesystem::path& path, vector<InventoryHistoryPoint>& history);
-bool saveInventoryHistory(const filesystem::path& path, const vector<InventoryHistoryPoint>& history);
-void appendInventoryHistory(vector<InventoryHistoryPoint>& history, const InventoryHistoryPoint& point,
-                            size_t maxEntries = 180);
 
 enum class InventoryWriteFailure { None, Busy, Full, Conflict, Storage };
 
@@ -323,6 +306,8 @@ bool ensureInventoryCommitHistory(const filesystem::path& path, const InventoryS
 bool loadInventoryCommits(const filesystem::path& path, vector<InventoryCommit>& commits,
                           bool validateHistory = true);
 bool loadInventoryCommit(const filesystem::path& path, const string& id, InventoryCommitDetail& detail);
+// True for an inventory that a newer version of Inventatory has written. This one can't read it.
+bool inventoryIsNewer(const filesystem::path& path);
 
 // Ctrl+Z restores the parent of the newest change that no later corrective commit has undone.
 // `commits` is newest first. Returns nullptr when nothing is left to undo.
@@ -357,7 +342,6 @@ const InventoryItem* itemAtRackSlot(const InventoryStore& store, const string& r
 bool moveItemToRackSlot(InventoryStore& store, InventoryItem& item, const InventatoryRack& rack, const string& slot,
                         string& error);
 bool unassignItemFromRack(InventoryItem& item);
-bool restoreAutomaticRackAssignment(InventoryStore& store, InventoryItem& item);
 
 // Storage: a part sits in a slot of a rack or organizer, at a named place, or nowhere yet.
 // A rack's code is R<number> and its grid is at most 5x5. Any other code is an organizer: a
@@ -455,20 +439,6 @@ inline string mouserPartNumberOf(const InventoryItem& item) {
   for (const auto& source : item.vendorSources) {
     if (toLower(trim(source.provider)) == "mouser" && !trim(source.providerProductNumber).empty()) {
       return trim(source.providerProductNumber);
-    }
-  }
-  return {};
-}
-
-// Mouser product page (ProductDetailUrl) of the record mouserPartNumberOf reads; empty if none.
-inline string mouserProductUrlOf(const InventoryItem& item) {
-  if (toLower(trim(item.vendorMetadata.provider)) == "mouser" &&
-      !trim(item.vendorMetadata.providerProductNumber).empty()) {
-    return trim(item.vendorMetadata.productUrl);
-  }
-  for (const auto& source : item.vendorSources) {
-    if (toLower(trim(source.provider)) == "mouser" && !trim(source.providerProductNumber).empty()) {
-      return trim(source.productUrl);
     }
   }
   return {};

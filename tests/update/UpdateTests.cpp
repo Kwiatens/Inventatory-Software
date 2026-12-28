@@ -131,25 +131,14 @@ void testUpdateDownloadFolderAndInstallDirectory() {
 }
 #endif
 
-void testUpdatePreviewPresentation() {
-  const auto previewHints = updatePreviewControlHints();
-  assert(string(previewHints.title) == "Inventatory Update Available");
-  assert(updatePreviewVersionLine("0.1.0", "v0.2.0-rc.2") == "0.1.0 -> v0.2.0-rc.2");
-  assert(string(previewHints.releaseNotesHeading) == "Release notes");
-  assert(string(previewHints.start) == "Enter");
-  assert(string(previewHints.cancel) == "Esc");
-  assert(string(previewHints.readNotes) == "Up/Down read notes");
-  assert(updatePreviewStartsOnKey(KeyEvent{KeyType::Enter, '\0', ""}));
-  assert(!updatePreviewStartsOnKey(KeyEvent{KeyType::Character, 's', ""}));
-  assert(!updatePreviewStartsOnKey(KeyEvent{KeyType::Character, 'S', ""}));
-
+void testUpdateNotes() {
   assert(cleanMarkdownInline("[PR #12](https://github.com/pull/12)") == "PR #12");
   assert(cleanMarkdownInline("**Notice:** See [`readme`](https://example.com)") == "Notice: See readme");
 
   const auto emptyNotes = formatUpdateNotes("", 50);
   assert(emptyNotes.size() == 1);
   assert(emptyNotes[0].kind == UpdateNoteLineKind::Paragraph);
-  assert(emptyNotes[0].text == "No release notes were provided for this release.");
+  assert(emptyNotes[0].text == "This version has no notes about what's new.");
 
   const string sampleMarkdown =
       "### Highlights\n"
@@ -180,26 +169,6 @@ void testUpdatePreviewPresentation() {
   assert(formatted[fixesHeadingIndex - 1].kind == UpdateNoteLineKind::Empty);
   assert(formatted[fixesHeadingIndex + 1].kind == UpdateNoteLineKind::BulletStart);
   assert(formatted[fixesHeadingIndex + 1].text == "Resolved locale bug on Linux.");
-
-  // Empty notes width remains within the minimum and available bounds.
-  const auto emptyWidth = updateNotesPanelWidth(emptyNotes, 80);
-  assert(emptyWidth >= 56);
-  assert(emptyWidth <= 80);
-
-  // Formatted notes width is consistent and bounded.
-  const auto fullWidth = updateNotesPanelWidth(formatted, 60);
-  assert(fullWidth >= 56);
-  assert(fullWidth <= 60);
-
-  // Line width helper measures according to kind indents.
-  assert(updateNotesLineWidth(formatted[fixesHeadingIndex - 1]) == 0);
-  assert(updateNotesLineWidth(formatted[0]) == 2 + static_cast<int>(displayWidth("Highlights")) + 2);
-  assert(updateNotesLineWidth(formatted[1]) == 4 + static_cast<int>(displayWidth("Added brand new application icon.")) + 2);
-
-  // Panel width is stable across repeated calls.
-  const auto scroll0 = updateNotesPanelWidth(formatted, 60);
-  const auto scroll5 = updateNotesPanelWidth(formatted, 60);
-  assert(scroll0 == scroll5);
 }
 
 void testVersionComparison() {
@@ -305,7 +274,7 @@ void testReleaseMetadataParsing() {
   string downloadError;
   assert(!downloadReleaseAsset(string("https://example.invalid/") + kTestApplicationArchive,
                                testTempRoot() / "inventatory-update-url-test.zip", {}, downloadError));
-  assert(downloadError == "The update asset URL is not an approved GitHub download");
+  assert(downloadError == "The download isn't from the right place on GitHub, so it was stopped");
 
   const string archiveHash(64U, 'a');
   const string installerHash(64U, 'b');
@@ -342,7 +311,7 @@ void testOnlyTheFilesOfAReleaseAreDownloaded() {
     assert(!downloadReleaseAsset(url, testTempRoot() / "never-downloaded", {}, error));
     return error;
   };
-  const string refused = "The update asset URL is not an approved GitHub download";
+  const string refused = "The download isn't from the right place on GitHub, so it was stopped";
   assert(errorFor(release + "another-file.sh") == refused);
   assert(errorFor(release + "folder/" + installer) == refused);
   assert(errorFor("http://github.com/Kwiatens/Inventatory-Software/releases/download/v1.2.3/" + installer) == refused);
@@ -388,7 +357,7 @@ void inventatory_test::registerUpdateTests(TestList& tests) {
 #ifndef _WIN32
   tests.add("update", "UpdateDownloadFolderAndInstallDirectory", testUpdateDownloadFolderAndInstallDirectory);
 #endif
-  tests.add("update", "UpdatePreviewPresentation", testUpdatePreviewPresentation);
+  tests.add("update", "UpdateNotes", testUpdateNotes);
   tests.add("update", "VersionComparison", testVersionComparison);
   tests.add("update", "ReleaseMetadataParsing", testReleaseMetadataParsing);
   tests.add("update", "OnlyTheFilesOfAReleaseAreDownloaded", testOnlyTheFilesOfAReleaseAreDownloaded);

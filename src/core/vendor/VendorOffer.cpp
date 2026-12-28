@@ -276,44 +276,4 @@ OfferCost offerCost(const VendorOffer& offer, uint64_t needed) {
   return cost;
 }
 
-OfferLine describeOffer(const VendorOffer& offer, const string& sharedCurrency, std::time_t now) {
-  OfferLine line;
-  line.sku = offer.sku;
-  line.facts = offer.stock.has_value() ? std::to_string(*offer.stock) + " in stock" : string("stock unknown");
-  // "Cut Tape (CT)" reads as "Cut Tape"; non-ASCII marks such as a registered sign are dropped.
-  string packaging;
-  int depth = 0;
-  for (const char character : offer.packaging) {
-    if (character == '(') ++depth;
-    if (depth == 0 && static_cast<unsigned char>(character) < 0x80U) packaging += character;
-    if (character == ')' && depth > 0) --depth;
-  }
-  while (!packaging.empty() && packaging.back() == ' ') packaging.pop_back();
-  while (!packaging.empty() && packaging.front() == ' ') packaging.erase(packaging.begin());
-  if (!packaging.empty()) line.facts += ", " + packaging;
-  if (!offer.breaks.empty()) {
-    const auto& first = offer.breaks.front();
-    line.price = formatPriceMicros(first.unitMicros) + " " + offer.currency;
-    const auto from = std::max(first.quantity, offer.minimumOrder);
-    if (from > 1) line.facts += ", from " + std::to_string(from) + " pcs";
-  }
-  if (offer.reelingFeeMicros.has_value()) {
-    line.facts += ", reel fee " + formatMicros(*offer.reelingFeeMicros) + " " + offer.currency;
-  }
-  if (!offer.orderable) {
-    line.status = OfferStatus::NotSold;
-    line.statusWord = "Not sold";
-  } else if (!sharedCurrency.empty() && offer.currency != sharedCurrency) {
-    line.status = OfferStatus::OtherCurrency;
-    line.statusWord = "Other currency";
-  } else if (offerIsObsolete(offer)) {
-    line.status = OfferStatus::EndOfLife;
-    line.statusWord = "End of life";
-  } else if (!offerIsFresh(offer, now)) {
-    line.status = OfferStatus::OldPrice;
-    line.statusWord = "Old price";
-  }
-  return line;
-}
-
 }  // namespace inventatory

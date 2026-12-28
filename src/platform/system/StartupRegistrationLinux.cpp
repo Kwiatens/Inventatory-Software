@@ -177,16 +177,16 @@ bool runSystemctl(const std::vector<std::string>& arguments, std::string& error,
   const auto result = runChildProcess(command, options);
   if (result.succeeded()) return true;
   if (!result.started) {
-    error = "Unable to start systemctl";
+    error = "systemctl didn't start";
     return false;
   }
   if (result.timedOut) {
-    error = "systemctl --user did not respond in time";
+    error = "systemctl --user didn't answer in time";
     return false;
   }
   auto output = result.output;
   while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) output.pop_back();
-  error = output.empty() ? "systemctl --user is unavailable" : output;
+  error = output.empty() ? "systemctl --user doesn't work here" : output;
   return false;
 }
 
@@ -243,7 +243,7 @@ bool installDesktopIcons(std::string& error) {
     const auto dir = iconsRoot / (std::to_string(asset.size) + "x" + std::to_string(asset.size)) / "apps";
     filesystem::create_directories(dir, ec);
     if (ec) {
-      error = "Unable to create icon directory: " + ec.message();
+      error = "the folder for the icon couldn't be made: " + ec.message();
       return false;
     }
     const auto iconFile = dir / "inventatory.png";
@@ -306,19 +306,19 @@ bool createDesktopShortcut(std::string& error) {
   auto executable = registeredLauncherExecutable(launcher);
   if (executable.empty()) executable = currentExecutablePath();
   if (executable.empty()) {
-    error = "Unable to find the Inventatory executable";
+    error = "the program file is gone";
     return false;
   }
   std::error_code filesystemError;
   filesystem::create_directories(launcherDirectory, filesystemError);
   if (filesystemError) {
-    error = "Unable to create the Inventatory application launcher: " + filesystemError.message();
+    error = "its entry couldn't be written: " + filesystemError.message();
     return false;
   }
   const auto executableUtf8 = executable.u8string();
   const auto quotedExecutable = desktopQuoted(executableUtf8);
   if (quotedExecutable.empty()) {
-    error = "The Inventatory executable path contains characters unsupported by application launchers";
+    error = "its folder has a character in its name that doesn't work there";
     return false;
   }
   const std::string contents = "[Desktop Entry]\nType=Application\nName=Inventatory\nComment=Terminal inventory manager\n" +
@@ -329,7 +329,7 @@ bool createDesktopShortcut(std::string& error) {
   if (launcherWritten) {
     setFileMode(launcher, kExecutableFileMode, filesystemError);
     if (filesystemError) {
-      error = "Unable to make the Inventatory application launcher executable: " + filesystemError.message();
+      error = "its entry couldn't be switched on: " + filesystemError.message();
       return false;
     }
   }
@@ -358,14 +358,14 @@ bool setBackgroundStartupEnabled(bool enabled, std::string& error) {
     std::error_code filesystemError;
     const bool exists = filesystem::exists(unit, filesystemError);
     if (filesystemError) {
-      error = "Unable to inspect the Inventatory background service file: " + filesystemError.message();
+      error = "the file of the service can't be read: " + filesystemError.message();
       return false;
     }
     if (!exists) return true;
     if (!runSystemctl({"--user", "disable", "--now", kServiceName}, error, std::chrono::seconds(25))) return false;
     filesystem::remove(unit, filesystemError);
     if (filesystemError) {
-      error = "Unable to remove the Inventatory background service file: " + filesystemError.message();
+      error = "the file of the service couldn't be deleted: " + filesystemError.message();
       return false;
     }
     return runSystemctl({"--user", "daemon-reload"}, error);
@@ -374,13 +374,13 @@ bool setBackgroundStartupEnabled(bool enabled, std::string& error) {
   auto executable = registeredExecutable();
   if (executable.empty()) executable = currentExecutablePath();
   if (executable.empty()) {
-    error = "Unable to find the Inventatory executable for background startup";
+    error = "the program file is gone";
     return false;
   }
   std::error_code filesystemError;
   filesystem::create_directories(unit.parent_path(), filesystemError);
   if (filesystemError) {
-    error = "Unable to create the user service directory: " + filesystemError.message();
+    error = "the folder for the service couldn't be made: " + filesystemError.message();
     return false;
   }
   // Runs on every launch; touch the unit and reload only when it changed.
@@ -393,7 +393,7 @@ bool setBackgroundStartupEnabled(bool enabled, std::string& error) {
     if (!writeFileAtomically(unit, contents, &error)) return false;
     setFileMode(unit, kPrivateFileMode, filesystemError);
     if (filesystemError) {
-      error = "Unable to protect the Inventatory background service file: " + filesystemError.message();
+      error = "the file of the service couldn't be protected: " + filesystemError.message();
       return false;
     }
   }
@@ -423,7 +423,7 @@ bool startBackgroundServiceUnit(std::string& error) {
   error.clear();
   std::error_code filesystemError;
   if (!filesystem::exists(servicePath(), filesystemError)) {
-    error = "The Inventatory background service is not registered";
+    error = "the service isn't set up";
     return false;
   }
   // A unit that crashed repeatedly is refused by systemd's start-rate limit until reset.

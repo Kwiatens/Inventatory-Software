@@ -86,7 +86,7 @@ DeviceQuickLabelPrintResult ScannerLink::printQuickLabel(const DeviceQuickLabelP
     } else if (!known) {
       result = {request.requestId, "failed", "missing_preset", "Quick label not found"};
     } else if (trim(printerName_).empty()) {
-      result = {request.requestId, "failed", "printer_unconfigured", "No printer configured"};
+      result = {request.requestId, "failed", "printer_unconfigured", "Choose your label printer first"};
     } else {
       result = {request.requestId, "pending", "queued", "Label queued; poll with the same requestId"};
     }

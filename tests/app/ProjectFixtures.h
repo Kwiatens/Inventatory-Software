@@ -45,6 +45,13 @@ std::optional<std::uint64_t> orderOnDisk(const AppFolder& folder, const std::str
 inventatory::InventoryItem stockPart(const std::string& id, const std::string& name, int quantity,
                                      const std::string& part);
 
+// DigiKey's answer to a search for a 100 nF capacitor: these parts.
+std::string capacitorsAtDigiKey(const std::vector<std::string>& numbers);
+inline constexpr const char* kDigiKeyToken = R"({"access_token":"token","expires_in":600})";
+void setUpDigiKey();
+
+void openFirstProject(AppDriver& app);
+
 // Opens the first project of the list and one of its four steps.
 enum class Step { Confirm, Choose, Order, Receive };
 void openStep(AppDriver& app, Step step);

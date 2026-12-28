@@ -172,7 +172,6 @@ string makeId() {
   return out.str();
 }
 
-
 string join(const vector<string>& values, char delimiter) {
   ostringstream out;
   for (size_t index = 0; index < values.size(); ++index) {

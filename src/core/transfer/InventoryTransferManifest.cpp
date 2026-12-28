@@ -46,7 +46,7 @@ bool sha256File(const filesystem::path& path, string& hash, string& error) {
     if (algorithm != nullptr) BCryptCloseAlgorithmProvider(algorithm, 0);
   };
   if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) {
-    error = "Unable to initialize SHA-256";
+    error = "the files can't be checked on this computer";
     return false;
   }
   DWORD objectLength = 0;
@@ -57,20 +57,20 @@ bool sha256File(const filesystem::path& path, string& hash, string& error) {
       BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashLength), sizeof(hashLength),
                         &propertyLength, 0) != 0 || hashLength == 0) {
     cleanup();
-    error = "Unable to read SHA-256 properties";
+    error = "the files can't be checked on this computer";
     return false;
   }
   object.resize(objectLength);
   digest.resize(hashLength);
   if (BCryptCreateHash(algorithm, &hashHandle, object.data(), objectLength, nullptr, 0, 0) != 0) {
     cleanup();
-    error = "Unable to initialize file hash";
+    error = "the files can't be checked on this computer";
     return false;
   }
   ifstream input(path, ios::binary);
   if (!input) {
     cleanup();
-    error = "Unable to read " + path.u8string();
+    error = "this file can't be read: " + path.u8string();
     return false;
   }
   array<unsigned char, 64 * 1024> buffer{};
@@ -79,13 +79,13 @@ bool sha256File(const filesystem::path& path, string& hash, string& error) {
     const auto count = input.gcount();
     if (count > 0 && BCryptHashData(hashHandle, buffer.data(), static_cast<ULONG>(count), 0) != 0) {
       cleanup();
-      error = "Unable to hash " + path.u8string();
+      error = "this file can't be read: " + path.u8string();
       return false;
     }
   }
   if (!input.eof() || BCryptFinishHash(hashHandle, digest.data(), hashLength, 0) != 0) {
     cleanup();
-    error = "Unable to finish hash for " + path.u8string();
+    error = "this file can't be read: " + path.u8string();
     return false;
   }
   hash = hexText(digest.data(), digest.size());
@@ -94,12 +94,12 @@ bool sha256File(const filesystem::path& path, string& hash, string& error) {
 #else
   ifstream input(path, ios::binary);
   if (!input) {
-    error = "Unable to read " + path.u8string();
+    error = "this file can't be read: " + path.u8string();
     return false;
   }
   const unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
   if (context == nullptr || EVP_DigestInit_ex(context.get(), EVP_sha256(), nullptr) != 1) {
-    error = "Unable to initialize SHA-256";
+    error = "the files can't be checked on this computer";
     return false;
   }
   array<unsigned char, 64 * 1024> buffer{};
@@ -107,19 +107,19 @@ bool sha256File(const filesystem::path& path, string& hash, string& error) {
     input.read(reinterpret_cast<char*>(buffer.data()), static_cast<streamsize>(buffer.size()));
     const auto count = input.gcount();
     if (count > 0 && EVP_DigestUpdate(context.get(), buffer.data(), static_cast<size_t>(count)) != 1) {
-      error = "Unable to hash " + path.u8string();
+      error = "this file can't be read: " + path.u8string();
       return false;
     }
     if (input.eof()) break;
     if (!input) {
-      error = "Unable to read " + path.u8string();
+      error = "this file can't be read: " + path.u8string();
       return false;
     }
   }
   array<unsigned char, EVP_MAX_MD_SIZE> digest{};
   unsigned int length = 0;
   if (EVP_DigestFinal_ex(context.get(), digest.data(), &length) != 1) {
-    error = "Unable to finish hash for " + path.u8string();
+    error = "this file can't be read: " + path.u8string();
     return false;
   }
   hash = hexText(digest.data(), length);
@@ -172,7 +172,7 @@ bool writeManifest(const filesystem::path& destination, const string& applicatio
   }
   ofstream output(destination / "manifest.tsv", ios::binary | ios::trunc);
   if (!output) {
-    error = "Unable to create backup manifest";
+    error = "the list of files couldn't be written";
     return false;
   }
   output << "inventatory_backup_format\t1\n" << "application_version\t" << applicationVersion << "\n";
@@ -182,12 +182,12 @@ bool writeManifest(const filesystem::path& destination, const string& applicatio
   output.flush();
   output.close();
   if (!output) {
-    error = "Unable to finish backup manifest";
+    error = "the list of files couldn't be written";
     return false;
   }
   string syncError;
   if (!syncFile(destination / "manifest.tsv", &syncError)) {
-    error = "Unable to flush backup manifest: " + syncError;
+    error = "the list of files couldn't be written: " + syncError;
     return false;
   }
   return true;
@@ -197,12 +197,12 @@ bool readManifest(const filesystem::path& backupDirectory, vector<BackupEntry>& 
   error_code sizeError;
   const auto manifestSize = filesystem::file_size(backupDirectory / "manifest.tsv", sizeError);
   if (sizeError || manifestSize > kMaximumBackupManifestBytes) {
-    error = "Backup manifest is missing or too large";
+    error = "that folder isn't a backup of Inventatory";
     return false;
   }
   ifstream input(backupDirectory / "manifest.tsv", ios::binary);
   if (!input) {
-    error = "Backup manifest is missing";
+    error = "that folder isn't a backup of Inventatory";
     return false;
   }
   bool formatFound = false;
@@ -211,20 +211,20 @@ bool readManifest(const filesystem::path& backupDirectory, vector<BackupEntry>& 
   string line;
   while (getline(input, line)) {
     if (line.empty() || line.find('\0') != string::npos) {
-      error = "Backup manifest contains an empty or invalid row";
+      error = "its list of files is damaged";
       return false;
     }
     const auto fields = splitManifestRow(line);
     if (fields[0] == "inventatory_backup_format") {
       if (fields.size() != 2 || formatFound || fields[1] != "1") {
-        error = "Backup manifest has an invalid or duplicate format row";
+        error = "its list of files is damaged";
         return false;
       }
       formatFound = true;
     } else if (fields[0] == "application_version") {
       if (fields.size() != 2 || applicationVersionFound || fields[1].empty() ||
           containsLineBreakOrTab(fields[1])) {
-        error = "Backup manifest has an invalid or duplicate application version row";
+        error = "its list of files is damaged";
         return false;
       }
       applicationVersionFound = true;
@@ -232,29 +232,29 @@ bool readManifest(const filesystem::path& backupDirectory, vector<BackupEntry>& 
       if (fields.size() != 4 || !supportedBackupName(fields[1]) ||
           fields[1].find_first_of("/\\") != string::npos || !names.insert(fields[1]).second ||
           !isSha256Text(fields[3])) {
-        error = "Backup manifest contains an invalid or duplicate file row";
+        error = "its list of files is damaged";
         return false;
       }
       BackupEntry entry;
       entry.name = fields[1];
       if (!parseManifestSize(fields[2], entry.size)) {
-        error = "Backup manifest contains an invalid file size";
+        error = "its list of files is damaged";
         return false;
       }
       entry.hash = fields[3];
       entries.push_back(move(entry));
     } else {
-      error = "Backup manifest contains an unknown row";
+      error = "its list of files is damaged";
       return false;
     }
   }
   if (!input.eof()) {
-    error = "Unable to read backup manifest";
+    error = "its list of files can't be read";
     return false;
   }
   if (!formatFound || !applicationVersionFound || entries.empty() || names.count("inventory.db") == 0 ||
       names.count("settings.conf") == 0) {
-    error = "Backup manifest is incomplete";
+    error = "its list of files is damaged";
     return false;
   }
   return true;

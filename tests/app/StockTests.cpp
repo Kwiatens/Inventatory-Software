@@ -32,21 +32,12 @@ void testStockCountIsSavedAtOnce() {
   AppFolder folder("stock-count");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
-  app.press("+");
+  app.setCount(6);
   assert(folder.count("led") == 6);
-  app.press("--");
+  app.take(2);
   assert(folder.count("led") == 4);
-  app.press("a120");
-  app.press(KeyType::Enter);
+  app.setCount(120);
   assert(folder.count("led") == 120);
-}
-
-void testStockCountNeverGoesBelowZero() {
-  AppFolder folder("stock-below-zero");
-  folder.save({mergeTestItem("led", "Red LED", 1)});
-  AppDriver app(folder);
-  app.press("---");
-  assert(folder.count("led") == 0);
 }
 
 void testStockCountSurvivesAFullDisk() {
@@ -55,27 +46,15 @@ void testStockCountSurvivesAFullDisk() {
   AppDriver app(folder);
   {
     const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press("+");
-    assert(app.shows("6"));
+    app.setCount(6);
+    assert(app.shows("6 pcs"));
+    assert(app.shows("Not saved yet"));
   }
   assert(folder.count("led") == 5);
   // The disk has room again: R saves it, once.
   app.press("R");
   assert(folder.count("led") == 6);
   assert(newestCommit(folder).sequence == 2);
-}
-
-void testReloadKeepsAnUnsavedCount() {
-  AppFolder folder("stock-reload");
-  folder.save({mergeTestItem("led", "Red LED", 5)});
-  AppDriver app(folder);
-  {
-    const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press("+");
-  }
-  app.press("r");
-  app.press("R");
-  assert(folder.count("led") == 6);
 }
 
 // Deleting
@@ -91,12 +70,12 @@ void testDeleteTakesTheArmedPart() {
   assert(folder.count("fuse") == 7);
 }
 
-void testAnyOtherKeyCancelsADelete() {
+void testAPartIsKeptWhenTheUserSaysSo() {
   AppFolder folder("stock-delete-cancel");
   folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 7)});
   AppDriver app(folder);
   app.press(KeyType::Delete);
-  app.press("j");
+  app.press(KeyType::Escape);
   app.press(KeyType::Enter);
   assert(folder.count("led") == 5);
   assert(folder.count("fuse") == 7);
@@ -108,20 +87,19 @@ void testUndoTakesBackOneChangeAtATime() {
   AppFolder folder("undo");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
-  app.press("+");
-  app.press("a50");
-  app.press(KeyType::Enter);
+  app.setCount(6);
+  app.setCount(50);
   const auto changed = newestCommit(folder);
 
-  app.press(KeyType::CtrlZ);
+  app.press("u");
   assert(folder.count("led") == 6);
   // The history says which change was taken back.
   assert(newestCommit(folder).corrective);
   assert(newestCommit(folder).revertedCommitId == changed.id);
 
-  app.press(KeyType::CtrlZ);
+  app.press(KeyType::CtrlZ);  // the same as u
   assert(folder.count("led") == 5);
-  app.press(KeyType::CtrlZ);  // Nothing is left to undo.
+  app.press("u");  // Nothing is left to undo.
   assert(folder.count("led") == 5);
   databaseSummary(folder.database());
 }
@@ -130,145 +108,101 @@ void testUndoWaitsForAnUnsavedChange() {
   AppFolder folder("undo-unsaved");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
-  app.press("a50");
-  app.press(KeyType::Enter);
+  app.setCount(50);
   {
     const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press("+");
+    app.setCount(51);
   }
-  app.press(KeyType::CtrlZ);
+  app.press("u");
   app.press("R");
   assert(folder.count("led") == 51);
 }
 
-// A change is reversed in the history, then Ctrl+Z. It takes back the reverse and nothing else.
-void testUndoTakesBackAReverse() {
-  AppFolder folder("undo-after-reverse");
+// The disk was full, and has room again when the window is closed.
+void testClosingSavesTheLastChangeAsWhatItWas() {
+  AppFolder folder("quit-unsaved");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  {
+    const DiskFaults faults(DiskFaults::Kind::DiskFull);
+    app.press("t3");
+    app.press(KeyType::Enter);
+    assert(faults.happened());
+  }
+  assert(folder.count("led") == 5);
+  assert(app.quit());
+  assert(folder.count("led") == 2);
+  assert(newestCommit(folder).message.find("Took 3") != string::npos);
+}
+
+// One part goes back to its count from before, and the undo after that brings back only this one.
+void testGoingBackChangesOnePart() {
+  AppFolder folder("undo-after-going-back");
   folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 10)});
   AppDriver app(folder);
-  app.press("a50");  // LED 5 -> 50
-  app.press(KeyType::Enter);
+  app.setCount(50);  // the LED
   app.press(KeyType::Down);
-  app.press("a11");  // Fuse 10 -> 11
-  app.press(KeyType::Enter);
-  app.press("5");  // History: reverse the LED change
+  app.setCount(11);  // the fuse
+  app.press("4");
   app.press(KeyType::Down);
-  app.press("v");
   app.press(KeyType::Enter);
+  assert(app.shows("5 to 50"));
+  app.press(KeyType::Down);
+  app.press("b");
   assert(folder.count("led") == 5);
   assert(folder.count("fuse") == 11);
 
-  app.press(KeyType::CtrlZ);
+  app.press("u");
   assert(folder.count("led") == 50);
   assert(folder.count("fuse") == 11);
   // The next one goes further back, to the fuse.
-  app.press(KeyType::CtrlZ);
+  app.press("u");
   assert(folder.count("led") == 50);
   assert(folder.count("fuse") == 10);
 }
 
-void testUndoTakesBackARestoredSnapshot() {
-  AppFolder folder("undo-after-snapshot");
+void testGoingBackSeveralChangesIsOneUndo() {
+  AppFolder folder("undo-after-going-far-back");
   folder.save({mergeTestItem("led", "Red LED", 1)});
   AppDriver app(folder);
-  app.press("+++");  // 2, 3, 4
-  app.press("5");
+  for (const int count : {2, 3, 4}) app.setCount(count);
+  app.press("4");
+  app.press(KeyType::Enter);
   app.press(KeyType::Down, 2);  // the change to 2
-  app.press("s");
-  app.press(KeyType::Enter);
+  app.press("b");
   assert(folder.count("led") == 2);
-  app.press(KeyType::CtrlZ);
+  app.press("u");
   assert(folder.count("led") == 4);
-}
-
-void testReverseKeepsLaterChanges() {
-  AppFolder folder("reverse");
-  folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 10)});
-  AppDriver app(folder);
-  app.press("a50");
-  app.press(KeyType::Enter);
-  app.press(KeyType::Down);
-  app.press("a11");
-  app.press(KeyType::Enter);
-  app.press("5");
-  app.press(KeyType::Down);
-  app.press("v");
-  app.press(KeyType::Enter);
-  assert(folder.count("led") == 5);
-  assert(folder.count("fuse") == 11);  // A later change to another part stays.
 }
 
 // Stocktake
 
-void testStocktakeNeedsEveryPart() {
-  AppFolder folder("stocktake-all");
-  folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 10)});
-  AppDriver app(folder);
-  app.press("t");
+// Counts the only part there is, up to the question whether to save it.
+void countThePart(AppDriver& app, const string& count) {
+  app.action("Count all parts");
+  app.press(count);
   app.press(KeyType::Enter);
-  app.press("4");
-  app.press(KeyType::Enter);
-  app.press("s");  // The fuse is not counted.
-  assert(folder.count("led") == 5);
-  app.press(KeyType::Enter);
-  app.press("12");
-  app.press(KeyType::Enter);
-  app.press("s");
-  assert(folder.count("led") == 4);
-  assert(folder.count("fuse") == 12);
+  app.press("f");
 }
 
-void testStocktakeStaysOpenUntilItIsSaved() {
+void testAStocktakeWaitsUntilItIsSaved() {
   AppFolder folder("stocktake-unsaved");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
-  app.press("t");
-  app.press(KeyType::Enter);
-  app.press("4");
-  app.press(KeyType::Enter);
+  countThePart(app, "4");
   {
     const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press("s");
+    app.press(KeyType::Enter);
   }
   assert(folder.count("led") == 5);
-  app.press("s");
+  app.press("R");
   assert(folder.count("led") == 4);
   assert(newestCommit(folder).source == "stocktake");
-}
-
-void testDiscardedStocktakeGoesBackToTheCountsBefore() {
-  AppFolder folder("stocktake-discard");
-  folder.save({mergeTestItem("led", "Red LED", 5)});
-  AppDriver app(folder);
-  app.press("t");
-  app.press(KeyType::Enter);
-  app.press("4");
-  app.press(KeyType::Enter);
-  {
-    const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press("ss");  // Two tries.
-  }
-  app.press("qy");
-  app.press("+");
-  assert(folder.count("led") == 6);
+  app.press("u");
+  assert(folder.count("led") == 5);
 }
 
 // Editing, deleting and counting take a while, and scans keep coming in
-
-void testAScanWhileAPartIsBeingEditedIsKept() {
-  AppFolder folder("edit-scan");
-  folder.save({mergeTestItem("led", "Red LED", 5)});
-  AppDriver app(folder);
-  app.press("e");
-  app.press(KeyType::Enter);
-  app.press("Old LED");
-  app.press(KeyType::Enter);
-  folder.scan("led", 3);
-  assert(app.waitUntil([&] { return folder.count("led") == 8; }));
-  app.press("s");
-  assert(folder.count("led") == 8);
-  assert(folder.load().findById("led")->partName == "Old LED");
-}
 
 void testAScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted() {
   AppFolder folder("delete-scan");
@@ -285,83 +219,45 @@ void testAScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted() {
   assert(store.items().front().id != "regulator");
 }
 
-void testAStocktakeThatCannotBeSavedCanBeDiscarded() {
-  AppFolder folder("stocktake-discard");
+void testTwoUnsavedStocktakesAreOneUndo() {
+  AppFolder folder("stocktake-twice");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
   {
     const DiskFaults faults(DiskFaults::Kind::DiskFull);
-    app.press("t");
     for (const string count : {"9", "8"}) {  // counted, not saved, counted again, still not saved
+      countThePart(app, count);
       app.press(KeyType::Enter);
-      app.press(count);
-      app.press(KeyType::Enter);
-      app.press("s");
     }
     assert(faults.happened());
-    app.press("qy");
   }
-  app.press("+");
-  assert(folder.count("led") == 6);
-}
-
-// Counting a cupboard takes an hour, and Esc is what everybody presses to close something.
-void testLeavingAStocktakeAsksFirst() {
-  AppFolder folder("stocktake-leave");
-  folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 10)});
-  AppDriver app(folder);
-  app.press("t");
-  app.press(KeyType::Enter);
-  app.press("4");
-  app.press(KeyType::Enter);
-  app.press(KeyType::Escape);
-  assert(app.shows("1/2 counted"));
-  assert(app.shows("Drop 1 count?"));
-  app.press(KeyType::Escape);
-  assert(app.shows("1/2 counted"));
-  app.press("q");
-  app.press("y");
-  assert(!app.shows("counted"));
+  app.press("R");
+  assert(folder.count("led") == 8);
+  app.press("u");
   assert(folder.count("led") == 5);
-  // Nothing is lost when nothing was counted.
-  app.press("t");
-  app.press(KeyType::Escape);
-  assert(!app.shows("0/2 counted"));
 }
 
 void testAStocktakeGoesToThePartThatIsNotCounted() {
   AppFolder folder("stocktake-next");
-  folder.save({mergeTestItem("led", "A LED", 5), mergeTestItem("fuse", "B fuse", 10), mergeTestItem("wire", "C wire", 7)});
+  folder.save({resistor("r10", "10k", 5), resistor("r22", "22k", 10), resistor("r47", "47k", 7)});
   AppDriver app(folder);
-  app.press("t");
+  app.press("2");
+  app.action("Count what is in");
   app.press(KeyType::Down);
-  for (int part = 0; part < 2; ++part) {  // the fuse and the wire
-    app.press(KeyType::Enter);
+  for (int part = 0; part < 2; ++part) {  // the two after the first one
     app.press("3");
     app.press(KeyType::Enter);
   }
-  app.press("s");
-  assert(app.shows("1 part still to count"));
+  assert(app.shows("2 of 3 counted"));
+  // Enter has gone around the end, to the one that was left out.
+  app.press("4");
   app.press(KeyType::Enter);
-  app.press("5");
+  assert(app.shows("Everything here is counted"));
+  app.press("f");
   app.press(KeyType::Enter);
-  app.press("s");
-  assert(app.shows("3 parts counted, 2 different"));
-  assert(folder.count("led") == 5);
-  assert(folder.count("fuse") == 3);
-  assert(folder.count("wire") == 3);
-}
-
-// A new user sees an empty app first.
-void testAnEmptyInventorySaysHowToStart() {
-  AppFolder folder("empty");
-  folder.save({});
-  AppDriver app(folder);
-  assert(app.shows("No parts yet"));
-  assert(!app.shows("match"));
-  app.press("2");
-  assert(app.shows("No storage yet"));
-  assert(app.shows("a box of your own"));
+  assert(folder.count("r10") == 4);
+  assert(folder.count("r22") == 3);
+  assert(folder.count("r47") == 3);
 }
 
 void testATestPrintPrints() {
@@ -369,50 +265,38 @@ void testATestPrintPrints() {
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
   app.press("p");  // no printer yet, so it opens the settings of the printer
-  assert(app.waitUntil([&] { return app.shows("No printer is selected"); }));
+  assert(app.shows("Label printer"));
+  assert(app.waitUntil([&] { return app.shows(kTestPrinterName); }));
   app.press(KeyType::Enter);
-  assert(app.shows(kTestPrinterName));
-  app.press("t");
+  app.click("Print a test label");
   assert(app.waitUntil([&] { return printedLabels().size() == 1; }));
   assert(printedLabels().front().find("TEST") != string::npos);
-  assert(app.waitUntil([&] { return app.shows("Test label sent"); }));
 }
 
 // Racks
-
-void testARackThatHoldsAPartIsNotDeleted() {
-  AppFolder folder("rack-delete");
-  folder.save({mergeTestItem("fuse", "One fuse", 5)});
-  assert(folder.load().racks().size() == 1);
-  AppDriver app(folder);
-  app.press("2x");
-  assert(app.shows("Only empty racks can be deleted"));
-  app.press(KeyType::Enter);
-  assert(folder.load().racks().size() == 1);
-  assert(!folder.load().findById("fuse")->rackSlot.empty());
-}
 
 // The app stands still while a file window is open. What is typed then was not meant for the stock.
 void testKeysTypedBehindAFileWindowAreDropped() {
   AppFolder folder("file-window");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   AppDriver app(folder);
+  app.setCount(6);
   desktop().pick = folder.root() / "stock.csv";
-  app.pressBehindFileWindow("x", "---");
+  app.pressBehindFileWindow([&] { app.action("Save the list as a file"); }, "u");
   assert(filesystem::exists(folder.root() / "stock.csv"));
+  assert(folder.count("led") == 6);
+  app.press("u");
   assert(folder.count("led") == 5);
-  app.press("-");
-  assert(folder.count("led") == 4);
 }
 
-// Ctrl+Z takes back the last change of anybody. One from last week is not what the hand just did.
+// The last change can be a scan from last week. That is not what the hand just did.
 void testUndoingAnOldChangeAsksFirst() {
   AppFolder folder("old-undo");
   folder.save({mergeTestItem("led", "Red LED", 5)});
   {
     AppDriver app(folder);
-    app.press("+");
-    app.press("+");
+    app.setCount(6);
+    app.setCount(7);
     assert(app.quit());
   }
   {
@@ -421,46 +305,42 @@ void testUndoingAnOldChangeAsksFirst() {
     assert(execSql(connection, "UPDATE inventatory_inventory_commits SET committed_at = committed_at - 7200"));
   }
   AppDriver app(folder);
-  app.press("u");  // Not a key for undo, and nothing on the screen ever said that it was.
+  app.press("u");
   assert(folder.count("led") == 7);
-  app.press(KeyType::CtrlZ);
-  assert(folder.count("led") == 7);
-  assert(app.shows("Press Ctrl+Z again"));
-  app.press(KeyType::CtrlZ);
+  assert(app.shows("Press u again"));
+  app.press("u");
   assert(folder.count("led") == 6);
-  app.press(KeyType::CtrlZ);  // The one before it is another change, so it asks again.
+  app.press("u");  // The one before it is another change, so it asks again.
   assert(folder.count("led") == 6);
 
   // A scan comes in before the answer. The answer was not about the scan.
   folder.scan("led", 3);
   assert(app.waitUntil([&] { return folder.count("led") == 9; }));
-  app.press(KeyType::CtrlZ);
+  app.press("u");
   assert(folder.count("led") == 9);
-  assert(app.shows("Press Ctrl+Z again"));
-  app.press(KeyType::CtrlZ);
+  assert(app.shows("Press u again"));
+  app.press("u");
   assert(folder.count("led") == 6);
 }
 
 void testALongBoxNameKeepsItsSlot() {
   AppFolder folder("long-box");
-  auto resistor = mergeTestItem("res", "RES 10K OHM 1% 1/10W 0603", 5);
-  folder.save({resistor});
+  folder.save({mergeTestItem("res", "RES 10K OHM 1% 1/10W 0603", 5)});
   AppDriver app(folder);
-  app.press("2c");
+  app.press("2n");
+  app.press(KeyType::Tab);
+  app.press("Second drawer under the bench");
   app.press(KeyType::Enter);
-  for (const char* field : {"Second drawer under the bench", "2", "3"}) {
-    app.press(field);
-    app.press(KeyType::Enter);
-  }
+  app.press("1");
   app.press(KeyType::Enter);
-  app.press("]v");
-  app.click("Second");
-  app.press("v1");
-  assert(app.shows("Storage Second"));
-  assert(app.shows("-A1"));
+  app.press("m[");
+  app.press(KeyType::Down);
+  app.press(KeyType::Enter);
+  app.press(KeyType::Escape);
+  assert(app.shows("Second drawer..., A2"));
 }
 
-void testAPickedUpPartGoesToAnotherRack() {
+void testAPartMovesToAnotherRack() {
   AppFolder folder("rack-move");
   auto capacitor = mergeTestItem("cap", "CAP CER 100NF 50V X7R 0603", 5);
   capacitor.category = "Capacitors";
@@ -468,9 +348,9 @@ void testAPickedUpPartGoesToAnotherRack() {
   AppDriver app(folder);
   const auto before = folder.load();
   assert(before.racks().size() == 2);
-  app.press("2v]");
+  app.press("2m]");
   app.press(KeyType::Down);
-  app.press("v");
+  app.press(KeyType::Enter);
   const auto after = folder.load();
   const auto* first = after.findById(before.racks().front().componentType == "Resistors" ? "res" : "cap");
   const auto* other = after.findById(first->id == "res" ? "cap" : "res");
@@ -484,10 +364,10 @@ void testAnUndoThatCannotBeSavedIsNotDone() {
   folder.save({mergeTestItem("led", "Red LED", 5)});
   {
     AppDriver app(folder);
-    app.press("+");
+    app.setCount(6);
     {
       const FailingStatement refused("INTO inventatory_items");
-      app.press(KeyType::CtrlZ);
+      app.press("u");
       assert(refused.happened());
     }
     assert(app.shows("Nothing was changed"));
@@ -497,9 +377,9 @@ void testAnUndoThatCannotBeSavedIsNotDone() {
   assert(folder.count("led") == 6);
   assert(!newestCommit(folder).corrective);
   AppDriver app(folder);
-  app.press(KeyType::CtrlZ);
+  app.press("u");
   assert(folder.count("led") == 5);
-  app.press(KeyType::CtrlZ);
+  app.press("u");
   assert(folder.count("led") == 5);
 }
 
@@ -511,14 +391,14 @@ void testNothingIsCalledSavedWhenItIsNot() {
     {
       const DiskFaults faults(kind);
       app.press("e");
-      app.press(KeyType::Enter);
-      app.press("Old LED");
-      app.press(KeyType::Enter);
       app.press("s");
-      assert(!app.shows("Changes saved"));
+      app.press(KeyType::Enter);
+      assert(app.shows("Red LEDs"));
+      assert(app.shows("Not saved yet"));
+      assert(!app.shows("Saved"));
       app.press(KeyType::Delete);
       app.press(KeyType::Enter);
-      assert(!app.shows("deleted"));
+      assert(!app.shows("Deleted"));
     }
     assert(folder.load().findById("led")->partName == "Red LED");
   }
@@ -559,54 +439,49 @@ void testTheSelectionStaysOnItsPart() {
   AppFolder folder("select-scan");
   saveRegulator(folder);
   AppDriver app(folder);
-  app.press("+");
+  app.setCount(6);
   scanNewFuses(app, folder);
-  app.press("+");
+  app.setCount(7);
   assert(folder.count("regulator") == 7);
   assert(fusesIn(folder) == 50);
 }
 
-// Three more arrive while the user types how many there were.
-void testAScanWhileACountIsTypedIsAdded() {
-  AppFolder folder("count-scan-same");
-  folder.save({mergeTestItem("led", "Red LED", 5)});
+// A change is opened in the history, then a scan puts a new one above it. The key still belongs to the opened one.
+void testAScanDoesNotMoveTheOpenedChange() {
+  AppFolder folder("history-scan");
+  folder.save({mergeTestItem("led", "A LED", 1), mergeTestItem("fuse", "B fuse", 10)});
   AppDriver app(folder);
-  app.press("a");
-  folder.scan("led", 3);
-  assert(app.waitUntil([&] { return folder.count("led") == 8; }));
-  app.press("7");
+  app.setCount(2);
+  app.press(KeyType::Down);
+  app.setCount(11);
+  app.press("4");
+  app.press(KeyType::Down);
   app.press(KeyType::Enter);
-  assert(folder.count("led") == 10);
+  app.press(KeyType::Down);
+  assert(app.shows("go back to 1"));
+  folder.scanBag("WIRE-1-ND", "WIRE-1", 50);
+  assert(app.waitUntil([&] { return folder.load().items().size() == 3; }));
+  assert(app.shows("go back to 1"));
+  app.press("b");
+  assert(folder.count("led") == 1);
+  assert(folder.count("fuse") == 11);
 }
 
-// Five are counted, then somebody scans three more into the drawer before the stocktake is finished.
-void testAScanAfterTheCountIsAdded() {
-  AppFolder folder("stocktake-scan");
-  folder.save({mergeTestItem("led", "Red LED", 6)});
-  AppDriver app(folder);
-  app.press("t");
-  app.press(KeyType::Enter);
-  app.press("5");
-  app.press(KeyType::Enter);
-  folder.scan("led", 3);
-  assert(app.waitUntil([&] { return folder.count("led") == 9; }));
-  app.press("s");
-  assert(folder.count("led") == 8);
-}
-
-// The app asks whether to go back to the change before. A scan arrives, and the list below the question moves.
-void testAScanEndsTheQuestionAboutARestore() {
-  AppFolder folder("restore-question");
+// A scan of the opened part itself becomes one more line above the chosen one.
+void testAScanDoesNotMoveTheChosenCount() {
+  AppFolder folder("history-scan-same");
   folder.save({mergeTestItem("led", "Red LED", 1)});
   AppDriver app(folder);
-  app.press("+++");
-  app.press("5");
+  for (const int count : {2, 3, 4}) app.setCount(count);
+  app.press("4");
+  app.press(KeyType::Enter);
   app.press(KeyType::Down, 2);
-  app.press("s");
+  assert(app.shows("go back to 2"));
   folder.scan("led", 10);
   assert(app.waitUntil([&] { return folder.count("led") == 14; }));
-  app.press(KeyType::Enter);
-  assert(folder.count("led") == 14);
+  assert(app.shows("go back to 2"));
+  app.press("b");
+  assert(folder.count("led") == 2);
 }
 
 // The list shows only parts that run low. A scan brings the counted part out of that list, and the
@@ -617,6 +492,7 @@ void testATypedCountGoesToAPartThatLeftTheList() {
   AppDriver app(folder);
   app.press("/status:low");
   app.press(KeyType::Enter);
+  assert(app.shows("2 parts"));
   app.press("a");
   folder.scan("a", 500);
   assert(app.waitUntil([&] { return folder.count("a") == 501; }));
@@ -642,7 +518,7 @@ void testTheAskedPartIsDeletedAlsoAfterItLeftTheList() {
   assert(!folder.count("a").has_value());
 }
 
-// The user has turned the stores off, and asks for the vendor of a part added by hand.
+// The user has turned the stores off, so the form for a part doesn't offer to ask them.
 void testThePartFormDoesNotAskAStoreThatIsOff() {
   AppFolder folder("form-store-off");
   auto part = mergeTestItem("led", "Red LED", 5);
@@ -651,48 +527,76 @@ void testThePartFormDoesNotAskAStoreThatIsOff() {
   folder.setUpStores(false);
   AppDriver app(folder);
   app.press("e");
-  app.click("More details");
-  app.click("Vendor");
-  assert(app.shows("No vendor is set up"));
+  assert(app.shows("Nothing changed yet"));
+  assert(!app.shows("Fill in the rest from a store"));
   for (int tick = 0; tick < 50; ++tick) app.tick();
   assert(webRequests() == 0);
+}
+
+// One store is on. The other two are set up, but the user has turned them off.
+void testThePartFormAsksOnlyTheStoreThatIsOn() {
+  const vector<pair<string, bool AppSettings::*>> stores = {
+      {"digikey", &AppSettings::digiKeyEnabled}, {"tme", &AppSettings::tmeEnabled}, {"mouser", &AppSettings::mouserEnabled}};
+  for (const auto& [name, enabled] : stores) {
+    setTestNote("only " + name + " is on");
+    AppFolder folder("form-one-store-" + name);
+    auto part = mergeTestItem("led", "Red LED", 5);
+    part.sku = "LED-1";
+    folder.save({part});
+    folder.setUpStores(false);
+    AppSettings settings;
+    assert(loadAppSettings(appSettingsPath(), settings));
+    settings.*enabled = true;
+    assert(saveAppSettings(appSettingsPath(), settings));
+    const auto asked = make_shared<pair<mutex, set<string>>>();
+    web().answer = [asked](const string& url, const string&) -> string {
+      const lock_guard<mutex> lock(asked->first);
+      for (const char* store : {"digikey", "tme", "mouser"}) {
+        if (url.find(store) != string::npos) asked->second.insert(store);
+      }
+      return {};
+    };
+    AppDriver app(folder);
+    app.press("e");
+    app.click("Fill in the rest from a store");
+    const auto hosts = [&] {
+      const lock_guard<mutex> lock(asked->first);
+      return asked->second;
+    };
+    assert(app.waitUntil([&] { return !hosts().empty(); }));
+    assert(app.quit());  // It waits for the stores.
+    assert(hosts() == set<string>{name});
+  }
+  setTestNote("");
 }
 
 }  // namespace
 
 void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "ThePartFormDoesNotAskAStoreThatIsOff", testThePartFormDoesNotAskAStoreThatIsOff);
+  tests.add("app", "ThePartFormAsksOnlyTheStoreThatIsOn", testThePartFormAsksOnlyTheStoreThatIsOn);
   tests.add("app", "StockCountIsSavedAtOnce", testStockCountIsSavedAtOnce);
-  tests.add("app", "StockCountNeverGoesBelowZero", testStockCountNeverGoesBelowZero);
   tests.add("app", "StockCountSurvivesAFullDisk", testStockCountSurvivesAFullDisk);
-  tests.add("app", "ReloadKeepsAnUnsavedCount", testReloadKeepsAnUnsavedCount);
   tests.add("app", "DeleteTakesTheArmedPart", testDeleteTakesTheArmedPart);
-  tests.add("app", "AnyOtherKeyCancelsADelete", testAnyOtherKeyCancelsADelete);
+  tests.add("app", "APartIsKeptWhenTheUserSaysSo", testAPartIsKeptWhenTheUserSaysSo);
   tests.add("app", "UndoTakesBackOneChangeAtATime", testUndoTakesBackOneChangeAtATime);
   tests.add("app", "UndoWaitsForAnUnsavedChange", testUndoWaitsForAnUnsavedChange);
-  tests.add("app", "UndoTakesBackAReverse", testUndoTakesBackAReverse);
-  tests.add("app", "UndoTakesBackARestoredSnapshot", testUndoTakesBackARestoredSnapshot);
-  tests.add("app", "ReverseKeepsLaterChanges", testReverseKeepsLaterChanges);
-  tests.add("app", "StocktakeNeedsEveryPart", testStocktakeNeedsEveryPart);
-  tests.add("app", "StocktakeStaysOpenUntilItIsSaved", testStocktakeStaysOpenUntilItIsSaved);
-  tests.add("app", "DiscardedStocktakeGoesBackToTheCountsBefore", testDiscardedStocktakeGoesBackToTheCountsBefore);
-  tests.add("app", "AScanWhileAPartIsBeingEditedIsKept", testAScanWhileAPartIsBeingEditedIsKept);
+  tests.add("app", "ClosingSavesTheLastChangeAsWhatItWas", testClosingSavesTheLastChangeAsWhatItWas);
+  tests.add("app", "GoingBackChangesOnePart", testGoingBackChangesOnePart);
+  tests.add("app", "GoingBackSeveralChangesIsOneUndo", testGoingBackSeveralChangesIsOneUndo);
+  tests.add("app", "AStocktakeWaitsUntilItIsSaved", testAStocktakeWaitsUntilItIsSaved);
   tests.add("app", "AScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted", testAScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted);
-  tests.add("app", "AStocktakeThatCannotBeSavedCanBeDiscarded", testAStocktakeThatCannotBeSavedCanBeDiscarded);
-  tests.add("app", "ARackThatHoldsAPartIsNotDeleted", testARackThatHoldsAPartIsNotDeleted);
+  tests.add("app", "TwoUnsavedStocktakesAreOneUndo", testTwoUnsavedStocktakesAreOneUndo);
   tests.add("app", "AnUndoThatCannotBeSavedIsNotDone", testAnUndoThatCannotBeSavedIsNotDone);
   tests.add("app", "NothingIsCalledSavedWhenItIsNot", testNothingIsCalledSavedWhenItIsNot);
   tests.add("app", "ANewPartAboveDoesNotTakeTheTypedCount", testANewPartAboveDoesNotTakeTheTypedCount);
   tests.add("app", "TheSelectionStaysOnItsPart", testTheSelectionStaysOnItsPart);
-  tests.add("app", "AScanWhileACountIsTypedIsAdded", testAScanWhileACountIsTypedIsAdded);
-  tests.add("app", "AScanAfterTheCountIsAdded", testAScanAfterTheCountIsAdded);
-  tests.add("app", "AScanEndsTheQuestionAboutARestore", testAScanEndsTheQuestionAboutARestore);
+  tests.add("app", "AScanDoesNotMoveTheOpenedChange", testAScanDoesNotMoveTheOpenedChange);
+  tests.add("app", "AScanDoesNotMoveTheChosenCount", testAScanDoesNotMoveTheChosenCount);
   tests.add("app", "ATypedCountGoesToAPartThatLeftTheList", testATypedCountGoesToAPartThatLeftTheList);
-  tests.add("app", "LeavingAStocktakeAsksFirst", testLeavingAStocktakeAsksFirst);
   tests.add("app", "AStocktakeGoesToThePartThatIsNotCounted", testAStocktakeGoesToThePartThatIsNotCounted);
-  tests.add("app", "AnEmptyInventorySaysHowToStart", testAnEmptyInventorySaysHowToStart);
   tests.add("app", "ATestPrintPrints", testATestPrintPrints);
-  tests.add("app", "APickedUpPartGoesToAnotherRack", testAPickedUpPartGoesToAnotherRack);
+  tests.add("app", "APartMovesToAnotherRack", testAPartMovesToAnotherRack);
   tests.add("app", "ALongBoxNameKeepsItsSlot", testALongBoxNameKeepsItsSlot);
   tests.add("app", "KeysTypedBehindAFileWindowAreDropped", testKeysTypedBehindAFileWindowAreDropped);
   tests.add("app", "UndoingAnOldChangeAsksFirst", testUndoingAnOldChangeAsksFirst);

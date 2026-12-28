@@ -17,7 +17,6 @@ namespace inventatory {
 
 using namespace std;
 
-
 vector<InventoryItem>& InventoryStore::items() {
   return items_;
 }
@@ -65,7 +64,7 @@ bool readInventory(SqliteConnection& connection, InventoryStore& store, string* 
     valid = validateInventoryIdentifiers(items, loaded.racks());
   }
   if (!valid) {
-    if (error != nullptr) *error = "The stored parts or racks are not valid";
+    if (error != nullptr) *error = "The saved parts or racks can't be used";
     return false;
   }
   store = move(loaded);
