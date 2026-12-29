@@ -35,4 +35,5 @@ data/*.tsv
 *.tgz
 .idea/
 cmake-build-*/
+.venv/
 compile_commands.json
