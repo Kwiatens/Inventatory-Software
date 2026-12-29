@@ -1,0 +1,5 @@
+# A test tells a story from top to bottom, so it can be long.
+InheritParentConfig: true
+Checks: >
+  -bugprone-command-processor,
+  -readability-function-size

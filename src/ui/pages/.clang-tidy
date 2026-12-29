@@ -1,0 +1,4 @@
+# One function draws or handles one part of a page.
+InheritParentConfig: true
+CheckOptions:
+  readability-function-size.LineThreshold: 100

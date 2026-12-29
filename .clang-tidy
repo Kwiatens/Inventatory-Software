@@ -1,0 +1,73 @@
+# Only checks that find mistakes. A finding fails CI, and `python3 tools/lint.py tidy build` runs the same ones here.
+#
+# These would find mistakes too, but nearly everything they report in this code is fine:
+#   bugprone-chained-comparison, bugprone-unchecked-optional-access   the assert() of the tests confuses them
+#   bugprone-easily-swappable-parameters                              nearly every drawing function takes an x and a y
+#   bugprone-incorrect-roundings                                      labels round half a dot up on purpose
+#   bugprone-random-generator-seed                                    tests and benchmarks want the same numbers each time
+#   bugprone-unchecked-string-to-number-conversion                    the number fields only take digits
+#   clang-analyzer-optin.core.EnumCastOutOfRange                      file permissions are flags in an enum
+#   performance-no-int-to-ptr                                         SQLITE_TRANSIENT is a number cast to a pointer
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-branch-clone,
+  -bugprone-chained-comparison,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-incorrect-roundings,
+  -bugprone-misplaced-widening-cast,
+  -bugprone-narrowing-conversions,
+  -bugprone-random-generator-seed,
+  -bugprone-signed-bitwise,
+  -bugprone-throwing-static-initialization,
+  -bugprone-unchecked-optional-access,
+  -bugprone-unchecked-string-to-number-conversion,
+  clang-analyzer-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-optin.performance.Padding,
+  cppcoreguidelines-pro-type-member-init,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-virtual-class-destructor,
+  misc-definitions-in-headers,
+  misc-redundant-expression,
+  misc-static-assert,
+  misc-throw-by-value-catch-by-reference,
+  misc-unconventional-assign-operator,
+  misc-uniqueptr-reset-release,
+  misc-unused-*,
+  misc-use-internal-linkage,
+  modernize-make-shared,
+  modernize-make-unique,
+  modernize-use-nullptr,
+  modernize-use-override,
+  performance-*,
+  -performance-avoid-endl,
+  -performance-enum-size,
+  -performance-faster-string-find,
+  -performance-inefficient-string-concatenation,
+  -performance-inefficient-vector-operation,
+  -performance-no-automatic-move,
+  -performance-no-int-to-ptr,
+  -performance-prefer-single-char-overloads,
+  readability-container-size-empty,
+  readability-delete-null-pointer,
+  readability-duplicate-include,
+  readability-function-size,
+  readability-misleading-indentation,
+  readability-misplaced-array-index,
+  readability-redundant-casting,
+  readability-redundant-control-flow,
+  readability-redundant-declaration,
+  readability-redundant-smartptr-get,
+  readability-redundant-string-cstr,
+  readability-redundant-string-init,
+  readability-static-accessed-through-instance,
+  readability-string-compare
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(^|/)(src|tests|tools)/[^.].*\.h$'
+CheckOptions:
+  readability-function-size.LineThreshold: 300
+  readability-function-size.StatementThreshold: 1000

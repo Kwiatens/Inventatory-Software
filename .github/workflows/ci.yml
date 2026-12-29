@@ -220,6 +220,32 @@ jobs:
           INVENTATORY_REQUIRE_KEYRING_TESTS: "1"
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
+  # The format, the mistakes that clang-tidy finds, and whether tests/breaks still fits the code.
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the lint tools and the libraries the code includes
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential cmake pkg-config \
+            libsecret-1-dev libcurl4-openssl-dev libssl-dev libglib2.0-dev
+          python3 -m venv "$RUNNER_TEMP/lint"
+          "$RUNNER_TEMP/lint/bin/pip" install --require-hashes --only-binary :all: -r tools/lint-requirements.txt
+          echo "$RUNNER_TEMP/lint/bin" >> "$GITHUB_PATH"
+      - name: Check the format
+        run: python3 tools/lint.py format
+      - name: Check that every planned break still fits the code
+        run: python3 tools/break_code.py --check
+      - name: Check the code with clang-tidy
+        run: |
+          cmake -S . -B build-lint -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DINVENTATORY_BUILD_BENCHMARKS=ON
+          python3 tools/lint.py tidy build-lint
+
   # Console output never names a credential. git grep exits 1 when nothing matches; only that status passes.
   secret-logging:
     runs-on: ubuntu-24.04
