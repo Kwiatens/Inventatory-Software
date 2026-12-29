@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Request encoding and response checks shared by the WinHTTP and libcurl transports.
+// The part of a request that is the same on Windows and Linux.
 
 #include "platform/web/Http.h"
 #include "core/vendor/VendorRateLimits.h"
 
+#include <algorithm>
 #include <iomanip>
 #include <sstream>
+#include <thread>
 
 namespace inventatory {
 namespace web_api {
@@ -29,17 +31,7 @@ std::int64_t headerNumber(const string& value) {
   return number;
 }
 
-}  // namespace
-
-void readRateLimitHeader(const string& lowerName, const string& value, HttpResponse& response) {
-  if (lowerName == "retry-after") response.retryAfterFullSeconds = headerNumber(value);
-  else if (lowerName == "x-ratelimit-limit") response.rateLimitLimit = headerNumber(value);
-  else if (lowerName == "x-ratelimit-remaining") response.rateLimitRemaining = headerNumber(value);
-  else if (lowerName == "x-ratelimit-reset" || lowerName == "x-burstlimit-reset") {
-    response.rateLimitResetSeconds = headerNumber(value);
-  }
-}
-
+// Counts the request and waits for a short limit. False, with a local 429, when the limit lasts longer.
 bool rateLimitAdmit(const string& service, HttpResponse& response) {
   const auto vendor = vendorFromService(service);
   if (!vendor.has_value()) return true;
@@ -50,16 +42,50 @@ bool rateLimitAdmit(const string& service, HttpResponse& response) {
   return false;
 }
 
+// Tells the counter what the store said about its limits.
 void rateLimitNote(const string& service, const HttpResponse& response) {
   const auto vendor = vendorFromService(service);
   if (!vendor.has_value() || response.refusedLocally) return;
   VendorRateLimits::Response seen;
   seen.status = response.statusCode;
-  seen.retryAfterSeconds = response.retryAfterFullSeconds;
+  seen.retryAfterSeconds = response.retryAfterSeconds;
   seen.dailyLimit = response.rateLimitLimit;
   seen.dailyRemaining = response.rateLimitRemaining;
   seen.windowResetSeconds = response.rateLimitResetSeconds;
   VendorRateLimits::instance().noteResponse(*vendor, seen);
+}
+
+bool worthAnotherTry(std::uint32_t statusCode) {
+  return statusCode == 408 || statusCode == 425 || statusCode == 429 || statusCode == 500 || statusCode == 502 ||
+         statusCode == 503 || statusCode == 504;
+}
+
+}  // namespace
+
+void readRateLimitHeader(const string& lowerName, const string& value, HttpResponse& response) {
+  if (lowerName == "retry-after") response.retryAfterSeconds = headerNumber(value);
+  else if (lowerName == "x-ratelimit-limit") response.rateLimitLimit = headerNumber(value);
+  else if (lowerName == "x-ratelimit-remaining") response.rateLimitRemaining = headerNumber(value);
+  else if (lowerName == "x-ratelimit-reset" || lowerName == "x-burstlimit-reset") {
+    response.rateLimitResetSeconds = headerNumber(value);
+  }
+}
+
+std::chrono::milliseconds retryDelay(const HttpResponse& response) {
+  if (response.retryAfterSeconds <= 0) return std::chrono::milliseconds(250);
+  return std::chrono::seconds(std::min<std::int64_t>(response.retryAfterSeconds, 2));
+}
+
+bool sendWithRetry(const string& service, bool isGet, const std::function<bool(HttpResponse&, string*)>& send,
+                   HttpResponse& response, string* error) {
+  constexpr int kAttempts = 2;
+  for (int attempt = 1;; ++attempt) {
+    if (!rateLimitAdmit(service, response)) return true;
+    if (!send(response, error)) return false;
+    rateLimitNote(service, response);
+    if (!isGet || attempt == kAttempts || !worthAnotherTry(response.statusCode)) return true;
+    std::this_thread::sleep_for(retryDelay(response));
+  }
 }
 
 string encodeComponent(const string& value, bool formEncoding) {

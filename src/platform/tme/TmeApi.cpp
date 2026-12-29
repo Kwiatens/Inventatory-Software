@@ -6,9 +6,6 @@
 // Gets a client-credentials token (token and secret as HTTP Basic), then reads the product,
 // parameters, documents, stock and prices with bearer requests. Records for other symbols are not used.
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-
 #include "platform/tme/TmeApi.h"
 #include "core/text/AsciiText.h"
 

@@ -415,6 +415,7 @@ add_executable(inventatory_tests
   tests/ui/UiTests.cpp
   tests/update/UpdateTests.cpp
   tests/vendor/VendorTests.cpp
+  tests/web/HttpTests.cpp
   tests/web/JsonTests.cpp
 )
 target_include_directories(inventatory_tests PRIVATE tests)

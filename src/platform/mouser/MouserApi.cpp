@@ -5,9 +5,6 @@
 // Field names were checked against a live v1 response on 2026-10-23.
 // Absent fields are absent data, not errors; numbers may arrive as JSON numbers or strings.
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-
 #include "platform/mouser/MouserApi.h"
 #include "core/text/AsciiText.h"
 

@@ -1,315 +1,133 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-
 #include "platform/web/Http.h"
-#include "platform/system/WindowsText.h"
-#include "core/parts/DecimalParse.h"
 
 #ifdef _WIN32
 
-#include "platform/system/Environment.h"
+#include "platform/system/WindowsText.h"
+#include "platform/web/WinHttp.h"
 
-#include <windows.h>
-#include <winhttp.h>
-
-#include <algorithm>
-#include <cctype>
-#include <cmath>
-#include <ctime>
-#include <iomanip>
 #include <limits>
-#include <memory>
 #include <sstream>
 #include <utility>
-
-#pragma comment(lib, "winhttp.lib")
-
-#ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
-#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
-#endif
 
 namespace inventatory {
 using namespace std;
 namespace web_api {
 
+namespace {
+
+// With the number of the last Windows error, so ask for it before anything else is called.
+string withWindowsError(const string& words) {
+  const DWORD code = GetLastError();
+  ostringstream out;
+  out << words << " (Win32 " << code << ")";
+  return out.str();
+}
+
+void readRateLimitHeaders(const WinHttpHandle& request, HttpResponse& response) {
+  for (const auto& [name, lowerName] : {pair{L"Retry-After", "retry-after"},
+                                        pair{L"X-RateLimit-Limit", "x-ratelimit-limit"},
+                                        pair{L"X-RateLimit-Remaining", "x-ratelimit-remaining"},
+                                        pair{L"X-RateLimit-Reset", "x-ratelimit-reset"},
+                                        pair{L"X-BurstLimit-Reset", "x-burstlimit-reset"}}) {
+    wchar_t value[64]{};
+    DWORD size = sizeof(value);
+    if (WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_CUSTOM, name, value, &size, WINHTTP_NO_HEADER_INDEX)) {
+      readRateLimitHeader(lowerName, narrow(value), response);
+    }
+  }
+}
+
+// Returns what went wrong, or nothing.
+string readBody(const WinHttpHandle& request, const string& service, string& body) {
+  for (;;) {
+    DWORD available = 0;
+    if (!WinHttpQueryDataAvailable(request.get(), &available)) {
+      return withWindowsError(service + " can't be reached. Are you online?");
+    }
+    if (available == 0) return {};
+    if (available > kMaximumResponseBytes || body.size() > kMaximumResponseBytes - available) {
+      return service + " response exceeds the 4 MiB safety limit";
+    }
+    const size_t before = body.size();
+    body.resize(before + available);
+    DWORD read = 0;
+    if (!WinHttpReadData(request.get(), body.data() + before, available, &read)) {
+      return withWindowsError("this file couldn't be copied: " + service + " response");
+    }
+    body.resize(before + read);
+  }
+}
+
+bool sendOnce(const wstring& method, const wstring& url, const wstring& headers, const string& body,
+              const string& service, HttpResponse& response, string* error) {
+  response = {};
+  const auto fail = [&](const string& words) {
+    if (error != nullptr) *error = words;
+    return false;
+  };
+  const auto unreachable = [&] { return fail(withWindowsError(service + " can't be reached. Are you online?")); };
+
+  if (url.empty() || url.size() > kMaximumUrlBytes || headers.size() > static_cast<size_t>(numeric_limits<int>::max())) {
+    return fail(service + " request URL or headers are too large");
+  }
+  if (body.size() > kMaximumRequestBodyBytes) return fail(service + " request body is too large");
+  const auto address = splitWebAddress(url);
+  if (!address.has_value()) return unreachable();
+  // Credentials travel in these requests, so plain HTTP is refused, as on Linux.
+  if (!address->https) return fail(service + " requests require HTTPS");
+
+  const auto session = openWinHttpSession(widen("Inventatory " + service + " client/1.0"));
+  if (session == nullptr) return unreachable();
+  // A broad keyword search can take DigiKey several seconds to answer.
+  WinHttpSetTimeouts(session.get(), 5000, 5000, 5000, 20000);
+  const WinHttpHandle connection(WinHttpConnect(session.get(), address->host.c_str(), address->port, 0));
+  if (connection == nullptr) return unreachable();
+  const WinHttpHandle request(WinHttpOpenRequest(connection.get(), method.c_str(), address->path.c_str(), nullptr,
+                                                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                 WINHTTP_FLAG_SECURE));
+  if (request == nullptr) return fail(withWindowsError("Couldn't open " + service + " request"));
+
+  // No redirects: the bearer token and client secret must not reach another host.
+  DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+  if (!WinHttpSetOption(request.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy))) {
+    return unreachable();
+  }
+  if (!headers.empty() && !WinHttpAddRequestHeaders(request.get(), headers.c_str(), static_cast<DWORD>(-1),
+                                                    WINHTTP_ADDREQ_FLAG_ADD)) {
+    return unreachable();
+  }
+  const auto bodySize = static_cast<DWORD>(body.size());
+  // WinHTTP takes the body as a pointer it could write to, but it only reads it.
+  void* bodyData = body.empty() ? nullptr : const_cast<char*>(body.data());
+  if (!WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, bodyData, bodySize, bodySize, 0) ||
+      !WinHttpReceiveResponse(request.get(), nullptr)) {
+    return unreachable();
+  }
+  const auto status = winHttpStatus(request);
+  if (!status.has_value()) return unreachable();
+  readRateLimitHeaders(request, response);
+  string received;
+  if (const auto problem = readBody(request, service, received); !problem.empty()) return fail(problem);
+  response.statusCode = *status;
+  response.body = move(received);
+  return true;
+}
+
+}  // namespace
+
 wstring widen(const string& value) { return utf8ToWide(value); }
 
 string narrow(const wstring& value) { return wideToUtf8(value); }
 
-string httpErrorMessage(const string& prefix) {
-  const DWORD code = GetLastError();
-  ostringstream out;
-  out << prefix << " (Win32 " << code << ")";
-  return out.str();
-}
-
-bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& headers, const string& body,
-                     HttpResponse& response, string* error, const std::string& service) {
-  response = {};
-  if (url.empty() || url.size() > kMaximumUrlBytes ||
-      url.size() > static_cast<size_t>(numeric_limits<DWORD>::max()) ||
-      url.size() > static_cast<size_t>(numeric_limits<int>::max()) ||
-      headers.size() > static_cast<size_t>(numeric_limits<int>::max())) {
-    if (error != nullptr) *error = service + " request URL or headers are too large";
-    return false;
-  }
-  if (body.size() > kMaximumRequestBodyBytes) {
-    if (error != nullptr) *error = service + " request body is too large";
-    return false;
-  }
-  URL_COMPONENTS components{};
-  components.dwStructSize = sizeof(components);
-  components.dwSchemeLength = static_cast<DWORD>(-1);
-  components.dwHostNameLength = static_cast<DWORD>(-1);
-  components.dwUrlPathLength = static_cast<DWORD>(-1);
-  components.dwExtraInfoLength = static_cast<DWORD>(-1);
-  if (!WinHttpCrackUrl(url.c_str(), static_cast<DWORD>(url.size()), 0, &components)) {
-    if (error != nullptr) {
-      *error = httpErrorMessage(service + " can't be reached. Are you online?");
-    }
-    return false;
-  }
-  // Credentials travel in these requests, so plain HTTP is refused, as on Linux.
-  if (components.nScheme != INTERNET_SCHEME_HTTPS) {
-    if (error != nullptr) *error = service + " requests require HTTPS";
-    return false;
-  }
-
-  wstring host(components.lpszHostName, components.dwHostNameLength);
-  wstring path(components.lpszUrlPath, components.dwUrlPathLength);
-  if (components.dwExtraInfoLength > 0) {
-    path.append(components.lpszExtraInfo, components.dwExtraInfoLength);
-  }
-
-  // Automatic proxy (WPAD/PAC) first; fall back to the default WinHTTP proxy.
-  const auto userAgent = widen("Inventatory " + service + " client/1.0");
-  HINTERNET session = WinHttpOpen(userAgent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-  if (session == nullptr) {
-    session = WinHttpOpen(userAgent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-  }
-  if (session == nullptr) {
-    if (error != nullptr) {
-      *error = httpErrorMessage(service + " can't be reached. Are you online?");
-    }
-    return false;
-  }
-
-  // A broad keyword search can take DigiKey several seconds to answer.
-  WinHttpSetTimeouts(session, 5000, 5000, 5000, 20000);
-
-  HINTERNET connection = WinHttpConnect(session, host.c_str(), components.nPort, 0);
-  if (connection == nullptr) {
-    if (error != nullptr) {
-      *error = httpErrorMessage(service + " can't be reached. Are you online?");
-    }
-    WinHttpCloseHandle(session);
-    return false;
-  }
-
-  HINTERNET request = WinHttpOpenRequest(connection, method.c_str(), path.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                         WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-  if (request == nullptr) {
-    if (error != nullptr) {
-      *error = httpErrorMessage("Couldn't open " + service + " request");
-    }
-    WinHttpCloseHandle(connection);
-    WinHttpCloseHandle(session);
-    return false;
-  }
-
-  // No redirects: the bearer token and client secret must not reach another host.
-  DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-  if (!WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy))) {
-    if (error != nullptr) {
-      *error = httpErrorMessage(service + " can't be reached. Are you online?");
-    }
-    WinHttpCloseHandle(request);
-    WinHttpCloseHandle(connection);
-    WinHttpCloseHandle(session);
-    return false;
-  }
-
-  if (!headers.empty() &&
-      !WinHttpAddRequestHeaders(request, headers.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD)) {
-    if (error != nullptr) {
-      *error = httpErrorMessage(service + " can't be reached. Are you online?");
-    }
-    WinHttpCloseHandle(request);
-    WinHttpCloseHandle(connection);
-    WinHttpCloseHandle(session);
-    return false;
-  }
-
-  const void* bodyData = body.empty() ? nullptr : body.data();
-  const DWORD bodySize = static_cast<DWORD>(body.size());
-  if (!WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, const_cast<void*>(bodyData), bodySize, bodySize, 0)) {
-    if (error != nullptr) {
-      *error = httpErrorMessage(service + " can't be reached. Are you online?");
-    }
-    WinHttpCloseHandle(request);
-    WinHttpCloseHandle(connection);
-    WinHttpCloseHandle(session);
-    return false;
-  }
-
-  if (!WinHttpReceiveResponse(request, nullptr)) {
-    if (error != nullptr) {
-      *error = httpErrorMessage(service + " can't be reached. Are you online?");
-    }
-    WinHttpCloseHandle(request);
-    WinHttpCloseHandle(connection);
-    WinHttpCloseHandle(session);
-    return false;
-  }
-
-  DWORD statusCode = 0;
-  DWORD statusSize = sizeof(statusCode);
-  if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
-                           &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX)) {
-    if (error != nullptr) {
-      *error = httpErrorMessage(service + " can't be reached. Are you online?");
-    }
-    WinHttpCloseHandle(request);
-    WinHttpCloseHandle(connection);
-    WinHttpCloseHandle(session);
-    return false;
-  }
-
-  // Retry-After may be an HTTP date. Accept only a small decimal delay, capped at 2 seconds.
-  if (statusCode == 429 || statusCode >= 500) {
-    wchar_t retryAfter[32]{};
-    DWORD retryAfterSize = sizeof(retryAfter);
-    if (WinHttpQueryHeaders(request, WINHTTP_QUERY_RETRY_AFTER, WINHTTP_HEADER_NAME_BY_INDEX, retryAfter,
-                            &retryAfterSize, WINHTTP_NO_HEADER_INDEX)) {
-      size_t characters = retryAfterSize / sizeof(wchar_t);
-      if (characters > 0 && retryAfter[characters - 1] == L'\0') {
-        --characters;
-      }
-      unsigned long long seconds = 0;
-      bool valid = characters > 0 && characters < _countof(retryAfter);
-      for (size_t index = 0; valid && index < characters; ++index) {
-        const auto character = retryAfter[index];
-        if (character < L'0' || character > L'9') {
-          valid = false;
-          break;
-        }
-        const auto digit = static_cast<unsigned long long>(character - L'0');
-        if (seconds > (numeric_limits<unsigned long long>::max() - digit) / 10U) {
-          valid = false;
-          break;
-        }
-        seconds = seconds * 10U + digit;
-        if (seconds > 2U) {
-          seconds = 2U;
-          break;
-        }
-      }
-      if (valid) {
-        response.retryAfterSeconds = static_cast<DWORD>(seconds);
-      }
-    }
-  }
-
-  // Rate-limit headers; absent ones leave the fields at -1.
-  struct RateHeader {
-    const wchar_t* name;
-    const char* lowerName;
-  };
-  static const RateHeader kRateHeaders[] = {{L"Retry-After", "retry-after"},
-                                            {L"X-RateLimit-Limit", "x-ratelimit-limit"},
-                                            {L"X-RateLimit-Remaining", "x-ratelimit-remaining"},
-                                            {L"X-RateLimit-Reset", "x-ratelimit-reset"},
-                                            {L"X-BurstLimit-Reset", "x-burstlimit-reset"}};
-  for (const auto& header : kRateHeaders) {
-    wchar_t value[64]{};
-    DWORD valueSize = sizeof(value);
-    if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CUSTOM, header.name, value, &valueSize,
-                             WINHTTP_NO_HEADER_INDEX)) {
-      continue;
-    }
-    readRateLimitHeader(header.lowerName, narrow(value), response);
-  }
-
-  string bodyText;
-  for (;;) {
-    DWORD available = 0;
-    if (!WinHttpQueryDataAvailable(request, &available)) {
-      if (error != nullptr) {
-        *error = httpErrorMessage(service + " can't be reached. Are you online?");
-      }
-      WinHttpCloseHandle(request);
-      WinHttpCloseHandle(connection);
-      WinHttpCloseHandle(session);
-      return false;
-    }
-
-    if (available == 0) {
-      break;
-    }
-
-    if (available > kMaximumResponseBytes || bodyText.size() > kMaximumResponseBytes - available) {
-      if (error != nullptr) *error = service + " response exceeds the 4 MiB safety limit";
-      WinHttpCloseHandle(request);
-      WinHttpCloseHandle(connection);
-      WinHttpCloseHandle(session);
-      return false;
-    }
-    const size_t current = bodyText.size();
-    bodyText.resize(current + available);
-    DWORD read = 0;
-    if (!WinHttpReadData(request, bodyText.data() + current, available, &read)) {
-      if (error != nullptr) {
-        *error = httpErrorMessage("this file couldn't be copied: " + service + " response");
-      }
-      WinHttpCloseHandle(request);
-      WinHttpCloseHandle(connection);
-      WinHttpCloseHandle(session);
-      return false;
-    }
-    bodyText.resize(current + read);
-  }
-
-  response.statusCode = statusCode;
-  response.body = move(bodyText);
-
-  WinHttpCloseHandle(request);
-  WinHttpCloseHandle(connection);
-  WinHttpCloseHandle(session);
-  return true;
-}
-
-bool isRetryableHttpStatus(DWORD statusCode) {
-  return statusCode == 408 || statusCode == 425 || statusCode == 429 || statusCode == 500 || statusCode == 502 ||
-         statusCode == 503 || statusCode == 504;
-}
-
 bool requestHttp(const wstring& method, const wstring& url, const wstring& headers, const string& body,
                  HttpResponse& response, string* error, const string& service) {
-  // Only GET is retried: DigiKey publishes no idempotency contract for its POST endpoints.
-  const bool retryableMethod = method == L"GET";
-  for (unsigned attempt = 0; attempt < kMaximumHttpAttempts; ++attempt) {
-    string attemptError;
-    // A reached vendor limit is answered here as a local 429; nothing is sent.
-    if (!rateLimitAdmit(service, response)) return true;
-    if (!requestHttpOnce(method, url, headers, body, response, &attemptError, service)) {
-      if (error != nullptr) *error = move(attemptError);
-      return false;
-    }
-    rateLimitNote(service, response);
-    if (!retryableMethod || !isRetryableHttpStatus(response.statusCode) ||
-        attempt + 1U >= kMaximumHttpAttempts) {
-      return true;
-    }
-
-    const DWORD delayMs = response.retryAfterSeconds > 0 ? response.retryAfterSeconds * 1000U : 250U;
-    Sleep(delayMs);
-  }
-  return false;
+  const auto send = [&](HttpResponse& answer, string* problem) {
+    return sendOnce(method, url, headers, body, service, answer, problem);
+  };
+  return sendWithRetry(service, method == L"GET", send, response, error);
 }
 
 }  // namespace web_api

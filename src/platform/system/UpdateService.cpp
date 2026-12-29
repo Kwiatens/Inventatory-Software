@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
 #include "platform/system/UpdateService.h"
 #include "core/text/AsciiText.h"
 
@@ -13,12 +11,9 @@
 #include "platform/system/WindowsText.h"
 
 #ifdef _WIN32
-#include <windows.h>
-#include <winhttp.h>
-#pragma comment(lib, "winhttp.lib")
+#include "platform/web/WinHttp.h"
 #else
-#include "platform/system/CurlReady.h"
-#include <curl/curl.h>
+#include "platform/web/Curl.h"
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -288,89 +283,66 @@ bool jsonContainsStringValue(const std::string& json, const std::string& key, co
 }
 
 #ifdef _WIN32
-#ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
-#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
-#endif
+constexpr wchar_t kUserAgent[] = L"Inventatory updater";
 
-// Automatic proxy (WPAD/PAC) first; fall back to the default WinHTTP proxy.
-HINTERNET openUpdaterWinHttpSession() {
-  HINTERNET session = WinHttpOpen(L"Inventatory updater", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-  if (session == nullptr) {
-    session = WinHttpOpen(L"Inventatory updater", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-  }
-  return session;
+bool sendGet(const WinHttpHandle& request, const wchar_t* acceptHeader) {
+  return request != nullptr &&
+         WinHttpAddRequestHeaders(request.get(), acceptHeader, static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD) &&
+         WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) &&
+         WinHttpReceiveResponse(request.get(), nullptr);
+}
+
+WinHttpHandle openGet(const WinHttpHandle& connection, const std::wstring& path) {
+  return WinHttpHandle(WinHttpOpenRequest(connection.get(), L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
+                                          WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
+}
+
+bool answeredWithSuccess(const WinHttpHandle& request) {
+  const auto status = winHttpStatus(request);
+  return status.has_value() && *status >= 200 && *status < 300;
 }
 
 std::string fetchLatestReleaseJson(const std::string& repository) {
   if (!validRepository(repository)) return {};
-  HINTERNET session = openUpdaterWinHttpSession();
+  const auto session = openWinHttpSession(kUserAgent);
   if (session == nullptr) return {};
-  WinHttpSetTimeouts(session, 5000, 5000, 5000, 8000);
-  HINTERNET connection = WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-  if (connection == nullptr) { WinHttpCloseHandle(session); return {}; }
+  WinHttpSetTimeouts(session.get(), 5000, 5000, 5000, 8000);
+  const WinHttpHandle connection(
+      WinHttpConnect(session.get(), L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
+  if (connection == nullptr) return {};
   const std::wstring repositoryWide(repository.begin(), repository.end());
   // The `latest` endpoint skips prereleases; the beta updater needs them, so list releases instead.
-  const std::wstring path = L"/repos/" + repositoryWide + L"/releases?per_page=1";
-  HINTERNET request = WinHttpOpenRequest(connection, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                         WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-  if (request == nullptr ||
-      !WinHttpAddRequestHeaders(request, L"Accept: application/vnd.github+json\r\n", static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD) ||
-      !WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) ||
-      !WinHttpReceiveResponse(request, nullptr)) {
-    if (request != nullptr) WinHttpCloseHandle(request);
-    WinHttpCloseHandle(connection); WinHttpCloseHandle(session); return {};
-  }
-  DWORD status = 0, statusSize = sizeof(status);
-  if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                           WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX) ||
-      status < 200 || status >= 300) {
-    WinHttpCloseHandle(request); WinHttpCloseHandle(connection); WinHttpCloseHandle(session); return {};
-  }
+  const auto request = openGet(connection, L"/repos/" + repositoryWide + L"/releases?per_page=1");
+  if (!sendGet(request, L"Accept: application/vnd.github+json\r\n") || !answeredWithSuccess(request)) return {};
   std::string body;
   for (;;) {
     DWORD available = 0;
-    if (!WinHttpQueryDataAvailable(request, &available) || available > kMaximumReleaseMetadataBytes ||
-        body.size() > kMaximumReleaseMetadataBytes - available) { body.clear(); break; }
-    if (available == 0) break;
-    const auto current = body.size();
-    body.resize(current + available);
+    if (!WinHttpQueryDataAvailable(request.get(), &available) || available > kMaximumReleaseMetadataBytes ||
+        body.size() > kMaximumReleaseMetadataBytes - available) {
+      return {};
+    }
+    if (available == 0) return body;
+    const auto before = body.size();
+    body.resize(before + available);
     DWORD read = 0;
-    if (!WinHttpReadData(request, body.data() + current, available, &read)) { body.clear(); break; }
-    body.resize(current + read);
+    if (!WinHttpReadData(request.get(), body.data() + before, available, &read)) return {};
+    body.resize(before + read);
   }
-  WinHttpCloseHandle(request); WinHttpCloseHandle(connection); WinHttpCloseHandle(session);
-  return body;
 }
 
-bool parseHttpsUrl(const std::string& url, URL_COMPONENTS& components, std::wstring& wideUrl) {
-  wideUrl = utf8ToWide(url);
-  if (wideUrl.empty()) return false;
-  components = {};
-  components.dwStructSize = sizeof(components);
-  // Length -1 makes WinHTTP return each component; otherwise lengths stay empty and valid URLs fail.
-  components.dwSchemeLength = static_cast<DWORD>(-1);
-  components.dwHostNameLength = static_cast<DWORD>(-1);
-  components.dwUrlPathLength = static_cast<DWORD>(-1);
-  components.dwExtraInfoLength = static_cast<DWORD>(-1);
-  return WinHttpCrackUrl(wideUrl.c_str(), static_cast<DWORD>(wideUrl.size()), 0, &components) != FALSE &&
-         components.nScheme == INTERNET_SCHEME_HTTPS && components.lpszHostName != nullptr &&
-         components.dwHostNameLength > 0 && components.lpszUrlPath != nullptr && components.dwUrlPathLength > 0;
-}
-
-bool queryContentLength(HINTERNET request, std::uint64_t& total) {
+// 0 when the server doesn't say how much is coming.
+std::uint64_t contentLength(const WinHttpHandle& request) {
   DWORD length = 0;
-  DWORD lengthSize = sizeof(length);
-  if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
-                           WINHTTP_HEADER_NAME_BY_INDEX, &length, &lengthSize, WINHTTP_NO_HEADER_INDEX)) {
-    total = 0;
-    return true;
+  DWORD size = sizeof(length);
+  if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                           WINHTTP_HEADER_NAME_BY_INDEX, &length, &size, WINHTTP_NO_HEADER_INDEX)) {
+    return 0;
   }
-  total = length;
-  return total <= kMaximumUpdateAssetBytes;
+  return length;
 }
 #else
+constexpr char kUserAgent[] = "Inventatory updater";
+
 // Limits a transfer and its redirects to HTTPS. libcurl 7.85+ takes protocol names; older releases,
 // including the 7.76 the Linux release is built against, take a bit mask.
 void allowOnlyHttps(CURL* request) {
@@ -404,14 +376,15 @@ std::string fetchLatestReleaseJson(const std::string& repository) {
   if (!validRepository(repository)) return {};
   if (!curlReady()) return {};
   const std::string url = "https://api.github.com/repos/" + repository + "/releases?per_page=1";
-  CURL* request = curl_easy_init();
-  if (request == nullptr) return {};
   ReleaseMetadataResponse response;
-  struct curl_slist* headers = nullptr;
-  headers = curl_slist_append(headers, "Accept: application/vnd.github+json");
+  CurlHeaders headers;
+  if (!addCurlHeader(headers, "Accept: application/vnd.github+json")) return {};
+  const CurlHandle handle(curl_easy_init());
+  if (handle == nullptr) return {};
+  auto* request = handle.get();
   curl_easy_setopt(request, CURLOPT_URL, url.c_str());
-  curl_easy_setopt(request, CURLOPT_HTTPHEADER, headers);
-  curl_easy_setopt(request, CURLOPT_USERAGENT, "Inventatory updater");
+  curl_easy_setopt(request, CURLOPT_HTTPHEADER, headers.get());
+  curl_easy_setopt(request, CURLOPT_USERAGENT, kUserAgent);
   curl_easy_setopt(request, CURLOPT_CONNECTTIMEOUT_MS, 5000L);
   curl_easy_setopt(request, CURLOPT_TIMEOUT_MS, 8000L);
   curl_easy_setopt(request, CURLOPT_FOLLOWLOCATION, 1L);
@@ -420,12 +393,10 @@ std::string fetchLatestReleaseJson(const std::string& repository) {
   curl_easy_setopt(request, CURLOPT_NOSIGNAL, 1L);
   curl_easy_setopt(request, CURLOPT_WRITEFUNCTION, receiveReleaseMetadata);
   curl_easy_setopt(request, CURLOPT_WRITEDATA, &response);
-  const auto transfer = curl_easy_perform(request);
+  if (curl_easy_perform(request) != CURLE_OK || response.oversized) return {};
   long status = 0;
-  if (transfer == CURLE_OK) curl_easy_getinfo(request, CURLINFO_RESPONSE_CODE, &status);
-  curl_slist_free_all(headers);
-  curl_easy_cleanup(request);
-  if (transfer != CURLE_OK || status < 200 || status >= 300 || response.oversized) return {};
+  curl_easy_getinfo(request, CURLINFO_RESPONSE_CODE, &status);
+  if (status < 200 || status >= 300) return {};
   return response.body;
 }
 #endif
@@ -620,186 +591,108 @@ std::string releaseAssetOfUrl(const std::string& url) {
   return buildReleaseAssetUrl(repository, tag, assetName) == url ? assetName : std::string();
 }
 
-}  // namespace
+// One file of a release on its way to the disk.
+struct AssetDownload {
+  std::string name;
+  std::ofstream file;
+  const UpdateDownloadProgress& progress;
+  std::uint64_t received = 0;
+  std::uint64_t total = 0;  // 0 while nobody knows
+};
 
-bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& destination,
-                          const UpdateDownloadProgress& progress, std::string& error) {
-  error.clear();
-  const auto assetName = releaseAssetOfUrl(url);
-  if (assetName.empty()) {
-    error = "The download isn't from the right place on GitHub, so it was stopped";
-    return false;
-  }
 #ifdef _WIN32
-  URL_COMPONENTS components{};
-  std::wstring wideUrl;
-  if (!parseHttpsUrl(url, components, wideUrl)) {
+bool receiveAsset(const std::string& url, AssetDownload& download, std::string& error) {
+  const auto address = splitWebAddress(utf8ToWide(url));
+  if (!address.has_value() || !address->https || address->host.empty() || address->path.empty()) {
     error = "The update on GitHub isn't complete. Try again later";
     return false;
   }
-  const auto host = wideToUtf8(components.lpszHostName, components.dwHostNameLength);
-  const auto path = wideToUtf8(components.lpszUrlPath, components.dwUrlPathLength);
-  // Component pointers are length-delimited, not null-terminated; copy them before LPCWSTR use.
-  const auto wideHost = utf8ToWide(host);
-  const auto widePath = utf8ToWide(path + wideToUtf8(components.lpszExtraInfo, components.dwExtraInfoLength));
-  if (wideHost.empty() || widePath.empty()) {
-    error = "The update on GitHub isn't complete. Try again later";
-    return false;
-  }
-
-  std::error_code filesystemError;
-  std::filesystem::create_directories(destination.parent_path(), filesystemError);
-  if (filesystemError) {
-    error = "The folder for the download couldn't be made";
-    return false;
-  }
-  HINTERNET session = openUpdaterWinHttpSession();
-  if (session == nullptr) { error = "The download didn't start. Are you online?"; return false; }
-  WinHttpSetTimeouts(session, 5000, 5000, 5000, 15000);
-  HINTERNET connection = WinHttpConnect(session, wideHost.c_str(), components.nPort, 0);
-  HINTERNET request = connection == nullptr
-                          ? nullptr
-                          : WinHttpOpenRequest(connection, L"GET", widePath.c_str(), nullptr,
-                                               WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                               WINHTTP_FLAG_SECURE);
-  const bool sent = request != nullptr &&
-                    WinHttpAddRequestHeaders(request, L"Accept: application/octet-stream\r\n",
-                                              static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD) &&
-                    WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) &&
-                    WinHttpReceiveResponse(request, nullptr);
-  if (!sent) {
-    error = "GitHub didn't answer. Are you online?";
-    if (request != nullptr) WinHttpCloseHandle(request);
-    if (connection != nullptr) WinHttpCloseHandle(connection);
-    WinHttpCloseHandle(session);
-    return false;
-  }
-  DWORD status = 0;
-  DWORD statusSize = sizeof(status);
-  std::uint64_t total = 0;
-  if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                           WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX) ||
-      status < 200 || status >= 300 || !queryContentLength(request, total)) {
-    error = "GitHub didn't send the update. Try again later";
-    WinHttpCloseHandle(request); WinHttpCloseHandle(connection); WinHttpCloseHandle(session);
-    return false;
-  }
-
-  std::ofstream output(destination, std::ios::binary | std::ios::trunc);
-  if (!output) {
-    error = "The download couldn't be saved";
-    WinHttpCloseHandle(request); WinHttpCloseHandle(connection); WinHttpCloseHandle(session);
-    return false;
-  }
-  std::uint64_t downloaded = 0;
-  bool successful = true;
-  for (;;) {
-    DWORD available = 0;
-    if (!WinHttpQueryDataAvailable(request, &available)) { successful = false; break; }
-    if (available == 0) break;
-    if (downloaded > kMaximumUpdateAssetBytes - available) { successful = false; break; }
-    std::vector<char> buffer(available);
-    DWORD read = 0;
-    if (!WinHttpReadData(request, buffer.data(), available, &read) || read == 0) {
-      successful = false;
-      break;
-    }
-    output.write(buffer.data(), static_cast<std::streamsize>(read));
-    if (!output) { successful = false; break; }
-    downloaded += read;
-    if (progress && !progress(assetName, downloaded, total)) {
-      error = "The download was stopped";
-      successful = false;
-      break;
-    }
-  }
-  output.close();
-  if (successful && output.fail()) {
-    error = "The download couldn't be saved";
-    successful = false;
-  }
-  WinHttpCloseHandle(request); WinHttpCloseHandle(connection); WinHttpCloseHandle(session);
-  if (!successful) {
-    if (error.empty()) error = "The download stopped halfway. Try again";
-    std::filesystem::remove(destination, filesystemError);
-    return false;
-  }
-  if (total != 0 && downloaded != total) {
-    error = "The download stopped halfway. Try again";
-    std::filesystem::remove(destination, filesystemError);
-    return false;
-  }
-  if (progress && !progress(assetName, downloaded, total)) {
-    error = "The download was stopped";
-    std::filesystem::remove(destination, filesystemError);
-    return false;
-  }
-  return true;
-#else
-  if (!curlReady()) {
+  const auto session = openWinHttpSession(kUserAgent);
+  if (session == nullptr) {
     error = "The download didn't start. Are you online?";
     return false;
   }
-  std::error_code filesystemError;
-  if (!destination.parent_path().empty()) {
-    std::filesystem::create_directories(destination.parent_path(), filesystemError);
-    if (filesystemError) {
-      error = "The folder for the download couldn't be made";
+  WinHttpSetTimeouts(session.get(), 5000, 5000, 5000, 15000);
+  const WinHttpHandle connection(WinHttpConnect(session.get(), address->host.c_str(), address->port, 0));
+  const auto request = connection == nullptr ? WinHttpHandle() : openGet(connection, address->path);
+  if (!sendGet(request, L"Accept: application/octet-stream\r\n")) {
+    error = "GitHub didn't answer. Are you online?";
+    return false;
+  }
+  download.total = contentLength(request);
+  if (!answeredWithSuccess(request) || download.total > kMaximumUpdateAssetBytes) {
+    error = "GitHub didn't send the update. Try again later";
+    return false;
+  }
+  error = "The download stopped halfway. Try again";  // whatever ends the loop early
+  std::vector<char> buffer;
+  for (;;) {
+    DWORD available = 0;
+    if (!WinHttpQueryDataAvailable(request.get(), &available)) return false;
+    if (available == 0) break;
+    if (download.received > kMaximumUpdateAssetBytes - available) return false;
+    buffer.resize(available);
+    DWORD read = 0;
+    if (!WinHttpReadData(request.get(), buffer.data(), available, &read) || read == 0) return false;
+    download.file.write(buffer.data(), static_cast<std::streamsize>(read));
+    if (!download.file) return false;
+    download.received += read;
+    if (download.progress && !download.progress(download.name, download.received, download.total)) {
+      error = "The download was stopped";
       return false;
     }
   }
-  std::ofstream output(destination, std::ios::binary | std::ios::trunc);
-  if (!output) {
-    error = "The download couldn't be saved";
-    return false;
+  error.clear();
+  return true;
+}
+#else
+struct CurlDownload {
+  AssetDownload& download;
+  bool cancelled = false;
+  bool oversized = false;
+};
+
+size_t receiveAssetBytes(char* data, size_t size, size_t count, void* context) {
+  auto& state = *static_cast<CurlDownload*>(context);
+  if (size != 0 && count > static_cast<size_t>(-1) / size) return 0;
+  const auto bytes = size * count;
+  if (bytes > kMaximumUpdateAssetBytes || state.download.received > kMaximumUpdateAssetBytes - bytes) {
+    state.oversized = true;
+    return 0;
   }
-  struct DownloadContext {
-    std::ofstream* output = nullptr;
-    const UpdateDownloadProgress* progress = nullptr;
-    std::string assetName;
-    std::uint64_t downloaded = 0;
-    std::uint64_t total = 0;
-    bool cancelled = false;
-    bool oversized = false;
-  } context{&output, &progress, assetName};
-  CURL* request = curl_easy_init();
-  if (request == nullptr) {
-    output.close();
-    std::filesystem::remove(destination, filesystemError);
+  state.download.file.write(data, static_cast<std::streamsize>(bytes));
+  if (!state.download.file) return 0;
+  state.download.received += bytes;
+  return bytes;
+}
+
+// Anything but 0 stops the download.
+int reportAssetProgress(void* context, curl_off_t total, curl_off_t received, curl_off_t, curl_off_t) {
+  auto& state = *static_cast<CurlDownload*>(context);
+  if (received < 0 || total < 0 || static_cast<std::uint64_t>(received) > kMaximumUpdateAssetBytes ||
+      static_cast<std::uint64_t>(total) > kMaximumUpdateAssetBytes) {
+    state.oversized = true;
+    return 1;
+  }
+  auto& download = state.download;
+  download.total = static_cast<std::uint64_t>(total);
+  if (download.progress && !download.progress(download.name, static_cast<std::uint64_t>(received), download.total)) {
+    state.cancelled = true;
+    return 1;
+  }
+  return 0;
+}
+
+bool receiveAsset(const std::string& url, AssetDownload& download, std::string& error) {
+  CurlDownload state{download};
+  const CurlHandle handle(curlReady() ? curl_easy_init() : nullptr);
+  if (handle == nullptr) {
     error = "The download didn't start. Are you online?";
     return false;
   }
-  const auto receive = +[](char* data, size_t size, size_t count, void* userData) -> size_t {
-    auto* item = static_cast<DownloadContext*>(userData);
-    if (size != 0 && count > static_cast<size_t>(-1) / size) return 0;
-    const auto bytes = size * count;
-    if (bytes > kMaximumUpdateAssetBytes || item->downloaded > kMaximumUpdateAssetBytes - bytes) {
-      item->oversized = true;
-      return 0;
-    }
-    item->output->write(data, static_cast<std::streamsize>(bytes));
-    if (!*item->output) return 0;
-    item->downloaded += bytes;
-    return bytes;
-  };
-  const auto reportProgress = +[](void* userData, curl_off_t total, curl_off_t downloaded, curl_off_t,
-                                  curl_off_t) -> int {
-    auto* item = static_cast<DownloadContext*>(userData);
-    if (downloaded < 0 || total < 0 || static_cast<std::uint64_t>(downloaded) > kMaximumUpdateAssetBytes ||
-        static_cast<std::uint64_t>(total) > kMaximumUpdateAssetBytes) {
-      item->oversized = true;
-      return 1;
-    }
-    item->total = static_cast<std::uint64_t>(total);
-    if (item->progress != nullptr && *item->progress &&
-        !(*item->progress)(item->assetName, static_cast<std::uint64_t>(downloaded), item->total)) {
-      item->cancelled = true;
-      return 1;
-    }
-    return 0;
-  };
+  auto* request = handle.get();
   curl_easy_setopt(request, CURLOPT_URL, url.c_str());
-  curl_easy_setopt(request, CURLOPT_USERAGENT, "Inventatory updater");
+  curl_easy_setopt(request, CURLOPT_USERAGENT, kUserAgent);
   curl_easy_setopt(request, CURLOPT_CONNECTTIMEOUT_MS, 5000L);
   // No total deadline for large assets: abort on a stall (under 1 KiB/s for 30 s); two-hour cap.
   curl_easy_setopt(request, CURLOPT_LOW_SPEED_LIMIT, 1024L);
@@ -810,40 +703,63 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
   allowOnlyHttps(request);
   curl_easy_setopt(request, CURLOPT_NOSIGNAL, 1L);
   curl_easy_setopt(request, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(kMaximumUpdateAssetBytes));
-  curl_easy_setopt(request, CURLOPT_WRITEFUNCTION, receive);
-  curl_easy_setopt(request, CURLOPT_WRITEDATA, &context);
+  curl_easy_setopt(request, CURLOPT_WRITEFUNCTION, receiveAssetBytes);
+  curl_easy_setopt(request, CURLOPT_WRITEDATA, &state);
   curl_easy_setopt(request, CURLOPT_NOPROGRESS, 0L);
-  curl_easy_setopt(request, CURLOPT_XFERINFOFUNCTION, reportProgress);
-  curl_easy_setopt(request, CURLOPT_XFERINFODATA, &context);
-  const auto transfer = curl_easy_perform(request);
+  curl_easy_setopt(request, CURLOPT_XFERINFOFUNCTION, reportAssetProgress);
+  curl_easy_setopt(request, CURLOPT_XFERINFODATA, &state);
+  const auto result = curl_easy_perform(request);
   long status = 0;
   curl_off_t total = 0;
-  if (transfer == CURLE_OK) {
+  if (result == CURLE_OK) {
     curl_easy_getinfo(request, CURLINFO_RESPONSE_CODE, &status);
     curl_easy_getinfo(request, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &total);
   }
-  curl_easy_cleanup(request);
-  output.close();
-  if (transfer != CURLE_OK || status < 200 || status >= 300 || !output || context.oversized || context.cancelled) {
-    std::filesystem::remove(destination, filesystemError);
-    if (context.cancelled) error = "The download was stopped";
-    else if (context.oversized) error = "The download is bigger than an update can be, so it was stopped";
-    else error = "The download didn't finish. Are you online?";
-    return false;
-  }
-  context.total = total > 0 ? static_cast<std::uint64_t>(total) : context.total;
-  if (context.total != 0 && context.downloaded != context.total) {
-    std::filesystem::remove(destination, filesystemError);
-    error = "The download stopped halfway. Try again";
-    return false;
-  }
-  if (progress && !progress(assetName, context.downloaded, context.total)) {
-    std::filesystem::remove(destination, filesystemError);
+  if (state.cancelled) {
     error = "The download was stopped";
+  } else if (state.oversized) {
+    error = "The download is bigger than an update can be, so it was stopped";
+  } else if (status < 200 || status >= 300) {
+    error = "The download didn't finish. Are you online?";
+  } else {
+    if (total > 0) download.total = static_cast<std::uint64_t>(total);
+    return true;
+  }
+  return false;
+}
+#endif
+
+}  // namespace
+
+bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& destination,
+                          const UpdateDownloadProgress& progress, std::string& error) {
+  error.clear();
+  AssetDownload download{releaseAssetOfUrl(url), {}, progress};
+  if (download.name.empty()) {
+    error = "The download isn't from the right place on GitHub, so it was stopped";
     return false;
   }
-  return true;
-#endif
+  std::error_code filesystemError;
+  if (!destination.parent_path().empty()) std::filesystem::create_directories(destination.parent_path(), filesystemError);
+  if (filesystemError) {
+    error = "The folder for the download couldn't be made";
+    return false;
+  }
+  download.file.open(destination, std::ios::binary | std::ios::trunc);
+  if (!download.file) {
+    error = "The download couldn't be saved";
+    return false;
+  }
+  const bool received = receiveAsset(url, download, error);
+  download.file.close();
+  if (received) {
+    if (!download.file) error = "The download couldn't be saved";
+    else if (download.total != 0 && download.received != download.total) error = "The download stopped halfway. Try again";
+    else if (progress && !progress(download.name, download.received, download.total)) error = "The download was stopped";
+    else return true;
+  }
+  std::filesystem::remove(destination, filesystemError);
+  return false;
 }
 
 bool verifyReleaseFileSha256(const std::filesystem::path& path, const std::string& expectedHash,
