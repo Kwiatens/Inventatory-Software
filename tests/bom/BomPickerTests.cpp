@@ -13,7 +13,6 @@
 #include "core/inventory/VendorProvider.h"
 #include "core/vendor/VendorOffer.h"
 #include "core/vendor/VendorPurchase.h"
-#include "platform/digikey/DigiKeyApiPrivate.h"
 #include "platform/tme/TmeApi.h"
 
 using namespace inventatory;

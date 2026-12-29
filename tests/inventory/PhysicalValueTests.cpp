@@ -14,9 +14,9 @@
 #include "core/text/AsciiText.h"
 #include "label_printer/core/LabelPrinter.h"
 #include "label_printer/core/LabelPrinterPrivate.h"
-#include "platform/digikey/DigiKeyApiPrivate.h"
 #include "platform/mouser/MouserDescription.h"
 #include "platform/system/ProcessLocale.h"
+#include "platform/web/Json.h"
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -325,15 +325,15 @@ void testDecimalParsingCommaLocale() {
     assert(std::abs(*fourK7 - 4700.0) < 1e-9);  // RKM notation: 4k7 is 4.7 kOhm
     assert(!parseElectricalValue("1.2.3k", kind).has_value());
 
-    assert(digikey_detail::isFiniteDecimal("0.1", 1000.0));
-    assert(digikey_detail::isFiniteDecimal("12.50", 1000.0));
-    assert(digikey_detail::isFiniteDecimal("1e2", 1000.0));
-    assert(!digikey_detail::isFiniteDecimal("1000.5", 1000.0));
-    assert(!digikey_detail::isFiniteDecimal("0,1", 1000.0));
-    assert(!digikey_detail::isFiniteDecimal("0.1x", 1000.0));
-    assert(!digikey_detail::isFiniteDecimal("-1", 1000.0));
-    assert(!digikey_detail::isFiniteDecimal("nan", 1000.0));
-    assert(!digikey_detail::isFiniteDecimal("", 1000.0));
+    assert(web_api::isFiniteDecimal("0.1", 1000.0));
+    assert(web_api::isFiniteDecimal("12.50", 1000.0));
+    assert(web_api::isFiniteDecimal("1e2", 1000.0));
+    assert(!web_api::isFiniteDecimal("1000.5", 1000.0));
+    assert(!web_api::isFiniteDecimal("0,1", 1000.0));
+    assert(!web_api::isFiniteDecimal("0.1x", 1000.0));
+    assert(!web_api::isFiniteDecimal("-1", 1000.0));
+    assert(!web_api::isFiniteDecimal("nan", 1000.0));
+    assert(!web_api::isFiniteDecimal("", 1000.0));
   };
 
   checkAll();  // Baseline in the current locale.

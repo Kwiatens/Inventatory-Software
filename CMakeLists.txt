@@ -65,7 +65,7 @@ find_package(Threads REQUIRED)
 if(WIN32)
   set(INVENTATORY_STARTUP_SOURCE src/platform/system/StartupRegistration.cpp)
   set(INVENTATORY_PRINTER_SOURCE src/label_printer/platform/LabelPrinterWindows.cpp)
-  set(INVENTATORY_DIGIKEY_TRANSPORT_SOURCE src/platform/digikey/DigiKeyTransport.cpp)
+  set(INVENTATORY_HTTP_SOURCE src/platform/web/HttpWindows.cpp)
   set(INVENTATORY_CONSOLE_SOURCE src/platform/system/Console.cpp)
   set(INVENTATORY_BACKGROUND_SOURCE src/platform/system/BackgroundController.cpp src/platform/system/InstanceStop.cpp)
   set(INVENTATORY_CREDENTIAL_SOURCE src/platform/security/CredentialStore.cpp)
@@ -81,7 +81,7 @@ else()
   pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
   set(INVENTATORY_STARTUP_SOURCE src/platform/system/StartupRegistrationLinux.cpp)
   set(INVENTATORY_PRINTER_SOURCE src/label_printer/platform/LabelPrinterLinux.cpp)
-  set(INVENTATORY_DIGIKEY_TRANSPORT_SOURCE src/platform/digikey/DigiKeyTransportLinux.cpp)
+  set(INVENTATORY_HTTP_SOURCE src/platform/web/HttpLinux.cpp)
   set(INVENTATORY_CONSOLE_SOURCE src/platform/system/ConsoleLinux.cpp)
   set(INVENTATORY_BACKGROUND_SOURCE src/platform/system/BackgroundControllerLinux.cpp src/platform/system/InstanceStop.cpp)
   set(INVENTATORY_CREDENTIAL_SOURCE src/platform/security/CredentialStoreLinux.cpp)
@@ -246,11 +246,11 @@ add_library(inventatory_shared OBJECT
   src/core/vendor/VendorOfferStore.cpp
   src/core/vendor/VendorRateLimits.cpp
   src/platform/digikey/DigiKeyApi.cpp
-  src/platform/digikey/DigiKeyJson.cpp
-  src/platform/digikey/DigiKeyJsonParser.cpp
   src/platform/digikey/DigiKeyProduct.cpp
   src/platform/digikey/DigiKeyProductDetails.cpp
-  src/platform/digikey/DigiKeyTransportCommon.cpp
+  src/platform/web/HttpCommon.cpp
+  src/platform/web/Json.cpp
+  src/platform/web/JsonParser.cpp
   src/import/csv/CsvReader.cpp
   src/import/csv/CsvFormat.cpp
   src/import/kicad/KicadBom.cpp
@@ -344,7 +344,7 @@ target_link_libraries(inventatory_shared PUBLIC sqlite3_amalgamation ftxui::scre
 add_library(inventatory_machine OBJECT
   ${INVENTATORY_CONSOLE_SOURCE}
   ${INVENTATORY_CREDENTIAL_SOURCE}
-  ${INVENTATORY_DIGIKEY_TRANSPORT_SOURCE}
+  ${INVENTATORY_HTTP_SOURCE}
   ${INVENTATORY_PRINTER_SOURCE}
   ${INVENTATORY_STARTUP_SOURCE}
 )
@@ -415,6 +415,8 @@ add_executable(inventatory_tests
   tests/ui/UiTests.cpp
   tests/update/UpdateTests.cpp
   tests/vendor/VendorTests.cpp
+  tests/web/HttpTests.cpp
+  tests/web/JsonTests.cpp
 )
 target_include_directories(inventatory_tests PRIVATE tests)
 target_link_libraries(inventatory_tests PRIVATE inventatory_machine inventatory_shared)

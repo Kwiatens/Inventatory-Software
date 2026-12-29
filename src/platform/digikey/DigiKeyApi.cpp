@@ -1,9 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-
 #include "platform/digikey/DigiKeyApiPrivate.h"
 
 #include "app/settings/AppSettings.h"
@@ -13,6 +10,7 @@
 #include "platform/system/Environment.h"
 
 #include <ctime>
+#include <sstream>
 #include <utility>
 
 namespace inventatory {
@@ -20,6 +18,24 @@ using namespace std;
 using namespace digikey_detail;
 
 namespace {
+
+bool appendHeader(std::ostringstream& headers, const char* name, const string& value, string* error) {
+  if (!isSafeHeaderValue(value)) {
+    if (error != nullptr) *error = "DigiKey configuration contains invalid header characters";
+    return false;
+  }
+  headers << name << ": " << value << "\r\n";
+  return true;
+}
+
+bool appendAuthorizationHeader(std::ostringstream& headers, const string& token, string* error) {
+  if (token.size() > 2048U || !isSafeHeaderValue(token)) {
+    if (error != nullptr) *error = "DigiKey returned an invalid access token";
+    return false;
+  }
+  headers << "Authorization: Bearer " << token << "\r\n";
+  return true;
+}
 
 // True for a 2xx status; otherwise reports `what` as failed with the HTTP status.
 bool isSuccessStatus(std::uint32_t statusCode, const char* what, string* error) {
@@ -36,21 +52,11 @@ bool isSuccessStatus(std::uint32_t statusCode, const char* what, string* error) 
 
 bool DigiKeyConfig::valid() const {
   return !trim(clientId).empty() && !trim(clientSecret).empty() &&
-         clientId.size() <= kMaximumDigiKeyFieldBytes && clientSecret.size() <= kMaximumDigiKeyFieldBytes &&
-         accountId.size() <= kMaximumDigiKeyFieldBytes && site.size() <= kMaximumDigiKeyFieldBytes &&
-         language.size() <= kMaximumDigiKeyFieldBytes && currency.size() <= kMaximumDigiKeyFieldBytes &&
+         clientId.size() <= kMaximumFieldBytes && clientSecret.size() <= kMaximumFieldBytes &&
+         accountId.size() <= kMaximumFieldBytes && site.size() <= kMaximumFieldBytes &&
+         language.size() <= kMaximumFieldBytes && currency.size() <= kMaximumFieldBytes &&
          isSafeHeaderValue(clientId) && isSafeHeaderValue(accountId) && isSafeHeaderValue(site) &&
          isSafeHeaderValue(language) && isSafeHeaderValue(currency);
-}
-
-bool validateDigiKeyJsonPayload(const string& payload, string* error) {
-  if (error != nullptr) error->clear();
-  string parseError;
-  if (!parseJson(payload, &parseError).has_value()) {
-    if (error != nullptr) *error = move(parseError);
-    return false;
-  }
-  return true;
 }
 
 DigiKeyConfig loadDigiKeyConfig() {
@@ -101,7 +107,7 @@ optional<string> DigiKeyApiClient::requestToken(string* error) {
        << "&grant_type=client_credentials";
 
   HttpResponse response;
-  if (!requestHttp(L"POST", url, L"Content-Type: application/x-www-form-urlencoded\r\n", body.str(), response, error)) {
+  if (!requestHttp(L"POST", url, L"Content-Type: application/x-www-form-urlencoded\r\n", body.str(), response, error, "DigiKey")) {
     return nullopt;
   }
   if (!isSuccessStatus(response.statusCode, "token request", error)) {
@@ -164,7 +170,7 @@ bool DigiKeyApiClient::sendAuthorized(const wstring& method, const wstring& url,
     }
     if (jsonBody) headers << "Content-Type: application/json\r\n";
     HttpResponse response;
-    if (!requestHttp(method, url, widen(headers.str()), body, response, error)) {
+    if (!requestHttp(method, url, widen(headers.str()), body, response, error, "DigiKey")) {
       return false;
     }
     statusCode = response.statusCode;
@@ -181,8 +187,8 @@ bool DigiKeyApiClient::sendAuthorized(const wstring& method, const wstring& url,
 optional<string> DigiKeyApiClient::requestProductDetails(const string& productNumber,
                                                                     string* error,
                                                                     const string& manufacturerId) {
-  if (trim(productNumber).empty() || productNumber.size() > kMaximumDigiKeyFieldBytes ||
-      manufacturerId.size() > kMaximumDigiKeyFieldBytes) {
+  if (trim(productNumber).empty() || productNumber.size() > kMaximumFieldBytes ||
+      manufacturerId.size() > kMaximumFieldBytes) {
     if (error != nullptr) *error = "DigiKey can't look up this part number";
     return nullopt;
   }
@@ -203,7 +209,7 @@ optional<string> DigiKeyApiClient::requestProductDetails(const string& productNu
 }
 
 optional<string> DigiKeyApiClient::requestKeywordSearch(const string& keywords, string* error, int limit) {
-  if (trim(keywords).empty() || keywords.size() > kMaximumDigiKeyFieldBytes) {
+  if (trim(keywords).empty() || keywords.size() > kMaximumFieldBytes) {
     if (error != nullptr) *error = "DigiKey can't search for these words";
     return nullopt;
   }
@@ -231,7 +237,7 @@ optional<DigiKeyProductDetails> DigiKeyApiClient::lookupProductDetails(const str
                                                                             DigiKeyLookupOutcome& outcome,
                                                                             string* error) {
   outcome = DigiKeyLookupOutcome::Failed;
-  if (trim(productNumber).empty() || productNumber.size() > kMaximumDigiKeyFieldBytes) {
+  if (trim(productNumber).empty() || productNumber.size() > kMaximumFieldBytes) {
     if (error != nullptr) *error = "DigiKey can't look up this part number";
     return nullopt;
   }

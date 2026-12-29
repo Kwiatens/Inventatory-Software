@@ -5,7 +5,7 @@
 
 #include "label_printer/core/LabelPrinter.h"
 #include "label_printer/core/LabelPrinterPrivate.h"
-#include "platform/digikey/DigiKeyApiPrivate.h"
+#include "platform/web/Http.h"
 #include "platform/scanner/MdnsService.h"
 #include "platform/security/CredentialStore.h"
 #include "platform/system/Console.h"
@@ -234,7 +234,7 @@ bool ensureTerminalAttached(int, char*[]) { return true; }
 std::vector<std::string> privateLocalAddresses() { return {"127.0.0.1"}; }
 bool controlModifierPressed() { return false; }
 
-namespace digikey_detail {
+namespace web_api {
 
 // The requests are plain ASCII, so a character is a byte.
 std::wstring widen(const std::string& value) { return std::wstring(value.begin(), value.end()); }
@@ -259,6 +259,6 @@ bool requestHttp(const std::wstring&, const std::wstring& url, const std::wstrin
   return !response.body.empty();
 }
 
-}  // namespace digikey_detail
+}  // namespace web_api
 
 }  // namespace inventatory

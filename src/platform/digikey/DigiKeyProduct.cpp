@@ -15,6 +15,64 @@ namespace inventatory {
 using namespace std;
 namespace digikey_detail {
 
+void appendCategoryPathFromNode(const JsonPtr& node, vector<string>& path) {
+  if (node == nullptr || path.size() >= kMaximumCategoryPathEntries) {
+    return;
+  }
+  if (const auto name = readFirstMember(node, {"Name", "CategoryName"}); name.has_value()) {
+    if (path.empty() || path.back() != *name) {
+      path.push_back(*name);
+    }
+  }
+  if (const auto* children = asArray(findMember(node, "Children") == nullptr ? nullptr : *findMember(node, "Children"));
+      children != nullptr) {
+    for (const auto& child : *children) {
+      if (path.size() >= kMaximumCategoryPathEntries) break;
+      appendCategoryPathFromNode(child, path);
+    }
+  }
+}
+
+vector<string> extractCategoryPath(const JsonPtr& product) {
+  for (const auto* key : {"Category", "ProductCategory"}) {
+    if (const auto* node = findMember(product, key); node != nullptr) {
+      vector<string> path;
+      appendCategoryPathFromNode(*node, path);
+      if (!path.empty()) {
+        return path;
+      }
+    }
+  }
+
+  if (const auto* taxonomy = asArray(findMember(product, "LimitedTaxonomy") == nullptr
+                                        ? nullptr
+                                        : *findMember(product, "LimitedTaxonomy"));
+      taxonomy != nullptr && !taxonomy->empty()) {
+    vector<string> path;
+    for (const auto& node : *taxonomy) {
+      appendCategoryPathFromNode(node, path);
+    }
+    if (!path.empty()) {
+      return path;
+    }
+  }
+
+  if (const auto* classifications = asArray(findMember(product, "Classifications") == nullptr
+                                               ? nullptr
+                                               : *findMember(product, "Classifications"));
+      classifications != nullptr && !classifications->empty()) {
+    vector<string> path;
+    for (const auto& node : *classifications) {
+      appendCategoryPathFromNode(node, path);
+    }
+    if (!path.empty()) {
+      return path;
+    }
+  }
+
+  return {};
+}
+
 optional<string> readParameterText(const JsonPtr& entry, const string& label) {
   vector<string> candidates;
   for (const auto* key : {"ParameterValue", "ValueText", "Value"}) {

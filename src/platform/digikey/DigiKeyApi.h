@@ -73,9 +73,6 @@ DigiKeyConfig loadDigiKeyConfig();
 // A searched product as BOM matching reads it.
 VendorCandidate digiKeyCandidate(const DigiKeyProductDetails& details);
 
-// Validates a DigiKey JSON payload without a network request, for testing the bounded parser.
-bool validateDigiKeyJsonPayload(const string& payload, string* error = nullptr);
-
 class DigiKeyApiClient {
  public:
   explicit DigiKeyApiClient(DigiKeyConfig config);

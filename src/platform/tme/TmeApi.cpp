@@ -6,14 +6,12 @@
 // Gets a client-credentials token (token and secret as HTTP Basic), then reads the product,
 // parameters, documents, stock and prices with bearer requests. Records for other symbols are not used.
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-
 #include "platform/tme/TmeApi.h"
 #include "core/text/AsciiText.h"
 
 #include "app/settings/AppSettings.h"
-#include "platform/digikey/DigiKeyApiPrivate.h"
+#include "platform/web/Http.h"
+#include "platform/web/Json.h"
 #include "platform/security/CredentialStore.h"
 #include "platform/system/Environment.h"
 #include "core/vendor/VendorOffer.h"
@@ -32,17 +30,17 @@
 
 namespace inventatory {
 using namespace std;
-using digikey_detail::asArray;
-using digikey_detail::asObject;
-using digikey_detail::asValue;
-using digikey_detail::findMember;
-using digikey_detail::HttpResponse;
-using digikey_detail::JsonPtr;
-using digikey_detail::JsonValue;
-using digikey_detail::parseJson;
-using digikey_detail::readStringPath;
-using digikey_detail::requestHttp;
-using digikey_detail::widen;
+using web_api::asArray;
+using web_api::asObject;
+using web_api::asValue;
+using web_api::findMember;
+using web_api::HttpResponse;
+using web_api::JsonPtr;
+using web_api::JsonValue;
+using web_api::parseJson;
+using web_api::readStringPath;
+using web_api::requestHttp;
+using web_api::widen;
 using tme_encoding::base64Encode;
 using tme_encoding::percentEncode;
 
