@@ -54,7 +54,8 @@ enum class MouserLookupOutcome { Found, NoMatch, Ambiguous, Failed };
 
 // An empty Parts list is success with no products. A non-empty Errors list or a non-object body is
 // a failure; the message goes to *error.
-bool parseMouserSearchResponse(const std::string& body, std::vector<MouserProductDetails>& products, std::string* error);
+bool parseMouserSearchResponse(const std::string& body, std::vector<MouserProductDetails>& products,
+                               std::string* error);
 
 // Matches either part number, ignoring case and non-alphanumeric characters.
 bool mouserPartNumberMatches(const std::string& partNumber, const MouserProductDetails& product);

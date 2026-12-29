@@ -63,9 +63,9 @@ void App::loadState(bool sameInventory) {
   if (inventoryFileExists && !inventoryLoaded) {
     inventoryRecoveryRequired_ = true;
     const bool newer = inventoryIsNewer(inventoryPath_);
-    inventoryRecoveryDetail_ = newer
-                                   ? "It's from a newer version of Inventatory. Install that one to open it: " + inventoryPath_.u8string()
-                                   : "Your inventory can't be read: " + inventoryPath_.u8string();
+    inventoryRecoveryDetail_ = newer ? "It's from a newer version of Inventatory. Install that one to open it: " +
+                                           inventoryPath_.u8string()
+                                     : "Your inventory can't be read: " + inventoryPath_.u8string();
     // Opening a file from an older version rewrites its history, which needs some room.
     error_code spaceError;
     const auto space = filesystem::space(inventoryPath_.parent_path(), spaceError);
@@ -91,10 +91,10 @@ void App::loadState(bool sameInventory) {
   error_code scanConfigError;
   const bool scanConfigFileExists = filesystem::exists(inventatoryScanConfigPath_, scanConfigError);
   InventatoryScanConfig loadedScanConfig;
-  if (scanConfigError || (scanConfigFileExists && !loadInventatoryScanConfig(inventatoryScanConfigPath_, loadedScanConfig))) {
+  if (scanConfigError ||
+      (scanConfigFileExists && !loadInventatoryScanConfig(inventatoryScanConfigPath_, loadedScanConfig))) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "The scanner settings can't be read: " +
-                               inventatoryScanConfigPath_.u8string();
+    inventoryRecoveryDetail_ = "The scanner settings can't be read: " + inventatoryScanConfigPath_.u8string();
     persistenceError_ = inventoryRecoveryDetail_ + ". It wasn't changed.";
     return;
   }
@@ -115,7 +115,8 @@ void App::loadState(bool sameInventory) {
   }
   activities_ = move(loadedActivities);
   vector<BomProject> loadedBomProjects;
-  const bool bomProjectsLoaded = !inventoryFileExists || inventatory::loadBomProjects(inventoryPath_, loadedBomProjects);
+  const bool bomProjectsLoaded = !inventoryFileExists ||
+                                 inventatory::loadBomProjects(inventoryPath_, loadedBomProjects);
   if (!bomProjectsLoaded) {
     inventoryRecoveryRequired_ = true;
     inventoryRecoveryDetail_ = "Your projects can't be read: " + inventoryPath_.u8string();
@@ -153,9 +154,7 @@ void App::loadState(bool sameInventory) {
       case WorkspaceScannerCredentialStatus::Loaded:
         inventatoryScanConfig_.token = resolution.token.value_or(string());
         break;
-      case WorkspaceScannerCredentialStatus::NotPaired:
-        inventatoryScanConfig_.token.clear();
-        break;
+      case WorkspaceScannerCredentialStatus::NotPaired: inventatoryScanConfig_.token.clear(); break;
       case WorkspaceScannerCredentialStatus::RequiresPairing: {
         const bool wasPaired = inventatoryScanConfig_.setupComplete || !inventatoryScanConfig_.deviceId.empty();
         inventatoryScanConfig_.token.clear();
@@ -248,8 +247,7 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
     persistenceError_ = "Your inventory file has changed or can't be read, so your changes aren't saved";
   }
   // While the save is retried, the status row says so instead of a message.
-  if (!persistenceError_.empty() &&
-      (status == InventorySaveStatus::Quiet || status == InventorySaveStatus::Conflict)) {
+  if (!persistenceError_.empty() && (status == InventorySaveStatus::Quiet || status == InventorySaveStatus::Conflict)) {
     setMessage(persistenceError_ + ". Press R to try again", 6);
   }
   dirty_ = true;
@@ -269,14 +267,12 @@ bool App::saveScannerConfigChecked(bool notify) {
 
 bool App::saveScannerCredentialChecked(bool notify) {
   if (!inventatoryScanConfig_.token.empty() &&
-      CredentialStore::writeForWorkspace(dataPath_, kInventatoryScanTokenCredential,
-                                         inventatoryScanConfig_.token)) {
+      CredentialStore::writeForWorkspace(dataPath_, kInventatoryScanTokenCredential, inventatoryScanConfig_.token)) {
     scannerCredentialSavePending_ = false;
     return true;
   }
   scannerCredentialSavePending_ = true;
-  persistenceError_ =
-      "The scanner can't connect until its token is saved";
+  persistenceError_ = "The scanner can't connect until its token is saved";
   if (notify) setMessage(persistenceError_ + ". Press R to try again", 6);
   return false;
 }
@@ -308,8 +304,8 @@ bool App::saveActivitiesChecked(bool notify) {
 }
 
 bool App::hasPendingPersistence() const {
-  return inventorySaver_.waiting() || !unsavedBomProjects_.empty() || activitySavePending_ ||
-         scannerPairingUnsaved_ || scannerCredentialSavePending_ || scannerConfigSavePending_ || appSettingsSavePending_ ||
+  return inventorySaver_.waiting() || !unsavedBomProjects_.empty() || activitySavePending_ || scannerPairingUnsaved_ ||
+         scannerCredentialSavePending_ || scannerConfigSavePending_ || appSettingsSavePending_ ||
          !persistenceError_.empty();
 }
 

@@ -20,9 +20,9 @@ namespace inventatory_test {
 struct Keyring {
   std::map<std::string, std::string> secrets;
   bool locked = false;
-  bool missing = false;   // A computer without a keyring.
+  bool missing = false;  // A computer without a keyring.
   int refusedWrites = 0;  // A real keyring asks for its password each time.
-  int questions = 0;      // How often a locked keyring asked for its password to read something.
+  int questions = 0;  // How often a locked keyring asked for its password to read something.
 };
 Keyring& keyring();
 

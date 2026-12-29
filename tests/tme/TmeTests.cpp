@@ -51,10 +51,9 @@ void testTmeResponseParsing() {
   // The field names follow the v2 sample; a live response confirms them.
   vector<TmeProductDetails> products;
   string error;
-  const string found =
-      R"({"status":"OK","message":"","error_data":[],"data":{"elements":[{"symbol":"1N4148-TP",)"
-      R"("manufacturer":{"id":271,"name":"Vishay"},"manufacturer_symbols":["1N4148","1N4148-TP"],)"
-      R"("description":"Diode switching","category":{"id":42,"name":"Diodes"}}]}})";
+  const string found = R"({"status":"OK","message":"","error_data":[],"data":{"elements":[{"symbol":"1N4148-TP",)"
+                       R"("manufacturer":{"id":271,"name":"Vishay"},"manufacturer_symbols":["1N4148","1N4148-TP"],)"
+                       R"("description":"Diode switching","category":{"id":42,"name":"Diodes"}}]}})";
   assert(parseTmeProductResponse(found, products, &error));
   assert(products.size() == 1);
   assert(products.front().vendorMetadata.provider == "tme");
@@ -90,8 +89,9 @@ void testTmeResponseParsing() {
   assert(!parseTmeProductResponse(R"({"status":"OK","data":{"elements":[{"Producer":"X"}]}})", products, &error));
   assert(error.find("Producer") != string::npos);
   // A product search nests its records one level down, under data.products.
-  assert(parseTmeProductResponse(R"({"status":"OK","data":{"products":{"elements":[{"symbol":"S1","manufacturer_symbols":["MPN1"]}]}}})",
-                                 products, &error));
+  assert(parseTmeProductResponse(
+      R"({"status":"OK","data":{"products":{"elements":[{"symbol":"S1","manufacturer_symbols":["MPN1"]}]}}})", products,
+      &error));
   assert(products.size() == 1);
   assert(products.front().vendorMetadata.providerProductNumber == "S1");
   assert(products.front().vendorMetadata.manufacturerPartNumber == "MPN1");
@@ -307,9 +307,12 @@ void testTmeLabelScan() {
 
 void testTmeDetailParsing() {
   // Real v2 responses for one capacitor, pinning how its records are read.
-  const string parameters = R"JSON({"status":"OK","data":{"elements":[{"symbol":"0603X474K100CT","parameters":{"elements":[{"id":2,"name":"Manufacturer","values":[{"id":851,"value":"WALSIN"}]},{"id":115,"name":"Type of capacitor","values":[{"id":1437230,"value":"ceramic"}]},{"id":2650,"name":"Kind of capacitor","values":[{"id":1437413,"value":"MLCC"}]},{"id":118,"name":"Capacitance","values":[{"id":1437945,"value":"0.47\u00b5F"}]},{"id":120,"name":"Operating voltage","values":[{"id":1437419,"value":"10V"}]},{"id":116,"name":"Dielectric","values":[{"id":1437420,"value":"X5R"}]},{"id":39,"name":"Tolerance","values":[{"id":1819340,"value":"\u00b110%"}]},{"id":10,"name":"Mounting","values":[{"id":1436750,"value":"SMD"}]},{"id":2932,"name":"Case - inch","values":[{"id":1620227,"value":"0603"}]},{"id":2931,"name":"Case - mm","values":[{"id":1620228,"value":"1608"}]},{"id":32,"name":"Operating temperature","values":[{"id":1819360,"value":"-55...85\u00b0C"}]}]}}]}})JSON";
-  const string files = R"JSON({"status":"OK","data":{"elements":[{"symbol":"0603X474K100CT","assets":{"primary_photo":{"prime":"\/\/ce8dc832c.cloudimg.io\/v7\/_cdn_\/AA\/F2\/B0\/00\/1\/733098_1.jpg?width=640&height=480&wat=1&wat_url=_tme-wrk_%2Ftme_new_render3d.png&wat_scale=100p&ci_sign=b581469a721118f8ca2768a949685b3548c66ba5","thumbnail":"\/\/ce8dc832c.cloudimg.io\/v7\/_cdn_\/AA\/F2\/B0\/00\/1\/733098_1.jpg?width=100&height=75&q=75&ci_sign=96eb51ef4a890459099c72c0e3754a4dadab8db2","high_resolution":"\/\/ce8dc832c.cloudimg.io\/v7\/_cdn_\/AA\/F2\/B0\/00\/1\/733098_1.jpg?width=1440&height=1080&wat=1&wat_url=_tme-wrk_%2Ftme_new_render3d.png&wat_scale=100p&ci_sign=6b8918ce4ccc9b6896f24b9aae305914453ee8eb"},"additional":{"elements":[]},"presentation":{"elements":[]}},"documents":{"elements":[{"url":"\/\/www.tme.eu\/Document\/e45476bf270793f696988c4e93ce1237\/ASC_General_Purpose.pdf","type":"DTE","size":1198234,"file_name":"ASC_General_Purpose.pdf","language":"EN"}]},"parameter_images":{"elements":[]}}]}})JSON";
-  const string data = R"JSON({"status":"OK","data":{"elements":[{"stock_quantity":0,"symbol":"0603X474K100CT","unit":{"id":"ST","short_name":"pcs","singular_translation":"Piece","plural_translation":null},"prices":{"elements":[{"amount":4000,"price":0.00638,"special":false}],"tax":{"type":"VAT","rate":23.0},"currency":"EUR","type":"GROSS"},"deliveries":null}]}})JSON";
+  const string parameters =
+      R"JSON({"status":"OK","data":{"elements":[{"symbol":"0603X474K100CT","parameters":{"elements":[{"id":2,"name":"Manufacturer","values":[{"id":851,"value":"WALSIN"}]},{"id":115,"name":"Type of capacitor","values":[{"id":1437230,"value":"ceramic"}]},{"id":2650,"name":"Kind of capacitor","values":[{"id":1437413,"value":"MLCC"}]},{"id":118,"name":"Capacitance","values":[{"id":1437945,"value":"0.47\u00b5F"}]},{"id":120,"name":"Operating voltage","values":[{"id":1437419,"value":"10V"}]},{"id":116,"name":"Dielectric","values":[{"id":1437420,"value":"X5R"}]},{"id":39,"name":"Tolerance","values":[{"id":1819340,"value":"\u00b110%"}]},{"id":10,"name":"Mounting","values":[{"id":1436750,"value":"SMD"}]},{"id":2932,"name":"Case - inch","values":[{"id":1620227,"value":"0603"}]},{"id":2931,"name":"Case - mm","values":[{"id":1620228,"value":"1608"}]},{"id":32,"name":"Operating temperature","values":[{"id":1819360,"value":"-55...85\u00b0C"}]}]}}]}})JSON";
+  const string files =
+      R"JSON({"status":"OK","data":{"elements":[{"symbol":"0603X474K100CT","assets":{"primary_photo":{"prime":"\/\/ce8dc832c.cloudimg.io\/v7\/_cdn_\/AA\/F2\/B0\/00\/1\/733098_1.jpg?width=640&height=480&wat=1&wat_url=_tme-wrk_%2Ftme_new_render3d.png&wat_scale=100p&ci_sign=b581469a721118f8ca2768a949685b3548c66ba5","thumbnail":"\/\/ce8dc832c.cloudimg.io\/v7\/_cdn_\/AA\/F2\/B0\/00\/1\/733098_1.jpg?width=100&height=75&q=75&ci_sign=96eb51ef4a890459099c72c0e3754a4dadab8db2","high_resolution":"\/\/ce8dc832c.cloudimg.io\/v7\/_cdn_\/AA\/F2\/B0\/00\/1\/733098_1.jpg?width=1440&height=1080&wat=1&wat_url=_tme-wrk_%2Ftme_new_render3d.png&wat_scale=100p&ci_sign=6b8918ce4ccc9b6896f24b9aae305914453ee8eb"},"additional":{"elements":[]},"presentation":{"elements":[]}},"documents":{"elements":[{"url":"\/\/www.tme.eu\/Document\/e45476bf270793f696988c4e93ce1237\/ASC_General_Purpose.pdf","type":"DTE","size":1198234,"file_name":"ASC_General_Purpose.pdf","language":"EN"}]},"parameter_images":{"elements":[]}}]}})JSON";
+  const string data =
+      R"JSON({"status":"OK","data":{"elements":[{"stock_quantity":0,"symbol":"0603X474K100CT","unit":{"id":"ST","short_name":"pcs","singular_translation":"Piece","plural_translation":null},"prices":{"elements":[{"amount":4000,"price":0.00638,"special":false}],"tax":{"type":"VAT","rate":23.0},"currency":"EUR","type":"GROSS"},"deliveries":null}]}})JSON";
 
   TmeProductDetails product;
   product.vendorMetadata.provider = "tme";
@@ -384,9 +387,10 @@ void testTmeOfferParsing() {
            prices + R"(,"deliveries":null}]}})";
   };
   // Gross prices become net with the rate TME sent: 0.2202 at 23 percent is 0.179024.
-  const auto gross = data(R"({"elements":[{"amount":5,"price":0.1808,"special":false},)"
-                          R"({"amount":1,"price":0.2202,"special":false},{"amount":2500,"price":0.1058,"special":false}],)"
-                          R"("tax":{"type":"VAT","rate":23.0},"currency":"EUR","type":"GROSS"})");
+  const auto gross = data(
+      R"({"elements":[{"amount":5,"price":0.1808,"special":false},)"
+      R"({"amount":1,"price":0.2202,"special":false},{"amount":2500,"price":0.1058,"special":false}],)"
+      R"("tax":{"type":"VAT","rate":23.0},"currency":"EUR","type":"GROSS"})");
   assert(parseTmeStockAndPriceResponse(gross, "SYN-OPA-0200", product, &error));
   assert(product.offer.has_value());
   const auto& offer = *product.offer;
@@ -410,8 +414,9 @@ void testTmeOfferParsing() {
 
   // Net prices are kept as they are.
   auto net = product;
-  assert(parseTmeStockAndPriceResponse(
-      data(R"({"elements":[{"amount":1,"price":0.17}],"currency":"PLN","type":"NET"})"), "SYN-OPA-0200", net, &error));
+  assert(
+      parseTmeStockAndPriceResponse(data(R"({"elements":[{"amount":1,"price":0.17}],"currency":"PLN","type":"NET"})"),
+                                    "SYN-OPA-0200", net, &error));
   assert(net.offer.has_value());
   assert(net.offer->currency == "PLN");
   assert(net.offer->breaks.front().unitMicros == 170000);
@@ -542,8 +547,9 @@ void testTmeItemsAutoPlaceInRacks() {
   capacitor.productDescription = "MLCC SMD capacitor 0.47uF";
   capacitor.manufacturerName = "WALSIN";
   capacitor.categoryName = "MLCC SMD capacitors";
-  capacitor.parameters = {{"Mounting Type", "SMD"}, {"Capacitance", "0.47uF"}, {"Tolerance", "10%"},
-                          {"Operating Voltage", "10V"}, {"Dielectric", "X5R"}, {"Package / Case", "0603 (1608 Metric)"}};
+  capacitor.parameters = {{"Mounting Type", "SMD"}, {"Capacitance", "0.47uF"},
+                          {"Tolerance", "10%"},     {"Operating Voltage", "10V"},
+                          {"Dielectric", "X5R"},    {"Package / Case", "0603 (1608 Metric)"}};
   capacitor.packageName = "0603 (1608 Metric)";
   InventoryItem cap;
   cap.id = "tme-cap";
@@ -595,7 +601,7 @@ void testTmeScannedPartLabelPlan() {
   fuse.manufacturerName = "BEL FUSE";
   fuse.categoryName = "SMD Polymer Fuses";
   fuse.parameters = {{"Type of fuse", "PTC polymer"}, {"Mounting Type", "SMD"}, {"Current rating", "0.1A"},
-                     {"Maximum current", "40A"},       {"Max. voltage", "15V"},  {"Power", "0.5W"},
+                     {"Maximum current", "40A"},      {"Max. voltage", "15V"},  {"Power", "0.5W"},
                      {"Package / Case", "0603"}};
   fuse.packageName = "0603";
   InventatoryRack fuses;
@@ -721,9 +727,9 @@ PackageShape packageShape(const std::string& name) {
 
 // One outline under two naming systems: the JEDEC name and the maker's name for the same package.
 std::string packageAliasKey(const std::string& name) {
-  static const std::map<std::string, std::string> aliases = {
-      {"do204al", "do41"}, {"do214ab", "smc"}, {"do214ac", "sma"}, {"do214aa", "smb"}, {"micro3", "sot23"},
-      {"tsot236", "tsot26"}};
+  static const std::map<std::string, std::string> aliases = {{"do204al", "do41"}, {"do214ab", "smc"},
+                                                             {"do214ac", "sma"},  {"do214aa", "smb"},
+                                                             {"micro3", "sot23"}, {"tsot236", "tsot26"}};
   std::string key;
   for (const unsigned char character : name) {
     if (isalnum(character)) key += static_cast<char>(tolower(character));
@@ -738,15 +744,15 @@ bool samePackage(const std::string& reference, const std::string& tme) {
   if (parityText(reference) == parityText(tme) || packageAliasKey(reference) == packageAliasKey(tme)) return true;
   const auto first = packageShape(reference);
   const auto second = packageShape(tme);
-  if (first.letters.size() < 2 || second.letters.size() < 2 || first.letters.substr(0, 2) != second.letters.substr(0, 2)) {
+  if (first.letters.size() < 2 || second.letters.size() < 2 ||
+      first.letters.substr(0, 2) != second.letters.substr(0, 2)) {
     return false;
   }
   const auto& smaller = first.digits.size() <= second.digits.size() ? first.digits : second.digits;
   const auto& larger = first.digits.size() <= second.digits.size() ? second.digits : first.digits;
   if (smaller.empty()) return false;
-  return all_of(smaller.begin(), smaller.end(), [&](const std::string& number) {
-    return find(larger.begin(), larger.end(), number) != larger.end();
-  });
+  return all_of(smaller.begin(), smaller.end(),
+                [&](const std::string& number) { return find(larger.begin(), larger.end(), number) != larger.end(); });
 }
 
 // Base-unit form: "600 mV" and "0.6V" are both "0.6|v". Empty for anything else ("-40 to 85°C").
@@ -769,8 +775,8 @@ std::string parityQuantity(const std::string& text) {
     factor = 1e-6;
     unit = unit.substr(2);
   } else {
-    static const std::map<char, double> prefixes = {{'p', 1e-12}, {'n', 1e-9}, {'m', 1e-3}, {'k', 1e3},
-                                                    {'M', 1e6}, {'G', 1e9}};
+    static const std::map<char, double> prefixes = {{'p', 1e-12}, {'n', 1e-9}, {'m', 1e-3},
+                                                    {'k', 1e3},   {'M', 1e6},  {'G', 1e9}};
     const auto prefix = prefixes.find(unit.empty() ? '\0' : unit[0]);
     const auto unitOnly = [&](const std::string& candidate) {
       static const std::set<std::string> units = {"V", "A", "W", "F", "H", "Hz", "\xCE\xA9", "Ohm", "Ohms", "ohm"};
@@ -781,9 +787,10 @@ std::string parityQuantity(const std::string& text) {
       unit = unit.substr(1);
     }
   }
-  static const std::map<std::string, std::string> baseUnits = {
-      {"V", "v"}, {"A", "a"}, {"W", "w"}, {"F", "f"}, {"H", "h"}, {"Hz", "hz"}, {"\xCE\xA9", "ohm"},
-      {"Ohm", "ohm"}, {"Ohms", "ohm"}, {"ohm", "ohm"}};
+  static const std::map<std::string, std::string> baseUnits = {{"V", "v"},          {"A", "a"},     {"W", "w"},
+                                                               {"F", "f"},          {"H", "h"},     {"Hz", "hz"},
+                                                               {"\xCE\xA9", "ohm"}, {"Ohm", "ohm"}, {"Ohms", "ohm"},
+                                                               {"ohm", "ohm"}};
   const auto base = baseUnits.find(unit);
   if (base == baseUnits.end()) return {};
   std::ostringstream value;
@@ -857,8 +864,11 @@ void testTmeDigiKeyLabelParity() {
             parityRackType(tmeRacks, tmeRacks.items().back()));
     for (const auto& tile : reference.parameters) {
       const auto found = std::find_if(tme.parameters.begin(), tme.parameters.end(),
-                                      [&](const LabelParameterTile& candidate) { return candidate.caption == tile.caption; });
-      compare(part.mpn, "tile:" + tile.caption, tile.value, found == tme.parameters.end() ? std::string() : found->value);
+                                      [&](const LabelParameterTile& candidate) {
+                                        return candidate.caption == tile.caption;
+                                      });
+      compare(part.mpn, "tile:" + tile.caption, tile.value,
+              found == tme.parameters.end() ? std::string() : found->value);
     }
   }
 
@@ -871,11 +881,12 @@ void testTmeDigiKeyLabelParity() {
     const auto mpn = mismatch.substr(0, tab1);
     const auto check = mismatch.substr(tab1 + 1, tab2 - tab1 - 1);
     bool exempt = false;
-    const auto family = familyOf.at(mpn);
+    const auto& family = familyOf.at(mpn);
     for (size_t index = 0; index < exemptions.size(); ++index) {
       // "family:<name>" exempts a check for a whole DigiKey family; "*" exempts it for all parts.
       const auto& scope = exemptions[index].mpn;
-      const bool applies = scope == "*" || scope == mpn || (scope.rfind("family:", 0) == 0 && scope.substr(7) == family);
+      const bool applies = scope == "*" || scope == mpn ||
+                           (scope.rfind("family:", 0) == 0 && scope.substr(7) == family);
       if (applies && exemptions[index].check == check) {
         used[index] = true;
         exempt = true;
@@ -1002,8 +1013,7 @@ void testTmeRackAndHeaderIgnoreSpecifications() {
   microcontroller.partName = "IC: STM32 ARM microcontroller; 72MHz; LQFP48";
   microcontroller.category = "Integrated Circuits (ICs)";
   microcontroller.quantity = 1;
-  microcontroller.parameters = {{"Function", "STM32 ARM microcontroller"},
-                                {"Interface", "CAN, I2C, SPI, USART, USB"}};
+  microcontroller.parameters = {{"Function", "STM32 ARM microcontroller"}, {"Interface", "CAN, I2C, SPI, USART, USB"}};
   assert(partShortDescription(microcontroller) != "Transceiver");
 
   // A transceiver names one bus; an LED stays an indicator even if TME lists a diode type.

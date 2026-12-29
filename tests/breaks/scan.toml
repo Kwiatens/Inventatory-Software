@@ -116,7 +116,7 @@ file = "src/core/scanner/DeviceSyncStore.cpp"
 old = '''
     "UPDATE inventatory_device_events SET result_status='discarded', result_acknowledged=1";'''
 new = '''
-    "DELETE FROM inventatory_device_events";'''
+ "DELETE FROM inventatory_device_events";'''
 run = "scanner"
 
 [[break]]
@@ -476,8 +476,8 @@ id = "scan-folder-switch-warns"
 decision = "Changing the data folder warns about scans not in stock yet"
 loss = "Waiting scans are left behind without a word"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''  if (dataChanged && !outstandingScansText().empty() && !saidYes("switch-with-scans")) return false;'''
-new = '''  if (dataChanged && outstandingScansText().empty() && !saidYes("switch-with-scans")) return false;'''
+old = '  return outstandingScansText().empty() || saidYes("switch-with-scans");'
+new = '  return !outstandingScansText().empty() || saidYes("switch-with-scans");'
 run = "app"
 
 [[break]]
@@ -702,7 +702,8 @@ decision = "Scans that are still on the scanner count for the warning"
 loss = "A folder change or restore cuts off scans without a warning"
 file = "src/app/scanner/AppDeviceActions.cpp"
 old = '''
-.size()) + deviceQueueDepth_;'''
+.size()) +
+                       deviceQueueDepth_;'''
 new = '''
 .size());'''
 run = "app"
@@ -829,8 +830,10 @@ id = "scan-keyring-asks-once"
 decision = "A keyring that was refused is not asked again"
 loss = "The app asks for the password again and again"
 file = "src/app/persistence/AppPersistence.cpp"
-old = '''    if (!keyringRefused_) resolution = '''
-new = '''    resolution = '''
+old = '''
+    if (!keyringRefused_) resolution ='''
+new = '''
+    resolution ='''
 run = "app"
 
 [[break]]
@@ -892,14 +895,9 @@ id = "new-wifi-password-replaces-the-old"
 decision = "A new Wi-Fi password replaces the wrong one"
 loss = "The scanner gets both passwords in one and never connects"
 file = "src/ui/pages/ScannerSetupPage.cpp"
-old = '''
-      if (exchange(ui_.lineChosen, false)) wipeSecret(inputBuffer_);
-      appendKeyText(inputBuffer_, key);
+old = '''  if (replaces) wipeSecret(inputBuffer_);
 '''
-new = '''
-      ui_.lineChosen = false;
-      appendKeyText(inputBuffer_, key);
-'''
+new = ""
 run = "app"
 
 [[break]]
@@ -945,12 +943,10 @@ id = "setup-forgets-the-old-failure"
 decision = "After a change the scanner setup does not show the failure from before"
 loss = "The user thinks that the new password is wrong too"
 file = "src/ui/pages/ScannerSetupPage.cpp"
-old = '''
-    bleSetupMessage_.clear();
-    advanceScanStep(ScanSetupStep::WifiName);
+old = '''    bleSetupMessage_.clear();
+    openScanSetupStep(ScanSetupStep::WifiName);
 '''
-new = '''
-    advanceScanStep(ScanSetupStep::WifiName);
+new = '''    openScanSetupStep(ScanSetupStep::WifiName);
 '''
 run = "app"
 
@@ -970,9 +966,9 @@ run = "app"
 id = "store-key-not-read-is-not-connected"
 decision = "A store is not called connected while its key cannot be read"
 loss = "The user looks for the fault at the store and not at the keyring"
-file = "src/ui/pages/SettingsPage.cpp"
-old = "const bool unread = connected && on && keyringRefused_"
-new = "const bool unread = connected && on && !connected && keyringRefused_"
+file = "src/ui/pages/SettingsList.cpp"
+old = "const bool unread = store.connected && on && keyringRefused_"
+new = "const bool unread = store.connected && on && !store.connected && keyringRefused_"
 run = "app"
 
 [[break]]

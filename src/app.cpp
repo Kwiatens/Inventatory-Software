@@ -62,12 +62,12 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
 #endif
       persistenceError_ = inventoryRecoveryDetail_ + ". Choose the folder with your inventory.";
     } else {
-    dataPath_ = settings_.dataDirectory;
-    inventoryPath_ = dataPath_ / "inventory.db";
-    printerPath_ = dataPath_ / "printer.conf";
-    activityPath_ = dataPath_ / "activity.tsv";
-    inventatoryScanConfigPath_ = dataPath_ / "inventatory_scanner.conf";
-    quickLabelsPath_ = dataPath_ / "quick_labels.conf";
+      dataPath_ = settings_.dataDirectory;
+      inventoryPath_ = dataPath_ / "inventory.db";
+      printerPath_ = dataPath_ / "printer.conf";
+      activityPath_ = dataPath_ / "activity.tsv";
+      inventatoryScanConfigPath_ = dataPath_ / "inventatory_scanner.conf";
+      quickLabelsPath_ = dataPath_ / "quick_labels.conf";
     }
   } else {
     if (loadedSettings) {
@@ -87,7 +87,7 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   // A rollback puts the settings file back too. Saving the ones loaded above would undo that.
   AppSettings settingsAfterRecovery;
   if (!restoreRecoveryNotice.empty() && loadAppSettings(settingsPath_, settingsAfterRecovery)) {
-    settings_ = settingsAfterRecovery;
+    settings_ = std::move(settingsAfterRecovery);
   }
   if (!inventoryRecoveryRequired_) lockIfFolderIsGone();
   closeFolderToOthers(appSettingsDirectory());
@@ -100,9 +100,8 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   error_code quickLabelsError;
   const bool quickLabelsFileExists = filesystem::exists(quickLabelsPath_, quickLabelsError);
   if (!inventoryRecoveryRequired_ &&
-      (quickLabelsError ||
-       (quickLabelsFileExists &&
-        !loadQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)))) {
+      (quickLabelsError || (quickLabelsFileExists && !loadQuickLabels(quickLabelsPath_, settings_.quickLabelPresets,
+                                                                      settings_.quickLabelRevision)))) {
     inventoryRecoveryRequired_ = true;
     inventoryRecoveryDetail_ = "Your quick labels can't be read: " + quickLabelsPath_.u8string() +
                                ". The file wasn't changed.";
@@ -146,12 +145,11 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   } else if (updateCompletionPending_ && !startInBackground_ && !inventoryRecoveryRequired_) {
     page_ = Page::Update;
   }
-  const bool anotherInteractiveInstanceRunning =
-      startInBackground_ && backgroundController_.interactiveInstanceRunning();
+  const bool anotherInteractiveInstanceRunning = startInBackground_ &&
+                                                 backgroundController_.interactiveInstanceRunning();
   const bool backgroundServiceAlreadyRunning = !startInBackground_ && backgroundController_.backgroundServiceRunning();
   if (!inventoryRecoveryRequired_ && !anotherInteractiveInstanceRunning && !backgroundServiceAlreadyRunning &&
-      inventatoryScanConfig_.setupComplete && !inventatoryScanConfig_.token.empty() &&
-      !scannerCredentialSavePending_) {
+      inventatoryScanConfig_.setupComplete && !inventatoryScanConfig_.token.empty() && !scannerCredentialSavePending_) {
     if (!startScannerServer()) {
       setMessage("The scanner can't connect right now. Everything else works", 5);
     } else {
@@ -162,9 +160,8 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
         setMessage("Ready for the scanner, but it may not find this computer by itself", 5);
       }
     }
-  } else if (!inventoryRecoveryRequired_ &&
-             (!inventatoryScanConfig_.setupComplete || inventatoryScanConfig_.token.empty() ||
-              scannerCredentialSavePending_)) {
+  } else if (!inventoryRecoveryRequired_ && (!inventatoryScanConfig_.setupComplete ||
+                                             inventatoryScanConfig_.token.empty() || scannerCredentialSavePending_)) {
     reportScannerServiceOff();
   }
   // Last, so that nothing about the scanner covers it.

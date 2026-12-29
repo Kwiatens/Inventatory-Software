@@ -11,12 +11,13 @@
 
 namespace inventatory::bom_match_detail {
 
-inline const std::initializer_list<const char*> kChipCodes = {
-    "01005", "0201", "0402", "0603", "0805", "1206", "1210", "1806", "1812", "2010", "2512"};
+inline const std::initializer_list<const char*> kChipCodes = {"01005", "0201", "0402", "0603", "0805", "1206",
+                                                              "1210",  "1806", "1812", "2010", "2512"};
 
-inline const std::initializer_list<const char*> kPackageFamilies = {
-    "HTSSOP", "TSSOP", "TSOT", "SSOP", "MSOP", "SOIC", "SOT", "SOD", "SOP", "QFN", "DFN",
-    "TQFP",   "LQFP",  "QFP",  "BGA",  "WSON", "VSON", "SC",  "TO",  "DIP", "PDIP"};
+inline const std::initializer_list<const char*> kPackageFamilies = {"HTSSOP", "TSSOP", "TSOT", "SSOP", "MSOP", "SOIC",
+                                                                    "SOT",    "SOD",   "SOP",  "QFN",  "DFN",  "TQFP",
+                                                                    "LQFP",   "QFP",   "BGA",  "WSON", "VSON", "SC",
+                                                                    "TO",     "DIP",   "PDIP"};
 
 std::vector<std::string> splitOnUnderscore(const std::string& value);
 std::string diameterToken(const std::vector<std::string>& tokens);
@@ -38,17 +39,12 @@ struct ItemValueCache {
 
   std::optional<double> valueFor(ValueKind kind) const {
     switch (kind) {
-      case ValueKind::Capacitance:
-        return capacitance;
-      case ValueKind::Resistance:
-        return resistance;
-      case ValueKind::Inductance:
-        return inductance;
-      case ValueKind::Frequency:
-        return frequency;
+      case ValueKind::Capacitance: return capacitance;
+      case ValueKind::Resistance: return resistance;
+      case ValueKind::Inductance: return inductance;
+      case ValueKind::Frequency: return frequency;
       case ValueKind::None:
-      default:
-        return std::nullopt;
+      default: return std::nullopt;
     }
   }
 };

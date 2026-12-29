@@ -116,7 +116,9 @@ void App::refreshPrinterState() {
   dirty_ = true;
 }
 
-bool App::enqueuePrinterProbe(const string& printerName) { return enqueuePrinterJob(PrinterJobKind::Probe, printerName); }
+bool App::enqueuePrinterProbe(const string& printerName) {
+  return enqueuePrinterJob(PrinterJobKind::Probe, printerName);
+}
 
 // For a printer that is chosen in Settings and not saved yet.
 bool App::enqueuePrinterJob(PrinterJobKind kind, const string& printerName) {
@@ -129,9 +131,7 @@ bool App::enqueuePrinterJob(PrinterJobKind kind, const string& printerName) {
   return printerJobs_.add(move(job));
 }
 
-void App::publishConfiguredPrinter() {
-  scannerLink_.setPrinter(printerService_.configuredPrinter());
-}
+void App::publishConfiguredPrinter() { scannerLink_.setPrinter(printerService_.configuredPrinter()); }
 
 void App::processPrinterWork() {
   if (const auto finished = printerJobs_.takeFinished()) finishPrinterJob(*finished);
@@ -164,15 +164,17 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
       break;
     case PrinterJobKind::Probe:
       printerCheck_ = result.check;
-      setMessage(result.check.message.empty() ? (result.success ? "Printer is ready" : "The printer didn't answer")
-                                              : result.job.printerName + ": " + printerStatusWords(result.check.message),
+      setMessage(result.check.message.empty()
+                     ? (result.success ? "Printer is ready" : "The printer didn't answer")
+                     : result.job.printerName + ": " + printerStatusWords(result.check.message),
                  4);
       break;
     case PrinterJobKind::PrintTest:
       printerCheck_ = result.check;
       if (!result.success) {
-        setMessage("Test label not printed: " + (result.error.empty() ? string("the printer gave no reason") : result.error), 6,
-                   UiMessageSeverity::Error);
+        setMessage("Test label not printed: " +
+                       (result.error.empty() ? string("the printer gave no reason") : result.error),
+                   6, UiMessageSeverity::Error);
       } else if (!result.check.ok) {
         // The system takes the label and keeps it until the printer is back.
         setMessage("The printer is " + printerStatusWords(result.check.message) + ", so the test label waits", 7,
@@ -190,7 +192,8 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
                                ", but it isn't in your history yet. Press R to try again",
                    saved ? 3 : 6);
       } else {
-        setMessage("Couldn't print it: " + (result.error.empty() ? string("the printer gave no reason") : result.error), 4);
+        setMessage("Couldn't print it: " + (result.error.empty() ? string("the printer gave no reason") : result.error),
+                   4);
       }
       break;
     case PrinterJobKind::PrintWire:
@@ -199,11 +202,13 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
         const bool saved = saveActivitiesChecked(false);
         if (result.job.quickLabel.has_value()) {
           scannerLink_.quickLabelEnded(*result.job.quickLabel, true, {});
-          setMessage(saved ? "Quick label sent" : "Quick label sent, but it isn't in your history yet. Press R to try again",
+          setMessage(saved ? "Quick label sent"
+                           : "Quick label sent, but it isn't in your history yet. Press R to try again",
                      saved ? 3 : 6);
         } else {
           const auto message = result.job.successPrefix.empty() ? string("Wire label sent") : result.job.successPrefix;
-          setMessage(saved ? message : message + ", but it isn't in your history yet. Press R to try again", saved ? 3 : 6);
+          setMessage(saved ? message : message + ", but it isn't in your history yet. Press R to try again",
+                     saved ? 3 : 6);
         }
       } else {
         const auto error = result.error.empty() ? string("the printer gave no reason") : result.error;
@@ -220,9 +225,11 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
         logActivity("print", result.job.rack.code + " rack label printed");
         const bool saved = saveState();
         const auto message = "Label sent for " + result.job.rack.code;
-        setMessage(saved ? message : message + ", but it isn't in your history yet. Press R to try again", saved ? 3 : 6);
+        setMessage(saved ? message : message + ", but it isn't in your history yet. Press R to try again",
+                   saved ? 3 : 6);
       } else {
-        setMessage("Couldn't print it: " + (result.error.empty() ? string("the printer gave no reason") : result.error), 4);
+        setMessage("Couldn't print it: " + (result.error.empty() ? string("the printer gave no reason") : result.error),
+                   4);
       }
       break;
   }

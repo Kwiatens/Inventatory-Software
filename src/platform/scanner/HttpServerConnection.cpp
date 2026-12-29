@@ -18,7 +18,7 @@ namespace inventatory {
 using namespace std;
 using namespace http_server_detail;
 
-bool LocalHttpServer::serveConnection(NativeSocket clientSocket, string requestText) {
+bool LocalHttpServer::serveConnection(NativeSocket clientSocket, const string& requestText) {
   const auto headerEnd = requestText.find("\r\n\r\n");
   if (headerEnd == string::npos) {
     return false;
@@ -86,7 +86,7 @@ bool LocalHttpServer::serveConnection(NativeSocket clientSocket, string requestT
       // Error text can come from the callback, so bound it.
       const auto boundedError = error.size() > 256U ? error.substr(0, 256U) : error;
       const auto response = authenticatedResponseText(status, *counter, expectedToken,
-                                                       statusResultJson(false, boundedError));
+                                                      statusResultJson(false, boundedError));
       sendAll(clientSocket, response);
       return false;
     };

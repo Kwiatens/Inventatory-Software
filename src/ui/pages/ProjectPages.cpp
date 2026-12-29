@@ -58,12 +58,13 @@ string nextStep(const BomProjectProgress& progress) {
   return "You have everything, so collect the parts";
 }
 
-optional<SlotAt> slotAt(const string& slot) {
-  if (!isValidRackSlot(slot)) return nullopt;
-  return SlotAt{slot[0] - 'A', atoi(slot.c_str() + 1) - 1};
+void lineHead(look::PageCanvas& page, int y, const BomLine& line) {
+  page.canvas.put(page.text, y, look::shortNumber(line.designation, 10), Ink::Text, true);
+  page.canvas.put(page.text + 11, y, look::shortNumber(packageFromFootprint(line.footprint), 13), Ink::Second);
 }
 
-string whyAsk(const BomMatch& match, const BomLine& line, const BomMatchCandidate& candidate, const look::PartFacts& facts) {
+string whyAsk(const BomMatch& match, const BomLine& line, const BomMatchCandidate& candidate,
+              const look::PartFacts& facts) {
   ValueKind kind = ValueKind::None;
   const auto wanted = parseElectricalValue(line.designation, kind);
   if (facts.measured && wanted.has_value() && *wanted > 0.0) {
@@ -215,7 +216,8 @@ void App::drawProjects(look::PageCanvas& page, look::FrameText& about) const {
   } else if (order.empty()) {
     about.keys = {{"n", "add a project"}, {"Space", "all actions"}};
   } else {
-    about.keys = {{"Up/Down", "choose"}, {"Enter", "open"}, {"c", "collect"}, {"n", "add a project"}, {"/", "search"}, {"Space", "all actions"}};
+    about.keys = {{"Up/Down", "choose"},  {"Enter", "open"}, {"c", "collect"},
+                  {"n", "add a project"}, {"/", "search"},   {"Space", "all actions"}};
   }
   if (bomProjects_.empty()) {
     page.canvas.put(page.text, page.top + 1, "No projects yet.", Ink::Text, true);
@@ -241,19 +243,25 @@ void App::drawProjects(look::PageCanvas& page, look::FrameText& about) const {
         if (deleting) {
           page.opened(y, height, Ink::Warn);
           page.canvas.put(page.text, first, "Delete " + look::fit(project.name, 60) + "?", Ink::Text, true);
-          page.canvas.put(page.text, first + 1, "Your stock stays as it is, but you can't get the project back.", Ink::Second);
-          if (facts.progress.ordered > 0) page.canvas.put(page.text, first + 2, "It still has " + parts(facts.progress.ordered) + " on the way.", Ink::Warn);
+          page.canvas.put(page.text, first + 1, "Your stock stays as it is, but you can't get the project back.",
+                          Ink::Second);
+          if (facts.progress.ordered > 0)
+            page.canvas.put(page.text, first + 2, "It still has " + parts(facts.progress.ordered) + " on the way.",
+                            Ink::Warn);
           page.buttons(page.text, first + 4, {{"Yes, delete it", "y", look::ButtonKind::Main}, {"No", "x"}});
           return;
         }
         page.opened(y, height);
         page.canvas.put(page.text, first, look::fit(project.name, 60), Ink::Text, true);
-        page.canvas.putRight(page.right, first, voiceCount(project.boards, "board", "boards") + ", " + parts(facts.progress.lines), Ink::Text);
+        page.canvas.putRight(page.right, first,
+                             voiceCount(project.boards, "board", "boards") + ", " + parts(facts.progress.lines),
+                             Ink::Text);
         look::projectBar(page, first + 2 - (page.small ? 1 : 0), barParts(facts.progress));
         const int next = page.small ? y + 4 : y + 6;
         page.canvas.put(page.text, next, "Next", Ink::Muted);
         page.canvas.put(page.text + 6, next, nextStep(facts.progress));
-        page.buttons(page.text, page.small ? y + 6 : y + 8, {{"Open", "Enter", look::ButtonKind::Main}, {"Collect what you have", "c"}});
+        page.buttons(page.text, page.small ? y + 6 : y + 8,
+                     {{"Open", "Enter", look::ButtonKind::Main}, {"Collect what you have", "c"}});
       });
       flow.gap(page.small ? 1 : 2);
       continue;
@@ -276,15 +284,12 @@ void App::drawProjects(look::PageCanvas& page, look::FrameText& about) const {
 }
 
 void App::drawProject(look::PageCanvas& page, look::FrameText& about) const {
-  auto* self = const_cast<App*>(this);
-  auto& canvas = page.canvas;
   const auto& project = *activeBomProject();
-  const auto& analysis = projects_.analysis;
   const auto& progress = projects_.progress;
   const auto open = openLines();
-  const auto chosenKey = find(open.begin(), open.end(), ui_.lineKey) != open.end() ? ui_.lineKey : open.empty() ? string() : open.front();
-  const auto confirmCount = static_cast<size_t>(progress.toConfirm);
-  const bool confirming = !open.empty() && find(open.begin(), open.end(), chosenKey) - open.begin() < static_cast<ptrdiff_t>(confirmCount);
+  const auto here = find(open.begin(), open.end(), ui_.lineKey);
+  const auto chosen = here == open.end() ? size_t{0} : static_cast<size_t>(here - open.begin());
+  const bool confirming = chosen < open.size() && chosen < static_cast<size_t>(progress.toConfirm);
 
   about.text = project.name;
   about.searchable = false;
@@ -297,158 +302,186 @@ void App::drawProject(look::PageCanvas& page, look::FrameText& about) const {
   about.keys.push_back({"Space", "all actions"});
 
   look::projectBar(page, page.top, barParts(progress));
+  const int flowTop = page.top + (page.small ? 3 : 4);
+  const int flowBottom = drawProjectSteps(page) - 4;
+  look::Flow flow;
+  addUnclearRows(page, flow);
+  if (open.empty()) {
+    const bool unclear = !projects_.file.warnings.empty();
+    flow.add(1, [&page, words = string(progress.chosen > 0    ? "Every missing part is chosen, so you can order them."
+                                       : progress.ordered > 0 ? "The missing parts are ordered."
+                                       : unclear              ? "You have all the other parts for this board."
+                                                              : "You have every part for this board.")](int y) {
+      page.canvas.put(page.text, y, words, Ink::Text, true);
+    });
+    flow.draw(page, flowTop, flowBottom, ui_.projectScroll);
+    return;
+  }
+  addOpenLines(page, flow, open, chosen);
+  const int below = flow.draw(page, flowTop, flowBottom, ui_.projectScroll);
+  if (below > 0) page.canvas.put(page.text, flowBottom + 1, to_string(below) + " more", Ink::Dim);
+}
 
-  struct Foot {
+// What can be done with the lines that need nothing any more, at the bottom of the page. Returns the first row of it.
+int App::drawProjectSteps(look::PageCanvas& page) const {
+  auto* self = const_cast<App*>(this);
+  auto& canvas = page.canvas;
+  const auto& progress = projects_.progress;
+  struct Step {
     string title;
     string words;
     string price;
     string key;
     string action;
   };
-  vector<Foot> feet;
-  if (progress.chosen > 0) feet.push_back({"Chosen", parts(progress.chosen) + " to order", projects_.orderCost, "o", "order"});
-  if (progress.ordered > 0) feet.push_back({"On the way", parts(progress.ordered) + " ordered", {}, "r", "receive"});
+  vector<Step> steps;
+  if (progress.chosen > 0)
+    steps.push_back({"Chosen", parts(progress.chosen) + " to order", projects_.orderCost, "o", "order"});
+  if (progress.ordered > 0) steps.push_back({"On the way", parts(progress.ordered) + " ordered", {}, "r", "receive"});
   if (progress.inStock > 0) {
     const auto plan = bomPickPlan();
-    const auto racks = count_if(plan.stops.begin(), plan.stops.end(), [](const BomPickStop& stop) { return !stop.rackId.empty(); });
-    feet.push_back({"In stock", parts(progress.inStock) + (racks > 0 ? " in " + voiceCount(static_cast<int>(racks), "rack", "racks") : string()), {}, "c", "collect"});
+    const auto racks = count_if(plan.stops.begin(), plan.stops.end(),
+                                [](const BomPickStop& stop) { return !stop.rackId.empty(); });
+    steps.push_back({"In stock",
+                     parts(progress.inStock) +
+                         (racks > 0 ? " in " + voiceCount(static_cast<int>(racks), "rack", "racks") : string()),
+                     {},
+                     "c",
+                     "collect"});
   }
-  const int lastFoot = page.canvas.height() - (page.small ? 4 : 7);
-  const int firstFoot = lastFoot - 2 * (static_cast<int>(feet.size()) - 1);
-  for (size_t index = 0; index < feet.size(); ++index) {
-    const auto& foot = feet[index];
-    const int row = firstFoot + static_cast<int>(index) * 2;
-    canvas.put(page.text, row, foot.title, Ink::Text, true);
-    canvas.put(page.text + 11, row, foot.words, Ink::Muted);
-    canvas.put(page.text + 59, row, look::fit(foot.price, 14));
-    const auto words = foot.key + "  " + foot.action;
-    canvas.putRight(page.right, row, words, Ink::Accent);
-    canvas.click(page.left, row, look::kColumnWidth, 1, "foot." + foot.key, [self, key = foot.key] { self->pressKey(key); });
+  const int last = canvas.height() - (page.small ? 4 : 7);
+  const int first = steps.empty() ? last : last - 2 * (static_cast<int>(steps.size()) - 1);
+  int row = first;
+  for (const auto& step : steps) {
+    canvas.put(page.text, row, step.title, Ink::Text, true);
+    canvas.put(page.text + 11, row, step.words, Ink::Muted);
+    canvas.put(page.text + 59, row, look::fit(step.price, 14));
+    canvas.putRight(page.right, row, step.key + "  " + step.action, Ink::Accent);
+    canvas.click(page.left, row, look::kColumnWidth, 1, "foot." + step.key,
+                 [self, key = step.key] { self->pressKey(key); });
+    row += 2;
   }
+  return first;
+}
 
-  const int flowTop = page.top + (page.small ? 3 : 4);
-  const int flowBottom = (feet.empty() ? lastFoot : firstFoot) - 4;
-  const int lead = page.small ? 0 : 1;
-  look::Flow flow;
+// The rows of the file that couldn't be read as a part.
+void App::addUnclearRows(look::PageCanvas& page, look::Flow& flow) const {
   const auto& unclear = projects_.file.warnings;
-  if (!unclear.empty()) {
-    const size_t shown = min<size_t>(unclear.size(), page.small ? 2 : 4);
-    flow.add(static_cast<int>(shown) + 1, [&page, &unclear, shown](int y) {
-      page.canvas.put(page.text, y, "Check these rows in your file, then open it again", Ink::Warn, true);
-      page.canvas.putRight(page.right, y, to_string(unclear.size()), Ink::Warn, true);
-      for (size_t row = 0; row < shown; ++row) {
-        const bool more = row + 1 == shown && unclear.size() > shown;
-        page.canvas.put(page.text, y + 1 + static_cast<int>(row),
-                        more ? "and " + to_string(unclear.size() - row) + " more" : look::fit(unclear[row], 86), Ink::Second);
-      }
-    });
-    flow.gap(page.small ? 1 : 2);
-  }
-  if (open.empty()) {
-    flow.add(1, [&page, words = string(progress.chosen > 0    ? "Every missing part is chosen, so you can order them."
-                                       : progress.ordered > 0 ? "The missing parts are ordered."
-                                       : unclear.empty()      ? "You have every part for this board."
-                                                              : "You have all the other parts for this board.")](int y) {
-      page.canvas.put(page.text, y, words, Ink::Text, true);
-    });
-    flow.draw(page, flowTop, flowBottom, ui_.projectScroll);
-    return;
-  }
+  if (unclear.empty()) return;
+  const size_t shown = min<size_t>(unclear.size(), page.small ? 2 : 4);
+  flow.add(static_cast<int>(shown) + 1, [&page, &unclear, shown](int y) {
+    page.canvas.put(page.text, y, "Check these rows in your file, then open it again", Ink::Warn, true);
+    page.canvas.putRight(page.right, y, to_string(unclear.size()), Ink::Warn, true);
+    for (size_t row = 0; row < shown; ++row) {
+      const bool more = row + 1 == shown && unclear.size() > shown;
+      page.canvas.put(page.text, y + 1 + static_cast<int>(row),
+                      more ? "and " + to_string(unclear.size() - row) + " more" : look::fit(unclear[row], 86),
+                      Ink::Second);
+    }
+  });
+  flow.gap(page.small ? 1 : 2);
+}
 
+// The lines to confirm come first in `keys`, then the ones that need a part.
+void App::addOpenLines(look::PageCanvas& page, look::Flow& flow, const vector<string>& keys, size_t chosen) const {
+  const auto& progress = projects_.progress;
+  const auto toConfirm = static_cast<size_t>(progress.toConfirm);
+  const int lead = page.small ? 0 : 1;
   const auto heading = [&](const string& words, int count, Ink ink) {
     flow.addHeading(lead, [&page, words, count, ink](int y) {
       page.canvas.put(page.text, y, words, Ink::Text, true);
       page.canvas.putRight(page.right, y, to_string(count), ink, true);
     });
   };
-  const auto lineRow = [&page](int y, const BomLine& line) {
-    page.canvas.put(page.text, y, look::shortNumber(line.designation, 10), Ink::Text, true);
-    page.canvas.put(page.text + 11, y, look::shortNumber(packageFromFootprint(line.footprint), 13), Ink::Second);
-  };
-  for (size_t index = 0; index < open.size(); ++index) {
-    const auto& key = open[index];
-    const auto matchIndex = bomMatchIndex(key);
+  for (size_t index = 0; index < keys.size(); ++index) {
+    const auto matchIndex = bomMatchIndex(keys[index]);
     if (matchIndex == string::npos) continue;
-    const auto& match = analysis.matches[matchIndex];
-    const auto& line = analysis.lines[match.lineIndex];
-    const bool toConfirm = index < confirmCount;
-    const bool here = key == chosenKey;
-    const int above = index == 0 || index == confirmCount ? lead + 1 : 0;
-    if (index == 0 && toConfirm) heading("To confirm", progress.toConfirm, Ink::Warn);
-    if (index == confirmCount) {
+    const auto& match = projects_.analysis.matches[matchIndex];
+    const bool confirm = index < toConfirm;
+    if (index == 0 && confirm) heading("To confirm", progress.toConfirm, Ink::Warn);
+    if (index == toConfirm) {
       if (index > 0) flow.gap(page.small ? 1 : 2);
       heading("To choose", progress.toChoose, Ink::Text);
     }
-    const string id = "line." + key;
-    const auto choose = [self, key] {
-      self->ui_.lineKey = key;
-      self->ui_.candidateId.clear();
-      self->dirty_ = true;
-    };
-    if (!here) {
-      flow.add(1, [this, &page, &match, &line, toConfirm, lineRow, id, choose](int y) {
-        auto& grid = page.canvas;
-        if (grid.hovered(id)) grid.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
-        lineRow(y, line);
-        grid.put(page.text + 25, y, look::fit(joinedDesignators(line.designators), toConfirm ? 8 : 48), Ink::Muted);
-        if (toConfirm && match.chosenCandidate() != nullptr) {
-          const auto* item = store_.findById(match.chosenItemId());
-          grid.put(page.text + 34, y, "You have", Ink::Muted);
-          if (item != nullptr) grid.put(page.text + 43, y, look::fit(shortWords(look::partFacts(*item)), 24), Ink::Second);
-        }
-        page.pieces(y, match.needed, Ink::Text);
-        grid.click(page.left, y, look::kColumnWidth, 1, id, choose);
-      }, true);
+    if (index != chosen) {
+      flow.add(
+          1, [this, &page, &match, key = keys[index], confirm](int y) { drawClosedLine(page, y, match, key, confirm); },
+          true);
       continue;
     }
-    if (!toConfirm) {
-      if (above == 0) flow.gap(lead);
-      const int height = lead * 2 + (page.small ? 2 : 3);
-      flow.cursorInNext(-above, height - 1);
-      flow.add(height, [&page, &match, &line, lineRow, height, lead](int y) {
-        page.opened(y, height);
-        lineRow(y + lead, line);
-        page.canvas.put(page.text + 25, y + lead, look::fit(joinedDesignators(line.designators), 48));
-        page.pieces(y + lead, match.needed, Ink::Text);
-        page.buttons(page.text + 11, y + height - 1 - lead, {{"Choose a part to buy", "Enter", look::ButtonKind::Main}, {"I have this one", "i"}, {"Later", "s"}});
-      });
-      flow.gap(lead);
-      continue;
-    }
-    const int height = page.small ? 4 : 6;
-    if (above == 0) flow.gap(lead);
-    flow.cursorInNext(-above, height - 1);
-    flow.add(height, [this, &page, &match, &line, lineRow, height, lead](int y) {
-      auto& grid = page.canvas;
+    const bool underHeading = index == 0 || index == toConfirm;
+    const int height = confirm ? (page.small ? 4 : 6) : (page.small ? 2 : 5);
+    if (!underHeading) flow.gap(lead);
+    flow.cursorInNext(underHeading ? -(lead + 1) : 0, height - 1);
+    flow.add(height, [this, &page, &match, height, confirm](int y) {
       page.opened(y, height);
-      const int first = y + lead;
-      lineRow(first, line);
-      grid.put(page.text + 25, first, look::fit(joinedDesignators(line.designators), 8), Ink::Muted);
-      const auto candidateAt = this->candidateAt(match);
-      const auto* item = match.candidates.empty() ? nullptr : store_.findById(match.candidates[candidateAt].itemId);
-      if (item != nullptr) {
-        const auto facts = look::partFacts(*item);
-        grid.put(page.text + 34, first, "You have", Ink::Muted);
-        grid.put(page.text + 43, first, look::fit(shortWords(facts), 15), Ink::Text, true);
-        grid.put(page.text + 59, first, look::fitPlace(look::placeText(*item, store_.racks()), 18));
-        page.pieces(first, item->quantity, item->quantity < match.needed ? Ink::Warn : Ink::Text, false);
-        auto why = whyAsk(match, line, match.candidates[candidateAt], facts);
-        if (item->quantity < match.needed) why += string(why.empty() ? "" : ". ") + "The board needs " + to_string(match.needed);
-        grid.put(page.text + 11, first + 1, look::fit(why, 76), Ink::Muted);
-      }
-      const int last = y + height - 1 - lead;
-      const int end = page.buttons(page.text + 11, last, {{"Use it", "Enter", look::ButtonKind::Main}, {"No", "x"}, {"Later", "s"}});
-      if (match.candidates.size() > 1) {
-        const auto which = to_string(candidateAt + 1) + " of " + to_string(match.candidates.size());
-        grid.putRight(page.right, last, which, Ink::Muted);
-        grid.put(end + 4, last, "Left/Right", Ink::Accent, true);
-        grid.put(end + 15, last, "see another one", Ink::Muted);
-      }
+      if (confirm) drawLineToConfirm(page, y, height, match);
+      else drawLineToChoose(page, y, height, match);
     });
-    flow.gap(index + 1 == confirmCount ? 0 : lead);
+    flow.gap(confirm && index + 1 == toConfirm ? 0 : lead);
   }
-  const int below = flow.draw(page, flowTop, flowBottom, ui_.projectScroll);
-  if (below > 0) canvas.put(page.text, flowBottom + 1, to_string(below) + " more", Ink::Dim);
+}
+
+void App::drawClosedLine(look::PageCanvas& page, int y, const BomMatch& match, const string& key, bool confirm) const {
+  auto* self = const_cast<App*>(this);
+  auto& canvas = page.canvas;
+  const auto& line = projects_.analysis.lines[match.lineIndex];
+  const string id = "line." + key;
+  if (canvas.hovered(id)) canvas.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
+  lineHead(page, y, line);
+  canvas.put(page.text + 25, y, look::fit(joinedDesignators(line.designators), confirm ? 8 : 48), Ink::Muted);
+  if (confirm && match.chosenCandidate() != nullptr) {
+    const auto* item = store_.findById(match.chosenItemId());
+    canvas.put(page.text + 34, y, "You have", Ink::Muted);
+    if (item != nullptr) canvas.put(page.text + 43, y, look::fit(shortWords(look::partFacts(*item)), 24), Ink::Second);
+  }
+  page.pieces(y, match.needed, Ink::Text);
+  canvas.click(page.left, y, look::kColumnWidth, 1, id, [self, key] {
+    self->ui_.lineKey = key;
+    self->ui_.candidateId.clear();
+    self->dirty_ = true;
+  });
+}
+
+void App::drawLineToChoose(look::PageCanvas& page, int y, int height, const BomMatch& match) const {
+  const auto& line = projects_.analysis.lines[match.lineIndex];
+  const int lead = page.small ? 0 : 1;
+  lineHead(page, y + lead, line);
+  page.canvas.put(page.text + 25, y + lead, look::fit(joinedDesignators(line.designators), 48));
+  page.pieces(y + lead, match.needed, Ink::Text);
+  page.buttons(page.text + 11, y + height - 1 - lead,
+               {{"Choose a part to buy", "Enter", look::ButtonKind::Main}, {"I have this one", "i"}, {"Later", "s"}});
+}
+
+void App::drawLineToConfirm(look::PageCanvas& page, int y, int height, const BomMatch& match) const {
+  auto& canvas = page.canvas;
+  const auto& line = projects_.analysis.lines[match.lineIndex];
+  const int lead = page.small ? 0 : 1;
+  const int first = y + lead;
+  const int last = y + height - 1 - lead;
+  lineHead(page, first, line);
+  canvas.put(page.text + 25, first, look::fit(joinedDesignators(line.designators), 8), Ink::Muted);
+  const auto at = candidateAt(match);
+  const auto* item = match.candidates.empty() ? nullptr : store_.findById(match.candidates[at].itemId);
+  if (item != nullptr) {
+    const auto facts = look::partFacts(*item);
+    canvas.put(page.text + 34, first, "You have", Ink::Muted);
+    canvas.put(page.text + 43, first, look::fit(shortWords(facts), 15), Ink::Text, true);
+    canvas.put(page.text + 59, first, look::fitPlace(look::placeText(*item, store_.racks()), 18));
+    page.pieces(first, item->quantity, item->quantity < match.needed ? Ink::Warn : Ink::Text, false);
+    auto why = whyAsk(match, line, match.candidates[at], facts);
+    if (item->quantity < match.needed)
+      why += string(why.empty() ? "" : ". ") + "The board needs " + to_string(match.needed);
+    canvas.put(page.text + 11, first + 1, look::fit(why, 76), Ink::Muted);
+  }
+  const int end = page.buttons(page.text + 11, last,
+                               {{"Use it", "Enter", look::ButtonKind::Main}, {"No", "x"}, {"Later", "s"}});
+  if (match.candidates.size() > 1) {
+    const auto which = to_string(at + 1) + " of " + to_string(match.candidates.size());
+    canvas.putRight(page.right, last, which, Ink::Muted);
+    canvas.put(end + 4, last, "Left/Right", Ink::Accent, true);
+    canvas.put(end + 15, last, "see another one", Ink::Muted);
+  }
 }
 
 // By a scan or a store, while a project is open. The other steps keep their rows until they end, so nothing moves
@@ -473,7 +506,8 @@ void App::handleProjectsKey(const KeyEvent& key) {
     return;
   }
   const auto order = projectOrder();
-  if (!order.empty() && find(order.begin(), order.end(), projects_.projectSelection) == order.end()) projects_.projectSelection = order.front();
+  if (!order.empty() && find(order.begin(), order.end(), projects_.projectSelection) == order.end())
+    projects_.projectSelection = order.front();
   if (key.type == KeyType::Up || key.type == KeyType::Down) {
     const auto at = find(order.begin(), order.end(), projects_.projectSelection);
     if (at == order.end()) return;
@@ -508,15 +542,23 @@ void App::handleProjectKey(const KeyEvent& key) {
     ui_.candidateId.clear();
   };
   switch (key.type) {
-    case KeyType::Up: if (at > 0) go(at - 1); return;
-    case KeyType::Down: if (at + 1 < open.size()) go(at + 1); return;
+    case KeyType::Up:
+      if (at > 0) go(at - 1);
+      return;
+    case KeyType::Down:
+      if (at + 1 < open.size()) go(at + 1);
+      return;
     case KeyType::Left:
     case KeyType::Right: {
       const auto match = confirming ? bomMatchIndex(lineKey) : string::npos;
       if (match == string::npos) return;
       const auto& candidates = projects_.analysis.matches[match].candidates;
       const auto count = candidates.size();
-      if (count > 0) ui_.candidateId = candidates[(candidateAt(projects_.analysis.matches[match]) + (key.type == KeyType::Left ? count - 1 : 1)) % count].itemId;
+      if (count > 0)
+        ui_.candidateId =
+            candidates[(candidateAt(projects_.analysis.matches[match]) + (key.type == KeyType::Left ? count - 1 : 1)) %
+                       count]
+                .itemId;
       return;
     }
     case KeyType::Enter:
@@ -524,24 +566,36 @@ void App::handleProjectKey(const KeyEvent& key) {
       if (confirming) answerLine(true);
       else openBomStep(1, lineKey);
       return;
-    case KeyType::Escape:
-      projects_.view = BomView::List;
-      return;
-    default:
-      break;
+    case KeyType::Escape: projects_.view = BomView::List; return;
+    default: break;
   }
   if (key.type != KeyType::Character) return;
   switch (key.ch) {
-    case 'x': case 'X': if (confirming) answerLine(false); return;
-    case 's': case 'S': if (!open.empty()) go((at + 1) % open.size()); return;
-    case 'i': case 'I': if (!open.empty() && !confirming) beginOwnPart(lineKey); return;
-    case 'c': case 'C': beginCollect(); return;
-    case 'o': case 'O':
+    case 'x':
+    case 'X':
+      if (confirming) answerLine(false);
+      return;
+    case 's':
+    case 'S':
+      if (!open.empty()) go((at + 1) % open.size());
+      return;
+    case 'i':
+    case 'I':
+      if (!open.empty() && !confirming) beginOwnPart(lineKey);
+      return;
+    case 'c':
+    case 'C': beginCollect(); return;
+    case 'o':
+    case 'O':
       if (projects_.progress.chosen > 0) openBomStep(2);
       else setMessage("Choose a part to buy first", 4);
       return;
-    case 'r': case 'R': if (projects_.progress.ordered > 0) openBomStep(3); return;
-    case '+': case '=': adjustBomBoards(1); return;
+    case 'r':
+    case 'R':
+      if (projects_.progress.ordered > 0) openBomStep(3);
+      return;
+    case '+':
+    case '=': adjustBomBoards(1); return;
     case '-': adjustBomBoards(-1); return;
     default: return;
   }
@@ -552,7 +606,7 @@ void App::answerLine(bool useIt) {
   if (open.empty()) return;
   const auto found = find(open.begin(), open.end(), ui_.lineKey);
   const size_t at = found == open.end() ? 0 : static_cast<size_t>(found - open.begin());
-  const auto key = open[at];
+  const auto& key = open[at];
   const auto index = bomMatchIndex(key);
   if (index == string::npos) return;
   const auto& match = projects_.analysis.matches[index];
@@ -583,109 +637,124 @@ pair<int, int> App::slotOfStop(size_t stop) const {
   if (ui_.collectStop == stop) return ui_.collectSlot;
   const auto plan = bomPickPlan();
   if (stop < plan.stops.size() && !plan.stops[stop].picks.empty()) {
-    if (const auto first = slotAt(plan.stops[stop].picks.front().slot)) return *first;
+    if (const auto first = look::slotAt(plan.stops[stop].picks.front().slot)) return *first;
   }
   return {0, 0};
 }
 
 void App::drawCollect(look::PageCanvas& page, look::FrameText& about) const {
-  auto* self = const_cast<App*>(this);
-  auto& canvas = page.canvas;
   const auto* project = activeBomProject();
   const auto plan = bomPickPlan();
   about.text = "Collecting for " + (project == nullptr ? string("this board") : project->name);
   about.searchable = false;
   if (plan.stops.empty()) {
     about.keys = {{"Esc", "back"}};
-    canvas.put(page.text, page.top + 1, "There is nothing to collect any more.", Ink::Text, true);
+    page.canvas.put(page.text, page.top + 1, "There is nothing to collect any more.", Ink::Text, true);
     return;
   }
-  const auto stopIndex = min(projects_.buildStep, plan.stops.size() - 1);
-  const auto& stop = plan.stops[stopIndex];
-  const bool last = stopIndex + 1 == plan.stops.size();
-  about.note = (stop.rackId.empty() ? string("Last stop") : "Rack " + to_string(stopIndex + 1) + " of " +
-                   to_string(count_if(plan.stops.begin(), plan.stops.end(), [](const BomPickStop& each) { return !each.rackId.empty(); }))) +
-               ", take " + voiceCount(stop.pieces(), "piece", "pieces");
-  about.keys = {{"Enter", stop.rackId.empty() ? "done" : "rack done"}};
-  if (!stop.rackId.empty()) about.keys.push_back({"Arrows", "look at a slot"});
-  if (stopIndex > 0) about.keys.push_back({"Bksp", "back"});
+  const auto index = min(projects_.buildStep, plan.stops.size() - 1);
+  const auto& stop = plan.stops[index];
+  const bool inRack = !stop.rackId.empty();
+  const auto racks = count_if(plan.stops.begin(), plan.stops.end(),
+                              [](const BomPickStop& each) { return !each.rackId.empty(); });
+  about.note = (inRack ? "Rack " + to_string(index + 1) + " of " + to_string(racks) : string("Last stop")) + ", take " +
+               voiceCount(stop.pieces(), "piece", "pieces");
+  about.keys = {{"Enter", inRack ? "rack done" : "done"}};
+  if (inRack) about.keys.push_back({"Arrows", "look at a slot"});
+  if (index > 0) about.keys.push_back({"Bksp", "back"});
   about.keys.push_back({"Esc", "stop"});
 
-  if (stop.rackId.empty()) {
-    page.heading(page.top, "Not in a rack", parts(static_cast<int>(stop.picks.size())));
-    look::Flow flow;
-    for (const auto& pick : stop.picks) {
-      flow.add(page.small ? 1 : 2, [this, &page, &pick](int y) {
-        const auto facts = factsOf(pick.itemId, pick.designation);
-        const auto* item = store_.findById(pick.itemId);
-        page.canvas.put(page.text, y, look::fit(facts.value, 10), Ink::Text, true);
-        page.canvas.put(page.text + 11, y, look::fit(trim(facts.type + "  " + facts.package + "  " + facts.rating), 44), Ink::Second);
-        page.canvas.put(page.text + 57, y, item == nullptr ? string() : look::fitPlace(look::placeText(*item, store_.racks()), 18), Ink::Second);
-        page.canvas.putRight(page.right, y, "Take " + to_string(pick.quantity), Ink::Accent, true);
-      });
-    }
-    int scroll = 0;
-    flow.draw(page, page.top + 2, page.bottom - 3, scroll);
-    page.buttonsRight(page.bottom - 1, {{last ? "All collected" : "Done", "Enter", look::ButtonKind::Main}});
-    return;
-  }
+  if (inRack) drawRackStop(page, plan, index);
+  else drawLooseStop(page, stop, index + 1 == plan.stops.size());
+}
 
+// The parts that aren't in a rack.
+void App::drawLooseStop(look::PageCanvas& page, const BomPickStop& stop, bool last) const {
+  page.heading(page.top, "Not in a rack", parts(static_cast<int>(stop.picks.size())));
+  look::Flow flow;
+  for (const auto& pick : stop.picks) {
+    flow.add(page.small ? 1 : 2, [this, &page, &pick](int y) {
+      const auto facts = factsOf(pick.itemId, pick.designation);
+      const auto* item = store_.findById(pick.itemId);
+      page.canvas.put(page.text, y, look::fit(facts.value, 10), Ink::Text, true);
+      page.canvas.put(page.text + 11, y, look::fit(trim(facts.type + "  " + facts.package + "  " + facts.rating), 44),
+                      Ink::Second);
+      page.canvas.put(page.text + 57, y,
+                      item == nullptr ? string() : look::fitPlace(look::placeText(*item, store_.racks()), 18),
+                      Ink::Second);
+      page.canvas.putRight(page.right, y, "Take " + to_string(pick.quantity), Ink::Accent, true);
+    });
+  }
+  int scroll = 0;
+  flow.draw(page, page.top + 2, page.bottom - 3, scroll);
+  page.buttonsRight(page.bottom - 1, {{last ? "All collected" : "Done", "Enter", look::ButtonKind::Main}});
+}
+
+void App::drawRackStop(look::PageCanvas& page, const BomPickPlan& plan, size_t index) const {
+  auto* self = const_cast<App*>(this);
+  const auto& stop = plan.stops[index];
   auto stores = storeFaces(false);
-  const auto indices = sortedRackIndices();
-  map<SlotAt, int> takes;
+  const auto racks = sortedRackIndices();
   size_t active = 0;
-  for (size_t position = 0; position < indices.size() && position < stores.size(); ++position) {
-    const auto& rackId = store_.racks()[indices[position]].id;
+  for (size_t position = 0; position < racks.size() && position < stores.size(); ++position) {
+    const auto& rackId = store_.racks()[racks[position]].id;
     if (rackId == stop.rackId) active = position;
     for (const auto& each : plan.stops) {
       if (each.rackId != rackId) continue;
       stores[position].extra = to_string(each.pieces());
       for (const auto& pick : each.picks) {
-        if (const auto slot = slotAt(pick.slot)) stores[position].lit.insert(*slot);
+        if (const auto slot = look::slotAt(pick.slot)) stores[position].lit.insert(*slot);
       }
     }
   }
-  auto& store = stores[active];
+  map<SlotAt, int> takes;
   for (const auto& pick : stop.picks) {
-    if (const auto slot = slotAt(pick.slot)) takes[*slot] += pick.quantity;
+    if (const auto slot = look::slotAt(pick.slot)) takes[*slot] += pick.quantity;
   }
+  auto& store = stores[active];
   for (const auto& [slot, count] : takes) store.slots[slot].instead = "Take " + to_string(count);
-  const SlotAt here = slotOfStop(stopIndex);
+  const SlotAt here = slotOfStop(index);
 
-  look::storeLine(page, page.top, stores, active, [self, plan, indices](size_t index) {
-    if (index >= indices.size()) return;
+  look::storeLine(page, page.top, stores, active, [self, plan, racks](size_t rack) {
+    if (rack >= racks.size()) return;
     for (size_t each = 0; each < plan.stops.size(); ++each) {
-      if (plan.stops[each].rackId == self->store_.racks()[indices[index]].id) self->projects_.buildStep = each;
+      if (plan.stops[each].rackId == self->store_.racks()[racks[rack]].id) self->projects_.buildStep = each;
     }
     self->ui_.collectStop.reset();
     self->dirty_ = true;
   });
-  look::slotGrid(page, page.top + (page.small ? 1 : 5), store, here, true, [self, stopIndex](SlotAt slot) {
-    self->ui_.collectSlot = slot;
-    self->ui_.collectStop = stopIndex;
+  look::slotGrid(page, page.top + (page.small ? 1 : 5), store, here, true, [self, index](SlotAt slot) {
+    self->ui_.collectSlot = std::move(slot);
+    self->ui_.collectStop = index;
     self->dirty_ = true;
   });
-
-  const int strip = page.top + (page.small ? 22 : 26);
-  const int first = page.small ? strip : strip + 1;
-  page.opened(strip, page.small ? 2 : 4);
-  canvas.put(page.text, first, look::slotName(here), Ink::Accent, true);
-  const auto* item = itemAtRackSlot(store_, stop.rackId, look::slotName(here));
   const auto take = takes.find(here);
-  if (item == nullptr) {
-    canvas.put(page.text + 4, first, "Empty slot", Ink::Text, true);
-  } else {
+  drawSlotToCollect(page, stop, here, take == takes.end() ? 0 : take->second);
+}
+
+// `take` is how many the board needs from this slot, or 0.
+void App::drawSlotToCollect(look::PageCanvas& page, const BomPickStop& stop, const SlotAt& slot, int take) const {
+  auto& canvas = page.canvas;
+  const int y = look::openSlotStrip(page);
+  const int at = page.text + 4;
+  canvas.put(page.text, y, look::slotName(slot), Ink::Accent, true);
+  if (const auto* item = itemAtRackSlot(store_, stop.rackId, look::slotName(slot))) {
     const auto facts = factsOf(item->id, item->partName);
     const auto words = trim(facts.name() + "  " + facts.rating);
-    canvas.put(page.text + 4, first, look::fit(take == takes.end() ? words : "Take " + to_string(take->second) + " of " + words, 66), Ink::Text, true);
-    canvas.putRight(page.right, first, to_string(item->quantity) + " pcs there", Ink::Muted);
-    string designators;
-    for (const auto& pick : stop.picks) {
-      if (slotAt(pick.slot) == optional<SlotAt>(here)) designators += (designators.empty() ? "" : " ") + joinedDesignators(pick.designators);
+    string below = "You don't need this one.";
+    if (take > 0) {
+      below.clear();
+      for (const auto& pick : stop.picks) {
+        if (look::slotAt(pick.slot) == slot) below += (below.empty() ? "" : " ") + joinedDesignators(pick.designators);
+      }
     }
-    canvas.put(page.text + 4, first + 1, look::fit(take == takes.end() ? "You don't need this one." : designators, 64), Ink::Muted);
+    canvas.put(at, y, look::fit(take > 0 ? "Take " + to_string(take) + " of " + words : words, 66), Ink::Text, true);
+    canvas.putRight(page.right, y, to_string(item->quantity) + " pcs there", Ink::Muted);
+    canvas.put(at, y + 1, look::fit(below, 64), Ink::Muted);
+  } else {
+    canvas.put(at, y, "Empty slot", Ink::Text, true);
   }
-  page.buttonsRight(first + 1, {{"Rack done", "Enter", look::ButtonKind::Main}});
+  page.buttonsRight(y + 1, {{"Rack done", "Enter", look::ButtonKind::Main}});
 }
 
 void App::drawCollected(look::PageCanvas& page, look::FrameText& about) const {
@@ -704,14 +773,17 @@ void App::drawCollected(look::PageCanvas& page, look::FrameText& about) const {
   about.text = "Collecting for " + (project == nullptr ? string("this board") : project->name);
   about.searchable = false;
   about.note = "Everything collected";
-  about.keys = {{"y", "yes"}, {"x", "no"}, {"Up/Down", "choose"}, {"+ -", "change the number"}, {"Bksp", "back"}, {"Esc", "stop"}};
+  about.keys = {{"y", "yes"},     {"x", "no"},    {"Up/Down", "choose"}, {"+ -", "change the number"},
+                {"Bksp", "back"}, {"Esc", "stop"}};
 
   const int lead = page.small ? 0 : 1;
   const int height = 4 + lead * 2;
   page.opened(page.top, height);
-  canvas.put(page.text, page.top + lead, "Take these " + voiceCount(pieces, "piece", "pieces") + " out of your stock?", Ink::Text, true);
+  canvas.put(page.text, page.top + lead, "Take these " + voiceCount(pieces, "piece", "pieces") + " out of your stock?",
+             Ink::Text, true);
   canvas.put(page.text, page.top + lead + 1, "If you took fewer of something, change its number below.", Ink::Muted);
-  page.buttons(page.text, page.top + lead + 3, {{"Yes, take them out", "y", look::ButtonKind::Main}, {"No, leave my stock", "x"}});
+  page.buttons(page.text, page.top + lead + 3,
+               {{"Yes, take them out", "y", look::ButtonKind::Main}, {"No, leave my stock", "x"}});
 
   // Two lines of a board can use the same part, so its count goes down in steps.
   map<string, int> left;
@@ -732,7 +804,8 @@ void App::drawCollected(look::PageCanvas& page, look::FrameText& about) const {
       const auto facts = factsOf(pick.itemId, pick.designation);
       grid.put(page.text, y, look::fit(facts.value, 10), Ink::Text, true);
       grid.put(page.text + 11, y, look::fit(trim(facts.package + "  " + facts.rating), 26), Ink::Second);
-      grid.put(page.text + 39, y, item == nullptr ? string() : look::fitPlace(look::placeText(*item, store_.racks()), 18), Ink::Second);
+      grid.put(page.text + 39, y,
+               item == nullptr ? string() : look::fitPlace(look::placeText(*item, store_.racks()), 18), Ink::Second);
       grid.put(page.text + 59, y, to_string(before) + " to " + to_string(before - taken), Ink::Muted);
       page.pieces(y, taken, taken < pick.needed ? Ink::Warn : Ink::Text);
       grid.click(page.left, y, look::kColumnWidth, 1, id, [self, index] {
@@ -800,12 +873,13 @@ void App::handleCollectKey(const KeyEvent& key) {
   else if (key.type == KeyType::Down) down = 1;
   else return;
   const auto& racks = store_.racks();
-  const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& each) { return each.id == plan.stops[stop].rackId; });
+  const auto rack = find_if(racks.begin(), racks.end(),
+                            [&](const InventatoryRack& each) { return each.id == plan.stops[stop].rackId; });
   if (rack == racks.end()) return;
   auto slot = slotOfStop(stop);
   slot.first = clamp(slot.first + across, 0, max(0, storageGridRows(*rack) - 1));
   slot.second = clamp(slot.second + down, 0, max(0, storageGridColumns(*rack) - 1));
-  ui_.collectSlot = slot;
+  ui_.collectSlot = std::move(slot);
   ui_.collectStop = stop;
 }
 

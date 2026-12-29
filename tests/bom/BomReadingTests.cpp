@@ -36,8 +36,8 @@ void testKicadBomQuantityAndDuplicateDesignators() {
   assert(conflict.warnings.size() == 1);
 
   // A designator on two rows would be bought twice: the file is refused.
-  const auto duplicate =
-      parseKicadBomText("Reference,Value,Footprint,Quantity\nR1,10k,R_0603,1\nR1,1k,R_0603,1\n", "d");
+  const auto duplicate = parseKicadBomText("Reference,Value,Footprint,Quantity\nR1,10k,R_0603,1\nR1,1k,R_0603,1\n",
+                                           "d");
   assert(!duplicate.ok);
   assert(duplicate.error.find("R1") != string::npos);
 }
@@ -82,7 +82,8 @@ void testKicadBomParsing() {
   assert(explicitQuantity.lines.front().quantityPerBoard == 7);
 
   // A part row without a value is reported and skipped; the rest of the BOM still imports.
-  const auto noValue = parseKicadBomText("Designator,Designation,Footprint\nR1,10k,R_0603\nC1 C2,,C_0603\n", "no value");
+  const auto noValue = parseKicadBomText("Designator,Designation,Footprint\nR1,10k,R_0603\nC1 C2,,C_0603\n",
+                                         "no value");
   assert(noValue.ok);
   assert(noValue.lines.size() == 1U);
   assert(noValue.warnings.size() == 1U);
@@ -121,9 +122,11 @@ void testKicadBomAnyLanguage() {
   assert(bom.lines.back().designation == "W25Q128JVSIQ");
 
   // Columns in another order, with a datasheet link column and no quantity.
-  const auto reordered = parseBomText("Wartość,Karta,Obudowa,Elementy\n"
-                                      "10k,https://x/y.pdf,R_0603,\"R1 R2 R3\"\n"
-                                      "1uF,https://x/z.pdf,C_0603,C4\n", "order");
+  const auto reordered = parseBomText(
+      "Wartość,Karta,Obudowa,Elementy\n"
+      "10k,https://x/y.pdf,R_0603,\"R1 R2 R3\"\n"
+      "1uF,https://x/z.pdf,C_0603,C4\n",
+      "order");
   assert(reordered.ok && reordered.lines.size() == 2U);
   assert(reordered.lines.front().designation == "10k");
   assert(reordered.lines.front().quantityPerBoard == 3);
@@ -165,8 +168,14 @@ void testElectricalValueParsing() {
   assert(near(value("10 MOhms", ValueKind::Resistance), 1e7));
   assert(near(value("10MOhm", ValueKind::Resistance), 1e7));
   // The micro and ohm signs read as the ASCII units.
-  assert(near(value("0.1\xC2\xB5" "F", ValueKind::Capacitance), 1e-7));
-  assert(near(value("0.1\xCE\xBC" "F", ValueKind::Capacitance), 1e-7));
+  assert(near(value("0.1\xC2\xB5"
+                    "F",
+                    ValueKind::Capacitance),
+              1e-7));
+  assert(near(value("0.1\xCE\xBC"
+                    "F",
+                    ValueKind::Capacitance),
+              1e-7));
   assert(near(value("10k\xCE\xA9", ValueKind::Resistance), 1e4));
   assert(near(value("10m\xE2\x84\xA6", ValueKind::Resistance), 1e-2));
   assert(near(value("280R", ValueKind::Resistance), 280.0));
@@ -306,9 +315,8 @@ string describeBomAnalysis(const BomAnalysis& analysis) {
   string text;
   for (const auto& match : analysis.matches) {
     const auto& line = analysis.lines[match.lineIndex];
-    text += bomLineKey(line) + " | needed " + to_string(match.needed) + " | available " +
-            to_string(match.available) + " | sufficient " + (match.sufficient ? "yes" : "no") + " | chosen " +
-            match.chosenItemId() + " |";
+    text += bomLineKey(line) + " | needed " + to_string(match.needed) + " | available " + to_string(match.available) +
+            " | sufficient " + (match.sufficient ? "yes" : "no") + " | chosen " + match.chosenItemId() + " |";
     for (const auto& candidate : match.candidates) text += " " + candidate.itemId + ":" + to_string(candidate.score);
     text += "\n";
   }
@@ -323,7 +331,8 @@ void testKicadBomCharacterisation() {
   // is not a candidate, since a part number matches a whole word, not a substring of "...-N16R8".
   const auto bom = parseKicadBomText(kicadBom, "Astro Arrow");
   const auto analysis = analyzeBom(bom, characterisationStock(), 1, {});
-  const string expected = R"SNAP(1uf|c06031608metric | needed 6 | available 1 | sufficient no | chosen cap-1uf-0603 | cap-1uf-0603:90
+  const string expected =
+      R"SNAP(1uf|c06031608metric | needed 6 | available 1 | sufficient no | chosen cap-1uf-0603 | cap-1uf-0603:90
 100nf|c06031608metric | needed 2 | available 340 | sufficient no | chosen cap-100nf-0603 | cap-100nf-0603:90 cap-100nf-unknown:70
 001uf|c06031608metric | needed 1 | available 0 | sufficient no | chosen  |
 100uf|cpradiald50mmp250mm | needed 2 | available 0 | sufficient no | chosen  |
@@ -387,7 +396,8 @@ void testEasyEdaBomRefusesAmbiguousRows() {
   const string header = "Name\tDesignator\tFootprint\tQuantity\tSupplier Part\n";
 
   // A repeated designator would count one physical part twice, so the whole file is refused.
-  const auto duplicate = parseEasyEdaBomText(header + "100nF\tC1,C2\tC0402\t2\tC60474\n" + "10k\tC2\tR0402\t1\tC25744\n",
+  const auto duplicate = parseEasyEdaBomText(header + "100nF\tC1,C2\tC0402\t2\tC60474\n" +
+                                                 "10k\tC2\tR0402\t1\tC25744\n",
                                              "duplicate");
   assert(!duplicate.ok);
   assert(duplicate.error.find("Designator C2 is in the rows 2 and 3") != string::npos);
@@ -480,8 +490,7 @@ void testEasyEdaProDialectDetectionAndParsing() {
   assert(bom.lines[1].quantityPerBoard == 2);
 
   // Rejects a duplicated designator across rows
-  const string duplicateProBom =
-      proBom + "3,1,100nF,C1,0402,100nF,CL05B104KO5NNNC,Samsung,C60474,LCSC\n";
+  const string duplicateProBom = proBom + "3,1,100nF,C1,0402,100nF,CL05B104KO5NNNC,Samsung,C60474,LCSC\n";
   const auto duplicate = parseEasyEdaBomText(duplicateProBom, "DuplicatePro");
   assert(!duplicate.ok);
   assert(duplicate.error.find("Designator C1 is in the rows 2 and 4") != string::npos);
@@ -525,9 +534,8 @@ string readAltiumFixture(const string& name) {
 }
 
 bool altiumWarningContains(const vector<string>& warnings, const string& text) {
-  return any_of(warnings.begin(), warnings.end(), [&](const string& warning) {
-    return warning.find(text) != string::npos;
-  });
+  return any_of(warnings.begin(), warnings.end(),
+                [&](const string& warning) { return warning.find(text) != string::npos; });
 }
 
 void testAltiumExportsParse() {
@@ -576,7 +584,8 @@ void testAltiumSkipsHeadingRows() {
       "headings");
   assert(bom.ok);
   assert(bom.lines.size() == 2);
-  assert(altiumWarningContains(bom.notBought, "Row 3: \"Through Hole Items\" has no designator and looks like a heading"));
+  assert(
+      altiumWarningContains(bom.notBought, "Row 3: \"Through Hole Items\" has no designator and looks like a heading"));
   // A row with a footprint but no designator is still a part that lost its designator.
   const auto lost = parseAltiumBomText("Comment,Designator,Footprint,LibRef\n10k,,R0402,RES\n", "lost");
   assert(!lost.ok);
@@ -677,8 +686,8 @@ void testAltiumRefusesAmbiguousRows() {
   const auto noValue = parseAltiumBomText(header + ",R1,R0402,1\n", "no value");
   assert(!noValue.ok);
   assert(noValue.error.find("the value is missing for ") != string::npos);
-  const auto emptyName =
-      parseAltiumBomText("Comment,Description,Designator,Name,LibRef,Quantity\n,,R1,,,1\n", "empty name");
+  const auto emptyName = parseAltiumBomText("Comment,Description,Designator,Name,LibRef,Quantity\n,,R1,,,1\n",
+                                            "empty name");
   assert(!emptyName.ok);
   assert(emptyName.error.find("the value is missing for ") != string::npos);
 
@@ -696,15 +705,15 @@ void testAltiumRefusesAmbiguousRows() {
   assert(trailingCommas.lines.size() == 1);
 
   // A part with a part number but no designator is still refused, so a total row cannot hide it.
-  const auto partWithoutDesignator =
-      parseAltiumBomText("Comment,Designator,Manufacturer Part Number 1\n,,SYN-PART-1\n", "part without designator");
+  const auto partWithoutDesignator = parseAltiumBomText("Comment,Designator,Manufacturer Part Number 1\n,,SYN-PART-1\n",
+                                                        "part without designator");
   assert(!partWithoutDesignator.ok);
   assert(partWithoutDesignator.error.find("the reference is missing") != string::npos);
 }
 
 void testAltiumHeaderErrors() {
-  const auto noDesignatorColumn =
-      parseAltiumBomText("Comment,Footprint,Quantity\n10k,R0402,1\n", "no designator column");
+  const auto noDesignatorColumn = parseAltiumBomText("Comment,Footprint,Quantity\n10k,R0402,1\n",
+                                                     "no designator column");
   assert(!noDesignatorColumn.ok);
   assert(noDesignatorColumn.error.find("the column Designator is missing") != string::npos);
 
@@ -713,8 +722,8 @@ void testAltiumHeaderErrors() {
   assert(noValueColumn.error.find("Comment and Description") != string::npos);
 
   // Description stands in for Comment when a report has no Comment column.
-  const auto described =
-      parseAltiumBomText("Description,Designator,Footprint\nSynthetic resistor,R1,R0402\n", "described");
+  const auto described = parseAltiumBomText("Description,Designator,Footprint\nSynthetic resistor,R1,R0402\n",
+                                            "described");
   assert(described.ok);
   assert(described.lines.size() == 1);
   assert(described.lines.front().designation == "Synthetic resistor");
@@ -914,7 +923,8 @@ void testBomLineKeysSeparateEasyEdaParts() {
   reel.quantity = 40;
   reel.parameters = {{"Resistance", "10 kOhms"}, {"Package / Case", "0402 (1005 Metric)"}};
   const auto file = bomTestFile({first, second});
-  const map<string, string> confirmations = {{bomLineKey(first), encodeBomConfirmation({reel.id, bomItemFingerprint(reel)})}};
+  const map<string, string> confirmations = {
+      {bomLineKey(first), encodeBomConfirmation({reel.id, bomItemFingerprint(reel)})}};
   const auto analysis = analyzeBom(file, {reel}, 1, confirmations);
   assert(analysis.matches[0].confirmed);
   assert(!analysis.matches[1].confirmed);
@@ -1005,9 +1015,10 @@ void testBomFootprintLibraryPrefix() {
 
 // R1 can be bought, the test point next to it cannot.
 void testARowWithATestPointKeepsItsResistor() {
-  const auto bom = parseBomText("\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";\n"
-                                "1;\"R1, TP1\";\"R_0603_1608Metric\";2;\"10K\";;;\n",
-                                "mixed");
+  const auto bom = parseBomText(
+      "\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";\n"
+      "1;\"R1, TP1\";\"R_0603_1608Metric\";2;\"10K\";;;\n",
+      "mixed");
   assert(bom.lines.size() == 1);
   assert(bom.lines.front().quantityPerBoard >= 1);
 }

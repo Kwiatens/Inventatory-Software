@@ -109,8 +109,9 @@ optional<BomOrder> bomLineOrder(const map<string, string>& enrichment, const str
 void closeBomOrder(BomProject& project, const string& lineKey, const string& confirmation, const string& commitBefore) {
   const auto order = valueOf(project.enrichment, bomOrderKey(lineKey));
   if (!order.empty() && !commitBefore.empty()) {
-    project.enrichment[receiptPrefix(commitBefore) + lineKey] =
-        order + kReceiptSeparator + valueOf(project.overrides, lineKey) + kReceiptSeparator + confirmation;
+    project.enrichment[receiptPrefix(commitBefore) + lineKey] = order + kReceiptSeparator +
+                                                                valueOf(project.overrides, lineKey) +
+                                                                kReceiptSeparator + confirmation;
   }
   project.enrichment.erase(bomOrderKey(lineKey));
   setValue(project.overrides, lineKey, confirmation);
@@ -151,7 +152,8 @@ uint64_t bomQuantityToBuy(const BomMatch& match) {
 
 string bomItemPlace(const InventoryItem& item, const vector<InventatoryRack>& racks) {
   if (rackLocation(item, racks).empty()) return trim(item.location);
-  const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
+  const auto rack = find_if(racks.begin(), racks.end(),
+                            [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
   return rackTitle(*rack) + "  " + item.rackSlot;
 }
 

@@ -19,9 +19,7 @@ int main() {
   {
     // Escape also prefixes terminal sequences, so repeated Escapes stay separate events.
     std::vector<ftxui::Event> events;
-    ftxui::TerminalInputParser parser([&events](ftxui::Event event) {
-      events.push_back(std::move(event));
-    });
+    ftxui::TerminalInputParser parser([&events](ftxui::Event event) { events.push_back(std::move(event)); });
     for (const char character : {'\x1B', '\x1B', '\x1B'}) {
       parser.Add(character);
     }
@@ -35,9 +33,7 @@ int main() {
 
   {
     std::vector<ftxui::Event> events;
-    ftxui::TerminalInputParser parser([&events](ftxui::Event event) {
-      events.push_back(std::move(event));
-    });
+    ftxui::TerminalInputParser parser([&events](ftxui::Event event) { events.push_back(std::move(event)); });
     for (const char character : {'\x1B', '[', '1', '2', '\x1B', '[', 'A'}) {
       parser.Add(character);
     }

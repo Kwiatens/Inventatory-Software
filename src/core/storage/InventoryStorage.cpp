@@ -17,17 +17,13 @@ namespace inventatory {
 
 using namespace std;
 
-vector<InventoryItem>& InventoryStore::items() {
-  return items_;
-}
+vector<InventoryItem>& InventoryStore::items() { return items_; }
 
 vector<InventatoryRack>& InventoryStore::racks() { return racks_; }
 
 const vector<InventatoryRack>& InventoryStore::racks() const { return racks_; }
 
-const vector<InventoryItem>& InventoryStore::items() const {
-  return items_;
-}
+const vector<InventoryItem>& InventoryStore::items() const { return items_; }
 
 namespace {
 
@@ -44,7 +40,8 @@ void shrinkDatabase(SqliteConnection& connection) {
   const auto pragma = [&](const char* sql) {
     SqliteStatement statement;
     if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK ||
-        sqliteApi().step(statement.stmt) != SQLITE_ROW) return sqlite3_int64(0);
+        sqliteApi().step(statement.stmt) != SQLITE_ROW)
+      return sqlite3_int64(0);
     return sqliteApi().column_int64(statement.stmt, 0);
   };
   const auto unused = pragma("PRAGMA freelist_count");
@@ -55,7 +52,8 @@ void shrinkDatabase(SqliteConnection& connection) {
 }  // namespace
 
 bool readInventory(SqliteConnection& connection, InventoryStore& store, string* error) {
-  if (!validateInventoryDataValues(connection, error) || !validateInventoryCommitHistory(connection, error)) return false;
+  if (!validateInventoryDataValues(connection, error) || !validateInventoryCommitHistory(connection, error))
+    return false;
   InventoryStore loaded;
   bool valid = loadRacks(connection, loaded.racks()) && loadItemsFromInventatoryTable(connection, loaded.items());
   if (valid) {
@@ -177,7 +175,8 @@ vector<InventoryMovement> loadInventoryMovements(const filesystem::path& path, s
     movement.source = sqliteText(statement.stmt, 3);
     movement.reference = sqliteText(statement.stmt, 4);
     if (!sqliteInt32(statement.stmt, 5, movement.quantityBefore) || !sqliteInt32(statement.stmt, 6, movement.delta) ||
-        !sqliteInt32(statement.stmt, 7, movement.quantityAfter) || !sqliteTime(statement.stmt, 8, movement.occurredAt)) {
+        !sqliteInt32(statement.stmt, 7, movement.quantityAfter) ||
+        !sqliteTime(statement.stmt, 8, movement.occurredAt)) {
       return {};
     }
     movements.push_back(move(movement));
@@ -186,16 +185,12 @@ vector<InventoryMovement> loadInventoryMovements(const filesystem::path& path, s
 }
 
 InventoryItem* InventoryStore::findById(const string& id) {
-  const auto it = find_if(items_.begin(), items_.end(), [&](const InventoryItem& item) {
-    return item.id == id;
-  });
+  const auto it = find_if(items_.begin(), items_.end(), [&](const InventoryItem& item) { return item.id == id; });
   return it == items_.end() ? nullptr : &(*it);
 }
 
 const InventoryItem* InventoryStore::findById(const string& id) const {
-  const auto it = find_if(items_.begin(), items_.end(), [&](const InventoryItem& item) {
-    return item.id == id;
-  });
+  const auto it = find_if(items_.begin(), items_.end(), [&](const InventoryItem& item) { return item.id == id; });
   return it == items_.end() ? nullptr : &(*it);
 }
 
@@ -251,9 +246,8 @@ InventoryItem* InventoryStore::findByMachineCode(const string& machineCode) {
     return nullptr;
   }
 
-  const auto it = find_if(items_.begin(), items_.end(), [&](const InventoryItem& item) {
-    return normalizeMachineCode(item.machineCode) == needle;
-  });
+  const auto it = find_if(items_.begin(), items_.end(),
+                          [&](const InventoryItem& item) { return normalizeMachineCode(item.machineCode) == needle; });
   return it == items_.end() ? nullptr : &(*it);
 }
 
@@ -263,9 +257,8 @@ const InventoryItem* InventoryStore::findByMachineCode(const string& machineCode
     return nullptr;
   }
 
-  const auto it = find_if(items_.begin(), items_.end(), [&](const InventoryItem& item) {
-    return normalizeMachineCode(item.machineCode) == needle;
-  });
+  const auto it = find_if(items_.begin(), items_.end(),
+                          [&](const InventoryItem& item) { return normalizeMachineCode(item.machineCode) == needle; });
   return it == items_.end() ? nullptr : &(*it);
 }
 

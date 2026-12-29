@@ -70,14 +70,14 @@ bool parseBluetoothAddress(const std::string& value, uint64_t& address) {
 }
 
 GVariant* callBluez(GDBusConnection* connection, const std::string& objectPath, const char* interfaceName,
-                    const char* methodName, GVariant* parameters, const GVariantType* expectedReply,
-                    int timeoutMs, std::string* errorText = nullptr, std::string* errorName = nullptr) {
+                    const char* methodName, GVariant* parameters, const GVariantType* expectedReply, int timeoutMs,
+                    std::string* errorText = nullptr, std::string* errorName = nullptr) {
   if (errorName != nullptr) errorName->clear();
   if (connection == nullptr) return nullptr;
   GError* error = nullptr;
   auto* result = g_dbus_connection_call_sync(connection, kBluezName, objectPath.c_str(), interfaceName, methodName,
-                                              parameters, expectedReply, G_DBUS_CALL_FLAGS_NONE, timeoutMs, nullptr,
-                                              &error);
+                                             parameters, expectedReply, G_DBUS_CALL_FLAGS_NONE, timeoutMs, nullptr,
+                                             &error);
   if (result == nullptr) {
     if (errorText != nullptr) {
       *errorText = error == nullptr ? "Bluetooth on this computer didn't answer. Try again" : error->message;
@@ -173,8 +173,8 @@ std::string findDevicePath(GVariant* objects, uint64_t wantedAddress) {
   return {};
 }
 
-bool findGattCharacteristics(GVariant* objects, const std::string& devicePath,
-                              std::string& statusPath, std::string& requestPath) {
+bool findGattCharacteristics(GVariant* objects, const std::string& devicePath, std::string& statusPath,
+                             std::string& requestPath) {
   statusPath.clear();
   requestPath.clear();
   // Only characteristics of this scanner's setup services count. Another device exposing the same
@@ -200,8 +200,7 @@ bool findGattCharacteristics(GVariant* objects, const std::string& devicePath,
   GVariantIter characteristicIterator;
   g_variant_iter_init(&characteristicIterator, objects);
   while (g_variant_iter_next(&characteristicIterator, "{&o@a{sa{sv}}}", &objectPath, &interfaces)) {
-    auto* characteristic = g_variant_lookup_value(interfaces, "org.bluez.GattCharacteristic1",
-                                                  G_VARIANT_TYPE("a{sv}"));
+    auto* characteristic = g_variant_lookup_value(interfaces, "org.bluez.GattCharacteristic1", G_VARIANT_TYPE("a{sv}"));
     if (characteristic != nullptr) {
       const auto characteristicUuid = toLower(stringProperty(characteristic, "UUID"));
       const auto parentService = objectPathProperty(characteristic, "Service");
@@ -334,9 +333,9 @@ class BluezAgent final {
   bool resolveBluezOwner(std::string& error) {
     GError* ownerError = nullptr;
     auto* reply = g_dbus_connection_call_sync(connection_, "org.freedesktop.DBus", "/org/freedesktop/DBus",
-                                              "org.freedesktop.DBus", "GetNameOwner",
-                                              g_variant_new("(s)", kBluezName), G_VARIANT_TYPE("(s)"),
-                                              G_DBUS_CALL_FLAGS_NONE, 5000, nullptr, &ownerError);
+                                              "org.freedesktop.DBus", "GetNameOwner", g_variant_new("(s)", kBluezName),
+                                              G_VARIANT_TYPE("(s)"), G_DBUS_CALL_FLAGS_NONE, 5000, nullptr,
+                                              &ownerError);
     if (reply == nullptr) {
       error = ownerError == nullptr ? "Bluetooth on this computer didn't answer. Try again" : ownerError->message;
       if (ownerError != nullptr) g_error_free(ownerError);
@@ -378,19 +377,23 @@ class BluezAgent final {
       request.objectPath = objectPath;
       request.notification = notification;
       g_object_ref(request.connection);
-      g_main_context_invoke(context_, [](gpointer userData) -> gboolean {
-        auto* item = static_cast<Request*>(userData);
-        item->subscription = g_dbus_connection_signal_subscribe(
-            item->connection, kBluezName, "org.freedesktop.DBus.Properties", "PropertiesChanged",
-            item->objectPath.c_str(), nullptr, G_DBUS_SIGNAL_FLAGS_NONE, propertiesChanged,
-            item->notification, nullptr);
-        {
-          std::lock_guard<std::mutex> lock(item->mutex);
-          item->complete = true;
-          item->changed.notify_one();
-        }
-        return G_SOURCE_REMOVE;
-      }, &request);
+      g_main_context_invoke(
+          context_,
+          [](gpointer userData) -> gboolean {
+            auto* item = static_cast<Request*>(userData);
+            item->subscription = g_dbus_connection_signal_subscribe(item->connection, kBluezName,
+                                                                    "org.freedesktop.DBus.Properties",
+                                                                    "PropertiesChanged", item->objectPath.c_str(),
+                                                                    nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
+                                                                    propertiesChanged, item->notification, nullptr);
+            {
+              std::lock_guard<std::mutex> lock(item->mutex);
+              item->complete = true;
+              item->changed.notify_one();
+            }
+            return G_SOURCE_REMOVE;
+          },
+          &request);
     }
     {
       std::unique_lock<std::mutex> lock(request.mutex);
@@ -423,16 +426,19 @@ class BluezAgent final {
     } request;
     request.connection = connection;
     request.subscription = subscription;
-    g_main_context_invoke(context, [](gpointer userData) -> gboolean {
-      auto* item = static_cast<Request*>(userData);
-      g_dbus_connection_signal_unsubscribe(item->connection, item->subscription);
-      {
-        std::lock_guard<std::mutex> lock(item->mutex);
-        item->complete = true;
-        item->changed.notify_one();
-      }
-      return G_SOURCE_REMOVE;
-    }, &request);
+    g_main_context_invoke(
+        context,
+        [](gpointer userData) -> gboolean {
+          auto* item = static_cast<Request*>(userData);
+          g_dbus_connection_signal_unsubscribe(item->connection, item->subscription);
+          {
+            std::lock_guard<std::mutex> lock(item->mutex);
+            item->complete = true;
+            item->changed.notify_one();
+          }
+          return G_SOURCE_REMOVE;
+        },
+        &request);
     {
       std::unique_lock<std::mutex> lock(request.mutex);
       request.changed.wait(lock, [&] { return request.complete; });
@@ -460,10 +466,13 @@ class BluezAgent final {
     if (requestLoopStop && context != nullptr && loop != nullptr) {
       // Attach an idle source: a direct invoke can run before g_main_loop_run() and lose the quit.
       auto* source = g_idle_source_new();
-      g_source_set_callback(source, [](gpointer userData) -> gboolean {
-        g_main_loop_quit(static_cast<GMainLoop*>(userData));
-        return G_SOURCE_REMOVE;
-      }, loop, nullptr);
+      g_source_set_callback(
+          source,
+          [](gpointer userData) -> gboolean {
+            g_main_loop_quit(static_cast<GMainLoop*>(userData));
+            return G_SOURCE_REMOVE;
+          },
+          loop, nullptr);
       g_source_attach(source, context);
       g_source_unref(source);
     }
@@ -515,8 +524,7 @@ class BluezAgent final {
       guint16 entered = 0;
       g_variant_get(parameters, "(&ouq)", &devicePath, &passkey, &entered);
       (void)entered;
-      if (agent->isExpectedDevice(devicePath) &&
-          passkey == static_cast<guint32>(std::stoul(agent->pairingCode_))) {
+      if (agent->isExpectedDevice(devicePath) && passkey == static_cast<guint32>(std::stoul(agent->pairingCode_))) {
         std::lock_guard<std::mutex> lock(agent->mutex_);
         agent->verified_ = true;
       } else {
@@ -531,8 +539,7 @@ class BluezAgent final {
       const gchar* devicePath = nullptr;
       guint32 passkey = 0;
       g_variant_get(parameters, "(&ou)", &devicePath, &passkey);
-      if (!agent->isExpectedDevice(devicePath) ||
-          passkey != static_cast<guint32>(std::stoul(agent->pairingCode_))) {
+      if (!agent->isExpectedDevice(devicePath) || passkey != static_cast<guint32>(std::stoul(agent->pairingCode_))) {
         g_dbus_method_invocation_return_dbus_error(invocation, "org.bluez.Error.Rejected",
                                                    "The scanner code was not confirmed");
         return;
@@ -582,8 +589,8 @@ class BluezAgent final {
       node = g_dbus_node_info_new_for_xml(kAgentXml, &error);
       if (node != nullptr) {
         static const GDBusInterfaceVTable vtable = {methodCall, nullptr, nullptr, {nullptr}};
-        registration = g_dbus_connection_register_object(connection, kAgentPath, node->interfaces[0], &vtable,
-                                                          this, nullptr, &error);
+        registration = g_dbus_connection_register_object(connection, kAgentPath, node->interfaces[0], &vtable, this,
+                                                         nullptr, &error);
       }
     }
     auto* loop = g_main_loop_new(localContext, FALSE);
@@ -648,9 +655,7 @@ GVariant* getProperty(GDBusConnection* connection, const std::string& objectPath
   return value;
 }
 
-std::vector<std::string> uuidsForAdapterFilter() {
-  return {kSetupServiceUuid};
-}
+std::vector<std::string> uuidsForAdapterFilter() { return {kSetupServiceUuid}; }
 
 std::string sanitizeDeviceName(const std::string& name) {
   std::string clean;
@@ -699,9 +704,8 @@ void BleProvisioningService::rememberDevice(uint64_t address, const std::string&
   std::lock_guard<std::mutex> lock(mutex_);
   auto& lastSeen = lastSeen_;
 
-  const auto found = std::find_if(devices_.begin(), devices_.end(), [address](const BleSetupDevice& device) {
-    return device.address == address;
-  });
+  const auto found = std::find_if(devices_.begin(), devices_.end(),
+                                  [address](const BleSetupDevice& device) { return device.address == address; });
   if (found != devices_.end()) {
     found->name = cleanName;
     found->rssi = rssi;
@@ -755,7 +759,8 @@ void BleProvisioningService::discoveryLoop() {
     const gchar* uuidPointers[] = {uuids.front().c_str(), nullptr};
     g_variant_builder_add(&filter, "{sv}", "UUIDs", g_variant_new_strv(uuidPointers, 1));
     auto* filterReply = callBluez(connection, adapter, "org.bluez.Adapter1", "SetDiscoveryFilter",
-                                  g_variant_new("(@a{sv})", g_variant_builder_end(&filter)), G_VARIANT_TYPE("()"), 3000);
+                                  g_variant_new("(@a{sv})", g_variant_builder_end(&filter)), G_VARIANT_TYPE("()"),
+                                  3000);
     if (filterReply != nullptr) g_variant_unref(filterReply);
     auto* startReply = callBluez(connection, adapter, "org.bluez.Adapter1", "StartDiscovery", nullptr,
                                  G_VARIANT_TYPE("()"), 3000);
@@ -798,15 +803,15 @@ void BleProvisioningService::discoveryLoop() {
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
   }
   for (const auto& adapter : startedAdapters) {
-    auto* reply = callBluez(connection, adapter, "org.bluez.Adapter1", "StopDiscovery", nullptr,
-                            G_VARIANT_TYPE("()"), 3000);
+    auto* reply = callBluez(connection, adapter, "org.bluez.Adapter1", "StopDiscovery", nullptr, G_VARIANT_TYPE("()"),
+                            3000);
     if (reply != nullptr) g_variant_unref(reply);
   }
   g_object_unref(connection);
 }
 
 BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRequest& request,
-                                                          std::string& publicError) const {
+                                                         std::string& publicError) const {
   publicError.clear();
   if (!validAsciiWifiText(request.wifiSsid, 32U) || request.wifiSsid.empty() ||
       !validAsciiWifiText(request.wifiPassword, 63U) || !validToken(request.deviceToken) ||
@@ -871,14 +876,14 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
   if (alreadyPaired) {
     const auto separator = devicePath.rfind("/dev_");
     const auto adapterPath = separator == std::string::npos ? std::string() : devicePath.substr(0, separator);
-    auto* removed = adapterPath.empty() ? nullptr
-                                       : callBluez(connection, adapterPath, "org.bluez.Adapter1", "RemoveDevice",
-                                                   g_variant_new("(o)", devicePath.c_str()), G_VARIANT_TYPE("()"), 5000);
+    auto* removed = adapterPath.empty()
+                        ? nullptr
+                        : callBluez(connection, adapterPath, "org.bluez.Adapter1", "RemoveDevice",
+                                    g_variant_new("(o)", devicePath.c_str()), G_VARIANT_TYPE("()"), 5000);
     if (removed != nullptr) g_variant_unref(removed);
-    auto* discoveryStarted = adapterPath.empty()
-                                 ? nullptr
-                                 : callBluez(connection, adapterPath, "org.bluez.Adapter1", "StartDiscovery", nullptr,
-                                             G_VARIANT_TYPE("()"), 3000);
+    auto* discoveryStarted = adapterPath.empty() ? nullptr
+                                                 : callBluez(connection, adapterPath, "org.bluez.Adapter1",
+                                                             "StartDiscovery", nullptr, G_VARIANT_TYPE("()"), 3000);
     if (discoveryStarted != nullptr) g_variant_unref(discoveryStarted);
     std::string refreshedPath;
     const auto discoveryDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
@@ -890,10 +895,9 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
       }
       if (refreshedPath.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
-    auto* discoveryStopped = adapterPath.empty()
-                                 ? nullptr
-                                 : callBluez(connection, adapterPath, "org.bluez.Adapter1", "StopDiscovery", nullptr,
-                                             G_VARIANT_TYPE("()"), 3000);
+    auto* discoveryStopped = adapterPath.empty() ? nullptr
+                                                 : callBluez(connection, adapterPath, "org.bluez.Adapter1",
+                                                             "StopDiscovery", nullptr, G_VARIANT_TYPE("()"), 3000);
     if (discoveryStopped != nullptr) g_variant_unref(discoveryStopped);
     if (refreshedPath.empty()) {
       agent.stop();
@@ -906,8 +910,8 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
   }
 
   std::string pairError;
-  auto* paired = callBluez(connection, devicePath, "org.bluez.Device1", "Pair", nullptr, G_VARIANT_TYPE("()"),
-                           30000, &pairError);
+  auto* paired = callBluez(connection, devicePath, "org.bluez.Device1", "Pair", nullptr, G_VARIANT_TYPE("()"), 30000,
+                           &pairError);
   if (paired == nullptr || !agent.verified() || agent.pairingCancelled()) {
     if (paired != nullptr) g_variant_unref(paired);
     agent.stop();
@@ -917,8 +921,8 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
   }
   g_variant_unref(paired);
 
-  auto* connected = callBluez(connection, devicePath, "org.bluez.Device1", "Connect", nullptr,
-                              G_VARIANT_TYPE("()"), 15000);
+  auto* connected = callBluez(connection, devicePath, "org.bluez.Device1", "Connect", nullptr, G_VARIANT_TYPE("()"),
+                              15000);
   if (connected == nullptr) {
     // Connect can fail with AlreadyConnected when discovery owns the link; accept it if Connected.
     // The GATT lookup is the real check.
@@ -994,10 +998,8 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
                                g_variant_new("(@ay@a{sv})", value, g_variant_builder_end(&options)),
                                G_VARIANT_TYPE("()"), 15000, nullptr, &writeErrorName);
   const bool writeDelivered = writeReply != nullptr;
-  const bool writeTimedOut =
-      !writeDelivered &&
-      (writeErrorName == "org.freedesktop.DBus.Error.NoReply" ||
-       writeErrorName == "org.freedesktop.DBus.Error.Timeout");
+  const bool writeTimedOut = !writeDelivered && (writeErrorName == "org.freedesktop.DBus.Error.NoReply" ||
+                                                 writeErrorName == "org.freedesktop.DBus.Error.Timeout");
   std::fill(payload.begin(), payload.end(), 0U);
 
   bool resultWasTerminal = false;

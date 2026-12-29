@@ -118,8 +118,7 @@ TokenMatchResult tokenMatchesParameterList(const vector<Parameter>& parameters, 
       const auto parsedValue = parsePhysicalValue(parameter.value);
       if (parsedValue.has_value() && parsedValue->type != PhysicalValueType::Unknown) {
         if (parsedValue->type == valueType) {
-          const auto comparison =
-              comparePhysicalValues(parameter.value, needleValue + " " + baseUnitName(valueType));
+          const auto comparison = comparePhysicalValues(parameter.value, needleValue + " " + baseUnitName(valueType));
           if (comparison.has_value() && comparison->band == PhysicalValueMatchBand::Exact) {
             result.matched = true;
             result.physical = bestPhysicalComparison(result.physical, comparison);
@@ -199,8 +198,7 @@ string withTheUnitOf(const InventoryItem& item, const string& token) {
 }
 
 optional<PhysicalValueComparison> tokenMatchesParameterPhysicallyList(const vector<Parameter>& parameters,
-                                                                      const string& token,
-                                                                      bool declaredMatch,
+                                                                      const string& token, bool declaredMatch,
                                                                       bool allowOutsideBands) {
   const auto parsed = parsePhysicalValue(token);
   if (!parsed.has_value() || parsed->type == PhysicalValueType::Unknown) {
@@ -277,9 +275,7 @@ bool tokenMatchesCategory(const InventoryItem& item, const string& value) {
   return containsInsensitive(item.category, value);
 }
 
-bool tokenMatchesField(const string& field, const string& value) {
-  return containsInsensitive(field, value);
-}
+bool tokenMatchesField(const string& field, const string& value) { return containsInsensitive(field, value); }
 
 // Rack match on a location such as "R1-A1". Without a dash the value names a whole rack ("r1"
 // finds R1-A1, not R10-A1). With a dash, a case-insensitive prefix: "r1-a" finds R1-A1, R1-A2.
@@ -301,8 +297,8 @@ optional<PhysicalValueComparison> partNamePhysicalComparison(const InventoryItem
   vector<string> words;
   string current;
   for (const char character : item.partName) {
-    if (isspace(static_cast<unsigned char>(character)) || character == ',' || character == ';' ||
-        character == '/' || character == '(' || character == ')') {
+    if (isspace(static_cast<unsigned char>(character)) || character == ',' || character == ';' || character == '/' ||
+        character == '(' || character == ')') {
       if (!current.empty()) words.push_back(current);
       current.clear();
     } else {
@@ -334,10 +330,10 @@ optional<PhysicalValueComparison> itemPhysicalComparison(const InventoryItem& it
   if (declared.has_value() && *declared != parsed->type) return nullopt;
   const bool declaredMatch = declared.has_value();
 
-  auto best = bestPhysicalComparison(
-      tokenMatchesParameterPhysicallyList(item.parameters, target, declaredMatch, allowOutsideBands),
-      tokenMatchesParameterPhysicallyList(item.vendorMetadata.parameters, target, declaredMatch,
-                                          allowOutsideBands));
+  auto best = bestPhysicalComparison(tokenMatchesParameterPhysicallyList(item.parameters, target, declaredMatch,
+                                                                         allowOutsideBands),
+                                     tokenMatchesParameterPhysicallyList(item.vendorMetadata.parameters, target,
+                                                                         declaredMatch, allowOutsideBands));
   const auto fromName = partNamePhysicalComparison(item, target);
   if (fromName.has_value() && (allowOutsideBands || fromName->band != PhysicalValueMatchBand::None)) {
     best = bestPhysicalComparison(best, fromName);
@@ -407,9 +403,8 @@ QueryMatchResult evaluateQueryWithRack(const InventoryItem& item, const string& 
     }
     if (token.rfind("tag:", 0) == 0) {
       const auto value = token.substr(4);
-      const auto matched = any_of(item.tags.begin(), item.tags.end(), [&](const string& tag) {
-        return containsInsensitive(tag, value);
-      });
+      const auto matched = any_of(item.tags.begin(), item.tags.end(),
+                                  [&](const string& tag) { return containsInsensitive(tag, value); });
       if (matched) continue;
       return {false, nullopt};
     }

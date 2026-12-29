@@ -80,8 +80,7 @@ inline bool openableUrl(const string& url) {
     if (character < 0x20U || character == 0x7fU) return false;
   }
   const auto hostBegin = sizeof("https://") - 1U;
-  return url.find_first_of("/?#", hostBegin) != hostBegin &&
-         url.find_first_of("\\\"<>|", hostBegin) == string::npos;
+  return url.find_first_of("/?#", hostBegin) != hostBegin && url.find_first_of("\\\"<>|", hostBegin) == string::npos;
 }
 bool openUrl(const string& url);
 bool copyToClipboard(const string& text);
@@ -98,10 +97,9 @@ vector<string> privateLocalAddresses();
 inline bool privateIpv4(std::uint32_t hostOrder) {
   const auto first = (hostOrder >> 24U) & 0xffU;
   const auto second = (hostOrder >> 16U) & 0xffU;
-  return first == 10U || (first == 172U && second >= 16U && second <= 31U) ||
-         (first == 192U && second == 168U) || (first == 169U && second == 254U);
+  return first == 10U || (first == 172U && second >= 16U && second <= 31U) || (first == 192U && second == 168U) ||
+         (first == 169U && second == 254U);
 }
 bool controlModifierPressed();
 
 }  // namespace inventatory
-

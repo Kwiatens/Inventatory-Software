@@ -44,8 +44,8 @@ string joinParameters(const vector<Parameter>& values) {
 
 string serializeRackSnapshot(const InventatoryRack& rack) {
   ostringstream out;
-  out << quoted(rack.id) << '\t' << quoted(rack.code) << '\t' << quoted(rack.componentType) << '\t' << rack.rows
-      << '\t' << rack.columns << '\t' << rack.createdAt;
+  out << quoted(rack.id) << '\t' << quoted(rack.code) << '\t' << quoted(rack.componentType) << '\t' << rack.rows << '\t'
+      << rack.columns << '\t' << rack.createdAt;
   return out.str();
 }
 
@@ -130,9 +130,7 @@ void appendFieldChanges(vector<InventoryFieldChange>& changes, const string& ent
   }
 }
 
-string entityKey(const string& type, const string& id) {
-  return type + '\x1f' + id;
-}
+string entityKey(const string& type, const string& id) { return type + '\x1f' + id; }
 
 template <typename Value>
 unordered_map<string, const Value*> indexValues(const vector<Value>& values) {
@@ -256,7 +254,7 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
         }
         reversed.items().erase(remove_if(reversed.items().begin(), reversed.items().end(),
                                          [&](const InventoryItem& item) { return item.id == id; }),
-                              reversed.items().end());
+                               reversed.items().end());
       } else if (before != nullptr && after == nullptr) {
         if (now != nullptr) {
           conflict = before->partName + " has changed since then, so this can't be taken back";
@@ -283,7 +281,7 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
         }
         reversed.racks().erase(remove_if(reversed.racks().begin(), reversed.racks().end(),
                                          [&](const InventatoryRack& rack) { return rack.id == id; }),
-                              reversed.racks().end());
+                               reversed.racks().end());
       } else if (before != nullptr && after == nullptr) {
         if (now != nullptr) {
           conflict = rackTitle(*before) + " has changed since then, so this can't be taken back";

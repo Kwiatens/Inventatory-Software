@@ -146,15 +146,15 @@ bool guardedTitleHas(const LabelContext& context, initializer_list<const char*> 
   return false;
 }
 
-string printAlias(string label) {
+string printAlias(const string& label) {
   // The printer scales text to fit, so keep the full description rather than cutting it.
   return trim(label);
 }
 
-PartDescriptor resolved(string purposeLabel, string printLabel, PartLabelSource source) {
+PartDescriptor resolved(string purposeLabel, const string& printLabel, PartLabelSource source) {
   PartDescriptor descriptor;
   descriptor.purposeLabel = move(purposeLabel);
-  descriptor.printLabel = printAlias(move(printLabel));
+  descriptor.printLabel = printAlias(printLabel);
   descriptor.source = source;
   descriptor.usedFallback = source == PartLabelSource::Fallback;
   descriptor.shortDescription = descriptor.printLabel;

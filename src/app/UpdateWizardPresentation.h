@@ -47,9 +47,7 @@ struct UpdateNoteLine {
   UpdateNoteLineKind kind = UpdateNoteLineKind::Paragraph;
   std::string text;
 
-  bool operator==(const UpdateNoteLine& other) const {
-    return kind == other.kind && text == other.text;
-  }
+  bool operator==(const UpdateNoteLine& other) const { return kind == other.kind && text == other.text; }
 };
 
 inline std::string cleanMarkdownInline(const std::string& input) {
@@ -114,12 +112,10 @@ inline std::vector<UpdateNoteLine> formatUpdateNotes(const std::string& notes, i
 
     if (sourceLine[firstNonSpace] == '#') {
       size_t hashCount = 0;
-      while (firstNonSpace + hashCount < sourceLine.size() &&
-             sourceLine[firstNonSpace + hashCount] == '#') {
+      while (firstNonSpace + hashCount < sourceLine.size() && sourceLine[firstNonSpace + hashCount] == '#') {
         ++hashCount;
       }
-      if (hashCount >= 1 && hashCount <= 6 &&
-          firstNonSpace + hashCount < sourceLine.size() &&
+      if (hashCount >= 1 && hashCount <= 6 && firstNonSpace + hashCount < sourceLine.size() &&
           sourceLine[firstNonSpace + hashCount] == ' ') {
         size_t textStart = firstNonSpace + hashCount;
         while (textStart < sourceLine.size() && sourceLine[textStart] == ' ') {
@@ -139,8 +135,7 @@ inline std::vector<UpdateNoteLine> formatUpdateNotes(const std::string& notes, i
     }
 
     const char marker = sourceLine[firstNonSpace];
-    if ((marker == '-' || marker == '*' || marker == '+') &&
-        firstNonSpace + 1 < sourceLine.size() &&
+    if ((marker == '-' || marker == '*' || marker == '+') && firstNonSpace + 1 < sourceLine.size() &&
         sourceLine[firstNonSpace + 1] == ' ') {
       size_t textStart = firstNonSpace + 2;
       while (textStart < sourceLine.size() && sourceLine[textStart] == ' ') {

@@ -1,0 +1,13 @@
+# The versions that tools/lint.py and CI use. The hashes are for Linux, Windows and macOS on 64-bit computers.
+clang-format==23.1.8 \
+    --hash=sha256:c19d177badee30701cdfc7d943102a806bf8455bd5061efda2082f68752ef843 \
+    --hash=sha256:295ee5bbfbf2b6f7746656a424d78fbe9131bcd66939c686b4c0fdf790d618f5 \
+    --hash=sha256:3d78c191de383c77c5e43d7405e15a2851220a1e2b99fb8626033612556d35f7 \
+    --hash=sha256:ada3873a68da6f65e04727427c3bf3e4f46f5f22954716f1cf3b15ebfd58a321 \
+    --hash=sha256:d2cf4a9b154dbd47f7524b534e2886a1e4b51f098257aac90a6e859155f08e83
+clang-tidy==23.1.8 \
+    --hash=sha256:d16f6fce21253a8794c0a4b9ac60eb79b60ede5c4386d5b5f853c9fb2ebab61f \
+    --hash=sha256:f840527954e358b9f3cbf1aa65d6bf7c6c29e621f439e6143e5155e70049baf0 \
+    --hash=sha256:ff0670e43cca7ef4d8314442e9907ff494ea23916d90fff78c354d320c86fdd3 \
+    --hash=sha256:a60e986671f5033549f316f6355463ca69df5ea13788cc3276957d5a82e25b3b \
+    --hash=sha256:190e514cf9c4bb463200a91c829a9b0066108b776d9e719828d156c842ac0a55

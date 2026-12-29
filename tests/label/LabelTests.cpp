@@ -60,12 +60,15 @@ void testLabelHeaderUsesFullNameAndKeepsLogoGap() {
   service.setConfiguredPrinter("ZDesigner LP 2824 Plus (ZPL)");
   InventoryItem converter;
   converter.id = "tps63031";
-  converter.partName = "PMIC DC/DC CONVERTER UIN 1.8\xC3\xB7" "5.5VDC UOUT 3.3VDC 0.5A WSON10";
+  converter.partName =
+      "PMIC DC/DC CONVERTER UIN 1.8\xC3\xB7"
+      "5.5VDC UOUT 3.3VDC 0.5A WSON10";
   converter.manufacturer = "TEXAS INSTRUMENTS";
   converter.category = "Integrated Circuits (ICs)";
   converter.quantity = 1;
-  converter.parameters = {{"Function", "PMIC"}, {"Type", "DC/DC converter"}, {"Voltage - Input", "1.8 to 5.5V"}, {"Output Voltage", "3.3V"},
-                          {"Output Current", "0.5A"}, {"Topology", "buck-boost"}, {"Package / Case", "WSON10"}};
+  converter.parameters = {{"Function", "PMIC"},        {"Type", "DC/DC converter"}, {"Voltage - Input", "1.8 to 5.5V"},
+                          {"Output Voltage", "3.3V"},  {"Output Current", "0.5A"},  {"Topology", "buck-boost"},
+                          {"Package / Case", "WSON10"}};
   const auto plan = service.buildLabelPlan(converter);
   assert(plan.categoryHeader == "Buck-Boost Conv.");
   assert(plan.categoryHeaderFull == "Buck-Boost Converter");
@@ -126,8 +129,8 @@ void testLabelTilesIgnoreRecordOrder() {
   auto backend = make_unique<MockPrinterBackend>();
   LabelPrinterService service(std::move(backend));
   service.setConfiguredPrinter("ZDesigner LP 2824 Plus (ZPL)");
-  const std::vector<std::string> descriptive = {"LENS", "FEATURE", "DIMENSION", "SIZE", "MOUNTING", "PACKAGE", "PACKAGING",
-                                                "STATUS", "QUANTITY", "PRICE", "SERIES", "RATINGS"};
+  const std::vector<std::string> descriptive = {"LENS",      "FEATURE", "DIMENSION", "SIZE",  "MOUNTING", "PACKAGE",
+                                                "PACKAGING", "STATUS",  "QUANTITY",  "PRICE", "SERIES",   "RATINGS"};
   for (size_t index = 0; index < parts.size(); ++index) {
     for (const bool isTme : {true, false}) {
       const auto& part = parts[index];
@@ -151,7 +154,9 @@ void testLabelTilesIgnoreRecordOrder() {
       for (const auto& tile : plan) {
         const bool cut = tile.caption.find("...") != std::string::npos || tile.value.find("...") != std::string::npos;
         const bool isDescriptive = std::find(descriptive.begin(), descriptive.end(), tile.caption) != descriptive.end();
-        if (cut || isDescriptive) std::cerr << "LABEL TILE " << part.mpn << (isTme ? " tme " : " digikey ") << tile.caption << " = " << tile.value << "\n";
+        if (cut || isDescriptive)
+          std::cerr << "LABEL TILE " << part.mpn << (isTme ? " tme " : " digikey ") << tile.caption << " = "
+                    << tile.value << "\n";
         assert(!cut);
         assert(!isDescriptive);
       }
@@ -177,8 +182,12 @@ void testLabelTilesFollowConcepts() {
   led.partName = "LTST-C170KGKT";
   led.category = "Optoelectronics";
   led.quantity = 1;
-  led.parameters = {{"Lens Color", "Colorless"}, {"Color", "Green"}, {"Voltage - Forward (Vf) (Typ)", "2V"},
-                    {"Millicandela Rating", "35mcd"}, {"Viewing Angle", "130°"}, {"Lens Transparency", "Clear"},
+  led.parameters = {{"Lens Color", "Colorless"},
+                    {"Color", "Green"},
+                    {"Voltage - Forward (Vf) (Typ)", "2V"},
+                    {"Millicandela Rating", "35mcd"},
+                    {"Viewing Angle", "130°"},
+                    {"Lens Transparency", "Clear"},
                     {"Size / Dimension", "2.00mm L x 1.25mm W"}};
   auto reversedLed = led;
   std::reverse(reversedLed.parameters.begin(), reversedLed.parameters.end());
@@ -197,7 +206,9 @@ void testLabelTilesFollowConcepts() {
   tmeLed.partName = "LTST-C170KGKT";
   tmeLed.category = "Optoelectronics";
   tmeLed.quantity = 1;
-  tmeLed.parameters = {{"Color", "green"}, {"Luminous Intensity", "18 to 35mcd"}, {"Voltage - Forward (Vf) (Typ)", "2 to 2.4V"}};
+  tmeLed.parameters = {{"Color", "green"},
+                       {"Luminous Intensity", "18 to 35mcd"},
+                       {"Voltage - Forward (Vf) (Typ)", "2 to 2.4V"}};
   assert(valueOf(tilesOf(tmeLed), "COLOR") == "Green");
 
   // Impedance and current get short captions; a tolerance in a frequency field is no frequency.
@@ -206,7 +217,9 @@ void testLabelTilesFollowConcepts() {
   filter.partName = "Ferrite bead";
   filter.category = "Filters";
   filter.quantity = 1;
-  filter.parameters = {{"Impedance at 100MHz", u8"120Ω"}, {"Current Rating (Amps)", "2A"}, {"Frequency", "±20ppm"},
+  filter.parameters = {{"Impedance at 100MHz", u8"120Ω"},
+                       {"Current Rating (Amps)", "2A"},
+                       {"Frequency", "±20ppm"},
                        {"Operating Temperature", "-55 to 125°C"}};
   const auto filterTiles = tilesOf(filter);
   assert(valueOf(filterTiles, "IMPEDANCE") == u8"120Ω");
@@ -220,7 +233,8 @@ void testLabelTilesFollowConcepts() {
   amplifier.partName = "TL072CDR";
   amplifier.category = "Integrated Circuits (ICs)";
   amplifier.quantity = 1;
-  amplifier.parameters = {{"Voltage - Supply", u8"± 2.25 to 20V DC, 4.5 to 40V"}, {"Operating Temperature", "0 to 70°C"}};
+  amplifier.parameters = {{"Voltage - Supply", u8"± 2.25 to 20V DC, 4.5 to 40V"},
+                          {"Operating Temperature", "0 to 70°C"}};
   assert(valueOf(tilesOf(amplifier), "SUPPLY VOLTAGE") == u8"± 2.25 to 20V");
 
   // A timer whose frequency field holds a tolerance is still an IC for its tiles.
@@ -253,8 +267,11 @@ void testParameterNamesStayApart() {
   InventoryItem diode;
   diode.partName = "1N5819";
   DigiKeyProductDetails details;
-  details.parameters = {{"Color", "Green"}, {"Lens Color", "Colorless"}, {"Type", "Schottky"},
-                        {"Mounting Type", "Surface Mount"}, {"Supplier Device Package", "SOD-123"},
+  details.parameters = {{"Color", "Green"},
+                        {"Lens Color", "Colorless"},
+                        {"Type", "Schottky"},
+                        {"Mounting Type", "Surface Mount"},
+                        {"Supplier Device Package", "SOD-123"},
                         {"Package / Case", "SOD-123F"}};
   app_actions::mergeDigiKeyMetadata(diode, details);
   assert(parameterValue(diode, {"Color"}) == "Green");
@@ -448,7 +465,10 @@ void testDiodeParameterTiles() {
   regulator.partName = "3.3V LDO";
   regulator.manufacturer = "Microchip";
   regulator.category = "Voltage Regulators";
-  regulator.parameters = {{"Output Voltage", "3.3V"}, {"Voltage - Input", "5V"}, {"Output Current", "1A"}, {"Type", "LDO"}};
+  regulator.parameters = {{"Output Voltage", "3.3V"},
+                          {"Voltage - Input", "5V"},
+                          {"Output Current", "1A"},
+                          {"Type", "LDO"}};
   const auto regulatorPlan = service.buildLabelPlan(regulator);
   assert(labelTile(regulatorPlan, "OUTPUT VOLTAGE") == "3.3V");
   assert(labelTile(regulatorPlan, "INPUT VOLTAGE") == "5V");
@@ -570,14 +590,11 @@ void testCapacitorValueAndTiles() {
   InventoryItem inductor;
   inductor.category = "Fixed Inductors";
   inductor.manufacturer = "Bourns Inc.";
-  inductor.parameters = {{"Inductance", "4.7 \u00B5H"},
-                         {"Tolerance", "\u00B120%"},
-                         {"Current Rating (Amps)", "3A"},
-                         {"Current - Saturation (Isat)", "3.6A"},
-                         {"DC Resistance (DCR)", "48mOhm Max"},
-                         {"Shielding", "Shielded"},
-                         {"Package / Case", "Nonstandard"},
-                         {"Size / Dimension", "0.157\" L x 0.157\" W (4.00mm x 4.00mm)"}};
+  inductor.parameters = {
+      {"Inductance", "4.7 \u00B5H"},         {"Tolerance", "\u00B120%"},
+      {"Current Rating (Amps)", "3A"},       {"Current - Saturation (Isat)", "3.6A"},
+      {"DC Resistance (DCR)", "48mOhm Max"}, {"Shielding", "Shielded"},
+      {"Package / Case", "Nonstandard"},     {"Size / Dimension", "0.157\" L x 0.157\" W (4.00mm x 4.00mm)"}};
   const auto inductorPlan = service.buildLabelPlan(inductor);
   assert(inductorPlan.mainValue == u8"4.7\u00B5H");
   assert(inductorPlan.packageLine == "4x4mm");

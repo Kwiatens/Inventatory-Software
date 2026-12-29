@@ -70,7 +70,9 @@ string App::storageProblem(int field) const {
     const auto name = trim(form.name.text);
     if (form.organizer) {
       string error;
-      return validateStorageName(store_, name, form.rackId, error) ? string() : name.empty() ? "It needs a name" : error;
+      return validateStorageName(store_, name, form.rackId, error) ? string()
+             : name.empty()                                        ? "It needs a name"
+                                                                   : error;
     }
     const auto code = toUpper(name);
     if (rackNumberFromCode(code) <= 0 || code != "R" + to_string(rackNumberFromCode(code))) return "Like R12";
@@ -103,16 +105,20 @@ void App::saveStorage() {
   const auto type = trim(form.type.text);
   ui_.mode = PageState::Mode::Browse;
   if (form.rackId.empty()) {
-    const bool added = form.organizer ? addOrganizer(trim(form.name.text), numberIn(form.across), numberIn(form.down), type) : addPrintedRack(type);
+    const bool added = form.organizer
+                           ? addOrganizer(trim(form.name.text), numberIn(form.across), numberIn(form.down), type)
+                           : addPrintedRack(type);
     if (!added) return;
     if (const auto* rack = selectedRack(); rack != nullptr && inventorySaver_.status() == InventorySaveStatus::Quiet) {
-      sayDone("Added " + rackTitle(*rack) + ", " + to_string(storageGridRows(*rack) * storageGridColumns(*rack)) + " slots");
+      sayDone("Added " + rackTitle(*rack) + ", " + to_string(storageGridRows(*rack) * storageGridColumns(*rack)) +
+              " slots");
     }
     return;
   }
 
   auto& racks = store_.racks();
-  const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& each) { return each.id == form.rackId; });
+  const auto rack = find_if(racks.begin(), racks.end(),
+                            [&](const InventatoryRack& each) { return each.id == form.rackId; });
   if (rack == racks.end()) return;
   const auto code = form.organizer ? trim(form.name.text) : toUpper(trim(form.name.text));
   if (rack->code == code && rack->componentType == type) return;
@@ -122,7 +128,8 @@ void App::saveStorage() {
   rack->componentType = type;
   const auto after = rackTitle(*rack);
   InventoryCommitDraft draft;
-  draft.message = renamed ? "Renamed " + before + " to " + after : after + " is for " + (type.empty() ? string("anything") : type) + " now";
+  draft.message = renamed ? "Renamed " + before + " to " + after
+                          : after + " is for " + (type.empty() ? string("anything") : type) + " now";
   logActivity("rack", draft.message);
   const auto rackId = form.rackId;
   const bool saved = saveInventoryState(draft);
@@ -141,13 +148,14 @@ void App::handleStorageKey(const KeyEvent& key) {
   const auto go = [&](int delta) {
     form.active = fields[static_cast<size_t>(clamp(position + delta, 0, static_cast<int>(fields.size()) - 1))];
     form.suggestion = -1;
-    auto* edit = form.active == kName ? &form.name : form.active == kAcross ? &form.across : form.active == kDown ? &form.down : &form.type;
+    auto* edit = form.active == kName     ? &form.name
+                 : form.active == kAcross ? &form.across
+                 : form.active == kDown   ? &form.down
+                                          : &form.type;
     if (form.active != kWhat) edit->set(edit->text, form.active != kName);
   };
   switch (key.type) {
-    case KeyType::Escape:
-      ui_.mode = PageState::Mode::Browse;
-      return;
+    case KeyType::Escape: ui_.mode = PageState::Mode::Browse; return;
     case KeyType::Enter: saveStorage(); return;
     case KeyType::Tab: go(1); return;
     case KeyType::TabReverse: go(-1); return;
@@ -193,129 +201,182 @@ void App::handleStorageKey(const KeyEvent& key) {
   look::editText(form.active == kName ? form.name : form.type, key, 60);
 }
 
-void App::drawStorage(look::PageCanvas& page, look::FrameText& about) const {
-  auto* self = const_cast<App*>(this);
-  auto& canvas = page.canvas;
+// How many slots across and down the form has now. Nothing when an organizer can't be that big.
+optional<pair<int, int>> App::storageSize() const {
   const auto& form = ui_.storage;
-  const bool isNew = form.rackId.empty();
-  const int across = form.organizer || !isNew ? numberIn(form.across) : 5;
-  const int down = form.organizer || !isNew ? numberIn(form.down) : 5;
-  const bool drawable = across >= 1 && across <= kOrganizerMaxRows && down >= 1 && down <= kOrganizerMaxColumns;
-  const auto typedName = trim(form.name.text);
-  const auto name = form.organizer ? (typedName.empty() ? string("New organizer") : typedName)
-                                   : "Rack " + (isNew ? nextRackCode() : toUpper(typedName)).substr(isNew || !typedName.empty() ? 1 : 0);
+  if (!form.organizer && form.rackId.empty()) return pair{5, 5};
+  const int across = numberIn(form.across);
+  const int down = numberIn(form.down);
+  if (across < 1 || across > kOrganizerMaxRows || down < 1 || down > kOrganizerMaxColumns) return nullopt;
+  return pair{across, down};
+}
 
-  about.searchable = false;
-  about.text = isNew ? "New storage" : "Editing " + name;
-  about.note = drawable ? to_string(across * down) + " slots" : "";
+string App::storageName() const {
+  const auto& form = ui_.storage;
+  const auto typed = trim(form.name.text);
+  if (form.organizer) return typed.empty() ? "New organizer" : typed;
+  if (form.rackId.empty()) return "Rack " + nextRackCode().substr(1);
+  return "Rack " + (typed.empty() ? typed : toUpper(typed).substr(1));
+}
+
+vector<look::KeyHint> App::storageKeys() const {
+  const auto& form = ui_.storage;
   const bool number = form.active == kAcross || form.active == kDown;
-  about.keys = {{"Tab", "next"}, {"Up/Down", number ? "one more or less" : form.active == kFor ? "choose" : "other field"},
-                {"Enter", isNew ? "add" : "save"}, {"Esc", "cancel"}};
-  if (form.active == kWhat) about.keys[1] = {"Left/Right", "change"};
+  const look::KeyHint arrows = form.active == kWhat ? look::KeyHint{"Left/Right", "change"}
+                                                    : look::KeyHint{"Up/Down", number ? "one more or less"
+                                                                               : form.active == kFor ? "choose"
+                                                                                                     : "other field"};
+  return {{"Tab", "next"}, arrows, {"Enter", form.rackId.empty() ? "add" : "save"}, {"Esc", "cancel"}};
+}
 
+void App::drawStorage(look::PageCanvas& page, look::FrameText& about) const {
+  const bool isNew = ui_.storage.rackId.empty();
+  const auto size = storageSize();
+  about.searchable = false;
+  about.text = isNew ? "New storage" : "Editing " + storageName();
+  about.note = size ? to_string(size->first * size->second) + " slots" : "";
+  about.keys = storageKeys();
+
+  const int height = page.small ? 8 : 9;
+  // In a tall window the form stays near the picture.
+  const int y = min(page.bottom - height + 1, page.top + 22);
+  drawStoragePicture(page, y);
+  page.opened(y, height);
+  drawStorageFields(page, page.small ? y : y + 1);
+  drawStorageButtons(page, y + height - (page.small ? 1 : 2));
+}
+
+void App::drawStoragePicture(look::PageCanvas& page, int formAt) const {
+  auto& canvas = page.canvas;
+  const auto size = storageSize();
   look::StoreFace face;
-  face.name = name;
-  face.across = drawable ? across : 0;
-  face.down = drawable ? down : 0;
-  if (!isNew) {
+  face.name = storageName();
+  if (size) tie(face.across, face.down) = *size;
+  if (!ui_.storage.rackId.empty()) {
     const auto& racks = store_.racks();
     const auto indices = sortedRackIndices();
     const auto stores = storeFaces(false);
     for (size_t index = 0; index < indices.size() && index < stores.size(); ++index) {
-      if (racks[indices[index]].id == form.rackId) face.slots = stores[index].slots;
+      if (racks[indices[index]].id == ui_.storage.rackId) face.slots = stores[index].slots;
     }
   }
-  const int blockRows = page.small ? 8 : 9;
-  // In a tall window the form stays near the picture.
-  const int block = min(page.bottom - blockRows + 1, page.top + 22);
   if (page.small) {
-    if (drawable) look::placePicture(page, page.top, face, {-1, -1});
-  } else {
-    // Ten slots down need the row of the name too.
-    const int gridAt = drawable ? max(page.top, min(page.top + 2, block - 1 - look::slotGridRows(face))) : page.top + 2;
-    if (gridAt > page.top) {
-      const int after = canvas.put(page.text, page.top, look::fit(name, 50), Ink::Text, true) + 1;
-      if (drawable) canvas.put(after, page.top, to_string(across) + " by " + to_string(down), Ink::Muted);
-    }
-    if (drawable) {
-      look::slotGrid(page, gridAt, face, {-1, -1}, false, [](look::SlotAt) {});
-    } else {
-      canvas.put(page.text, page.top + 2, "An organizer can be up to " + to_string(kOrganizerMaxRows) + " by " + to_string(kOrganizerMaxColumns) +
-                                              ". Add a bigger one as two.", Ink::Warn);
-    }
+    if (size) look::placePicture(page, page.top, face, {-1, -1});
+    return;
   }
+  // Ten slots down need the row of the name too.
+  const int gridAt = size ? max(page.top, min(page.top + 2, formAt - 1 - look::slotGridRows(face))) : page.top + 2;
+  if (gridAt > page.top) {
+    const int after = canvas.put(page.text, page.top, look::fit(face.name, 50), Ink::Text, true) + 1;
+    if (size) canvas.put(after, page.top, to_string(face.across) + " by " + to_string(face.down), Ink::Muted);
+  }
+  if (size) {
+    look::slotGrid(page, gridAt, face, {-1, -1}, false, [](look::SlotAt) {});
+  } else {
+    canvas.put(page.text, page.top + 2,
+               "An organizer can be up to " + to_string(kOrganizerMaxRows) + " by " + to_string(kOrganizerMaxColumns) +
+                   ". Add a bigger one as two.",
+               Ink::Warn);
+  }
+}
 
-  page.opened(block, blockRows);
-  const int fieldAt = page.text + 11;
-  const auto label = [&](int field, int x, int y, const string& words) {
-    const bool here = form.active == field;
-    const string id = "storage." + to_string(field);
-    canvas.put(x, y, words, here ? Ink::Text : canvas.hovered(id) ? Ink::Second : Ink::Muted, here);
-    canvas.click(x, y, 34, 1, id, [self, field] {
-      self->ui_.storage.active = field;
-      self->ui_.storage.suggestion = -1;
+void App::drawStorageLabel(look::PageCanvas& page, int x, int y, int field, const string& words) const {
+  auto* self = const_cast<App*>(this);
+  auto& canvas = page.canvas;
+  const bool here = ui_.storage.active == field;
+  const string id = "storage." + to_string(field);
+  canvas.put(x, y, words, here ? Ink::Text : canvas.hovered(id) ? Ink::Second : Ink::Muted, here);
+  canvas.click(x, y, 34, 1, id, [self, field] {
+    self->ui_.storage.active = field;
+    self->ui_.storage.suggestion = -1;
+    self->dirty_ = true;
+  });
+}
+
+// The words beside a field, or what is wrong with it once something is typed.
+void App::drawStorageHint(look::PageCanvas& page, int x, int y, int field, const string& words) const {
+  const auto& form = ui_.storage;
+  const bool untouched = field == kName && trim(form.name.text).empty();
+  const auto problem = form.asked || !untouched ? storageProblem(field) : string();
+  page.canvas.put(x, y, look::fit(problem.empty() ? words : problem, page.right - x + 1),
+                  problem.empty() ? Ink::Muted : Ink::Warn);
+}
+
+void App::drawStorageKind(look::PageCanvas& page, int x, int y) const {
+  auto* self = const_cast<App*>(this);
+  auto& canvas = page.canvas;
+  const auto& form = ui_.storage;
+  const bool here = form.active == kWhat;
+  for (const bool organizer : {true, false}) {
+    const string words = organizer ? "Organizer or box" : "Printed rack";
+    const string id = organizer ? "what.organizer" : "what.rack";
+    const bool chosen = organizer == form.organizer;
+    const int columns = static_cast<int>(words.size()) + 2;
+    canvas.fill(x, y, columns, 1,
+                chosen               ? (here ? Ink::Lit : Ink::Selected)
+                : canvas.hovered(id) ? Ink::Selected
+                                     : Ink::Raised);
+    canvas.put(x + 1, y, words, chosen ? (here ? Ink::LitText : Ink::Text) : Ink::Muted, chosen);
+    canvas.click(x, y, columns, 1, id, [self, organizer] {
+      self->ui_.storage.organizer = organizer;
+      self->ui_.storage.active = kWhat;
+      self->ui_.storage.asked = false;
       self->dirty_ = true;
     });
-  };
-  const auto hint = [&](int field, int x, int y, const string& words) {
-    const auto problem = form.asked || (field != kFor && !(field == kName && typedName.empty())) ? storageProblem(field) : string();
-    canvas.put(x, y, look::fit(problem.empty() ? words : problem, page.right - x + 1), problem.empty() ? Ink::Muted : Ink::Warn);
-  };
-  int y = block + (page.small ? 0 : 1);
+    x += columns + 1;
+  }
+}
+
+void App::drawStorageFields(look::PageCanvas& page, int y) const {
+  auto& canvas = page.canvas;
+  const auto& form = ui_.storage;
+  const bool isNew = form.rackId.empty();
+  const int fieldAt = page.text + 11;
+  const int hintAt = fieldAt + 30;
   if (isNew) {
-    label(kWhat, page.text, y, "What");
-    int x = fieldAt;
-    for (const bool organizer : {true, false}) {
-      const string words = organizer ? "Organizer or box" : "Printed rack";
-      const bool chosen = organizer == form.organizer;
-      const int columns = static_cast<int>(words.size()) + 2;
-      const string id = organizer ? "what.organizer" : "what.rack";
-      canvas.fill(x, y, columns, 1, chosen ? (form.active == kWhat ? Ink::Lit : Ink::Selected) : canvas.hovered(id) ? Ink::Selected : Ink::Raised);
-      canvas.put(x + 1, y, words, chosen ? (form.active == kWhat ? Ink::LitText : Ink::Text) : Ink::Muted, chosen);
-      canvas.click(x, y, columns, 1, id, [self, organizer] {
-        self->ui_.storage.organizer = organizer;
-        self->ui_.storage.active = kWhat;
-        self->ui_.storage.asked = false;
-        self->dirty_ = true;
-      });
-      x += columns + 1;
-    }
+    drawStorageLabel(page, page.text, y, kWhat, "What");
+    drawStorageKind(page, fieldAt, y);
     y += 2;
   }
   if (form.organizer || !isNew) {
-    label(kName, page.text, y, "Name");
+    drawStorageLabel(page, page.text, y, kName, "Name");
     page.editField(fieldAt, y, 28, form.name, form.active == kName);
-    hint(kName, fieldAt + 30, y, {});
+    drawStorageHint(page, hintAt, y, kName, {});
   } else {
     canvas.put(page.text, y, "Name", Ink::Muted);
     canvas.put(fieldAt + 1, y, nextRackCode(), Ink::Text, true);
-    canvas.put(fieldAt + 30, y, "The next free number, always 5 by 5", Ink::Muted);
+    canvas.put(hintAt, y, "The next free number, always 5 by 5", Ink::Muted);
   }
   y += 2;
   if (form.organizer && isNew) {
-    label(kAcross, page.text, y, "Across");
+    drawStorageLabel(page, page.text, y, kAcross, "Across");
     page.editField(fieldAt, y, 6, form.across, form.active == kAcross);
-    label(kDown, fieldAt + 11, y, "Down");
+    drawStorageLabel(page, fieldAt + 11, y, kDown, "Down");
     page.editField(fieldAt + 17, y, 6, form.down, form.active == kDown);
-    const auto problem = storageProblem(kAcross).empty() ? kDown : kAcross;
-    hint(problem, fieldAt + 30, y,
-         drawable ? "Slots A1 to " + look::slotName({across - 1, down - 1}) : string());
+    const auto size = storageSize();
+    drawStorageHint(page, hintAt, y, storageProblem(kAcross).empty() ? kDown : kAcross,
+                    size ? "Slots A1 to " + look::slotName({size->first - 1, size->second - 1}) : string());
     y += 2;
   }
-  label(kFor, page.text, y, "For");
+  drawStorageLabel(page, page.text, y, kFor, "For");
   page.editField(fieldAt, y, 28, form.type, form.active == kFor);
-  if (form.organizer && form.active != kFor && trim(form.type.text).empty()) canvas.put(fieldAt + 1, y, "All kinds of parts", Ink::Muted);
-  const auto problem = form.asked ? storageProblem(kFor) : string();
-  if (!problem.empty()) canvas.put(fieldAt + 30, y, problem, Ink::Warn);
-  const int buttonRow = block + blockRows - (page.small ? 1 : 2);
-  const bool sized = storageProblem(kAcross).empty() && storageProblem(kDown).empty();
-  if (!problem.empty() || !sized) {
-    page.buttonsRight(buttonRow, {{"Cancel", "Esc"}});
-  } else {
-    const bool unnamed = form.organizer && typedName.empty();
-    const auto add = unnamed ? string("Add it") : "Add " + look::fit(name, 18);
-    page.buttonsRight(buttonRow, {{isNew ? add : string("Save"), "Enter", look::ButtonKind::Main}, {"Cancel", "Esc"}});
+  if (form.organizer && form.active != kFor && trim(form.type.text).empty())
+    canvas.put(fieldAt + 1, y, "All kinds of parts", Ink::Muted);
+  if (form.asked) canvas.put(hintAt, y, storageProblem(kFor), Ink::Warn);
+}
+
+void App::drawStorageButtons(look::PageCanvas& page, int y) const {
+  const auto& form = ui_.storage;
+  const bool wrongKind = form.asked && !storageProblem(kFor).empty();
+  if (wrongKind || !storageProblem(kAcross).empty() || !storageProblem(kDown).empty()) {
+    page.buttonsRight(y, {{"Cancel", "Esc"}});
+    return;
   }
+  const bool unnamed = form.organizer && trim(form.name.text).empty();
+  const auto words = !form.rackId.empty() ? string("Save")
+                     : unnamed            ? string("Add it")
+                                          : "Add " + look::fit(storageName(), 18);
+  page.buttonsRight(y, {{words, "Enter", look::ButtonKind::Main}, {"Cancel", "Esc"}});
 }
 
 // Deleting asks once, in the place where the thing is shown. `u` brings it back.
@@ -330,8 +391,9 @@ void App::askRackDelete() {
   const auto* rack = selectedRack();
   if (rack == nullptr) return;
   if (const auto parts = static_cast<int>(rackOccupiedSlotCount(store_, *rack)); parts > 0) {
-    setMessage(rackTitle(*rack) + " still has " + voiceCount(parts, "part", "parts") + " in it. Move " + (parts == 1 ? "it" : "them") + " first", 7,
-               UiMessageSeverity::Warning);
+    setMessage(rackTitle(*rack) + " still has " + voiceCount(parts, "part", "parts") + " in it. Move " +
+                   (parts == 1 ? "it" : "them") + " first",
+               7, UiMessageSeverity::Warning);
     return;
   }
   askDelete(rack->id);
@@ -340,7 +402,8 @@ void App::askRackDelete() {
 void App::handleDeleteKey(const KeyEvent& key) {
   // Nothing brings a project back, so for that one Enter isn't enough.
   const bool forGood = page_ == Page::Projects;
-  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)))
+                                                 : '\0';
   const bool yes = forGood ? ch == 'y' : key.type == KeyType::Enter;
   if (!yes && key.type != KeyType::Escape && !(forGood && ch == 'x')) return;
   dirty_ = true;

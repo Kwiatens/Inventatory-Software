@@ -12,8 +12,10 @@ using namespace inventatory_test;
 // For the leak check of the sanitizer build. GLib tidies up after a keyring search in the main loop of the
 // caller, but libsecret's blocking calls end theirs before that, so each search loses 8 bytes. See
 // g_dbus_connection_signal_unsubscribe() in the GLib documentation.
+// NOLINTBEGIN(bugprone-reserved-identifier)
 extern "C" const char* __lsan_default_suppressions();
 extern "C" const char* __lsan_default_suppressions() { return "leak:secret_item_new_for_dbus_path"; }
+// NOLINTEND(bugprone-reserved-identifier)
 
 namespace {
 
@@ -155,8 +157,8 @@ int main(int argc, char** argv) {
     std::cout << "[ RUN  ] " << labels[index] << std::endl;
     const auto began = std::chrono::steady_clock::now();
     selected[index]->run();
-    const auto elapsed =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                                                               began);
     std::cout << "[  OK  ] " << labels[index] << " (" << elapsed.count() << " ms)" << std::endl;
   }
   currentTestLabel().store("(finished)");

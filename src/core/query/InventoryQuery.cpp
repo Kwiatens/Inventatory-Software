@@ -15,8 +15,7 @@ using namespace std;
 
 using namespace query_detail;
 
-namespace {
-}  // namespace
+namespace {}  // namespace
 
 int effectiveReorderThreshold(const InventoryItem& item, int globalThreshold) {
   return item.reorderThreshold > 0 ? item.reorderThreshold : max(0, globalThreshold);
@@ -27,10 +26,14 @@ bool isLowStock(const InventoryItem& item, int threshold) {
          item.quantity <= effectiveReorderThreshold(item, threshold);
 }
 
+namespace {
+
 bool matchesQueryWithRack(const InventoryItem& item, const string& query, const string& itemRackLocation,
                           int lowStockThreshold) {
   return evaluateQueryWithRack(item, query, itemRackLocation, lowStockThreshold).matched;
 }
+
+}  // namespace
 
 bool matchesQuery(const InventoryItem& item, const string& query, int lowStockThreshold) {
   return matchesQueryWithRack(item, query, {}, lowStockThreshold);
@@ -44,14 +47,16 @@ bool matchesQuery(const InventoryItem& item, const string& query, const vector<I
 vector<size_t> filterItems(const vector<InventoryItem>& items, const string& query, int lowStockThreshold) {
   vector<size_t> indices;
   const vector<InventatoryRack> racks;
-  for (const auto& match : rankedFilterItems(items, query, racks, lowStockThreshold)) indices.push_back(match.itemIndex);
+  for (const auto& match : rankedFilterItems(items, query, racks, lowStockThreshold))
+    indices.push_back(match.itemIndex);
   return indices;
 }
 
 vector<size_t> filterItems(const vector<InventoryItem>& items, const string& query,
                            const vector<InventatoryRack>& racks, int lowStockThreshold) {
   vector<size_t> indices;
-  for (const auto& match : rankedFilterItems(items, query, racks, lowStockThreshold)) indices.push_back(match.itemIndex);
+  for (const auto& match : rankedFilterItems(items, query, racks, lowStockThreshold))
+    indices.push_back(match.itemIndex);
   return indices;
 }
 
@@ -69,7 +74,8 @@ vector<InventorySearchMatch> rankedFilterItems(const vector<InventoryItem>& item
     return matches;
   }
   for (size_t index = 0; index < items.size(); ++index) {
-    const auto result = evaluateQueryWithRack(items[index], query, rackLocation(items[index], racks), lowStockThreshold);
+    const auto result = evaluateQueryWithRack(items[index], query, rackLocation(items[index], racks),
+                                              lowStockThreshold);
     if (!result.matched) continue;
     InventorySearchMatch match;
     match.itemIndex = index;
@@ -104,9 +110,7 @@ Summary summarize(const vector<InventoryItem>& items, int lowStockThreshold) {
   return summary;
 }
 
-bool matchesQuery(const InventoryItem& item, const string& query) {
-  return matchesQuery(item, query, 5);
-}
+bool matchesQuery(const InventoryItem& item, const string& query) { return matchesQuery(item, query, 5); }
 
 bool matchesQuery(const InventoryItem& item, const string& query, const vector<InventatoryRack>& racks) {
   return matchesQuery(item, query, racks, 5);
@@ -121,8 +125,6 @@ vector<size_t> filterItems(const vector<InventoryItem>& items, const string& que
   return filterItems(items, query, racks, 5);
 }
 
-Summary summarize(const vector<InventoryItem>& items) {
-  return summarize(items, 5);
-}
+Summary summarize(const vector<InventoryItem>& items) { return summarize(items, 5); }
 
 }  // namespace inventatory

@@ -194,8 +194,7 @@ bool alreadyHolds(const filesystem::path& file, string_view contents) {
 }  // namespace
 
 #ifdef _WIN32
-bool moveFileReplacing(const filesystem::path& source, const filesystem::path& destination,
-                       unsigned long& errorCode) {
+bool moveFileReplacing(const filesystem::path& source, const filesystem::path& destination, unsigned long& errorCode) {
   constexpr int kAttempts = 5;
   for (int attempt = 1;; ++attempt) {
     if (MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0) {

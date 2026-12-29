@@ -45,10 +45,10 @@ bool fileHoldsContents(const filesystem::path& path, std::string_view contents) 
   return readFileContents(path, existing) && existing == contents;
 }
 
-constexpr filesystem::perms kExecutableFileMode =
-    filesystem::perms::owner_read | filesystem::perms::owner_write | filesystem::perms::owner_exec |
-    filesystem::perms::group_read | filesystem::perms::group_exec | filesystem::perms::others_read |
-    filesystem::perms::others_exec;
+constexpr filesystem::perms kExecutableFileMode = filesystem::perms::owner_read | filesystem::perms::owner_write |
+                                                  filesystem::perms::owner_exec | filesystem::perms::group_read |
+                                                  filesystem::perms::group_exec | filesystem::perms::others_read |
+                                                  filesystem::perms::others_exec;
 constexpr filesystem::perms kPrivateFileMode = filesystem::perms::owner_read | filesystem::perms::owner_write;
 
 void setFileMode(const filesystem::path& path, filesystem::perms mode, std::error_code& ec) {
@@ -109,7 +109,8 @@ filesystem::path registeredLauncherExecutable(const filesystem::path& launcher) 
     if (line.rfind("Exec=", 0) != 0) continue;
     const auto path = filesystem::path(desktopUnquote(line.substr(5)));
     std::error_code ec;
-    if (!path.empty() && path.is_absolute() && filesystem::is_regular_file(path, ec) && access(path.c_str(), X_OK) == 0) {
+    if (!path.empty() && path.is_absolute() && filesystem::is_regular_file(path, ec) &&
+        access(path.c_str(), X_OK) == 0) {
       return path;
     }
     return {};
@@ -127,8 +128,7 @@ std::string systemdQuoted(const std::string& value) {
       encoded += "\\x";
       encoded.push_back(kHex[(byte >> 4U) & 0x0fU]);
       encoded.push_back(kHex[byte & 0x0fU]);
-    }
-    else if (ch == '\\') encoded += "\\\\";
+    } else if (ch == '\\') encoded += "\\\\";
     else if (ch == '"') encoded += "\\\"";
     else if (ch == '%') encoded += "%%";
     else if (ch == '$') encoded += "$$";
@@ -236,6 +236,8 @@ std::wstring buildDesktopShortcutPath(const std::wstring& desktopDirectory) {
   return desktopDirectory + L"\\Inventatory.lnk";
 }
 
+namespace {
+
 bool installDesktopIcons(std::string& error) {
   const auto iconsRoot = xdgDataHome() / "icons" / "hicolor";
   std::error_code ec;
@@ -265,7 +267,8 @@ bool installDesktopIcons(std::string& error) {
 }
 
 filesystem::path userDesktopDirectory() {
-  if (const auto env = environmentValue("XDG_DESKTOP_DIR"); env.has_value() && !env->empty() && filesystem::path(*env).is_absolute()) {
+  if (const auto env = environmentValue("XDG_DESKTOP_DIR");
+      env.has_value() && !env->empty() && filesystem::path(*env).is_absolute()) {
     std::error_code ec;
     if (filesystem::is_directory(*env, ec)) return filesystem::path(*env);
   }
@@ -295,6 +298,8 @@ filesystem::path userDesktopDirectory() {
   return {};
 }
 
+}  // namespace
+
 bool createDesktopShortcut(std::string& error) {
   if (!installDesktopIcons(error)) return false;
 
@@ -321,9 +326,10 @@ bool createDesktopShortcut(std::string& error) {
     error = "its folder has a character in its name that doesn't work there";
     return false;
   }
-  const std::string contents = "[Desktop Entry]\nType=Application\nName=Inventatory\nComment=Terminal inventory manager\n" +
-                               std::string("Exec=") + quotedExecutable +
-                               "\nIcon=inventatory\nTerminal=false\nCategories=Utility;\nStartupWMClass=inventatory\n";
+  const std::string contents =
+      "[Desktop Entry]\nType=Application\nName=Inventatory\nComment=Terminal inventory manager\n" +
+      std::string("Exec=") + quotedExecutable +
+      "\nIcon=inventatory\nTerminal=false\nCategories=Utility;\nStartupWMClass=inventatory\n";
   bool launcherWritten = false;
   if (!writeFileIfChanged(launcher, contents, &error, &launcherWritten)) return false;
   if (launcherWritten) {
@@ -400,8 +406,7 @@ bool setBackgroundStartupEnabled(bool enabled, std::string& error) {
   std::string enabledProbe;
   const bool alreadyEnabled = !changed && runSystemctl({"--user", "is-enabled", "--quiet", kServiceName}, enabledProbe);
   if (alreadyEnabled) return true;
-  if (!runSystemctl({"--user", "daemon-reload"}, error) ||
-      !runSystemctl({"--user", "enable", kServiceName}, error)) {
+  if (!runSystemctl({"--user", "daemon-reload"}, error) || !runSystemctl({"--user", "enable", kServiceName}, error)) {
     // Leave the previous registration as it was instead of a half-applied one.
     std::error_code ignoredFilesystemError;
     std::string ignoredServiceError;

@@ -377,8 +377,10 @@ void testABagOfAStoreThatIsOffIsNotLookedUp() {
   const string rs(1, '\x1e');
   folder.scanBag("FUSE-1A-ND", "FUSE-1A", 50);
   folder.scanCode("inventory.receive", "PN:ZL262-40SG MPN:DS1023", 5);
-  folder.scanCode("inventory.receive", "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P74279226101" + gs +
-                                           "Q3" + gs + "11K088863023" + gs + "4LTW" + gs + "1VWurth" + rs + "\x04", 3);
+  folder.scanCode("inventory.receive",
+                  "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P74279226101" + gs + "Q3" + gs +
+                      "11K088863023" + gs + "4LTW" + gs + "1VWurth" + rs + "\x04",
+                  3);
   assert(app.waitUntil([&] { return folder.load().items().size() == 4; }));
   for (int tick = 0; tick < 50; ++tick) app.tick();
   assert(webRequests() == 0);
@@ -393,8 +395,8 @@ constexpr const char* kMouserResistor = R"({"Errors":[],"SearchResults":{"Number
 string wurthBagFromMouser() {
   const string gs(1, '\x1d');
   const string rs(1, '\x1e');
-  return "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P74279226101" + gs + "Q3" + gs + "11K088863023" + gs +
-         "4LTW" + gs + "1VWurth" + rs + "\x04";
+  return "[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P74279226101" + gs + "Q3" + gs + "11K088863023" +
+         gs + "4LTW" + gs + "1VWurth" + rs + "\x04";
 }
 
 // Everything in the inventory folder, as bytes.
@@ -487,17 +489,22 @@ string mouserBagCode(const string& number) {
 
 struct WaitingStore {
   const char* name;
-  bool AppSettings::*enabled;
+  bool AppSettings::* enabled;
   vector<string> bags;
   const char* first;  // names the first bag in a request
 };
 
 void testAStoreTurnedOffGetsNoMoreRequests() {
   const WaitingStore stores[] = {
-      {"digikey", &AppSettings::digiKeyEnabled,
-       {digiKeyBagCode("A-1-ND", "A-1-ND"), digiKeyBagCode("B-1-ND", "B-1-ND"), digiKeyBagCode("C-1-ND", "C-1-ND")}, "A-1"},
+      {"digikey",
+       &AppSettings::digiKeyEnabled,
+       {digiKeyBagCode("A-1-ND", "A-1-ND"), digiKeyBagCode("B-1-ND", "B-1-ND"), digiKeyBagCode("C-1-ND", "C-1-ND")},
+       "A-1"},
       {"tme", &AppSettings::tmeEnabled, {"PN:A-1 MPN:MA1", "PN:B-1 MPN:MB1", "PN:C-1 MPN:MC1"}, "A-1"},
-      {"mouser", &AppSettings::mouserEnabled, {mouserBagCode("74279226101"), mouserBagCode("74279226102"), mouserBagCode("74279226103")}, "74279226101"},
+      {"mouser",
+       &AppSettings::mouserEnabled,
+       {mouserBagCode("74279226101"), mouserBagCode("74279226102"), mouserBagCode("74279226103")},
+       "74279226101"},
   };
   for (const auto& store : stores) {
     setTestNote(store.name);
@@ -512,7 +519,8 @@ void testAStoreTurnedOffGetsNoMoreRequests() {
     const auto released = make_shared<atomic<bool>>(false);
     const auto first = make_shared<atomic<int>>(0);
     const auto later = make_shared<atomic<int>>(0);
-    web().answer = [released, first, later, name = string(store.first)](const string& url, const string& body) -> string {
+    web().answer = [released, first, later, name = string(store.first)](const string& url,
+                                                                        const string& body) -> string {
       if (url.find("/token") != string::npos) return R"({"access_token":"token","expires_in":600})";
       ((url + body).find(name) != string::npos ? first : later)->fetch_add(1);
       while (!released->load()) this_thread::sleep_for(chrono::milliseconds(1));
@@ -528,8 +536,9 @@ void testAStoreTurnedOffGetsNoMoreRequests() {
     const auto skippedLabels = [&] {
       vector<ActivityEntry> entries;
       assert(loadActivities(folder.data() / "activity.tsv", entries));
-      return count_if(entries.begin(), entries.end(),
-                      [](const ActivityEntry& entry) { return entry.message.find("No label printed") != string::npos; });
+      return count_if(entries.begin(), entries.end(), [](const ActivityEntry& entry) {
+        return entry.message.find("No label printed") != string::npos;
+      });
     };
     assert(skippedLabels() == 2);
     released->store(true);
@@ -682,7 +691,8 @@ void testFailedScansAreDroppedAfterAYes() {
   folder.save({mergeTestItem("led", "Red LED", 5), mergeTestItem("gone", "Gone", 5)});
   folder.scan("gone", 1);
   auto store = folder.load();
-  store.items().erase(find_if(store.items().begin(), store.items().end(), [](const auto& item) { return item.id == "gone"; }));
+  store.items().erase(
+      find_if(store.items().begin(), store.items().end(), [](const auto& item) { return item.id == "gone"; }));
   assert(store.save(folder.database()));
   const auto failed = [&] {
     const auto records = loadDeviceSyncEventRecords(folder.database());
@@ -743,7 +753,8 @@ void testTwoScannedBagsGetTwoLabels() {
     if (url.find("oauth2/token") != string::npos) return R"({"access_token":"token","expires_in":600})";
     const auto number = url.find("FUSE-1A") != string::npos ? string("FUSE-1A") : string("FUSE-2A");
     return R"({"Product":{"Description":{"ProductDescription":")" + number + R"( 0603"},"Manufacturer":{"Name":"Maker"},
-               "ManufacturerProductNumber":")" + number + R"(","ProductVariations":[]}})";
+               "ManufacturerProductNumber":")" +
+           number + R"(","ProductVariations":[]}})";
   };
   AppDriver app(folder);
   // The first job of the app is the state of the printer, and it is still running here.

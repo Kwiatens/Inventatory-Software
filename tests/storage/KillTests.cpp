@@ -78,7 +78,7 @@ Outcome runVictim(const Work& work, const filesystem::path& folder, chrono::micr
     dup2(pipeEnds[1], kReports);
     close(pipeEnds[0]);
     close(pipeEnds[1]);
-    dup2(open("/dev/null", O_WRONLY), STDOUT_FILENO);
+    if (const int nowhere = open("/dev/null", O_WRONLY); nowhere >= 0) dup2(nowhere, STDOUT_FILENO);
     putenv(const_cast<char*>(variable.c_str()));
     putenv(const_cast<char*>(temporary.c_str()));
     execl(program.c_str(), program.c_str(), "--filter", work.test, static_cast<char*>(nullptr));
@@ -199,7 +199,8 @@ const Work kScans = {
       request.requestId = "sync";
       request.deviceId = "device-a";
       for (int scan = 0; scan < kChanges; ++scan) {
-        request.events = {{"scan-" + to_string(scan), "inventory.adjust", store.findById("part-a")->machineCode, 1, ""}};
+        request.events = {
+            {"scan-" + to_string(scan), "inventory.adjust", store.findById("part-a")->machineCode, 1, ""}};
         DeviceSyncResponse response;
         string error;
         assert(acceptDeviceSyncEvents(database(folder), request, response, error));
@@ -267,7 +268,8 @@ const Work kReceipts = {
       writeInventory(database(folder), kStart);
       BomProject project;
       project.id = project.name = "board";
-      for (int order = 0; order < kChanges; ++order) project.enrichment[bomOrderKey("line-" + to_string(order))] = "ordered";
+      for (int order = 0; order < kChanges; ++order)
+        project.enrichment[bomOrderKey("line-" + to_string(order))] = "ordered";
       assert(saveBomProjects(database(folder), {project}, {project.id}));
     },
     [](const filesystem::path& folder) {

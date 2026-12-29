@@ -103,7 +103,8 @@ bool App::enqueueMouserScanLookup(const string& itemId, const string& partNumber
 void App::writeMouserAnswers() {
   auto& run = mouserRefresh_;
   for (const auto& answer : run.found) {
-    if (const auto* part = store_.findById(answer.itemId); part != nullptr && run.numberHasChanged(part->id, app_actions::mouserRefreshLookup(*part))) {
+    if (const auto* part = store_.findById(answer.itemId);
+        part != nullptr && run.numberHasChanged(part->id, app_actions::mouserRefreshLookup(*part))) {
       ++run.leftAlone;
       finishScanAutoPrint(answer.itemId, true);
       continue;
@@ -111,7 +112,8 @@ void App::writeMouserAnswers() {
     applyCatalogueResult(run, answer, "Mouser", app_actions::mouserRecordConflict, app_actions::mergeMouserMetadata);
     // The lookup already carried the price, so it is saved without another request.
     if (answer.details) {
-      if (const auto* item = store_.findById(answer.itemId); item != nullptr && app_actions::mouserRecordConflict(*item, *answer.details).empty()) {
+      if (const auto* item = store_.findById(answer.itemId);
+          item != nullptr && app_actions::mouserRecordConflict(*item, *answer.details).empty()) {
         saveItemOffers(*item, kVendorProviderMouser,
                        answer.details->offer ? vector<VendorOffer>{*answer.details->offer} : vector<VendorOffer>{});
       }
@@ -141,22 +143,23 @@ void App::processMouserRefresh() {
     if (run.timeToWrite()) writeMouserAnswers();
     if (run.queue.empty()) {
       run.client.reset();
-      finishSupplierRefresh(refreshWords("Mouser", run.succeeded, run.notFound + run.ambiguous, run.errors, run.leftAlone));
+      finishSupplierRefresh(
+          refreshWords("Mouser", run.succeeded, run.notFound + run.ambiguous, run.errors, run.leftAlone));
       return;
     }
   }
-  const bool started = run.startNext([](MouserApiClient& client, const MouserRefreshRequest& request,
-                                         MouserRefreshResult& result) {
-    MouserLookupOutcome outcome = MouserLookupOutcome::Failed;
-    try {
-      result.details = client.lookupByPartNumber(request.partNumber, outcome, &result.error, request.manufacturer);
-    } catch (...) {
-      // Exception text could include the key from the request URL, so it is not passed on.
-      result.details.reset();
-      result.error = "Mouser didn't answer";
-    }
-    result.outcome = outcome;
-  });
+  const bool started = run.startNext(
+      [](MouserApiClient& client, const MouserRefreshRequest& request, MouserRefreshResult& result) {
+        MouserLookupOutcome outcome = MouserLookupOutcome::Failed;
+        try {
+          result.details = client.lookupByPartNumber(request.partNumber, outcome, &result.error, request.manufacturer);
+        } catch (...) {
+          // Exception text could include the key from the request URL, so it is not passed on.
+          result.details.reset();
+          result.error = "Mouser didn't answer";
+        }
+        result.outcome = outcome;
+      });
   if (started) dirty_ = true;
 }
 

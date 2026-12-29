@@ -101,7 +101,8 @@ void testScannerLinkTakesScansAndContacts() {
 
   auto request = fixture.contact("first");
   request.queueDepth = 3;
-  request.events = {{"scan-1", "inventory.receive", fixture.code, 1, ""}, {"scan-2", "inventory.receive", fixture.code, 1, ""}};
+  request.events = {{"scan-1", "inventory.receive", fixture.code, 1, ""},
+                    {"scan-2", "inventory.receive", fixture.code, 1, ""}};
   link.inboxHint().store(false);
   // The hint comes after the scan is stored. Before that the main loop would look, find nothing and
   // clear it.
@@ -280,8 +281,7 @@ void testScannerLinkPrintsAQuickLabelOnce() {
   link.setPrinter(" ");
   assert(fixture.print("c", 1).code == "printer_unconfigured");
   link.setPrinter("Zebra");
-  while (fixture.printer.add({})) {
-  }
+  while (fixture.printer.add({})) {}
   assert(fixture.print("d", 1).code == "printer_queue_full");
   assert(fixture.print("d", 1).code == "printer_queue_full");
 }

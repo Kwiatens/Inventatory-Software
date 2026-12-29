@@ -29,7 +29,8 @@ constexpr size_t kTmePartsRead = 5;
 // A product is listed once: the same maker's part number from two wordings is one part.
 void addCandidate(vector<VendorCandidate>& candidates, VendorCandidate candidate) {
   const bool known = any_of(candidates.begin(), candidates.end(), [&](const VendorCandidate& seen) {
-    return seen.manufacturer == candidate.manufacturer && seen.manufacturerPartNumber == candidate.manufacturerPartNumber;
+    return seen.manufacturer == candidate.manufacturer &&
+           seen.manufacturerPartNumber == candidate.manufacturerPartNumber;
   });
   if (!known) candidates.push_back(move(candidate));
 }
@@ -49,7 +50,8 @@ string pickerSearchError(const string& store, const string& error) {
 }
 
 // Runs on the worker thread. The error names the request, never a credential.
-BomPartPickerSearch searchDigiKeyForPicker(const BomLine& line, const vector<string>& queries, BomPickerProgress& progress) {
+BomPartPickerSearch searchDigiKeyForPicker(const BomLine& line, const vector<string>& queries,
+                                           BomPickerProgress& progress) {
   BomPartPickerSearch result;
   const auto config = loadDigiKeyConfig();
   if (!config.valid()) {
@@ -84,7 +86,8 @@ BomPartPickerSearch searchDigiKeyForPicker(const BomLine& line, const vector<str
 
 // Runs on the worker thread. TME's search lists products without price or stock, so the first few are read
 // in full. A product that cannot be read is skipped unless nothing else was found.
-BomPartPickerSearch searchTmeForPicker(const BomLine& line, const vector<string>& queries, BomPickerProgress& progress) {
+BomPartPickerSearch searchTmeForPicker(const BomLine& line, const vector<string>& queries,
+                                       BomPickerProgress& progress) {
   BomPartPickerSearch result;
   const auto config = loadTmeConfig();
   if (!config.valid()) {
@@ -124,7 +127,8 @@ BomPartPickerSearch searchTmeForPicker(const BomLine& line, const vector<string>
 
 // Runs on the worker thread. One request answers each search with up to 50 products, prices and stock included.
 // Mouser allows 30 requests a minute, so a search that fails on the limit is not sent again.
-BomPartPickerSearch searchMouserForPicker(const BomLine& line, const vector<string>& queries, BomPickerProgress& progress) {
+BomPartPickerSearch searchMouserForPicker(const BomLine& line, const vector<string>& queries,
+                                          BomPickerProgress& progress) {
   BomPartPickerSearch result;
   const auto config = loadMouserConfig();
   if (!config.valid()) {
@@ -150,7 +154,8 @@ BomPartPickerSearch searchMouserForPicker(const BomLine& line, const vector<stri
     }
     for (const auto& product : products) {
       // A record with no Mouser number cannot be ordered, so it is not offered.
-      if (!product.vendorMetadata.providerProductNumber.empty()) addCandidate(result.candidates, mouserCandidate(product));
+      if (!product.vendorMetadata.providerProductNumber.empty())
+        addCandidate(result.candidates, mouserCandidate(product));
     }
     if (anyFits(line, result.candidates)) break;
   }
@@ -192,7 +197,8 @@ void App::startBomPartPickerSearch(const BomLine& line, const string& typed) {
   dirty_ = true;
   // The keyring can block, so credentials are read on the worker. The worker shares only the counters.
   const auto store = projects_.picker.store;
-  bomPickerFuture_ = async(launch::async, [line, queries, store, key = projects_.picker.lineKey, progress = projects_.picker.progress] {
+  bomPickerFuture_ = async(launch::async, [line, queries, store, key = projects_.picker.lineKey,
+                                           progress = projects_.picker.progress] {
     auto result = store == kVendorProviderTme      ? searchTmeForPicker(line, queries, *progress)
                   : store == kVendorProviderMouser ? searchMouserForPicker(line, queries, *progress)
                                                    : searchDigiKeyForPicker(line, queries, *progress);
@@ -205,9 +211,10 @@ void App::startBomPartPickerSearch(const BomLine& line, const string& typed) {
 void App::searchBomPartPicker(const string& words) {
   const auto query = trim(words);
   if (!projects_.picker.open || query.empty() || !bomPickerSearchable(projects_.picker.store)) return;
-  const auto line = find_if(
-      projects_.analysis.lines.begin(), projects_.analysis.lines.end(),
-      [&](const BomLine& candidate) { return bomLineKey(candidate) == projects_.picker.lineKey; });
+  const auto line = find_if(projects_.analysis.lines.begin(), projects_.analysis.lines.end(),
+                            [&](const BomLine& candidate) {
+                              return bomLineKey(candidate) == projects_.picker.lineKey;
+                            });
   if (line == projects_.analysis.lines.end()) return;
   startBomPartPickerSearch(*line, query);
 }
@@ -249,7 +256,8 @@ void App::processBomPartPicker() {
   if (projects_.picker.pendingSearch.has_value()) {
     const auto typed = *projects_.picker.pendingSearch;
     const auto index = bomMatchIndex(projects_.picker.lineKey);
-    if (index != string::npos) startBomPartPickerSearch(projects_.analysis.lines[projects_.analysis.matches[index].lineIndex], typed);
+    if (index != string::npos)
+      startBomPartPickerSearch(projects_.analysis.lines[projects_.analysis.matches[index].lineIndex], typed);
     return;
   }
   if (result.lineKey != projects_.picker.lineKey || result.store != projects_.picker.store) return;
@@ -263,9 +271,10 @@ void App::processBomPartPicker() {
     projects_.picker.statusWarns = true;
     return;
   }
-  const auto line = find_if(
-      projects_.analysis.lines.begin(), projects_.analysis.lines.end(),
-      [&](const BomLine& candidate) { return bomLineKey(candidate) == projects_.picker.lineKey; });
+  const auto line = find_if(projects_.analysis.lines.begin(), projects_.analysis.lines.end(),
+                            [&](const BomLine& candidate) {
+                              return bomLineKey(candidate) == projects_.picker.lineKey;
+                            });
   if (line == projects_.analysis.lines.end()) {
     closeBomPartPicker();
     return;
@@ -278,19 +287,20 @@ void App::processBomPartPicker() {
     const auto found = project->enrichment.find(projects_.picker.lineKey);
     const auto chosen = found == project->enrichment.end() ? string() : bomEnrichmentPart(found->second);
     for (size_t index = 0; index < projects_.picker.entries.size(); ++index) {
-      if (!chosen.empty() && trim(projects_.picker.entries[index].candidate.manufacturerPartNumber) == chosen) projects_.picker.selection = index;
+      if (!chosen.empty() && trim(projects_.picker.entries[index].candidate.manufacturerPartNumber) == chosen)
+        projects_.picker.selection = index;
     }
   }
-  projects_.picker.status = bomPickerSummary(vendorDisplayName(projects_.picker.store),
-                                             projects_.picker.entries.size(), ranking.leftOut, ranking.otherValue);
+  projects_.picker.status = bomPickerSummary(vendorDisplayName(projects_.picker.store), projects_.picker.entries.size(),
+                                             ranking.leftOut, ranking.otherValue);
   projects_.picker.statusWarns = projects_.picker.entries.empty();
 }
 
 void App::moveBomPickerSelection(int delta) {
   if (projects_.picker.entries.empty()) return;
   const auto last = static_cast<int>(projects_.picker.entries.size()) - 1;
-  projects_.picker.selection =
-      static_cast<size_t>(clamp(static_cast<int>(projects_.picker.selection) + delta, 0, last));
+  projects_.picker.selection = static_cast<size_t>(
+      clamp(static_cast<int>(projects_.picker.selection) + delta, 0, last));
   dirty_ = true;
 }
 

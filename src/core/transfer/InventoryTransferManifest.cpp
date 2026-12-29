@@ -55,7 +55,8 @@ bool sha256File(const filesystem::path& path, string& hash, string& error) {
   if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength),
                         &propertyLength, 0) != 0 ||
       BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashLength), sizeof(hashLength),
-                        &propertyLength, 0) != 0 || hashLength == 0) {
+                        &propertyLength, 0) != 0 ||
+      hashLength == 0) {
     cleanup();
     error = "the files can't be checked on this computer";
     return false;
@@ -127,9 +128,7 @@ bool sha256File(const filesystem::path& path, string& hash, string& error) {
 #endif
 }
 
-bool containsLineBreakOrTab(const string& value) {
-  return value.find_first_of("\t\r\n") != string::npos;
-}
+bool containsLineBreakOrTab(const string& value) { return value.find_first_of("\t\r\n") != string::npos; }
 
 vector<string> splitManifestRow(string line) {
   if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -147,12 +146,13 @@ vector<string> splitManifestRow(string line) {
 }
 
 bool supportedBackupName(const string& name) {
-  return name == "inventory.db" || name == "activity.tsv" || name == "printer.conf" ||
-         name == "quick_labels.conf" || name == "settings.conf";
+  return name == "inventory.db" || name == "activity.tsv" || name == "printer.conf" || name == "quick_labels.conf" ||
+         name == "settings.conf";
 }
 
 bool parseManifestSize(const string& text, uintmax_t& value) {
-  if (text.empty() || !all_of(text.begin(), text.end(), [](unsigned char ch) { return isdigit(ch) != 0; })) return false;
+  if (text.empty() || !all_of(text.begin(), text.end(), [](unsigned char ch) { return isdigit(ch) != 0; }))
+    return false;
   try {
     size_t consumed = 0;
     const auto parsed = stoull(text, &consumed, 10);
@@ -222,16 +222,14 @@ bool readManifest(const filesystem::path& backupDirectory, vector<BackupEntry>& 
       }
       formatFound = true;
     } else if (fields[0] == "application_version") {
-      if (fields.size() != 2 || applicationVersionFound || fields[1].empty() ||
-          containsLineBreakOrTab(fields[1])) {
+      if (fields.size() != 2 || applicationVersionFound || fields[1].empty() || containsLineBreakOrTab(fields[1])) {
         error = "its list of files is damaged";
         return false;
       }
       applicationVersionFound = true;
     } else if (fields[0] == "file") {
-      if (fields.size() != 4 || !supportedBackupName(fields[1]) ||
-          fields[1].find_first_of("/\\") != string::npos || !names.insert(fields[1]).second ||
-          !isSha256Text(fields[3])) {
+      if (fields.size() != 4 || !supportedBackupName(fields[1]) || fields[1].find_first_of("/\\") != string::npos ||
+          !names.insert(fields[1]).second || !isSha256Text(fields[3])) {
         error = "its list of files is damaged";
         return false;
       }

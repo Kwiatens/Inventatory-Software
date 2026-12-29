@@ -15,11 +15,11 @@ It runs the same functions the App runs, in the same order, on generated invento
 | `scan` | 100 Scan R1 events in the inbox, applied one per UI tick | `App::processDeviceSyncEvents()` |
 | `import` | 500 new parts saved at once | `App::saveInventoryState()` with source `import` |
 | `undo` | Ctrl+Z after one edit | `App::undoLastInventoryChange()` |
-| `restore` | History: select an older commit, restore its snapshot | `App::applyHistoryRevert()` |
+| `restore` | History: select an older commit, restore its snapshot | `App::takeBackCommit()` |
 | `backup` | Backup, then restore it: validate, pre-restore backup, restore, reopen | `App::backupData()`, `App::restoreData()` |
 | `lookup` | Scan R1 lookup of a part, short and long name | `lookupDeviceItem()` |
 | `micro` | Single functions, to name where the time goes | core functions |
-| `search` | One keystroke in the Stock search box | `App::computeStockSearchMatches()` |
+| `search` | One key in the search on the Parts page | `App::findParts()` |
 | `bom` | A 100-line parts list matched against the inventory | `App::refreshBomAnalysis()` |
 
 Supplier lookups, printing and the terminal UI are not part of any timing.

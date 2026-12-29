@@ -15,15 +15,11 @@ struct SettingsBridgeNotice {
 
 inline SettingsBridgeNotice settingsBridgeNotice(DeviceServiceRestart restart) {
   switch (restart) {
-    case DeviceServiceRestart::Restarted:
-      return {"Settings saved", UiMessageSeverity::Success};
+    case DeviceServiceRestart::Restarted: return {"Settings saved", UiMessageSeverity::Success};
     case DeviceServiceRestart::DisabledUntilPaired:
-      return {"Settings saved. The scanner can connect after you pair it",
-              UiMessageSeverity::Info};
-    case DeviceServiceRestart::KeyringLocked:
-      return {kScannerKeyringLocked, UiMessageSeverity::Warning};
-    case DeviceServiceRestart::Failed:
-      break;
+      return {"Settings saved. The scanner can connect after you pair it", UiMessageSeverity::Info};
+    case DeviceServiceRestart::KeyringLocked: return {kScannerKeyringLocked, UiMessageSeverity::Warning};
+    case DeviceServiceRestart::Failed: break;
   }
   return {"Settings saved, but the scanner can't connect right now", UiMessageSeverity::Warning};
 }

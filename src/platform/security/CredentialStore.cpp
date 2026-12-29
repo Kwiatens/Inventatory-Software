@@ -29,9 +29,7 @@ namespace filesystem = std::filesystem;
 
 namespace {
 
-wstring targetName(const string& key) {
-  return L"Inventatory/" + utf8ToWide(key);
-}
+wstring targetName(const string& key) { return L"Inventatory/" + utf8ToWide(key); }
 
 optional<string> workspaceDigest(const filesystem::path& workspaceDirectory) {
   if (workspaceDirectory.empty()) return nullopt;
@@ -47,9 +45,8 @@ optional<string> workspaceDigest(const filesystem::path& workspaceDirectory) {
   }
 
   // Windows paths are case-insensitive, so lowercase them to share one credential scope.
-  transform(normalizedPath.begin(), normalizedPath.end(), normalizedPath.begin(), [](wchar_t ch) {
-    return ch >= L'A' && ch <= L'Z' ? static_cast<wchar_t>(ch - L'A' + L'a') : ch;
-  });
+  transform(normalizedPath.begin(), normalizedPath.end(), normalizedPath.begin(),
+            [](wchar_t ch) { return ch >= L'A' && ch <= L'Z' ? static_cast<wchar_t>(ch - L'A' + L'a') : ch; });
 
   BCRYPT_ALG_HANDLE algorithm = nullptr;
   BCRYPT_HASH_HANDLE hash = nullptr;
@@ -59,8 +56,8 @@ optional<string> workspaceDigest(const filesystem::path& workspaceDirectory) {
   if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0 ||
       BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectSize), sizeof(objectSize),
                         &ignored, 0) != 0 ||
-      BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashSize), sizeof(hashSize),
-                        &ignored, 0) != 0 ||
+      BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashSize), sizeof(hashSize), &ignored,
+                        0) != 0 ||
       hashSize != 32U) {
     if (algorithm != nullptr) BCryptCloseAlgorithmProvider(algorithm, 0);
     return nullopt;
@@ -98,9 +95,7 @@ CredentialLookup CredentialStore::lookup(const string& key) {
   return {CredentialReadStatus::Found, move(result)};
 }
 
-optional<string> CredentialStore::read(const string& key) {
-  return lookup(key).secret;
-}
+optional<string> CredentialStore::read(const string& key) { return lookup(key).secret; }
 
 bool CredentialStore::mayHold(const string& key) { return lookup(key).status != CredentialReadStatus::NotFound; }
 

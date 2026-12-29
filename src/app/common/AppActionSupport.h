@@ -80,8 +80,9 @@ inline WorkspaceScannerCredentialResolution resolveScannerCredential(const Crede
 
 inline WorkspaceScannerCredentialResolution resolveWorkspaceScannerCredential(
     const std::filesystem::path& workspaceDirectory, const InventatoryScanConfig& config) {
-  return resolveScannerCredential(
-      CredentialStore::lookupForWorkspace(workspaceDirectory, kInventatoryScanTokenCredential), config);
+  return resolveScannerCredential(CredentialStore::lookupForWorkspace(workspaceDirectory,
+                                                                      kInventatoryScanTokenCredential),
+                                  config);
 }
 
 inline std::filesystem::path resolveInventoryDatabasePath(const std::filesystem::path& selectedPath) {
@@ -90,8 +91,7 @@ inline std::filesystem::path resolveInventoryDatabasePath(const std::filesystem:
     return {};
   }
 
-  if (std::filesystem::is_regular_file(selectedPath, error) &&
-      toLower(selectedPath.extension().u8string()) == ".db") {
+  if (std::filesystem::is_regular_file(selectedPath, error) && toLower(selectedPath.extension().u8string()) == ".db") {
     return selectedPath;
   }
 
@@ -255,12 +255,11 @@ bool mergeCatalogueMetadata(InventoryItem& item, const Details& details, const c
     changed = true;
   }
   const auto& storedParameters = item.vendorMetadata.parameters;
-  const bool parametersDiffer =
-      storedParameters.size() != record.parameters.size() ||
-      !std::equal(storedParameters.begin(), storedParameters.end(), record.parameters.begin(),
-                  [](const Parameter& left, const Parameter& right) {
-                    return left.name == right.name && left.value == right.value;
-                  });
+  const bool parametersDiffer = storedParameters.size() != record.parameters.size() ||
+                                !std::equal(storedParameters.begin(), storedParameters.end(), record.parameters.begin(),
+                                            [](const Parameter& left, const Parameter& right) {
+                                              return left.name == right.name && left.value == right.value;
+                                            });
   if (!record.parameters.empty() && parametersDiffer) {
     item.vendorMetadata.parameters = record.parameters;
     changed = true;
@@ -391,7 +390,8 @@ inline bool mergeMouserMetadata(InventoryItem& item, const MouserProductDetails&
       kept.parameters.push_back(std::move(parameter));
     }
   }
-  kept.productDescription = mouserPartName(details.categoryName, details.vendorMetadata.manufacturerPartNumber, kept.parameters);
+  kept.productDescription = mouserPartName(details.categoryName, details.vendorMetadata.manufacturerPartNumber,
+                                           kept.parameters);
   kept.quantityAvailable.clear();
   kept.unitPrice.clear();
   kept.vendorMetadata.title.clear();
@@ -443,8 +443,8 @@ inline bool mergeDigiKeyMetadata(InventoryItem& item, const DigiKeyProductDetail
     if (trimmed.empty()) {
       return;
     }
-    if (target.empty() || (replaceUnknown && (target == "Unknown" || target == "Unsorted" ||
-                                              target == "Scanned DigiKey Item"))) {
+    if (target.empty() ||
+        (replaceUnknown && (target == "Unknown" || target == "Unsorted" || target == "Scanned DigiKey Item"))) {
       target = trimmed;
       changed = true;
     }
@@ -623,7 +623,8 @@ void App::saveStoreAnswers(Run& run, const std::string& source, const std::strin
 template <typename Run>
 bool App::dropOldAnswer(Run& run, const std::string& itemId, const std::string& number) {
   if (!run.numberHasChanged(itemId, number)) return false;
-  const auto old = std::remove_if(run.found.begin(), run.found.end(), [&](const auto& answer) { return answer.itemId == itemId; });
+  const auto old = std::remove_if(run.found.begin(), run.found.end(),
+                                  [&](const auto& answer) { return answer.itemId == itemId; });
   if (old == run.found.end()) return false;
   run.leftAlone += static_cast<std::size_t>(run.found.end() - old);
   run.found.erase(old, run.found.end());

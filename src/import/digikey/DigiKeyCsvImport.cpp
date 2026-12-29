@@ -67,24 +67,22 @@ bool looksLikeManufacturerPart(const string& value) {
   if (trimmed.size() < 2) {
     return false;
   }
-  return any_of(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
-    return isdigit(ch) != 0;
-  });
+  return any_of(trimmed.begin(), trimmed.end(), [](unsigned char ch) { return isdigit(ch) != 0; });
 }
 
 ColumnMap mapColumns(const vector<string>& headers) {
   ColumnMap columns;
   columns.digikeyPart = findColumn(headers, {"Digi-Key Part Number", "DigiKey Part Number", "DigiKey Part",
                                              "Nr kat. DigiKey", "Digi-Key Part #"});
-  columns.manufacturerPart = findColumn(headers, {"Manufacturer Part Number", "Mfr Part Number",
-                                                  "Manufacturer Part #", "Nr producenta"});
+  columns.manufacturerPart = findColumn(headers, {"Manufacturer Part Number", "Mfr Part Number", "Manufacturer Part #",
+                                                  "Nr producenta"});
   columns.manufacturer = findColumn(headers, {"Manufacturer", "Producent", "Mfr"});
   columns.description = findColumn(headers, {"Description", "Opis", "Product Description"});
   columns.quantity = findColumn(headers, {"Quantity", "Qty", "Ilość", "Ilosc"});
-  columns.customerReference = findColumn(headers, {"Customer Reference", "Customer Ref",
-                                                   "Numer referencyjny klienta"});
-  columns.backorderQuantity = findColumn(headers, {"Backorder Quantity", "Backorder", "Niezrealizowana pozycja zamówienia",
-                                                   "Niezrealizowana pozycja zamowienia"});
+  columns.customerReference = findColumn(headers, {"Customer Reference", "Customer Ref", "Numer referencyjny klienta"});
+  columns.backorderQuantity = findColumn(headers,
+                                         {"Backorder Quantity", "Backorder", "Niezrealizowana pozycja zamówienia",
+                                          "Niezrealizowana pozycja zamowienia"});
   columns.unitPrice = findColumn(headers, {"Unit Price", "Cena jednostkowa"});
   columns.lineValue = findColumn(headers, {"Extended Price", "Line Value", "Wartość", "Wartosc"});
   return columns;
@@ -337,8 +335,9 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
     const bool orderLine = rowLooksLikeDigiKeyOrderLine(row, columns);
     // Also for a row that cannot be used: a later download of this order may have it right.
     if (orderLine) {
-      orderLines.push_back(toLower(csvCell(row, columns.digikeyPart)) + '\t' + toLower(csvCell(row, columns.manufacturerPart)) +
-                           '\t' + csvCell(row, columns.quantity) + '\t' + csvCell(row, columns.unitPrice));
+      orderLines.push_back(toLower(csvCell(row, columns.digikeyPart)) + '\t' +
+                           toLower(csvCell(row, columns.manufacturerPart)) + '\t' + csvCell(row, columns.quantity) +
+                           '\t' + csvCell(row, columns.unitPrice));
     }
     if (orderLine && !unreadableCount(csvCell(row, columns.backorderQuantity))) {
       ++compatibleRows;
@@ -367,9 +366,8 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
   vector<CsvImportCandidate> consolidated;
   unordered_map<string, size_t> byPart;
   for (auto& candidate : result.candidates) {
-    const auto primary = trim(candidate.item.digikeyPartNumber).empty()
-                             ? candidate.item.sku
-                             : candidate.item.digikeyPartNumber;
+    const auto primary = trim(candidate.item.digikeyPartNumber).empty() ? candidate.item.sku
+                                                                        : candidate.item.digikeyPartNumber;
     const auto key = toLower(trim(primary));
     const auto existing = byPart.find(key);
     if (key.empty() || existing == byPart.end()) {
@@ -413,9 +411,8 @@ void mergeImportedMetadata(InventoryItem& target, const InventoryItem& source) {
   }
 
   for (const auto& tag : source.tags) {
-    const auto exists = any_of(target.tags.begin(), target.tags.end(), [&](const string& existing) {
-      return toLower(existing) == toLower(tag);
-    });
+    const auto exists = any_of(target.tags.begin(), target.tags.end(),
+                               [&](const string& existing) { return toLower(existing) == toLower(tag); });
     if (!exists) {
       target.tags.push_back(tag);
     }

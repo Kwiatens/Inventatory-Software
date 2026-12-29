@@ -86,7 +86,8 @@ string databaseSummary(const filesystem::path& path) {
 
   map<string, string> parts;
   for (const auto& item : store.items()) {
-    parts[item.id] = to_string(item.quantity) + " (" + item.partName + (item.rackSlot.empty() ? "" : ", " + item.rackSlot) + ")";
+    parts[item.id] = to_string(item.quantity) + " (" + item.partName +
+                     (item.rackSlot.empty() ? "" : ", " + item.rackSlot) + ")";
   }
   ostringstream text;
   for (const auto& [id, part] : parts) text << id << '=' << part << ' ';

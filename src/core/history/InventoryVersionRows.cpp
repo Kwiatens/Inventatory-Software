@@ -21,7 +21,8 @@ namespace {
 bool parseRack(const string& line, InventatoryRack& rack) {
   istringstream input(line);
   if (!(input >> quoted(rack.id) >> quoted(rack.code) >> quoted(rack.componentType) >> rack.rows >> rack.columns >>
-        rack.createdAt)) return false;
+        rack.createdAt))
+    return false;
   input >> ws;
   return input.eof();
 }
@@ -71,13 +72,15 @@ void addDifferences(HistoryEntity entity, const map<string, string>& before, con
   }
 }
 
-bool readLegacyTable(SqliteConnection& connection, const char* sql, const string& commitId, map<string, string>& records) {
+bool readLegacyTable(SqliteConnection& connection, const char* sql, const string& commitId,
+                     map<string, string>& records) {
   SqliteStatement statement;
   if (!prepare(connection, sql, statement) || !bindText(statement, 1, commitId)) return false;
   int stepResult = SQLITE_OK;
   while ((stepResult = sqliteApi().step(statement.stmt)) == SQLITE_ROW) {
     if (sqliteApi().column_type(statement.stmt, 0) != SQLITE_TEXT ||
-        sqliteApi().column_type(statement.stmt, 1) != SQLITE_TEXT) return false;
+        sqliteApi().column_type(statement.stmt, 1) != SQLITE_TEXT)
+      return false;
     auto id = sqliteText(statement.stmt, 0);
     if (id.empty()) return false;
     records.emplace(move(id), sqliteText(statement.stmt, 1));
@@ -258,7 +261,8 @@ bool convertSnapshotsToHistoryRows(SqliteConnection& connection) {
   for (const auto& [sequence, commitId] : commits) {
     vector<HistoryRow> rows;
     HistoryState snapshot;
-    if (!readHistoryRows(connection, sequence, rows) || !readLegacySnapshot(connection, commitId, snapshot)) return false;
+    if (!readHistoryRows(connection, sequence, rows) || !readLegacySnapshot(connection, commitId, snapshot))
+      return false;
     applyHistoryRows(rebuilt, rows);
     if (rebuilt.items != snapshot.items || rebuilt.racks != snapshot.racks) return false;
   }

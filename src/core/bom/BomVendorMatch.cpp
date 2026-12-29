@@ -78,14 +78,16 @@ struct IcPackage {
 IcPackage icPackageOf(const string& footprint) {
   string fp = startsWith(footprint, "D_") ? footprint.substr(2) : footprint;
   smatch m;
-  static const regex fixed(R"(^(TSOT-23-6|SOT-23-[56]|SOT-23|SOT-223|SOT-89|SOD-123F?|SOD-323|SOD-523|SMA|SMB|SMC|TO-263|TO-252|TO-220|TO-92)(?![A-Za-z0-9]))");
+  static const regex fixed(
+      R"(^(TSOT-23-6|SOT-23-[56]|SOT-23|SOT-223|SOT-89|SOD-123F?|SOD-323|SOD-523|SMA|SMB|SMC|TO-263|TO-252|TO-220|TO-92)(?![A-Za-z0-9]))");
   if (regex_search(fp, m, fixed)) {
     string family = m[1];
     if (family == "SOD-123F") family = "SOD-123";
     return {family, 0};
   }
   // Pin and position counts are capped at four digits, so stoi cannot overflow on a malformed name.
-  static const regex pinned(R"(^(HTSSOP|TSSOP|SSOP|SOIC|SOP|TQFP|LQFP|QFN|VQFN|WQFN|VSSOP|MSOP|VSON|WSON|DFN|SON)-(\d{1,4}))");
+  static const regex pinned(
+      R"(^(HTSSOP|TSSOP|SSOP|SOIC|SOP|TQFP|LQFP|QFN|VQFN|WQFN|VSSOP|MSOP|VSON|WSON|DFN|SON)-(\d{1,4}))");
   if (regex_search(fp, m, pinned)) return {m[1], stoi(m[2])};
   // IPC names: SOP65P640X120-29N is a 28-pin TSSOP with a thermal pad counted as pin 29.
   static const regex ipc(R"(^SOP65P\d+X\d+-(\d{1,4})N)");
@@ -177,8 +179,8 @@ string metricOf(const string& chip) {
 }
 
 const vector<string>& colourWords() {
-  static const vector<string> words = {"warm white", "red", "green", "blue", "yellow", "white", "amber",
-                                       "orange",     "rgb", "pink",  "purple", "uv", "infrared"};
+  static const vector<string> words = {"warm white", "red", "green", "blue",   "yellow", "white",   "amber",
+                                       "orange",     "rgb", "pink",  "purple", "uv",     "infrared"};
   return words;
 }
 
@@ -216,8 +218,9 @@ bool looksLikeMpn(const string& token) {
       R"(^(\d+(\.\d+)?x\d+(\.\d+)?(x\d+(\.\d+)?)?mm|P\d+(\.\d+)?mm|[12]x\d+|\d+x\d+|D\d+(\.\d+)?mm|L\d+(\.\d+)?mm|H\d+(\.\d+)?mm|W\d+(\.\d+)?mm|Pitch.*|Drill.*|TabPin\d|Pad.*|EP.*|Mask.*|ThermalVias|\d+Metric|(H?T?SSOP|SOIC|SOP|SOT|TSOT|SOD|TQFP|LQFP|V?QFN|DFN|VSON|WSON|VSSOP|MSOP|LGA|BGA|WLCSP|SC|TO|DO|SMD|THT|DIP|SIP)(-.*)?|(SOP|SOIC|QFP|QFN|SON|SOT|BGA)\d+P\d+X\d+.*)$)",
       regex::icase);
   if (regex_match(t, notPart)) return false;
-  static const regex genericWord(R"(^(Conn|PinHeader|PinSocket|Screw|Terminal|USB|LED|MPB|RST|PWR|SW|TP|TestPoint|MountingHole|Fiducial|Crystal|Fuse)(_|-|$))",
-                                 regex::icase);
+  static const regex genericWord(
+      R"(^(Conn|PinHeader|PinSocket|Screw|Terminal|USB|LED|MPB|RST|PWR|SW|TP|TestPoint|MountingHole|Fiducial|Crystal|Fuse)(_|-|$))",
+      regex::icase);
   if (regex_search(t, genericWord)) return false;
   return !parsesAsAnyValue(t);
 }
@@ -289,7 +292,8 @@ optional<double> toleranceOf(const VendorCandidate& candidate) {
 bool dielectricMatches(const string& text, const string& wanted) {
   const auto t = toUpper(text);
   const auto w = toUpper(wanted);
-  if (w == "C0G" || w == "NP0" || w == "COG" || w == "NPO") return t.find("C0G") != string::npos || t.find("NP0") != string::npos;
+  if (w == "C0G" || w == "NP0" || w == "COG" || w == "NPO")
+    return t.find("C0G") != string::npos || t.find("NP0") != string::npos;
   return t.find(w) != string::npos;
 }
 
@@ -357,7 +361,8 @@ bool valueFits(const BomPartSpec& spec, double target, const VendorCandidate& ca
     }
     case BomPartKind::Crystal: {
       if (!closeTo(parseVendorQuantity(vendorParameter(candidate, "Frequency"), "Hz"), target, 1e-4)) return false;
-      if (!containsInsensitive(candidate.category, "crystal") && !startsWith(toUpper(candidate.description), "CRYSTAL")) {
+      if (!containsInsensitive(candidate.category, "crystal") &&
+          !startsWith(toUpper(candidate.description), "CRYSTAL")) {
         return false;
       }
       const auto size = vendorParameter(candidate, "Size / Dimension");
@@ -367,7 +372,8 @@ bool valueFits(const BomPartSpec& spec, double target, const VendorCandidate& ca
         if (size.find(diameter) == string::npos) return false;
       }
       if (spec.hc49) {
-        auto package = toUpper(vendorParameter(candidate, "Package / Case") + vendorParameter(candidate, "Supplier Device Package"));
+        auto package = toUpper(vendorParameter(candidate, "Package / Case") +
+                               vendorParameter(candidate, "Supplier Device Package"));
         package.erase(remove(package.begin(), package.end(), '-'), package.end());
         if (package.find("HC49") == string::npos) return false;
       }
@@ -380,8 +386,7 @@ bool valueFits(const BomPartSpec& spec, double target, const VendorCandidate& ca
       return containsInsensitive(vendorParameter(candidate, "Color"), spec.colour) && chipFits(spec, candidate) &&
              (containsInsensitive(candidate.category, "LED") || containsInsensitive(candidate.description, "LED"));
     case BomPartKind::PartNumber:
-    case BomPartKind::Generic:
-      break;
+    case BomPartKind::Generic: break;
   }
   return false;
 }
@@ -437,7 +442,8 @@ vector<string> valueQueries(const BomPartSpec& spec, double value) {
       return {trim(resistorEia(value) + " " + chip), trim("RES " + resistorWords(value) + " OHM " + chip)};
     case BomPartKind::Capacitor: {
       // DigiKey writes 10 nF as 10000 pF; "0.01 µF" also pulls 0.012 and 0.015 µF.
-      const auto text = value >= 1.1e-8 ? formatNumber(value * 1e6) + " " + kMicro + "F" : formatNumber(value * 1e12) + " pF";
+      const auto text = value >= 1.1e-8 ? formatNumber(value * 1e6) + " " + kMicro + "F"
+                                        : formatNumber(value * 1e12) + " pF";
       const auto metric = metricOf(chip);
       return {trim(text + " " + chip + (metric.empty() ? "" : " (" + metric + " Metric)")),
               trim("CAP CER " + formatNumber(value * 1e6) + "UF " + chip)};
@@ -455,7 +461,8 @@ vector<string> valueQueries(const BomPartSpec& spec, double value) {
         // The usual can height for the diameter; the search needs both to find through-hole cans.
         const double d = *spec.diameterMm;
         const double height = d <= 4 ? 7 : d <= 6.3 ? 11 : d <= 8 ? 11.5 : d <= 10 ? 12.5 : 0;
-        if (height > 0) queries.push_back("CAP ALUM " + uf + "UF 20% RADIAL " + formatNumber(d) + "X" + formatNumber(height));
+        if (height > 0)
+          queries.push_back("CAP ALUM " + uf + "UF 20% RADIAL " + formatNumber(d) + "X" + formatNumber(height));
       }
       queries.push_back("CAP ALUM " + uf + "UF 20% RADIAL");
       return queries;
@@ -470,11 +477,9 @@ vector<string> valueQueries(const BomPartSpec& spec, double value) {
     }
     case BomPartKind::Fuse:
       return {trim("fuse " + (value < 1 ? formatNumber(value * 1000) + "mA" : formatNumber(value) + "A") + " " + chip)};
-    case BomPartKind::Led:
-      return {trim("LED " + spec.colour + " " + chip)};
+    case BomPartKind::Led: return {trim("LED " + spec.colour + " " + chip)};
     case BomPartKind::PartNumber:
-    case BomPartKind::Generic:
-      break;
+    case BomPartKind::Generic: break;
   }
   return {};
 }
@@ -492,7 +497,8 @@ optional<double> parseVendorQuantity(const string& text, const string& unit) {
   size_t at = 0;
   while (at < text.size() && isspace(static_cast<unsigned char>(text[at])) != 0) ++at;
   const size_t start = at;
-  while (at < text.size() && (isdigit(static_cast<unsigned char>(text[at])) != 0 || text[at] == '.' || text[at] == ',')) ++at;
+  while (at < text.size() && (isdigit(static_cast<unsigned char>(text[at])) != 0 || text[at] == '.' || text[at] == ','))
+    ++at;
   if (at == start) return nullopt;
   auto number = text.substr(start, at - start);
   number.erase(remove(number.begin(), number.end(), ','), number.end());
@@ -601,9 +607,11 @@ BomPartSpec bomPartSpec(const BomLine& line) {
   } else if (startsWith(fp, "R_") && (!spec.chipCode.empty() || axial) &&
              (spec.value = parseValueOfKind(first, ValueKind::Resistance))) {
     spec.kind = BomPartKind::Resistor;
-  } else if (startsWith(fp, "C_") && !spec.chipCode.empty() && (spec.value = parseValueOfKind(first, ValueKind::Capacitance))) {
+  } else if (startsWith(fp, "C_") && !spec.chipCode.empty() &&
+             (spec.value = parseValueOfKind(first, ValueKind::Capacitance))) {
     spec.kind = BomPartKind::Capacitor;
-  } else if (startsWith(fp, "L_") && !spec.chipCode.empty() && (spec.value = parseValueOfKind(first, ValueKind::Inductance))) {
+  } else if (startsWith(fp, "L_") && !spec.chipCode.empty() &&
+             (spec.value = parseValueOfKind(first, ValueKind::Inductance))) {
     spec.kind = BomPartKind::Inductor;
   } else if (startsWith(fp, "Crystal") && (spec.value = parseValueOfKind(first, ValueKind::Frequency))) {
     spec.kind = BomPartKind::Crystal;
@@ -645,11 +653,15 @@ string bomPickerQuery(const BomLine& line) {
     const auto queries = valueQueries(spec, *spec.value);
     if (!queries.empty()) return queries.front();
   }
-  if (spec.kind == BomPartKind::Led) return spec.colour.empty() ? trim("LED " + spec.chipCode) : trim("LED " + spec.colour + " " + spec.chipCode);
+  if (spec.kind == BomPartKind::Led)
+    return spec.colour.empty() ? trim("LED " + spec.chipCode) : trim("LED " + spec.colour + " " + spec.chipCode);
   const auto pitch = spec.pitchMm > 0 ? formatNumber(spec.pitchMm) + "MM" : string("2.54MM");
-  if (startsWith(fp, "PinHeader") && spec.positions > 0) return "CONN HEADER VERT " + to_string(spec.positions) + "POS " + pitch;
-  if (startsWith(fp, "PinSocket") && spec.positions > 0) return "CONN RCPT " + to_string(spec.positions) + "POS " + pitch;
-  if (startsWith(fp, "TerminalBlock") && spec.positions > 0) return "TERM BLK " + to_string(spec.positions) + "POS " + pitch;
+  if (startsWith(fp, "PinHeader") && spec.positions > 0)
+    return "CONN HEADER VERT " + to_string(spec.positions) + "POS " + pitch;
+  if (startsWith(fp, "PinSocket") && spec.positions > 0)
+    return "CONN RCPT " + to_string(spec.positions) + "POS " + pitch;
+  if (startsWith(fp, "TerminalBlock") && spec.positions > 0)
+    return "TERM BLK " + to_string(spec.positions) + "POS " + pitch;
   if (startsWith(toLower(fp), "sw_push_6mm")) return "SWITCH TACTILE SPST-NO 6MM";
   return trim(trim(line.designation) + " " + (spec.chipCode.empty() ? string() : spec.chipCode));
 }
@@ -695,24 +707,15 @@ struct TypedValue {
 optional<TypedValue> readTypedValue(const BomLine& line, const string& typed) {
   optional<ValueKind> wanted;
   switch (bomPartSpec(line).kind) {
-    case BomPartKind::Resistor:
-      wanted = ValueKind::Resistance;
-      break;
+    case BomPartKind::Resistor: wanted = ValueKind::Resistance; break;
     case BomPartKind::Capacitor:
-    case BomPartKind::Electrolytic:
-      wanted = ValueKind::Capacitance;
-      break;
-    case BomPartKind::Inductor:
-      wanted = ValueKind::Inductance;
-      break;
-    case BomPartKind::Crystal:
-      wanted = ValueKind::Frequency;
-      break;
+    case BomPartKind::Electrolytic: wanted = ValueKind::Capacitance; break;
+    case BomPartKind::Inductor: wanted = ValueKind::Inductance; break;
+    case BomPartKind::Crystal: wanted = ValueKind::Frequency; break;
     case BomPartKind::Fuse:
     case BomPartKind::Led:
     case BomPartKind::PartNumber:
-    case BomPartKind::Generic:
-      break;
+    case BomPartKind::Generic: break;
   }
   if (!wanted) return nullopt;
   const auto words = wordsOf(typed);
@@ -755,13 +758,11 @@ string bomPickerReading(const BomLine& line, const string& typed) {
       return formatNumber(*value * 1e12) + "pF";
     case BomPartKind::Inductor:
       return *value >= 1e-6 ? formatNumber(*value * 1e6) + "uH" : formatNumber(*value * 1e9) + "nH";
-    case BomPartKind::Crystal:
-      return frequencyWords(*value);
+    case BomPartKind::Crystal: return frequencyWords(*value);
     case BomPartKind::Fuse:
     case BomPartKind::Led:
     case BomPartKind::PartNumber:
-    case BomPartKind::Generic:
-      break;
+    case BomPartKind::Generic: break;
   }
   return {};
 }
@@ -870,9 +871,11 @@ string bomPickerSummary(const string& store, size_t listed, size_t leftOut, size
     return store + " found " + voiceCount(static_cast<int>(leftOut), "part", "parts") +
            ", but none is in stock at a normal price. Press / to try other words.";
   }
-  string text = store + " has " + voiceCount(static_cast<int>(listed), "part", "parts") + " in stock at a normal price.";
+  string text = store + " has " + voiceCount(static_cast<int>(listed), "part", "parts") +
+                " in stock at a normal price.";
   if (leftOut > 0) text += " " + to_string(leftOut) + " left out: out of stock or not at a normal price.";
-  if (otherValue > 0) text += " " + voiceCount(static_cast<int>(otherValue), "part", "parts") + " of another value left out.";
+  if (otherValue > 0)
+    text += " " + voiceCount(static_cast<int>(otherValue), "part", "parts") + " of another value left out.";
   return text;
 }
 

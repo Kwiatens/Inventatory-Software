@@ -16,6 +16,8 @@ namespace inventatory {
 using namespace std;
 namespace web_api {
 
+namespace {
+
 class JsonParser {
  public:
   explicit JsonParser(string_view text) : text_(text) {}
@@ -384,13 +386,9 @@ class JsonParser {
     return true;
   }
 
-  char advance() {
-    return eof() ? '\0' : text_[pos_++];
-  }
+  char advance() { return eof() ? '\0' : text_[pos_++]; }
 
-  char peek() const {
-    return eof() ? '\0' : text_[pos_];
-  }
+  char peek() const { return eof() ? '\0' : text_[pos_]; }
 
   void skipWhitespace() {
     while (!eof() && isspace(static_cast<unsigned char>(text_[pos_]))) {
@@ -398,13 +396,13 @@ class JsonParser {
     }
   }
 
-  bool eof() const {
-    return pos_ >= text_.size();
-  }
+  bool eof() const { return pos_ >= text_.size(); }
 
   string_view text_;
   size_t pos_ = 0;
 };
+
+}  // namespace
 
 optional<JsonPtr> parseJson(const string& body, string* error) {
   if (body.size() > kMaximumResponseBytes) {

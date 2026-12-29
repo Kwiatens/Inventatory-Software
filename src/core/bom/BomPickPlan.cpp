@@ -11,9 +11,7 @@ namespace inventatory {
 
 using namespace std;
 
-namespace {
-
-}  // namespace
+namespace {}  // namespace
 
 int BomPickStop::pieces() const {
   int total = 0;
@@ -169,8 +167,6 @@ vector<string> bomPickProblems(const vector<BomPickCommit>& commits, const vecto
   return problems;
 }
 
-namespace {
-
-}  // namespace
+namespace {}  // namespace
 
 }  // namespace inventatory

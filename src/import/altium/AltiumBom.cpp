@@ -63,8 +63,8 @@ AltiumColumns mapAltiumColumns(const vector<string>& headers) {
   // Altium parameters carry whatever name the library author chose; these are the ones seen in public
   // projects. "Manufacturer Part" is not an alias: BomImport.cpp sends that EasyEDA Pro header elsewhere.
   columns.lcscPart = findColumnByPriority(headers, {"LCSC Part #", "LCSC Part Number", "LCSC Part", "LCSC"});
-  columns.manufacturerPart = findColumnByPriority(
-      headers, {"Manufacturer Part Number 1", "Manufacturer Part Number", "MPN", "Mfr Part Number", "Mfg Part Number"});
+  columns.manufacturerPart = findColumnByPriority(headers, {"Manufacturer Part Number 1", "Manufacturer Part Number",
+                                                            "MPN", "Mfr Part Number", "Mfg Part Number"});
   return columns;
 }
 
@@ -117,9 +117,11 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
 
     // A total fills no part column, so skip it. A part number without a designator is refused.
     // Description counts only when there is no Comment column, as a note row may fill it alone.
-    const auto partColumns = {columns.designator, columns.comment >= 0 ? columns.comment : columns.description,
-                              columns.value, columns.footprint, columns.quantity, columns.supplier,
-                              columns.supplierPart, columns.lcscPart, columns.manufacturerPart};
+    const auto partColumns = {columns.designator,      columns.comment >= 0 ? columns.comment : columns.description,
+                              columns.value,           columns.footprint,
+                              columns.quantity,        columns.supplier,
+                              columns.supplierPart,    columns.lcscPart,
+                              columns.manufacturerPart};
     if (all_of(partColumns.begin(), partColumns.end(), [&](int column) { return csvCell(row, column).empty(); })) {
       continue;
     }
@@ -129,7 +131,7 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
     const auto filledCells = count_if(row.begin(), row.end(), [](const string& cell) { return !trim(cell).empty(); });
     if (filledCells == 1 && csvCell(row, columns.designator).empty() && !designationFor(row, columns).empty()) {
       bom.notBought.push_back(rowLabel + "\"" + designationFor(row, columns) +
-                             "\" has no designator and looks like a heading, so it was skipped");
+                              "\" has no designator and looks like a heading, so it was skipped");
       continue;
     }
 
@@ -138,8 +140,7 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
     if (!readRequiredBomDesignators(csvCell(row, columns.designator), rowLabel, line, bom)) return bom;
     line.designation = designationFor(row, columns);
     if (line.designation.empty()) {
-      bom.error = rowLabel + "the value is missing for " + join(line.designators, ',') +
-                  ". Export it again";
+      bom.error = rowLabel + "the value is missing for " + join(line.designators, ',') + ". Export it again";
       return bom;
     }
     line.footprint = csvCell(row, columns.footprint);
@@ -156,11 +157,11 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
 
     // Test points, mounting holes and fiducials are never bought. Unlike EasyEDA, a part number
     // does not keep them; the designator and footprint decide, as for KiCad.
-    const bool excluded = all_of(line.designators.begin(), line.designators.end(), [&](const string& ref) {
-      return isNonOrderableDesignator(ref, line.footprint);
-    });
+    const bool excluded = all_of(line.designators.begin(), line.designators.end(),
+                                 [&](const string& ref) { return isNonOrderableDesignator(ref, line.footprint); });
     if (excluded) {
-      bom.notBought.push_back(rowLabel + line.designation + " (" + join(line.designators, ',') + ") is nothing you buy");
+      bom.notBought.push_back(rowLabel + line.designation + " (" + join(line.designators, ',') +
+                              ") is nothing you buy");
       continue;
     }
 

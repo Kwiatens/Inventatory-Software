@@ -665,7 +665,10 @@ void testAddsANewPartByHand() {
 void testReadsTheNameOfANewPart() {
   AppFolder folder("look-form-name");
   auto known = resistor("r10", "10k", 291);
-  known.parameters = {{"Resistance", "10 kOhms"}, {"Package / Case", "0603 (1608 Metric)"}, {"Tolerance", "±1%"}, {"Power (Watts)", "0.1W, 1/10W"}};
+  known.parameters = {{"Resistance", "10 kOhms"},
+                      {"Package / Case", "0603 (1608 Metric)"},
+                      {"Tolerance", "±1%"},
+                      {"Power (Watts)", "0.1W, 1/10W"}};
   folder.save({capacitor("c100", "0.1 µF", 10), known});
   AppDriver app(folder);
   app.press("n");
@@ -838,9 +841,10 @@ void testCountsPartsOutsideRacks() {
 filesystem::path orderFile(const AppFolder& folder) {
   const auto path = folder.root() / "order.csv";
   ofstream file(path, ios::binary);
-  file << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
-          "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n"
-          "2,160-LED-ND,LTST-C190GKT,Lite-On,LED GREEN CLEAR 0603,20,0.20,4.00\n";
+  file
+      << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
+         "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n"
+         "2,160-LED-ND,LTST-C190GKT,Lite-On,LED GREEN CLEAR 0603,20,0.20,4.00\n";
   return path;
 }
 
@@ -1014,7 +1018,8 @@ void testAddsChangesAndDeletesStorage() {
   app.action("Change Drawers");
   retype(app, "Cabinet");
   app.press(KeyType::Enter);
-  assert(findStorageByCode(folder.load(), "Cabinet") != nullptr && findStorageByCode(folder.load(), "Drawers") == nullptr);
+  assert(findStorageByCode(folder.load(), "Cabinet") != nullptr &&
+         findStorageByCode(folder.load(), "Drawers") == nullptr);
   app.action("Delete Cabinet");
   app.press(KeyType::Enter);
   assert(folder.load().racks().size() == 1);

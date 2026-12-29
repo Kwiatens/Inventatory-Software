@@ -118,9 +118,7 @@ void LocalHttpServer::stop() {
 #endif
 }
 
-bool LocalHttpServer::running() const {
-  return running_.load();
-}
+bool LocalHttpServer::running() const { return running_.load(); }
 
 uint16_t LocalHttpServer::port() const {
   lock_guard<mutex> lock(stateMutex_);

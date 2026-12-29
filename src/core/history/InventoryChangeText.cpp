@@ -96,7 +96,10 @@ string inventoryChangeText(const vector<InventoryFieldChange>& changes) {
   }
   if (racks.size() == 1) {
     const auto& [name, happened] = racks.begin()->second;
-    return (happened == "added" ? "New storage " : happened == "deleted" ? "Deleted storage " : "Changed storage ") + name;
+    return (happened == "added"     ? "New storage "
+            : happened == "deleted" ? "Deleted storage "
+                                    : "Changed storage ") +
+           name;
   }
   return racks.empty() ? string() : "Changed " + voiceCount(static_cast<int>(racks.size()), "rack", "racks");
 }

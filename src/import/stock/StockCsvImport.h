@@ -62,6 +62,7 @@ string stockCsvMappingProblem(const vector<StockCsvField>& mapping);
 
 // Turns the rows into review candidates against the current store. Rows that cannot be read are skipped with a
 // warning that names the row.
-CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField>& mapping, const InventoryStore& store);
+CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField>& mapping,
+                                  const InventoryStore& store);
 
 }  // namespace inventatory

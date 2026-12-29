@@ -105,16 +105,15 @@ bool parseInventatoryIdValue(const string& value, string& prefix, size_t& sequen
 }
 
 bool digitsOnly(const string& value) {
-  return !value.empty() && all_of(value.begin(), value.end(), [](unsigned char ch) {
-           return isdigit(ch) != 0;
-         });
+  return !value.empty() && all_of(value.begin(), value.end(), [](unsigned char ch) { return isdigit(ch) != 0; });
 }
 
 }  // namespace
 
 string makeInventatoryId(const string& category, size_t sequence) {
   ostringstream out;
-  out << "Inventatory:" << inventatoryCategoryPrefix(category) << '-' << uppercase << setw(5) << setfill('0') << sequence;
+  out << "Inventatory:" << inventatoryCategoryPrefix(category) << '-' << uppercase << setw(5) << setfill('0')
+      << sequence;
   return out.str();
 }
 
@@ -142,9 +141,7 @@ string normalizeMachineCode(const string& value) {
   return code;
 }
 
-bool isMachineCode(const string& value) {
-  return digitsOnly(trim(value));
-}
+bool isMachineCode(const string& value) { return digitsOnly(trim(value)); }
 
 string buildVisibleInventatoryId(const InventoryItem& item) {
   const auto code = normalizeMachineCode(item.machineCode);

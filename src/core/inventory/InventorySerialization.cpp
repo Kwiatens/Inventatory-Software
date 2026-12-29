@@ -28,8 +28,7 @@ constexpr size_t kMaxActivityKindBytes = 256U;
 constexpr size_t kMaxActivityMessageBytes = 64U * 1024U;
 
 bool validActivityText(const string& value, size_t maximum) {
-  return value.size() <= maximum &&
-         all_of(value.begin(), value.end(), [](unsigned char character) {
+  return value.size() <= maximum && all_of(value.begin(), value.end(), [](unsigned char character) {
            return character != 0 && character != '\r' && character != '\n';
          });
 }
@@ -159,8 +158,8 @@ bool deserializeParametersStrictImpl(const string& value, vector<Parameter>& par
   for (const auto& entry : entries) {
     const auto equalsPos = findUnescapedDelimiter(entry, '=');
     if (equalsPos == string::npos) return false;
-    parameters.push_back({unescapeStorageField(entry.substr(0, equalsPos)),
-                          unescapeStorageField(entry.substr(equalsPos + 1))});
+    parameters.push_back(
+        {unescapeStorageField(entry.substr(0, equalsPos)), unescapeStorageField(entry.substr(equalsPos + 1))});
   }
   return true;
 }
@@ -175,9 +174,7 @@ vector<Parameter> parseLegacyParameters(const string& value) {
   return parameters;
 }
 
-vector<string> parseLegacyTags(const string& value) {
-  return split(value, '|');
-}
+vector<string> parseLegacyTags(const string& value) { return split(value, '|'); }
 
 }  // namespace
 
@@ -210,8 +207,7 @@ string serializeParametersForStorage(const vector<Parameter>& parameters) {
   vector<string> encoded;
   encoded.reserve(parameters.size());
   for (const auto& parameter : parameters) {
-    encoded.push_back(escapeStorageField(parameter.name, ";=") + "=" +
-                      escapeStorageField(parameter.value, ";="));
+    encoded.push_back(escapeStorageField(parameter.name, ";=") + "=" + escapeStorageField(parameter.value, ";="));
   }
   return string(kStructuredStoragePrefix) + join(encoded, ';');
 }
@@ -227,8 +223,8 @@ vector<Parameter> deserializeParametersFromStorage(const string& value) {
     if (equalsPos == string::npos) {
       continue;
     }
-    parameters.push_back({unescapeStorageField(entry.substr(0, equalsPos)),
-                          unescapeStorageField(entry.substr(equalsPos + 1))});
+    parameters.push_back(
+        {unescapeStorageField(entry.substr(0, equalsPos)), unescapeStorageField(entry.substr(equalsPos + 1))});
   }
   return parameters;
 }
@@ -292,8 +288,8 @@ bool readVendorSourceRecord(const string& record, VendorProductMetadata& source,
   istringstream input(record);
   if (!(input >> quoted(source.provider) >> quoted(source.providerProductNumber) >>
         quoted(source.manufacturerPartNumber) >> quoted(source.categoryId) >> quoted(categoryPath) >>
-        quoted(source.title) >> quoted(source.detailedDescription) >> quoted(parameters) >>
-        quoted(source.productUrl) >> quoted(source.locale))) {
+        quoted(source.title) >> quoted(source.detailedDescription) >> quoted(parameters) >> quoted(source.productUrl) >>
+        quoted(source.locale))) {
     return false;
   }
   input >> ws;
@@ -394,10 +390,10 @@ bool sameParameters(const vector<Parameter>& lhs, const vector<Parameter>& rhs) 
 }
 
 bool sameVendorRecord(const VendorProductMetadata& lhs, const VendorProductMetadata& rhs) {
-  const auto& [provider1, providerProductNumber1, manufacturerPartNumber1, categoryId1, categoryPath1,
-               title1, detailedDescription1, parameters1, productUrl1, locale1] = lhs;
-  const auto& [provider2, providerProductNumber2, manufacturerPartNumber2, categoryId2, categoryPath2,
-               title2, detailedDescription2, parameters2, productUrl2, locale2] = rhs;
+  const auto& [provider1, providerProductNumber1, manufacturerPartNumber1, categoryId1, categoryPath1, title1,
+               detailedDescription1, parameters1, productUrl1, locale1] = lhs;
+  const auto& [provider2, providerProductNumber2, manufacturerPartNumber2, categoryId2, categoryPath2, title2,
+               detailedDescription2, parameters2, productUrl2, locale2] = rhs;
   return provider1 == provider2 && providerProductNumber1 == providerProductNumber2 &&
          manufacturerPartNumber1 == manufacturerPartNumber2 && categoryId1 == categoryId2 &&
          categoryPath1 == categoryPath2 && title1 == title2 && detailedDescription1 == detailedDescription2 &&
@@ -407,19 +403,18 @@ bool sameVendorRecord(const VendorProductMetadata& lhs, const VendorProductMetad
 }  // namespace
 
 bool sameItemFields(const InventoryItem& lhs, const InventoryItem& rhs) {
-  const auto& [id1, partName1, manufacturer1, category1, quantity1, reorderThreshold1, location1, tags1,
-               parameters1, notes1, digikeyPartNumber1, datasheetUrl1, productUrl1, syncStatus1, sku1,
-               lastUpdated1, inventatoryId1, createdAt1, machineCode1, rackId1, rackSlot1, rackAssignment1,
-               labelOverride1, vendorMetadata1, vendorSources1] = lhs;
-  const auto& [id2, partName2, manufacturer2, category2, quantity2, reorderThreshold2, location2, tags2,
-               parameters2, notes2, digikeyPartNumber2, datasheetUrl2, productUrl2, syncStatus2, sku2,
-               lastUpdated2, inventatoryId2, createdAt2, machineCode2, rackId2, rackSlot2, rackAssignment2,
-               labelOverride2, vendorMetadata2, vendorSources2] = rhs;
+  const auto& [id1, partName1, manufacturer1, category1, quantity1, reorderThreshold1, location1, tags1, parameters1,
+               notes1, digikeyPartNumber1, datasheetUrl1, productUrl1, syncStatus1, sku1, lastUpdated1, inventatoryId1,
+               createdAt1, machineCode1, rackId1, rackSlot1, rackAssignment1, labelOverride1, vendorMetadata1,
+               vendorSources1] = lhs;
+  const auto& [id2, partName2, manufacturer2, category2, quantity2, reorderThreshold2, location2, tags2, parameters2,
+               notes2, digikeyPartNumber2, datasheetUrl2, productUrl2, syncStatus2, sku2, lastUpdated2, inventatoryId2,
+               createdAt2, machineCode2, rackId2, rackSlot2, rackAssignment2, labelOverride2, vendorMetadata2,
+               vendorSources2] = rhs;
   return id1 == id2 && partName1 == partName2 && manufacturer1 == manufacturer2 && category1 == category2 &&
-         quantity1 == quantity2 && reorderThreshold1 == reorderThreshold2 && location1 == location2 &&
-         tags1 == tags2 && sameParameters(parameters1, parameters2) && notes1 == notes2 &&
-         digikeyPartNumber1 == digikeyPartNumber2 && datasheetUrl1 == datasheetUrl2 &&
-         productUrl1 == productUrl2 && syncStatus1 == syncStatus2 && sku1 == sku2 &&
+         quantity1 == quantity2 && reorderThreshold1 == reorderThreshold2 && location1 == location2 && tags1 == tags2 &&
+         sameParameters(parameters1, parameters2) && notes1 == notes2 && digikeyPartNumber1 == digikeyPartNumber2 &&
+         datasheetUrl1 == datasheetUrl2 && productUrl1 == productUrl2 && syncStatus1 == syncStatus2 && sku1 == sku2 &&
          lastUpdated1 == lastUpdated2 && inventatoryId1 == inventatoryId2 && createdAt1 == createdAt2 &&
          machineCode1 == machineCode2 && rackId1 == rackId2 && rackSlot1 == rackSlot2 &&
          rackAssignment1 == rackAssignment2 && labelOverride1 == labelOverride2 &&
@@ -435,8 +430,8 @@ bool sameItemRecord(const InventoryItem& lhs, const InventoryItem& rhs) {
 bool sameRackRecord(const InventatoryRack& lhs, const InventatoryRack& rhs) {
   const auto& [id1, code1, componentType1, rows1, columns1, createdAt1] = lhs;
   const auto& [id2, code2, componentType2, rows2, columns2, createdAt2] = rhs;
-  return id1 == id2 && code1 == code2 && componentType1 == componentType2 && rows1 == rows2 &&
-         columns1 == columns2 && createdAt1 == createdAt2;
+  return id1 == id2 && code1 == code2 && componentType1 == componentType2 && rows1 == rows2 && columns1 == columns2 &&
+         createdAt1 == createdAt2;
 }
 
 bool deserializeItemStrict(const string& line, InventoryItem& item) {
@@ -444,15 +439,17 @@ bool deserializeItemStrict(const string& line, InventoryItem& item) {
   InventoryItem parsed;
   string tags;
   string parameters;
-  if (!(input >> quoted(parsed.id) >> quoted(parsed.partName) >> quoted(parsed.manufacturer) >> quoted(parsed.category) >>
-        parsed.quantity >> parsed.reorderThreshold >> quoted(parsed.location) >> quoted(tags) >> quoted(parameters) >>
-        quoted(parsed.notes) >> quoted(parsed.digikeyPartNumber) >> quoted(parsed.datasheetUrl) >>
-        quoted(parsed.productUrl) >> quoted(parsed.syncStatus) >> quoted(parsed.sku) >> parsed.lastUpdated)) {
+  if (!(input >> quoted(parsed.id) >> quoted(parsed.partName) >> quoted(parsed.manufacturer) >>
+        quoted(parsed.category) >> parsed.quantity >> parsed.reorderThreshold >> quoted(parsed.location) >>
+        quoted(tags) >> quoted(parameters) >> quoted(parsed.notes) >> quoted(parsed.digikeyPartNumber) >>
+        quoted(parsed.datasheetUrl) >> quoted(parsed.productUrl) >> quoted(parsed.syncStatus) >> quoted(parsed.sku) >>
+        parsed.lastUpdated)) {
     return false;
   }
 
   if (!deserializeTagsFromStorageStrict(tags, parsed.tags) ||
-      !deserializeParametersFromStorageStrict(parameters, parsed.parameters)) return false;
+      !deserializeParametersFromStorageStrict(parameters, parsed.parameters))
+    return false;
   string categoryPath;
   string vendorParameters;
   string rackMode;
@@ -462,14 +459,16 @@ bool deserializeItemStrict(const string& line, InventoryItem& item) {
         quoted(parsed.vendorMetadata.manufacturerPartNumber) >> quoted(parsed.vendorMetadata.categoryId) >>
         quoted(categoryPath) >> quoted(parsed.vendorMetadata.title) >>
         quoted(parsed.vendorMetadata.detailedDescription) >> quoted(vendorParameters) >>
-        quoted(parsed.vendorMetadata.productUrl) >> quoted(parsed.vendorMetadata.locale))) return false;
+        quoted(parsed.vendorMetadata.productUrl) >> quoted(parsed.vendorMetadata.locale)))
+    return false;
   const auto mode = toLower(trim(rackMode));
   if (mode == "manual") parsed.rackAssignment = RackAssignmentMode::Manual;
   else if (mode == "unassigned") parsed.rackAssignment = RackAssignmentMode::Unassigned;
   else if (mode == "automatic") parsed.rackAssignment = RackAssignmentMode::Automatic;
   else return false;
   if (!deserializeTagsFromStorageStrict(categoryPath, parsed.vendorMetadata.categoryPath) ||
-      !deserializeParametersFromStorageStrict(vendorParameters, parsed.vendorMetadata.parameters)) return false;
+      !deserializeParametersFromStorageStrict(vendorParameters, parsed.vendorMetadata.parameters))
+    return false;
   // Records written before vendor sources existed end here.
   string vendorSources;
   input >> ws;
@@ -565,8 +564,6 @@ void appendActivity(vector<ActivityEntry>& activities, const ActivityEntry& entr
   }
 }
 
-ActivityEntry makeActivity(string kind, string message) {
-  return {nowEpoch(), move(kind), move(message)};
-}
+ActivityEntry makeActivity(string kind, string message) { return {nowEpoch(), move(kind), move(message)}; }
 
 }  // namespace inventatory

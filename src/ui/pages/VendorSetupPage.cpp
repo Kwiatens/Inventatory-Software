@@ -25,7 +25,9 @@ struct SetupVendorInfo {
 
 // The index is the App::VendorSetupVendor value: DigiKey, TME, Mouser. GuidePage.cpp has the words for the fields.
 const SetupVendorInfo& setupInfo(int vendor) {
-  static const SetupVendorInfo kVendors[] = {{"DigiKey", "digikey", {false, true, false}}, {"TME", "tme", {true, true}}, {"Mouser", "mouser", {true}}};
+  static const SetupVendorInfo kVendors[] = {{"DigiKey", "digikey", {false, true, false}},
+                                             {"TME", "tme", {true, true}},
+                                             {"Mouser", "mouser", {true}}};
   return kVendors[vendor];
 }
 
@@ -92,9 +94,10 @@ void App::handleVendorSetupKey(const KeyEvent& key) {
     return;
   }
   // Prefill the next plain field with what is stored; secrets always start empty.
-  if (vendorSetupStep_ >= 1 && vendorSetupStep_ <= fieldCount && !info.isSecret[static_cast<size_t>(vendorSetupStep_ - 1)]) {
+  if (vendorSetupStep_ >= 1 && vendorSetupStep_ <= fieldCount &&
+      !info.isSecret[static_cast<size_t>(vendorSetupStep_ - 1)]) {
     inputBuffer_ = vendor == VendorSetupVendor::DigiKey && vendorSetupStep_ == 1 ? settingsDraft_.digiKeyClientId
-                                                                                  : settingsDraft_.digiKeyAccountId;
+                                                                                 : settingsDraft_.digiKeyAccountId;
   } else {
     inputBuffer_.clear();
   }

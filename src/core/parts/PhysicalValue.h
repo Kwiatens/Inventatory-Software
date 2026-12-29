@@ -42,9 +42,7 @@ std::optional<PhysicalValue> parsePhysicalValue(const std::string& text);
 
 // Compares candidate with target using the built-in search bands. Returns the values, relative
 // distance and band; nullopt if either fails to parse or the types differ or are unknown.
-std::optional<PhysicalValueComparison> comparePhysicalValues(const std::string& candidate,
-                                                             const std::string& target);
-
+std::optional<PhysicalValueComparison> comparePhysicalValues(const std::string& candidate, const std::string& target);
 
 // Maps a parameter name, including common aliases such as "res" or "cap", to its value type.
 PhysicalValueType parameterNameToType(const std::string& name);

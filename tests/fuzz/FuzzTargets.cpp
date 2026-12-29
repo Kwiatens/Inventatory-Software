@@ -117,8 +117,10 @@ void fuzzUpdate(const string& input) {
 
   // The private half of this key is gone, so the only package that passes is update/signed-package.ota.
   ScanFirmwareKey key;
-  assert(scanFirmwareKeyFromHex("045c889fa6801904a1d87aa95ccd35c62e476054f348fe36a577122b1635a8e72c"
-                                "bd8852087d31b7174163d456b98b5c09ee769429cbb8d86576b2dba7c2a780c1", key));
+  assert(
+      scanFirmwareKeyFromHex("045c889fa6801904a1d87aa95ccd35c62e476054f348fe36a577122b1635a8e72c"
+                             "bd8852087d31b7174163d456b98b5c09ee769429cbb8d86576b2dba7c2a780c1",
+                             key));
   ScanFirmwarePackage package;
   string error;
   if (parseScanFirmwarePackage(input, {key}, package, error)) {

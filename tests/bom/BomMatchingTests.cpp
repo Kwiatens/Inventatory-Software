@@ -134,8 +134,8 @@ void testMatchingPrefersValueAndPackage() {
   // A confirmation pins the chosen part across re-analysis, while that part is unchanged.
   const auto& noPackageItem = items[2];
   map<string, string> confirmations;
-  confirmations[bomLineKey(analysis.lines[capIndex])] =
-      encodeBomConfirmation({noPackageItem.id, bomItemFingerprint(noPackageItem)});
+  confirmations[bomLineKey(analysis.lines[capIndex])] = encodeBomConfirmation(
+      {noPackageItem.id, bomItemFingerprint(noPackageItem)});
   const auto pinned = analyzeBom(bom, items, 1, confirmations);
   assert(pinned.matches[capIndex].chosenItemId() == "cap-100nf-unknown");
   assert(pinned.matches[capIndex].confirmed);
@@ -169,7 +169,8 @@ void testMatchingPrefersValueAndPackage() {
   const auto exactIndex = lineIndexOf("ESP32-S3-WROOM-1");
   assert(analysis.matches[exactIndex].sufficient);   // 1 needed, 1 in stock
   assert(!doubled.matches[exactIndex].sufficient);   // 2 needed, 1 in stock
-  assert(bomBuildReady(analysis) == (analysis.shortCount == 0 && analysis.confirmCount == 0 && !analysis.matches.empty()));
+  assert(bomBuildReady(analysis) ==
+         (analysis.shortCount == 0 && analysis.confirmCount == 0 && !analysis.matches.empty()));
 }
 
 // Builds a hand-made analysis so the pick route is tested independently of the matcher.
@@ -269,7 +270,8 @@ void testBomIdentityMatching() {
   loose.partName = "RES 10K 1% 0402";
   loose.digikeyPartNumber.clear();
   loose.quantity = 0;
-  const auto ambiguous = analyzeBom(bomTestFile({bomTestLine("10k", "R0402", 1)}), {loose, tight}, 1, {}).matches.front();
+  const auto ambiguous =
+      analyzeBom(bomTestFile({bomTestLine("10k", "R0402", 1)}), {loose, tight}, 1, {}).matches.front();
   assert(!ambiguous.confirmed);
   assert(!ambiguous.sufficient);
   assert(ambiguous.check == BomCheckReason::Ambiguous);
@@ -280,7 +282,8 @@ void testBomIdentityMatching() {
   noPackage.id = "cap-no-package";
   noPackage.partName = "CAP CER 100NF 16V X7R";
   noPackage.parameters = {{"Capacitance", "100 nF"}};
-  const auto unverified = analyzeBom(bomTestFile({bomTestLine("100nF", "C0402", 4)}), {noPackage}, 1, {}).matches.front();
+  const auto unverified =
+      analyzeBom(bomTestFile({bomTestLine("100nF", "C0402", 4)}), {noPackage}, 1, {}).matches.front();
   assert(!unverified.confirmed);
   assert(unverified.check == BomCheckReason::Unverified);
   assert(analyzeBom(bomTestFile({bomTestLine("100nF", "C0402", 4)}), {plain}, 1, {}).matches.front().confirmed);
@@ -331,7 +334,8 @@ void testANumberWithAnotherEndingIsOffered() {
   auto exact = diode;
   exact.id = "exact";
   exact.sku = "1N4148W";
-  const auto both = analyzeBom(bomTestFile({bomTestLine("1N4148W", "D_SOD-123", 2)}), {diode, exact}, 1, {}).matches.front();
+  const auto both =
+      analyzeBom(bomTestFile({bomTestLine("1N4148W", "D_SOD-123", 2)}), {diode, exact}, 1, {}).matches.front();
   assert(both.confirmed);
   assert(both.chosenItemId() == "exact");
 }
@@ -365,8 +369,10 @@ void testAThroughHolePackageAloneIsNotEnough() {
   small.category = "Resistors";
   small.quantity = 100;
   small.parameters = {{"Resistance", "10 kOhms"}, {"Package / Case", "Axial"}};
-  const auto match = analyzeBom(bomTestFile({bomTestLine("10k", "R_Axial_DIN0411_L9.9mm_D3.6mm_P12.70mm_Horizontal", 1)}),
-                                {small}, 1, {}).matches.front();
+  const auto match = analyzeBom(bomTestFile(
+                                    {bomTestLine("10k", "R_Axial_DIN0411_L9.9mm_D3.6mm_P12.70mm_Horizontal", 1)}),
+                                {small}, 1, {})
+                         .matches.front();
   assert(match.candidates.size() == 1);
   assert(!match.confirmed);
   assert(match.check == BomCheckReason::Unverified);
@@ -430,7 +436,8 @@ void testBomNearValueNeedsConfirmation() {
 
   // A confirmed near part stays confirmed.
   const auto line = bomTestLine("12k", "R0402", 1);
-  const map<string, string> confirmations{{bomLineKey(line), encodeBomConfirmation({"12k1", bomItemFingerprint(near)})}};
+  const map<string, string> confirmations{
+      {bomLineKey(line), encodeBomConfirmation({"12k1", bomItemFingerprint(near)})}};
   assert(analyzeBom(bomTestFile({line}), {near}, 1, confirmations).matches.front().sufficient);
 }
 
@@ -531,7 +538,7 @@ void testBomConfirmationLifecycle() {
   assert(suggested.check == BomCheckReason::Ambiguous);
 
   // A bare item id from earlier versions is not a confirmation.
-  const auto bare =analyzeBom(bom, items, 1, {{key, loose.id}}).matches.front();
+  const auto bare = analyzeBom(bom, items, 1, {{key, loose.id}}).matches.front();
   assert(!bare.confirmed);
   assert(bare.check == BomCheckReason::OverrideLost);
 
@@ -539,9 +546,15 @@ void testBomConfirmationLifecycle() {
   assert(!decodeBomConfirmation("").has_value());
   assert(!decodeBomConfirmation("res-1pct").has_value());
   assert(!decodeBomConfirmation("res-1pct\x1e").has_value());
-  assert(!decodeBomConfirmation("res-1pct\x1e" "xyz").has_value());
-  assert(!decodeBomConfirmation("\x1e" "0123456789abcdef").has_value());
-  const auto decoded = decodeBomConfirmation("res-1pct\x1e" "0123456789abcdef");
+  assert(!decodeBomConfirmation("res-1pct\x1e"
+                                "xyz")
+              .has_value());
+  assert(!decodeBomConfirmation("\x1e"
+                                "0123456789abcdef")
+              .has_value());
+  const auto decoded = decodeBomConfirmation(
+      "res-1pct\x1e"
+      "0123456789abcdef");
   assert(decoded.has_value());
   assert(decoded->itemId == "res-1pct");
   assert(decoded->fingerprint == "0123456789abcdef");
@@ -567,7 +580,8 @@ void testBomPickPlanRoute() {
   InventatoryRack rack1{"rack-1", "R1", "Capacitors", 5, 5, 0};
   InventatoryRack rack4{"rack-4", "R4", "Resistors", 5, 5, 0};
   store.racks() = {rack4, rack1};  // stored out of order on purpose
-  const auto addItem = [&](const string& id, int quantity, const string& rackId, const string& slot, const string& location) {
+  const auto addItem = [&](const string& id, int quantity, const string& rackId, const string& slot,
+                           const string& location) {
     InventoryItem item;
     item.id = id;
     item.partName = id;
@@ -809,7 +823,8 @@ void inventatory_test::registerBomMatchingTests(TestList& tests) {
   tests.add("bom", "PickPlanRoute", testBomPickPlanRoute);
   tests.add("bom", "BomMouserLineMatching", testBomMouserLineMatching);
   tests.add("bom", "LinesThatShareAPartNeedStockForBoth", testLinesThatShareAPartNeedStockForBoth);
-  tests.add("bom", "TwoPartsWithThePartNumberOfTheLineAreAskedAbout", testTwoPartsWithThePartNumberOfTheLineAreAskedAbout);
+  tests.add("bom", "TwoPartsWithThePartNumberOfTheLineAreAskedAbout",
+            testTwoPartsWithThePartNumberOfTheLineAreAskedAbout);
   tests.add("bom", "ANumberWithAnotherEndingIsOffered", testANumberWithAnotherEndingIsOffered);
   tests.add("bom", "AConfirmationEndsWhenAParameterChanges", testAConfirmationEndsWhenAParameterChanges);
   tests.add("bom", "ASimilarNumberComesBeforeAnotherMaker", testASimilarNumberComesBeforeAnotherMaker);

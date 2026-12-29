@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -92,11 +93,14 @@ struct PartRow {
   Ink countInk = Ink::Text;
 };
 enum class RowLook { Plain, Chosen, Faint };
+// The first line of an opened part: value, type, package and rating.
+void partHead(PageCanvas& page, int y, const PartFacts& facts);
 // `repeated`: the row above has the same value.
 void partRow(PageCanvas& page, int y, const PartRow& part, RowLook look, bool repeated);
 
 using SlotAt = std::pair<int, int>;  // letter across, number down, both from 0
 std::string slotName(const SlotAt& slot);
+std::optional<SlotAt> slotAt(const std::string& name);  // nothing when it isn't a slot such as A1
 
 struct SlotFace {
   std::string value;
@@ -125,6 +129,8 @@ void storeLine(PageCanvas& page, int y, const std::vector<StoreFace>& stores, st
 int slotGridRows(const StoreFace& store);
 void slotGrid(PageCanvas& page, int y, const StoreFace& store, const SlotAt& active, bool dimOthers,
               const std::function<void(SlotAt)>& choose);
+// Opens the rows below the storage, for what is in the chosen slot. Returns the first of the two rows to write in.
+int openSlotStrip(PageCanvas& page, Ink edge = Ink::Accent);
 // Where a part is, beside its details: the name and the slot, and the storage below them. {-1, -1} for the storage alone.
 void placePicture(PageCanvas& page, int y, const StoreFace& store, const SlotAt& here);
 

@@ -129,7 +129,9 @@ ChildProcessResult runChildProcess(const std::vector<std::string>& argv, const C
         for (;;) {
           const auto received = read(outputDescriptor, buffer, sizeof(buffer));
           if (received > 0) {
-            const auto room = options.maxOutputBytes > result.output.size() ? options.maxOutputBytes - result.output.size() : 0U;
+            const auto room = options.maxOutputBytes > result.output.size()
+                                  ? options.maxOutputBytes - result.output.size()
+                                  : 0U;
             if (static_cast<size_t>(received) > room) {
               result.output.append(buffer, room);
               result.outputTooLarge = true;
@@ -147,7 +149,8 @@ ChildProcessResult runChildProcess(const std::vector<std::string>& argv, const C
         }
       } else if (entry.fd == inputDescriptor) {
         while (inputDescriptor >= 0) {
-          const auto written = write(inputDescriptor, options.input.data() + inputOffset, options.input.size() - inputOffset);
+          const auto written = write(inputDescriptor, options.input.data() + inputOffset,
+                                     options.input.size() - inputOffset);
           if (written > 0) {
             inputOffset += static_cast<size_t>(written);
             if (inputOffset >= options.input.size()) closeDescriptor(inputDescriptor);

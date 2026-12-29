@@ -81,11 +81,14 @@ inline void storeAsFullSnapshots(const std::filesystem::path& path) {
                  "rack_data TEXT NOT NULL, PRIMARY KEY (commit_id, rack_id));"));
   for (const auto& [kind, column] : std::map<std::string, std::string>{{"item", "items"}, {"rack", "racks"}}) {
     assert(execSql(connection,
-                   "INSERT INTO inventatory_inventory_commit_" + column + " SELECT c.commit_id, r.entity_id, "
-                   "r.entity_data FROM inventatory_inventory_commits c JOIN inventatory_history_rows r "
-                   "ON r.entity_type='" + kind + "' AND r.sequence=(SELECT MAX(n.sequence) FROM "
-                   "inventatory_history_rows n WHERE n.entity_type=r.entity_type AND n.entity_id=r.entity_id "
-                   "AND n.sequence<=c.sequence) WHERE r.entity_data IS NOT NULL"));
+                   "INSERT INTO inventatory_inventory_commit_" + column +
+                       " SELECT c.commit_id, r.entity_id, "
+                       "r.entity_data FROM inventatory_inventory_commits c JOIN inventatory_history_rows r "
+                       "ON r.entity_type='" +
+                       kind +
+                       "' AND r.sequence=(SELECT MAX(n.sequence) FROM "
+                       "inventatory_history_rows n WHERE n.entity_type=r.entity_type AND n.entity_id=r.entity_id "
+                       "AND n.sequence<=c.sequence) WHERE r.entity_data IS NOT NULL"));
   }
   assert(execSql(connection, "DROP TABLE inventatory_history_rows"));
   assert(execSql(connection, "PRAGMA user_version = 2"));

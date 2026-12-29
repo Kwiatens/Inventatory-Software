@@ -39,8 +39,7 @@ vector<string> splitOnUnderscore(const string& value) {
 // Pulls "5.0" out of a "D5.0mm" diameter token.
 string diameterToken(const vector<string>& tokens) {
   for (const auto& token : tokens) {
-    if (token.size() > 2 && (token[0] == 'D' || token[0] == 'd') &&
-        toLower(token).substr(token.size() - 2) == "mm") {
+    if (token.size() > 2 && (token[0] == 'D' || token[0] == 'd') && toLower(token).substr(token.size() - 2) == "mm") {
       return token.substr(1, token.size() - 3);
     }
   }
@@ -116,30 +115,17 @@ optional<double> parseNumberWithMultiplier(const string& body, NumberNotation no
     }
 
     switch (letter) {
-      case 'p':
-        multiplier = 1e-12;
-        break;
-      case 'n':
-        multiplier = 1e-9;
-        break;
-      case 'u':
-        multiplier = 1e-6;
-        break;
+      case 'p': multiplier = 1e-12; break;
+      case 'n': multiplier = 1e-9; break;
+      case 'u': multiplier = 1e-6; break;
       case 'm':
         // Unitless m means mega; with an explicit unit it is milli ("10mOhm" is a shunt).
         multiplier = notation == NumberNotation::Unitless ? 1e6 : 1e-3;
         break;
-      case 'k':
-        multiplier = 1e3;
-        break;
-      case 'g':
-        multiplier = 1e9;
-        break;
-      case 'r':
-        multiplier = 1.0;
-        break;
-      default:
-        return nullopt;
+      case 'k': multiplier = 1e3; break;
+      case 'g': multiplier = 1e9; break;
+      case 'r': multiplier = 1.0; break;
+      default: return nullopt;
     }
     // Unitless p, n and u are capacitor or inductor markers ("4u7"), never ohms.
     if (notation == NumberNotation::Unitless && (letter == 'p' || letter == 'n' || letter == 'u')) {
@@ -170,32 +156,27 @@ optional<double> parseNumberWithMultiplier(const string& body, NumberNotation no
   return result;
 }
 
+namespace {
+
 // Unit spellings that DigiKey-style descriptions put in their own word.
 bool isStandaloneUnitWord(const string& word) {
-  static const unordered_set<string> kUnitWords = {"ohm", "ohms", "hz",  "khz", "mhz", "f",  "uf", "nf",
-                                                   "pf",  "mf",   "h",   "uh",  "nh",  "mh"};
+  static const unordered_set<string> kUnitWords = {"ohm", "ohms", "hz", "khz", "mhz", "f",  "uf",
+                                                   "nf",  "pf",   "mf", "h",   "uh",  "nh", "mh"};
   return kUnitWords.count(toLower(word)) != 0;
 }
+
+}  // namespace
 
 // Item value of a kind: from DigiKey parameters, else from the description text.
 optional<double> itemValueFor(const InventoryItem& item, ValueKind kind) {
   // Keep the initializer lists inline: a named variable would dangle the backing array.
   optional<string> text;
   switch (kind) {
-    case ValueKind::Capacitance:
-      text = parameterValue(item, {"Capacitance", "Value"});
-      break;
-    case ValueKind::Resistance:
-      text = parameterValue(item, {"Resistance", "Value"});
-      break;
-    case ValueKind::Inductance:
-      text = parameterValue(item, {"Inductance", "Value"});
-      break;
-    case ValueKind::Frequency:
-      text = parameterValue(item, {"Frequency", "Value"});
-      break;
-    case ValueKind::None:
-      return nullopt;
+    case ValueKind::Capacitance: text = parameterValue(item, {"Capacitance", "Value"}); break;
+    case ValueKind::Resistance: text = parameterValue(item, {"Resistance", "Value"}); break;
+    case ValueKind::Inductance: text = parameterValue(item, {"Inductance", "Value"}); break;
+    case ValueKind::Frequency: text = parameterValue(item, {"Frequency", "Value"}); break;
+    case ValueKind::None: return nullopt;
   }
 
   if (text) {
@@ -238,9 +219,8 @@ ItemValueCache precomputeItemValues(const InventoryItem& item) {
 }
 
 optional<string> itemPackage(const InventoryItem& item) {
-  if (const auto package = parameterValue(item, {"Package / Case", "Package Case", "Case / Package",
-                                                 "Case Package", "Supplier Device Package", "Device Package",
-                                                 "Package"})) {
+  if (const auto package = parameterValue(item, {"Package / Case", "Package Case", "Case / Package", "Case Package",
+                                                 "Supplier Device Package", "Device Package", "Package"})) {
     return package;
   }
   // Fall back to a chip code sitting in the description.
@@ -303,8 +283,8 @@ constexpr double kNearValue = 0.01;
 //    62  near value, one of the packages unknown
 //    30  another package, so it is not listed
 
-CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& bomPackage,
-                                       optional<double> bomValue, optional<double> candidateValue) {
+CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& bomPackage, optional<double> bomValue,
+                                       optional<double> candidateValue) {
   if (!candidateValue) {
     return {};
   }
@@ -343,21 +323,22 @@ bool differsOnlyInItsEnding(const string& lhs, const string& rhs) {
   const auto& shorter = left.size() < right.size() ? left : right;
   const auto& longer = left.size() < right.size() ? right : left;
   return shorter.size() >= kShortestNumber && longer.size() > shorter.size() &&
-         longer.compare(0, shorter.size(), shorter) == 0 && isdigit(static_cast<unsigned char>(longer[shorter.size()])) == 0;
+         longer.compare(0, shorter.size(), shorter) == 0 &&
+         isdigit(static_cast<unsigned char>(longer[shorter.size()])) == 0;
 }
 
 bool similarPartNumber(const InventoryItem& item, const string& number) {
   if (!looksLikePartNumber(number)) return false;
-  if (differsOnlyInItsEnding(number, item.sku) || differsOnlyInItsEnding(number, item.vendorMetadata.manufacturerPartNumber)) {
+  if (differsOnlyInItsEnding(number, item.sku) ||
+      differsOnlyInItsEnding(number, item.vendorMetadata.manufacturerPartNumber)) {
     return true;
   }
   // A part typed in by hand is often just called by its number.
-  return looksLikePartNumber(item.partName) && item.partName.find(' ') == string::npos && differsOnlyInItsEnding(number, item.partName);
+  return looksLikePartNumber(item.partName) && item.partName.find(' ') == string::npos &&
+         differsOnlyInItsEnding(number, item.partName);
 }
 
-bool isDigiKeySupplier(const BomLine& line) {
-  return normalizeKey(line.supplier) == "digikey";
-}
+bool isDigiKeySupplier(const BomLine& line) { return normalizeKey(line.supplier) == "digikey"; }
 
 }  // namespace
 

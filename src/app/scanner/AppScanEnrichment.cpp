@@ -31,12 +31,14 @@ void App::queueScanAutoPrint(const string& itemId) {
 }
 
 bool App::keyringAnswers(const char* credential) {
-  if (!keyringRefused_) keyringRefused_ = CredentialStore::lookup(credential).status == CredentialReadStatus::Unavailable;
+  if (!keyringRefused_)
+    keyringRefused_ = CredentialStore::lookup(credential).status == CredentialReadStatus::Unavailable;
   return !keyringRefused_;
 }
 
 void App::lookAtKeyringAgain(const string& key, const char* credential) {
-  if (keyringRefused_ && !key.empty()) keyringRefused_ = CredentialStore::lookup(credential).status != CredentialReadStatus::Found;
+  if (keyringRefused_ && !key.empty())
+    keyringRefused_ = CredentialStore::lookup(credential).status != CredentialReadStatus::Found;
 }
 
 void App::reportScanWithoutDetails() {
@@ -119,7 +121,8 @@ void App::processScanDigiKeyEnrichment() {
     result.itemId = itemId;
     result.workspaceGeneration = generation;
     // Credential reads can block on a locked keyring, so they run off the UI thread.
-    result.keyringRefused = CredentialStore::lookup(kDigiKeySecretCredentialName).status == CredentialReadStatus::Unavailable;
+    result.keyringRefused = CredentialStore::lookup(kDigiKeySecretCredentialName).status ==
+                            CredentialReadStatus::Unavailable;
     if (result.keyringRefused) return result;
     const auto config = loadDigiKeyConfig();
     if (!config.valid()) return result;
@@ -201,12 +204,11 @@ void App::processDigiKeyRefresh() {
       return;
     }
   }
-  const bool started =
-      run.startNext([](DigiKeyApiClient& client, const string& lookup, DigiKeyRefreshResult& result) {
-        if (const auto details = client.fetchProductDetails(lookup, &result.error); details) {
-          result.details = *details;
-        }
-      });
+  const bool started = run.startNext([](DigiKeyApiClient& client, const string& lookup, DigiKeyRefreshResult& result) {
+    if (const auto details = client.fetchProductDetails(lookup, &result.error); details) {
+      result.details = *details;
+    }
+  });
   if (started) dirty_ = true;
 }
 

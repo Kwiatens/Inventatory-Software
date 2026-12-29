@@ -33,7 +33,6 @@ bool saveVendorOffers(const std::filesystem::path& databasePath, const std::stri
 // error. A Mouser offer comes back without a price. Any other row that does not read back as a whole offer
 // (bad currency, no price breaks) is left out.
 bool loadVendorOffers(const std::filesystem::path& databasePath, const std::string& provider,
-                      const std::string& lookupKey, std::vector<VendorOffer>& offers,
-                      std::string* error = nullptr);
+                      const std::string& lookupKey, std::vector<VendorOffer>& offers, std::string* error = nullptr);
 
 }  // namespace inventatory

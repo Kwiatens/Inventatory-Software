@@ -63,7 +63,8 @@ void testBackupAndRestoreThroughDataFolderLinks() {
   string error;
   assert(createInventatoryBackup(linkedSource, root / "source-settings.conf", root / "bundle", "1.0.0", error));
   assert(validateInventatoryBackup(root / "bundle", error));
-  assert(!createInventatoryBackup(root / "no-such-folder", root / "source-settings.conf", root / "bundle-2", "1.0.0", error));
+  assert(!createInventatoryBackup(root / "no-such-folder", root / "source-settings.conf", root / "bundle-2", "1.0.0",
+                                  error));
   filesystem::create_directory_symlink(root / "missing-folder", root / "dangling");
   assert(!createInventatoryBackup(root / "dangling", root / "source-settings.conf", root / "bundle-3", "1.0.0", error));
   assert(error.find("link") != string::npos);
@@ -196,16 +197,19 @@ void testPathComparisonHelpers() {
   assert(!transferDetail::equivalentPath(compareBase / "one", compareBase / "two"));
   bool pathsOverlapResult = false;
   string pathsOverlapError;
-  assert(transferDetail::pathsOverlap(compareBase / "parent", compareBase / "parent" / "child", pathsOverlapResult, pathsOverlapError));
+  assert(transferDetail::pathsOverlap(compareBase / "parent", compareBase / "parent" / "child", pathsOverlapResult,
+                                      pathsOverlapError));
   assert(pathsOverlapResult);
-  assert(transferDetail::pathsOverlap(compareBase / "left", compareBase / "right", pathsOverlapResult, pathsOverlapError));
+  assert(
+      transferDetail::pathsOverlap(compareBase / "left", compareBase / "right", pathsOverlapResult, pathsOverlapError));
   assert(!pathsOverlapResult);
 #ifdef _WIN32
   // Windows folds non-ASCII letters as well: U+0141 U+00D3 U+0179 equals its lower-case form.
   const auto upperName = filesystem::path(L"\u0141\u00d3D\u0179-compare");
   const auto lowerName = filesystem::path(L"\u0142\u00f3d\u017a-compare");
   assert(transferDetail::equivalentPath(compareBase / upperName, compareBase / lowerName));
-  assert(transferDetail::pathsOverlap(compareBase / upperName, compareBase / lowerName / "child", pathsOverlapResult, pathsOverlapError));
+  assert(transferDetail::pathsOverlap(compareBase / upperName, compareBase / lowerName / "child", pathsOverlapResult,
+                                      pathsOverlapError));
   assert(pathsOverlapResult);
 #endif
 }
@@ -297,7 +301,10 @@ void testBackupExportAndRestoreWorkflow() {
   assert(csvTextCell(" -1+1") == "\"\t -1+1\"");
   assert(csvTextCell("@SUM(A1:A2)") == "\"\t@SUM(A1:A2)\"");
   assert(csvTextCell("\n=1+1") == "\"\t\n=1+1\"");
-  assert(csvTextCell("\xEF\xBC\x9D" "1+1") == "\"\t\xEF\xBC\x9D" "1+1\"");
+  assert(csvTextCell("\xEF\xBC\x9D"
+                     "1+1") ==
+         "\"\t\xEF\xBC\x9D"
+         "1+1\"");
   assert(csvTextCell("ordinary text") == "\"ordinary text\"");
   assert(csvTextCell("a,\"b\"") == "\"a,\"\"b\"\"\"");
   AppSettings backupSettings;
@@ -315,8 +322,7 @@ void testBackupExportAndRestoreWorkflow() {
     SqliteConnection bundleConnection;
     assert(openDatabaseReadOnly(bundle / "inventory.db", bundleConnection));
     SqliteStatement countStatement;
-    assert(sqliteApi().prepare_v2(bundleConnection.db,
-                                  "SELECT COUNT(*) FROM inventatory_inventory_commits", -1,
+    assert(sqliteApi().prepare_v2(bundleConnection.db, "SELECT COUNT(*) FROM inventatory_inventory_commits", -1,
                                   &countStatement.stmt, nullptr) == SQLITE_OK);
     assert(sqliteApi().step(countStatement.stmt) == SQLITE_ROW);
     assert(sqliteApi().column_int64(countStatement.stmt, 0) == 2);
@@ -398,7 +404,8 @@ void testBackupExportAndRestoreWorkflow() {
   }
   {
     InventoryTransferTestHooks hooks;
-    hooks.renamePath = [](const filesystem::path& sourcePath, const filesystem::path& targetPath, string& injectedError) {
+    hooks.renamePath = [](const filesystem::path& sourcePath, const filesystem::path& targetPath,
+                          string& injectedError) {
       if (sourcePath.filename().u8string().find(".restore-staging-") != string::npos) {
         injectedError = "injected activation failure";
         return false;
@@ -520,8 +527,8 @@ void testBackupExportAndRestoreWorkflow() {
     InventoryTransferTestHooks hooks;
     bool settingsBackupCreated = false;
     hooks.copyFile = [&targetSettingsPath, &settingsBackupCreated](const filesystem::path& sourcePath,
-                                                                     const filesystem::path& targetPath,
-                                                                     string& injectedError) {
+                                                                   const filesystem::path& targetPath,
+                                                                   string& injectedError) {
       error_code injectedFilesystemError;
       filesystem::copy_file(sourcePath, targetPath, filesystem::copy_options::overwrite_existing,
                             injectedFilesystemError);
@@ -564,7 +571,7 @@ void testBackupExportAndRestoreWorkflow() {
   {
     // Restore replaces only managed files; other data-folder entries must survive every outcome:
     // success, refusal, a failed move, and a crash followed by recovery.
-    const auto tempRoot = testTempRoot();
+    const auto& tempRoot = testTempRoot();
     const auto keepTarget = tempRoot / "inventatory-transfer-preserve-target";
     const auto keepSettings = tempRoot / "inventatory-transfer-preserve-settings.conf";
     const auto keepJournal = tempRoot / "inventatory-transfer-preserve-settings.conf.restore-journal";
@@ -581,13 +588,12 @@ void testBackupExportAndRestoreWorkflow() {
       ifstream input(path, ios::binary);
       return string(istreambuf_iterator<char>(input), istreambuf_iterator<char>());
     };
-    const map<string, string> unmanagedFiles = {
-        {"notes.txt", "datasheet notes\n"},
-        {"sub/x.bin", string("\0\1\2\xff binary", 11)},
-        {"sub/deeper/y.txt", "nested file"},
-        {"Datasheets/part.pdf", "%PDF-1.4 not really"},
-        {"inventory.db.bak", "a hand-made backup that only looks managed"},
-        {"inventory-export.csv", "id,name\n1,thing\n"}};
+    const map<string, string> unmanagedFiles = {{"notes.txt", "datasheet notes\n"},
+                                                {"sub/x.bin", string("\0\1\2\xff binary", 11)},
+                                                {"sub/deeper/y.txt", "nested file"},
+                                                {"Datasheets/part.pdf", "%PDF-1.4 not really"},
+                                                {"inventory.db.bak", "a hand-made backup that only looks managed"},
+                                                {"inventory-export.csv", "id,name\n1,thing\n"}};
     // Full, non-following picture of a tree so "unchanged" means unchanged.
     const auto snapshotTree = [&readBytes](const filesystem::path& root) {
       map<string, string> tree;
@@ -621,7 +627,8 @@ void testBackupExportAndRestoreWorkflow() {
       filesystem::remove_all(keepOutsideDir, resetError);
       filesystem::remove(keepOutsideFile, resetError);
       filesystem::remove(keepSettings, resetError);
-      for (const auto& name : restoreArtifacts()) filesystem::remove_all(tempRoot / filesystem::u8path(name), resetError);
+      for (const auto& name : restoreArtifacts())
+        filesystem::remove_all(tempRoot / filesystem::u8path(name), resetError);
       filesystem::remove(keepJournal, resetError);
       filesystem::create_directories(keepTarget);
       InventoryStore original;
@@ -893,7 +900,8 @@ void testBackupExportAndRestoreWorkflow() {
     filesystem::remove(keepOutsideFile, keepCleanupError);
     filesystem::remove(keepSettings, keepCleanupError);
     filesystem::remove(keepJournal, keepCleanupError);
-    for (const auto& name : restoreArtifacts()) filesystem::remove_all(tempRoot / filesystem::u8path(name), keepCleanupError);
+    for (const auto& name : restoreArtifacts())
+      filesystem::remove_all(tempRoot / filesystem::u8path(name), keepCleanupError);
   }
 
   // If the protected old directory vanishes before rollback, the active destination stays intact.
@@ -912,7 +920,8 @@ void testBackupExportAndRestoreWorkflow() {
   missingOldAppSettings.dataDirectory = missingOldTarget;
   assert(saveAppSettings(missingOldSettings, missingOldAppSettings));
   InventoryTransferTestHooks missingOldHooks;
-  missingOldHooks.saveSettings = [missingOldTarget](const filesystem::path&, const AppSettings&, string& injectedError) {
+  missingOldHooks.saveSettings = [missingOldTarget](const filesystem::path&, const AppSettings&,
+                                                    string& injectedError) {
     error_code removeError;
     for (const auto& entry : filesystem::directory_iterator(missingOldTarget.parent_path(), removeError)) {
       if (removeError) break;
@@ -999,7 +1008,7 @@ void testBackupExportAndRestoreWorkflow() {
 }
 
 void testBackupEmptyWorkspaceAndInvalidSources() {
-  const auto root = testTempRoot();
+  const auto& root = testTempRoot();
   const auto emptySource = root / "inventatory-transfer-empty-source";
   const auto emptyBundle = root / "inventatory-transfer-empty-bundle";
   const auto noSchemaSource = root / "inventatory-transfer-no-schema-source";
@@ -1014,7 +1023,7 @@ void testBackupEmptyWorkspaceAndInvalidSources() {
   const auto noSchemaSettingsPath = root / "inventatory-transfer-no-schema-settings.conf";
   const auto unicodeSettingsPath = root / filesystem::u8path("inventatory-transfer-ustawienia-保存.conf");
   error_code cleanupError;
-  const vector<filesystem::path> cleanupPaths = {emptySource,       emptyBundle,       noSchemaSource,
+  const vector<filesystem::path> cleanupPaths = {emptySource,        emptyBundle,       noSchemaSource,
                                                  noSchemaBundle,     invalidBundle,     foreignBundle,
                                                  malformedBundle,    missingBundle,     unicodeSource,
                                                  unicodeBundle,      emptySettingsPath, noSchemaSettingsPath,
@@ -1120,8 +1129,8 @@ void testBackupEmptyWorkspaceAndInvalidSources() {
       const auto hashStart = uppercaseManifest.rfind('\t', end == 0 ? 0 : end - 1);
       if (hashStart != string::npos && hashStart >= lineStart) {
         transform(uppercaseManifest.begin() + static_cast<ptrdiff_t>(hashStart + 1),
-                  uppercaseManifest.begin() + static_cast<ptrdiff_t>(end), uppercaseManifest.begin() +
-                  static_cast<ptrdiff_t>(hashStart + 1),
+                  uppercaseManifest.begin() + static_cast<ptrdiff_t>(end),
+                  uppercaseManifest.begin() + static_cast<ptrdiff_t>(hashStart + 1),
                   [](unsigned char ch) { return static_cast<char>(toupper(ch)); });
       }
     }
@@ -1157,8 +1166,7 @@ void testBackupEmptyWorkspaceAndInvalidSources() {
   ofstream optionalFile(emptySource / "activity.tsv", ios::binary);
   optionalFile << "activity";
   optionalFile.close();
-  assert(!createInventatoryBackup(emptySource, emptySettingsPath, failedBundle, "1.0.0", error,
-                                  &copyFailureHooks));
+  assert(!createInventatoryBackup(emptySource, emptySettingsPath, failedBundle, "1.0.0", error, &copyFailureHooks));
   assert(!filesystem::exists(failedBundle));
 
   filesystem::create_directories(unicodeSource);
@@ -1332,8 +1340,8 @@ void testBackupBundleHoldsOnlyDocumentedFiles() {
   string error;
   assert(createSmallBackupBundle(root, bundle, error));
 
-  const set<string> documented = {"manifest.tsv", "inventory.db", "activity.tsv", "printer.conf",
-                                  "quick_labels.conf", "settings.conf"};
+  const set<string> documented = {"manifest.tsv", "inventory.db",      "activity.tsv",
+                                  "printer.conf", "quick_labels.conf", "settings.conf"};
   size_t entries = 0;
   for (const auto& entry : filesystem::directory_iterator(bundle)) {
     ++entries;
@@ -1702,8 +1710,9 @@ void testAPowerCutAfterARestoreKeepsTheRestoredData() {
       assert(execSql(connection, "BEGIN IMMEDIATE"));
       assert(execSql(connection, "UPDATE inventatory_items SET quantity = 99"));
       assert(execSql(connection, "CREATE TABLE filler (a)"));
-      assert(execSql(connection, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000) "
-                                 "INSERT INTO filler SELECT randomblob(900) FROM n"));
+      assert(execSql(connection,
+                     "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000) "
+                     "INSERT INTO filler SELECT randomblob(900) FROM n"));
       filesystem::copy_file(database, copy / "inventory.db");
       filesystem::copy_file(journal, copy / "inventory.db-journal");
       assert(execSql(connection, "ROLLBACK"));
@@ -1936,8 +1945,9 @@ void testAnInterruptedRollbackIsFinishedAtTheNextStart() {
   int takenBack = 0;
   // Gives the number of steps that were made.
   const auto run = [&](int failAt, StepsOfARestore::Failure failure, int stopAt) {
-    setTestNote("fail at " + to_string(failAt) + (failure == StepsOfARestore::Failure::AfterTheStep ? " after it" : "") +
-                ", stop at " + to_string(stopAt));
+    setTestNote("fail at " + to_string(failAt) +
+                (failure == StepsOfARestore::Failure::AfterTheStep ? " after it" : "") + ", stop at " +
+                to_string(stopAt));
     filesystem::remove_all(root);
     filesystem::copy(original.root, root, filesystem::copy_options::recursive);
     const auto workspace = root / "workspace";
@@ -1995,7 +2005,8 @@ void testARestoreDoesNotTurnAConnectionOn() {
     string error;
     assert(restoreInventatoryBackup(restore.bundle, restore.workspace, restore.settings, error));
     assert(loadAppSettings(restore.settings, settings));
-    assert(settings.digiKeyEnabled == settings.updateChecksEnabled && settings.tmeEnabled == settings.updateChecksEnabled &&
+    assert(settings.digiKeyEnabled == settings.updateChecksEnabled &&
+           settings.tmeEnabled == settings.updateChecksEnabled &&
            settings.mouserEnabled == settings.updateChecksEnabled);
     return settings.updateChecksEnabled;
   };
@@ -2068,7 +2079,8 @@ void inventatory_test::registerTransferTests(TestList& tests) {
 #endif
   tests.add("transfer", "TheJournalIsWrittenBeforeTheCopyIsMade", testTheJournalIsWrittenBeforeTheCopyIsMade);
   tests.add("transfer", "ARestoreDoesNotTurnAConnectionOn", testARestoreDoesNotTurnAConnectionOn);
-  tests.add("transfer", "AnInterruptedRollbackIsFinishedAtTheNextStart", testAnInterruptedRollbackIsFinishedAtTheNextStart);
+  tests.add("transfer", "AnInterruptedRollbackIsFinishedAtTheNextStart",
+            testAnInterruptedRollbackIsFinishedAtTheNextStart);
 #ifndef _WIN32
   tests.add("transfer", "ARestoredFolderKeepsItsAccess", testARestoredFolderKeepsItsAccess);
 #endif
@@ -2080,11 +2092,15 @@ void inventatory_test::registerTransferTests(TestList& tests) {
   tests.add("transfer", "BackupBundleDetectsSameSizeCorruption", testBackupBundleDetectsSameSizeCorruption);
   tests.add("transfer", "BackupBundleHoldsOnlyDocumentedFiles", testBackupBundleHoldsOnlyDocumentedFiles);
   tests.add("transfer", "CorruptRestoreJournalLeavesWorkspaceAlone", testCorruptRestoreJournalLeavesWorkspaceAlone);
-  tests.add("transfer", "ARestoreDoesNotStartWhileAnotherOneIsUnfinished", testARestoreDoesNotStartWhileAnotherOneIsUnfinished);
-  tests.add("transfer", "ARestoreThatEndsWithWrongSettingsIsTakenBack", testARestoreThatEndsWithWrongSettingsIsTakenBack);
-  tests.add("transfer", "RecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged", testRecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged);
+  tests.add("transfer", "ARestoreDoesNotStartWhileAnotherOneIsUnfinished",
+            testARestoreDoesNotStartWhileAnotherOneIsUnfinished);
+  tests.add("transfer", "ARestoreThatEndsWithWrongSettingsIsTakenBack",
+            testARestoreThatEndsWithWrongSettingsIsTakenBack);
+  tests.add("transfer", "RecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged",
+            testRecoveryReturnsTheOldDataWhenTheRestoredDataIsDamaged);
   tests.add("transfer", "RecoveryDeletesNothingWhenNoCopyIsWhole", testRecoveryDeletesNothingWhenNoCopyIsWhole);
-  tests.add("transfer", "RecoveryDoesNotOpenAFolderWithoutItsDatabase", testRecoveryDoesNotOpenAFolderWithoutItsDatabase);
+  tests.add("transfer", "RecoveryDoesNotOpenAFolderWithoutItsDatabase",
+            testRecoveryDoesNotOpenAFolderWithoutItsDatabase);
   tests.add("transfer", "AnUnfinishedRestoreIsNeverForgotten", testAnUnfinishedRestoreIsNeverForgotten);
   tests.add("transfer", "ADatabaseThatCannotBeCheckedIsNotDamaged", testADatabaseThatCannotBeCheckedIsNotDamaged);
   tests.add("transfer", "ARestoreIsFinishedAlsoAfterAVisitElsewhere", testARestoreIsFinishedAlsoAfterAVisitElsewhere);
@@ -2092,13 +2108,15 @@ void inventatory_test::registerTransferTests(TestList& tests) {
   tests.add("transfer", "AFolderThatCannotBeReadIsNotDamaged", testAFolderThatCannotBeReadIsNotDamaged);
   tests.add("transfer", "FilesThatCannotBeDeletedDoNotLockTheApp", testFilesThatCannotBeDeletedDoNotLockTheApp);
 #endif
-  tests.add("transfer", "ADamagedDatabaseAfterARestoreBlocksNoOtherRestore", testADamagedDatabaseAfterARestoreBlocksNoOtherRestore);
+  tests.add("transfer", "ADamagedDatabaseAfterARestoreBlocksNoOtherRestore",
+            testADamagedDatabaseAfterARestoreBlocksNoOtherRestore);
   tests.add("transfer", "APowerCutAfterARestoreKeepsTheRestoredData", testAPowerCutAfterARestoreKeepsTheRestoredData);
   tests.add("transfer", "ABrokenSettingsFileDoesNotUndoARestore", testABrokenSettingsFileDoesNotUndoARestore);
   tests.add("transfer", "AnUnfinishedRestoreWaitsForItsFolder", testAnUnfinishedRestoreWaitsForItsFolder);
   tests.add("transfer", "AReadOnlyBackupCanBeRestored", testAReadOnlyBackupCanBeRestored);
   tests.add("transfer", "ABackupHoldsEveryFileOfTheWorkspace", testABackupHoldsEveryFileOfTheWorkspace);
-  tests.add("transfer", "ABackupThatCannotBeRestoredIsNotReportedAsSaved", testABackupThatCannotBeRestoredIsNotReportedAsSaved);
+  tests.add("transfer", "ABackupThatCannotBeRestoredIsNotReportedAsSaved",
+            testABackupThatCannotBeRestoredIsNotReportedAsSaved);
   tests.add("transfer", "ABackupWithoutTheInventoryIsRefused", testABackupWithoutTheInventoryIsRefused);
   tests.add("transfer", "ABackupHoldsTheNewestCount", testABackupHoldsTheNewestCount);
   tests.add("transfer", "TheJournalOfTheOldDatabaseIsNotKept", testTheJournalOfTheOldDatabaseIsNotKept);

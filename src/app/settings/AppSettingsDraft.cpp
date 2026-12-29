@@ -46,13 +46,16 @@ void App::stageInventatoryFolder(function<void()> staged) {
   filesystem::path selected;
   const auto result = openFolderDialog(selected, "Choose the folder of your inventory");
   choosePath(result, selected,
-             {PathKind::Folder, "Data folder", "You are still in the same folder",
+             {PathKind::Folder,
+              "Data folder",
+              "You are still in the same folder",
               [this, staged = move(staged)](const filesystem::path& path) {
                 const auto folder = path.extension() == ".db" ? path.parent_path() : path;
                 const auto trouble = folderTrouble(folder);
                 if (trouble == FolderTrouble::NoAccess || trouble == FolderTrouble::Unreachable) {
-                  setMessage(trouble == FolderTrouble::NoAccess ? "You aren't allowed to open that folder" : "That folder doesn't answer", 6,
-                             UiMessageSeverity::Warning);
+                  setMessage(trouble == FolderTrouble::NoAccess ? "You aren't allowed to open that folder"
+                                                                : "That folder doesn't answer",
+                             6, UiMessageSeverity::Warning);
                   return;
                 }
                 settingsDraft_.dataDirectory = folder;
@@ -72,8 +75,8 @@ bool App::testStagedDigiKey() {
   config.site = settingsDraft_.digiKeySite;
   config.language = settingsDraft_.digiKeyLanguage;
   config.currency = settingsDraft_.digiKeyCurrency;
-  if (!stagedOrStoredSecret(stagedDigiKeySecretChanged_, stagedDigiKeySecret_, kDigiKeySecretCredentialName, "DigiKey secret",
-                            config.clientSecret)) {
+  if (!stagedOrStoredSecret(stagedDigiKeySecretChanged_, stagedDigiKeySecret_, kDigiKeySecretCredentialName,
+                            "DigiKey secret", config.clientSecret)) {
     return false;
   }
   if (!config.valid()) {
@@ -132,7 +135,9 @@ bool App::startSupplierTest(future<SupplierTestResult>& testFuture, const string
 }
 
 future<App::SupplierTestResult>& App::storeTest(VendorSetupVendor store) {
-  return store == VendorSetupVendor::DigiKey ? digiKeyTestFuture_ : store == VendorSetupVendor::Tme ? tmeTestFuture_ : mouserTestFuture_;
+  return store == VendorSetupVendor::DigiKey ? digiKeyTestFuture_
+         : store == VendorSetupVendor::Tme   ? tmeTestFuture_
+                                             : mouserTestFuture_;
 }
 
 void App::testSavedKey(VendorSetupVendor store) {
@@ -288,7 +293,9 @@ void App::requestVendorKeyReveal(VendorSetupVendor vendor) {
     return;
   }
   if (!saidYes("reveal-key-" + to_string(static_cast<int>(vendor)))) return;
-  const char* name = vendor == VendorSetupVendor::DigiKey ? "DigiKey" : vendor == VendorSetupVendor::Tme ? "TME" : "Mouser";
+  const char* name = vendor == VendorSetupVendor::DigiKey ? "DigiKey"
+                     : vendor == VendorSetupVendor::Tme   ? "TME"
+                                                          : "Mouser";
   hideVendorKeys();
   // The credential store can block, so it is read only now, on request.
   if (vendor == VendorSetupVendor::DigiKey) {

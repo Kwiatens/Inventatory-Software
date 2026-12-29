@@ -29,15 +29,17 @@ enum class StoredEventIdentity { Unused, Same, Different, Failed };
 StoredEventIdentity storedEventIdentity(SqliteConnection& connection, const string& deviceId,
                                         const DeviceSyncEvent& event) {
   SqliteStatement statement;
-  if (sqliteApi().prepare_v2(connection.db,
-      "SELECT device_id, event_type, event_code, event_value FROM inventatory_device_events WHERE event_id=? LIMIT 1",
-      -1, &statement.stmt, nullptr) != SQLITE_OK) {
+  if (sqliteApi().prepare_v2(
+          connection.db,
+          "SELECT device_id, event_type, event_code, event_value FROM inventatory_device_events WHERE event_id=? LIMIT 1",
+          -1, &statement.stmt, nullptr) != SQLITE_OK) {
     return StoredEventIdentity::Failed;
   }
   sqliteApi().bind_text(statement.stmt, 1, event.eventId.c_str(), -1, SQLITE_TRANSIENT);
   const auto step = sqliteApi().step(statement.stmt);
   if (step == SQLITE_DONE) return StoredEventIdentity::Unused;
-  if (step != SQLITE_ROW || sqliteApi().column_type(statement.stmt, 0) != SQLITE_TEXT) return StoredEventIdentity::Failed;
+  if (step != SQLITE_ROW || sqliteApi().column_type(statement.stmt, 0) != SQLITE_TEXT)
+    return StoredEventIdentity::Failed;
   int storedValue = 0;
   if (!sqliteInt32(statement.stmt, 3, storedValue)) return StoredEventIdentity::Failed;
   const bool same = sqliteText(statement.stmt, 0) == deviceId && sqliteText(statement.stmt, 1) == event.type &&
@@ -75,9 +77,10 @@ bool insertEvent(SqliteConnection& connection, const string& deviceId, const Dev
 
 bool acknowledgeResult(SqliteConnection& connection, const string& deviceId, const string& resultId) {
   SqliteStatement statement;
-  if (sqliteApi().prepare_v2(connection.db,
-      "UPDATE inventatory_device_events SET result_acknowledged=1 WHERE device_id=? AND result_id=?",
-      -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
+  if (sqliteApi().prepare_v2(
+          connection.db, "UPDATE inventatory_device_events SET result_acknowledged=1 WHERE device_id=? AND result_id=?",
+          -1, &statement.stmt, nullptr) != SQLITE_OK)
+    return false;
   sqliteApi().bind_text(statement.stmt, 1, deviceId.c_str(), -1, SQLITE_TRANSIENT);
   sqliteApi().bind_text(statement.stmt, 2, resultId.c_str(), -1, SQLITE_TRANSIENT);
   return sqliteApi().step(statement.stmt) == SQLITE_DONE;
@@ -85,12 +88,13 @@ bool acknowledgeResult(SqliteConnection& connection, const string& deviceId, con
 
 bool loadReceivedEventDeviceId(SqliteConnection& connection, const string& eventId, string& deviceId) {
   SqliteStatement statement;
-  const char* sql = "SELECT device_id FROM inventatory_device_events "
-                    "WHERE event_id=? AND state='received' LIMIT 1";
+  const char* sql =
+      "SELECT device_id FROM inventatory_device_events "
+      "WHERE event_id=? AND state='received' LIMIT 1";
   if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
   sqliteApi().bind_text(statement.stmt, 1, eventId.c_str(), -1, SQLITE_TRANSIENT);
-  if (sqliteApi().step(statement.stmt) != SQLITE_ROW ||
-      sqliteApi().column_type(statement.stmt, 0) != SQLITE_TEXT) return false;
+  if (sqliteApi().step(statement.stmt) != SQLITE_ROW || sqliteApi().column_type(statement.stmt, 0) != SQLITE_TEXT)
+    return false;
   deviceId = sqliteText(statement.stmt, 0);
   return !deviceId.empty();
 }
@@ -148,8 +152,9 @@ bool changeFailedEvents(const filesystem::path& databasePath, size_t& count, con
   count = 0;
   SqliteConnection connection;
   if (!openDatabase(databasePath, connection) || !ensureInventoryDatabaseSchema(connection)) return false;
-  const auto sql = string(update) + " WHERE state='completed' AND result_status='failed' AND (result_code=?1)=?2 "
-                                    "AND (?3='' OR event_id=?3)";
+  const auto sql = string(update) +
+                   " WHERE state='completed' AND result_status='failed' AND (result_code=?1)=?2 "
+                   "AND (?3='' OR event_id=?3)";
   SqliteStatement statement;
   if (sqliteApi().prepare_v2(connection.db, sql.c_str(), -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
   sqliteApi().bind_text(statement.stmt, 1, kDeviceScanNeedsReview, -1, SQLITE_TRANSIENT);
@@ -169,15 +174,17 @@ bool holdDeviceScansForReview(const filesystem::path& databasePath, DeviceScanHo
       !execSql(connection, "BEGIN IMMEDIATE TRANSACTION")) {
     return false;
   }
-  bool ok = execSql(connection, "CREATE TABLE IF NOT EXISTS inventatory_scanner_hold "
-                                "(id INTEGER PRIMARY KEY CHECK (id = 1), since INTEGER NOT NULL)") &&
+  bool ok = execSql(connection,
+                    "CREATE TABLE IF NOT EXISTS inventatory_scanner_hold "
+                    "(id INTEGER PRIMARY KEY CHECK (id = 1), since INTEGER NOT NULL)") &&
             execSql(connection, "INSERT OR REPLACE INTO inventatory_scanner_hold (id, since) VALUES (1, unixepoch())");
   if (ok && hold == DeviceScanHold::NewAndWaitingScans) {
-    const auto sql = string("UPDATE inventatory_device_events SET state='completed', result_status='failed', "
-                            "result_id='result-' || lower(hex(randomblob(12))), result_code='") +
+    const auto sql = string(
+                         "UPDATE inventatory_device_events SET state='completed', result_status='failed', "
+                         "result_id='result-' || lower(hex(randomblob(12))), result_code='") +
                      kDeviceScanNeedsReview + "', result_message='" + kHeldScanMessage +
                      "', result_acknowledged=0, completed_at=unixepoch() WHERE state='received'";
-    ok = execSql(connection, sql.c_str());
+    ok = execSql(connection, sql);
   }
   if (!ok || !execSql(connection, "COMMIT")) {
     execSql(connection, "ROLLBACK");
@@ -204,7 +211,8 @@ bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSy
   if (tableExists(connection, "inventatory_scanner_hold")) {
     SqliteStatement hold;
     ok = sqliteApi().prepare_v2(connection.db, "SELECT 1 FROM inventatory_scanner_hold LIMIT 1", -1, &hold.stmt,
-                                nullptr) == SQLITE_OK && ok;
+                                nullptr) == SQLITE_OK &&
+         ok;
     const auto step = ok ? sqliteApi().step(hold.stmt) : SQLITE_ERROR;
     held = step == SQLITE_ROW;
     ok = ok && (held || step == SQLITE_DONE);
@@ -241,8 +249,8 @@ bool acceptDeviceSyncEvents(const filesystem::path& databasePath, const DeviceSy
     )SQL";
     ok = sqliteApi().prepare_v2(connection.db, sql, -1, &pending.stmt, nullptr) == SQLITE_OK &&
          sqliteApi().bind_text(pending.stmt, 1, request.deviceId.c_str(), -1, SQLITE_TRANSIENT) == SQLITE_OK &&
-         sqliteApi().step(pending.stmt) == SQLITE_ROW &&
-         sqliteInt32(pending.stmt, 0, response.pendingCount) && sqliteInt32(pending.stmt, 1, response.pendingSeconds);
+         sqliteApi().step(pending.stmt) == SQLITE_ROW && sqliteInt32(pending.stmt, 0, response.pendingCount) &&
+         sqliteInt32(pending.stmt, 1, response.pendingSeconds);
   }
   if (headConflict || !ok || !execSql(connection, "COMMIT")) {
     execSql(connection, "ROLLBACK");
@@ -302,8 +310,9 @@ vector<DeviceSyncEventRecord> loadDeviceSyncEventRecords(const filesystem::path&
     record.deviceId = sqliteText(statement.stmt, 1);
     record.event.type = sqliteText(statement.stmt, 2);
     record.event.code = sqliteText(statement.stmt, 3);
-    if (!sqliteInt32(statement.stmt, 4, record.event.value) ||
-        !sqliteTime(statement.stmt, 9, record.receivedAt) || !sqliteTime(statement.stmt, 10, record.completedAt)) return {};
+    if (!sqliteInt32(statement.stmt, 4, record.event.value) || !sqliteTime(statement.stmt, 9, record.receivedAt) ||
+        !sqliteTime(statement.stmt, 10, record.completedAt))
+      return {};
     record.state = sqliteText(statement.stmt, 5);
     record.resultStatus = sqliteText(statement.stmt, 6);
     record.resultCode = sqliteText(statement.stmt, 7);
@@ -358,10 +367,9 @@ DeviceLookupResult lookupDeviceItem(const filesystem::path& databasePath, const 
   // applyDeviceQuantity() resolves a number by machine code only; a vendor number made of digits
   // must not name another part.
   const auto machineCode = normalizeMachineCode(code);
-  const char* sql = machineCode.empty()
-      ? "SELECT id, part_name FROM inventatory_items "
-        "WHERE digikey_part_number=?1 COLLATE NOCASE OR sku=?1 COLLATE NOCASE LIMIT 2"
-      : "SELECT id, part_name FROM inventatory_items WHERE machine_code=?1 LIMIT 2";
+  const char* sql = machineCode.empty() ? "SELECT id, part_name FROM inventatory_items "
+                                          "WHERE digikey_part_number=?1 COLLATE NOCASE OR sku=?1 COLLATE NOCASE LIMIT 2"
+                                        : "SELECT id, part_name FROM inventatory_items WHERE machine_code=?1 LIMIT 2";
   const auto& wanted = machineCode.empty() ? code : machineCode;
   string itemId;
   {
@@ -407,8 +415,7 @@ bool completeDeviceSyncEvent(InventoryStore& store, const filesystem::path& data
   string deviceId = result.deviceId;
   if (deviceId.empty()) {
     SqliteConnection identityConnection;
-    if (!openDatabaseReadOnly(databasePath, identityConnection) ||
-        !validateInventoryDatabase(identityConnection) ||
+    if (!openDatabaseReadOnly(databasePath, identityConnection) || !validateInventoryDatabase(identityConnection) ||
         !loadReceivedEventDeviceId(identityConnection, result.eventId, deviceId)) {
       // Without an explicit device id, take it from the pending inbox row, so a completion
       // cannot match an arbitrary event id.

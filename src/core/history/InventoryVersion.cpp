@@ -28,9 +28,7 @@ bool parseTouched(const vector<HistoryRow>& rows, const HistoryState& state, Inv
 
 }  // namespace
 
-bool ensureInventoryCommitSchema(SqliteConnection& connection) {
-  return ensureInventoryDatabaseSchema(connection);
-}
+bool ensureInventoryCommitSchema(SqliteConnection& connection) { return ensureInventoryDatabaseSchema(connection); }
 
 bool writeInventoryCommit(SqliteConnection& connection, const vector<InventoryItem>& items,
                           const vector<InventatoryRack>& racks, const InventoryCommitDraft& draft,
@@ -43,9 +41,9 @@ bool writeInventoryCommit(SqliteConnection& connection, const vector<InventoryIt
 
   SqliteStatement latestStatement;
   if (sqliteApi().prepare_v2(connection.db,
-                              "SELECT commit_id, sequence FROM inventatory_inventory_commits "
-                              "ORDER BY sequence DESC LIMIT 1",
-                              -1, &latestStatement.stmt, nullptr) != SQLITE_OK) {
+                             "SELECT commit_id, sequence FROM inventatory_inventory_commits "
+                             "ORDER BY sequence DESC LIMIT 1",
+                             -1, &latestStatement.stmt, nullptr) != SQLITE_OK) {
     return false;
   }
 
@@ -54,7 +52,8 @@ bool writeInventoryCommit(SqliteConnection& connection, const vector<InventoryIt
   const int latestStep = sqliteApi().step(latestStatement.stmt);
   if (latestStep == SQLITE_ROW) {
     parentId = sqliteText(latestStatement.stmt, 0);
-    if (!sqliteUInt64(latestStatement.stmt, 1, sequence) || sequence >= static_cast<uint64_t>(numeric_limits<sqlite3_int64>::max())) {
+    if (!sqliteUInt64(latestStatement.stmt, 1, sequence) ||
+        sequence >= static_cast<uint64_t>(numeric_limits<sqlite3_int64>::max())) {
       return false;
     }
     ++sequence;

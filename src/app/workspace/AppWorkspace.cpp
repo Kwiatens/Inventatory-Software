@@ -25,11 +25,15 @@ using namespace app_actions;
 void App::chooseInventatoryFolder() {
   filesystem::path selectedPath;
   const auto result = openFolderDialog(selectedPath, "Select Inventatory folder");
-  choosePath(result, selectedPath, {PathKind::Folder, "Inventatory folder", "Inventatory folder selection cancelled",
-                                    [this](const filesystem::path& path) {
-                                      keyringRefused_ = false;  // The other folder has a pairing of its own.
-                                      openInventatoryFolder(path);
-                                    }, {}});
+  choosePath(result, selectedPath,
+             {PathKind::Folder,
+              "Inventatory folder",
+              "Inventatory folder selection cancelled",
+              [this](const filesystem::path& path) {
+                keyringRefused_ = false;  // The other folder has a pairing of its own.
+                openInventatoryFolder(path);
+              },
+              {}});
 }
 
 bool App::finishRestoreInto(const filesystem::path& folder, string& notice) {
@@ -43,9 +47,11 @@ bool App::finishRestoreInto(const filesystem::path& folder, string& notice) {
   if (!inventoryRecoveryRequired_) {
     appSettingsSavePending_ = !saveAppSettings(settingsPath_, settings_) || appSettingsSavePending_;
   } else if (loadAppSettings(settingsPath_, settingsOnDisk)) {
-    settings_ = settingsOnDisk;
+    settings_ = std::move(settingsOnDisk);
   }
-  if (!finished) setMessage("The last restore into this folder was cut off and can't be finished: " + notice, 8, UiMessageSeverity::Error);
+  if (!finished)
+    setMessage("The last restore into this folder was cut off and can't be finished: " + notice, 8,
+               UiMessageSeverity::Error);
   return finished;
 }
 
@@ -84,8 +90,7 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   error_code selectedActivityError;
   const auto selectedActivityPath = selectedDataDirectory / "activity.tsv";
   const bool selectedActivityExists = filesystem::exists(selectedActivityPath, selectedActivityError);
-  if (selectedActivityError ||
-      (selectedActivityExists && !loadActivities(selectedActivityPath, selectedActivities))) {
+  if (selectedActivityError || (selectedActivityExists && !loadActivities(selectedActivityPath, selectedActivities))) {
     setMessage("The history in that folder can't be read", 6);
     return false;
   }
@@ -103,7 +108,8 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
       return false;
     }
   }
-  auto activePaths = InventatoryDataPaths{dataPath_, inventoryPath_, printerPath_, activityPath_, inventatoryScanConfigPath_};
+  auto activePaths = InventatoryDataPaths{dataPath_, inventoryPath_, printerPath_, activityPath_,
+                                          inventatoryScanConfigPath_};
   const auto oldPaths = makeInventatoryDataPaths(dataPath_);
   const auto oldSettings = settings_;
   const auto oldContext = currentWorkspaceContext();
@@ -135,17 +141,16 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
   const auto lockedBy = make_tuple(folderTrouble_, inventoryRecoveryDetail_, persistenceError_);
   const bool serviceWasRunning = server_.running();
   // While the app was locked it did not listen to the scanner. Only one running copy of it does.
-  const bool servesScanner =
-      serviceWasRunning ||
-      (wasLocked && !(startInBackground_ ? backgroundController_.interactiveInstanceRunning()
-                                                          : backgroundController_.backgroundServiceRunning()));
+  const bool servesScanner = serviceWasRunning ||
+                             (wasLocked && !(startInBackground_ ? backgroundController_.interactiveInstanceRunning()
+                                                                : backgroundController_.backgroundServiceRunning()));
   mdnsService_.stop();
   server_.stop();
   stopWorkspaceBoundWork();
   if (wasLocked) {
     activePaths = makeInventatoryDataPaths(selectedInventoryPath.parent_path());
   } else if (!switchInventatoryDataPathsAfterSaving(activePaths, selectedInventoryPath.parent_path(),
-                                                     [this] { return saveWhatWaits(); })) {
+                                                    [this] { return saveWhatWaits(); })) {
     if (serviceWasRunning) restartDeviceService();
     setMessage(persistenceError_.empty() ? "Your last changes couldn't be saved" : persistenceError_, 5);
     return false;
@@ -159,7 +164,7 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
     setMessage("The new folder couldn't be saved in the settings, so you are still in the one from before", 5);
     return false;
   }
-  settings_ = candidateSettings;
+  settings_ = std::move(candidateSettings);
   settingsDraft_ = settings_;
   activateWorkspaceContext(activePaths);
   inventatoryScanConfig_ = {};
@@ -192,9 +197,11 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
       persistenceError_ = "The settings from before aren't saved yet";
     }
     if (serviceWasRunning) restartDeviceService();
-    setMessage(rollbackSaved ? "That folder can't be used" + (whyNot.empty() ? string() : ": " + whyNot) + ". Nothing was changed"
-                             : "That folder couldn't be opened, and the settings from before aren't saved yet. Press R to try again",
-               7, UiMessageSeverity::Error);
+    setMessage(
+        rollbackSaved
+            ? "That folder can't be used" + (whyNot.empty() ? string() : ": " + whyNot) + ". Nothing was changed"
+            : "That folder couldn't be opened, and the settings from before aren't saved yet. Press R to try again",
+        7, UiMessageSeverity::Error);
     return false;
   }
   folderTrouble_ = FolderTrouble::None;

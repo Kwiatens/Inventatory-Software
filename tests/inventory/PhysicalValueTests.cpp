@@ -134,13 +134,13 @@ void testPhysicalValueParsing() {
                              "99999999999999999999999999999999999999999999999999999999999999999999999999999999999999"
                              "99999999999999999999999999999999999999999999999999999999999999999999999999999999999999"
                              "9999999999999999999999999999999999999999999999999999999999999999999999R9")
-               .has_value());
+              .has_value());
 
   // Both omega code points are accepted, with trailing tolerance text.
   const auto greekOmega = string("\xCE\xA9");
   const auto ohmSign = string("\xE2\x84\xA6");
-  for (const auto& text : {"10" + greekOmega, "10" + ohmSign, "10 " + ohmSign, "10 " + greekOmega + " 1%",
-                           "10 " + ohmSign + " 1%"}) {
+  for (const auto& text :
+       {"10" + greekOmega, "10" + ohmSign, "10 " + ohmSign, "10 " + greekOmega + " 1%", "10 " + ohmSign + " 1%"}) {
     const auto parsed = parsePhysicalValue(text);
     assert(parsed.has_value());
     assert(parsed->type == PhysicalValueType::Resistance);
@@ -234,7 +234,9 @@ void testInductanceTextScanner() {
   assert(!extractInductance("1R2R3 uH").has_value());
   assert(!extractInductance("4R7").has_value());
   assert(!extractInductance("4R uH").has_value());
-  assert(!extractInductance("10 \xC2\xB5" "H").has_value());
+  assert(!extractInductance("10 \xC2\xB5"
+                            "H")
+              .has_value());
 
   assert(!extractInductance("").has_value());
   assert(!extractInductance("no value here").has_value());
@@ -287,7 +289,10 @@ void testPhysicalValueCommaDecimalLocale() {
   parameterOnly.id = "locale-parameter";
   parameterOnly.partName = "Ceramic capacitor";
   parameterOnly.quantity = 1;
-  parameterOnly.parameters = {{"Capacitance", string("0.1 ") + "\xC2\xB5" + "F"}, {"Tolerance", "\xC2\xB1" "10%"}};
+  parameterOnly.parameters = {{"Capacitance", string("0.1 ") + "\xC2\xB5" + "F"},
+                              {"Tolerance",
+                               "\xC2\xB1"
+                               "10%"}};
   InventoryItem nameOnly;
   nameOnly.id = "locale-name";
   nameOnly.partName = "CAP CER 0.1UF 16V X7R 0603";
@@ -380,7 +385,9 @@ const vector<const char*>& requiredTestLocales() {
 InventoryItem buckBoostLabelFixture() {
   InventoryItem item;
   item.id = "tps63031";
-  item.partName = "PMIC DC/DC CONVERTER UIN 1.8\xC3\xB7" "5.5VDC UOUT 3.3VDC 0.5A WSON10";
+  item.partName =
+      "PMIC DC/DC CONVERTER UIN 1.8\xC3\xB7"
+      "5.5VDC UOUT 3.3VDC 0.5A WSON10";
   item.manufacturer = "TEXAS INSTRUMENTS";
   item.category = "Integrated Circuits (ICs)";
   item.quantity = 1;
@@ -393,7 +400,9 @@ InventoryItem buckBoostLabelFixture() {
                      {"Frequency", "2.2 to 2.6MHz"},
                      {"Topology", "buck-boost"},
                      {"Number of channels", "1"},
-                     {"Operating Temperature", "-40 to 125\xC2\xB0" "C"},
+                     {"Operating Temperature",
+                      "-40 to 125\xC2\xB0"
+                      "C"},
                      {"Package / Case", "WSON10"}};
   return item;
 }
@@ -404,9 +413,15 @@ vector<string> localeSensitiveOutputs() {
   for (const auto& tile : label_printer_detail::parameterTilesForItem(buckBoostLabelFixture())) {
     out.push_back(tile.caption + "=" + tile.value);
   }
-  for (const char* value : {"0.5A", "3.3V", "1.8 to 5.5V", "0.6V", "600 mV", "4.7 kOhms", "0.1 \xC2\xB5" "F",
-                            "2.2 to 2.6MHz", "1.25W", "0.033 Ohms", "\xC2\xB1" "0.5%", "12.5pF", "0.0001F",
-                            "-40 to 125\xC2\xB0" "C"}) {
+  for (const char* value : {"0.5A", "3.3V", "1.8 to 5.5V", "0.6V", "600 mV", "4.7 kOhms",
+                            "0.1 \xC2\xB5"
+                            "F",
+                            "2.2 to 2.6MHz", "1.25W", "0.033 Ohms",
+                            "\xC2\xB1"
+                            "0.5%",
+                            "12.5pF", "0.0001F",
+                            "-40 to 125\xC2\xB0"
+                            "C"}) {
     out.push_back(labelTileValue(value));
   }
   const auto passive = [](const char* category, const char* name, const char* value) {
@@ -418,10 +433,13 @@ vector<string> localeSensitiveOutputs() {
     return label_printer_detail::mainLabelValue(item);
   };
   out.push_back(passive("Resistors", "RES 4.7K OHM 1% 0603", "4.7 kOhms"));
-  out.push_back(passive("Capacitors", "CAP CER 0.1UF 16V X7R 0603", "0.1 \xC2\xB5" "F"));
+  out.push_back(passive("Capacitors", "CAP CER 0.1UF 16V X7R 0603",
+                        "0.1 \xC2\xB5"
+                        "F"));
   const string resistors = "Thick Film Resistors - SMD";
-  for (const char* description : {"Resistor 4R7 5% 0805", "Resistor 4K7 5% 0805", "Current Sense Resistors 5 mOhm 1% 2512",
-                                  "Thin Film Resistors - SMD MCT 0603-25 0.1% PW 10K"}) {
+  for (const char* description :
+       {"Resistor 4R7 5% 0805", "Resistor 4K7 5% 0805", "Current Sense Resistors 5 mOhm 1% 2512",
+        "Thin Film Resistors - SMD MCT 0603-25 0.1% PW 10K"}) {
     for (const auto& parameter : mouserDescriptionParameters(resistors, description)) {
       out.push_back(parameter.name + "=" + parameter.value);
     }
@@ -471,7 +489,8 @@ void testLabelValuesIdenticalInEveryLocale() {
       const auto got = index < outputs.size() ? outputs[index] : string("<missing>");
       const auto want = index < baseline.size() ? baseline[index] : string("<missing>");
       if (got != want) {
-        cerr << "Locale " << name << " changed output " << index << ": got \"" << got << "\", want \"" << want << "\"\n";
+        cerr << "Locale " << name << " changed output " << index << ": got \"" << got << "\", want \"" << want
+             << "\"\n";
         assert(false);
       }
     }
@@ -514,8 +533,8 @@ void testProcessLocaleIsMachineFormatForEveryLanguage() {
     assert(applyProcessLocale());
     ++tested;
     const auto* conventions = localeconv();
-    if (string(conventions->decimal_point) != "." || string(conventions->thousands_sep) != "" || !characterSetIsUtf8() ||
-        (cUtf8 && std::tolower('I') != 'i') || localeSensitiveOutputs() != baseline) {
+    if (string(conventions->decimal_point) != "." || !string(conventions->thousands_sep).empty() ||
+        !characterSetIsUtf8() || (cUtf8 && std::tolower('I') != 'i') || localeSensitiveOutputs() != baseline) {
       cerr << "Process locale for " << name << " is not machine format: decimal \"" << conventions->decimal_point
            << "\", UTF-8 " << characterSetIsUtf8() << '\n';
       assert(false);
@@ -713,6 +732,7 @@ void inventatory_test::registerPhysicalValueTests(TestList& tests) {
   tests.add("inventory", "DecimalParsingCommaLocale", testDecimalParsingCommaLocale);
 #ifndef _WIN32
   tests.add("inventory", "LabelValuesIdenticalInEveryLocale", testLabelValuesIdenticalInEveryLocale);
-  tests.add("inventory", "ProcessLocaleIsMachineFormatForEveryLanguage", testProcessLocaleIsMachineFormatForEveryLanguage);
+  tests.add("inventory", "ProcessLocaleIsMachineFormatForEveryLanguage",
+            testProcessLocaleIsMachineFormatForEveryLanguage);
 #endif
 }

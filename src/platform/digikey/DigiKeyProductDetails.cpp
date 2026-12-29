@@ -62,11 +62,15 @@ optional<string> extractComponentPackageFromText(const string& text) {
   return nullopt;
 }
 
+namespace {
+
 bool looksLikeInductorText(const string& text) {
   const auto normalized = normalizeKey(text);
   return normalized.find("inductor") != string::npos || normalized.find("fixedind") != string::npos ||
          normalized.find("choke") != string::npos || normalized.find("coil") != string::npos;
 }
+
+}  // namespace
 
 optional<string> extractInductanceFromText(const string& text) {
   if (!looksLikeInductorText(text)) {
@@ -74,6 +78,8 @@ optional<string> extractInductanceFromText(const string& text) {
   }
   return value_text::extractInductance(text);
 }
+
+namespace {
 
 optional<string> extractComponentPackage(const JsonPtr& product) {
   const auto fromParameter = [&](initializer_list<const char*> names) -> optional<string> {
@@ -104,7 +110,8 @@ optional<string> extractComponentPackage(const JsonPtr& product) {
 
 vector<Parameter> extractParameters(const JsonPtr& product) {
   vector<Parameter> parameters;
-  const auto* entries = asArray(findMember(product, "Parameters") == nullptr ? nullptr : *findMember(product, "Parameters"));
+  const auto* entries = asArray(findMember(product, "Parameters") == nullptr ? nullptr
+                                                                             : *findMember(product, "Parameters"));
   if (entries == nullptr) {
     return parameters;
   }
@@ -148,7 +155,8 @@ void upsertExtractedInductance(vector<Parameter>& parameters, const string& valu
 }
 
 optional<string> extractPackagingType(const JsonPtr& product) {
-  if (const auto* variations = asArray(findMember(product, "ProductVariations") == nullptr ? nullptr : *findMember(product, "ProductVariations"));
+  if (const auto* variations = asArray(
+          findMember(product, "ProductVariations") == nullptr ? nullptr : *findMember(product, "ProductVariations"));
       variations != nullptr && !variations->empty()) {
     const auto package = readPath((*variations)[0], {"PackageType", "Name"});
     if (package.has_value() && !trim(*package).empty()) {
@@ -212,7 +220,8 @@ vector<VendorOffer> extractOffers(const JsonPtr& root, const JsonPtr& product, c
     if (offer.packaging.find("(TR)") != string::npos) {
       offer.multiple = max<uint64_t>(readCount(variation, {"StandardPackage"}).value_or(1), 1);
     }
-    if (const auto fee = parseDecimalMicros(trim(readPath(variation, {"DigiReelFee"}).value_or(""))); fee.has_value() && *fee > 0) {
+    if (const auto fee = parseDecimalMicros(trim(readPath(variation, {"DigiReelFee"}).value_or("")));
+        fee.has_value() && *fee > 0) {
       offer.reelingFeeMicros = fee;
     }
     offer.lifecycle = details.productStatus;
@@ -221,6 +230,8 @@ vector<VendorOffer> extractOffers(const JsonPtr& root, const JsonPtr& product, c
   }
   return offers;
 }
+
+}  // namespace
 
 DigiKeyProductDetails parseProductDetails(const string& lookupKey, const JsonPtr& root) {
   DigiKeyProductDetails details;
@@ -257,8 +268,8 @@ DigiKeyProductDetails parseProductDetails(const string& lookupKey, const JsonPtr
   }
 
   const auto standardPricing = findMember(productNode, "StandardPricing");
-  if (const auto* pricing = asArray(standardPricing == nullptr ? nullptr : *standardPricing); pricing != nullptr &&
-      !pricing->empty()) {
+  if (const auto* pricing = asArray(standardPricing == nullptr ? nullptr : *standardPricing);
+      pricing != nullptr && !pricing->empty()) {
     details.unitPrice = readPath((*pricing)[0], {"UnitPrice"}).value_or("");
   } else {
     details.unitPrice = readPath(productNode, {"UnitPrice"}).value_or("");
@@ -272,10 +283,12 @@ DigiKeyProductDetails parseProductDetails(const string& lookupKey, const JsonPtr
   }
 
   if (!details.packageName.empty()) {
-    const auto packageExists = any_of(details.parameters.begin(), details.parameters.end(), [](const Parameter& parameter) {
-      return toLower(parameter.name) == "package" || toLower(parameter.name) == "package / case" ||
-             toLower(parameter.name) == "supplier device package";
-    });
+    const auto packageExists = any_of(details.parameters.begin(), details.parameters.end(),
+                                      [](const Parameter& parameter) {
+                                        return toLower(parameter.name) == "package" ||
+                                               toLower(parameter.name) == "package / case" ||
+                                               toLower(parameter.name) == "supplier device package";
+                                      });
     if (!packageExists) {
       details.parameters.push_back({"Package", details.packageName});
     }

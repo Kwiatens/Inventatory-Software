@@ -98,7 +98,8 @@ optional<int> jsonInt(const string& body, const string& key) {
   while (position < body.size() && isdigit(static_cast<unsigned char>(body[position]))) ++position;
   if (position == begin || (position == begin + 1 && (body[begin] == '-' || body[begin] == '+'))) return nullopt;
   if (position < body.size() && body[position] != ',' && body[position] != '}' && body[position] != ']' &&
-      isspace(static_cast<unsigned char>(body[position])) == 0) return nullopt;
+      isspace(static_cast<unsigned char>(body[position])) == 0)
+    return nullopt;
   try {
     const auto parsed = stoll(body.substr(begin, position - begin));
     if (parsed < numeric_limits<int>::min() || parsed > numeric_limits<int>::max()) return nullopt;
@@ -134,14 +135,14 @@ optional<pair<size_t, size_t>> jsonContainerSpan(const string& body, const strin
   return nullopt;
 }
 
-}  // namespace
-
 // The array's contents, without its brackets.
 optional<string> jsonArrayBody(const string& body, const string& key) {
   const auto span = jsonContainerSpan(body, key, '[', ']');
   if (!span) return nullopt;
   return body.substr(span->first + 1, span->second - span->first - 1);
 }
+
+}  // namespace
 
 // The whole object, braces included.
 optional<string> jsonObjectBody(const string& body, const string& key) {
@@ -184,8 +185,7 @@ optional<vector<string>> jsonObjectArray(const string& body, const string& key) 
         if (nesting.size() >= kMaxJsonNestingDepth) return nullopt;
         nesting.push_back(ch);
       } else if (ch == '}' || ch == ']') {
-        if (nesting.empty() || (ch == '}' && nesting.back() != '{') ||
-            (ch == ']' && nesting.back() != '[')) {
+        if (nesting.empty() || (ch == '}' && nesting.back() != '{') || (ch == ']' && nesting.back() != '[')) {
           return nullopt;
         }
         nesting.pop_back();

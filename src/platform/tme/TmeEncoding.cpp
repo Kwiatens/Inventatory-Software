@@ -32,8 +32,7 @@ std::string percentEncode(const std::string& value) {
   for (const char character : value) {
     const auto byte = static_cast<unsigned char>(character);
     const bool unreserved = (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') ||
-                            (byte >= '0' && byte <= '9') || byte == '-' || byte == '_' || byte == '.' ||
-                            byte == '~';
+                            (byte >= '0' && byte <= '9') || byte == '-' || byte == '_' || byte == '.' || byte == '~';
     if (unreserved) {
       encoded.push_back(character);
     } else {

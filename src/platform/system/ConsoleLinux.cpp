@@ -29,8 +29,6 @@
 #include <termios.h>
 #include <unistd.h>
 
-extern char** environ;
-
 namespace inventatory {
 using namespace std;
 
@@ -198,18 +196,36 @@ void waitForAcknowledgement(int timeoutMs) {
   }
 }
 
-void initializeConsoleWindow() {
-  setConsoleTitle("Inventatory");
-}
+void initializeConsoleWindow() { setConsoleTitle("Inventatory"); }
 
 vector<string> buildTerminalCandidateArgs(const string& terminalBinary, const string& executable,
                                           const vector<string>& extraArgs) {
   // Each terminal's flags, up to the command to run.
   static const vector<vector<string>> kLaunchers = {
-      {"konsole", "--separate", "--hide-menubar", "--hide-tabbar", "--hide-toolbars", "--desktopfile", "inventatory",
-       "-qwindowtitle", "Inventatory", "-qwindowicon", "inventatory", "-p", "Icon=inventatory", "-p",
-       "tabtitle=Inventatory", "-p", "LocalTabTitleFormat=%w", "-p", "RemoteTabTitleFormat=%w", "-p",
-       "ShowTerminalSizeHint=false", "-p", "ScrollBarPosition=2", "-e"},
+      {"konsole",
+       "--separate",
+       "--hide-menubar",
+       "--hide-tabbar",
+       "--hide-toolbars",
+       "--desktopfile",
+       "inventatory",
+       "-qwindowtitle",
+       "Inventatory",
+       "-qwindowicon",
+       "inventatory",
+       "-p",
+       "Icon=inventatory",
+       "-p",
+       "tabtitle=Inventatory",
+       "-p",
+       "LocalTabTitleFormat=%w",
+       "-p",
+       "RemoteTabTitleFormat=%w",
+       "-p",
+       "ShowTerminalSizeHint=false",
+       "-p",
+       "ScrollBarPosition=2",
+       "-e"},
       {"gnome-terminal", "--hide-menubar", "--class=inventatory", "--title=Inventatory", "--"},
       {"ptyxis", "--standalone", "--app-id=inventatory", "--title=Inventatory", "--"},
       {"alacritty", "--class", "inventatory,inventatory", "--title", "Inventatory", "-e"},
@@ -267,9 +283,8 @@ bool ensureTerminalAttached(int argc, char* argv[]) {
       {"x-terminal-emulator", 50},
   };
 
-  std::sort(candidates.begin(), candidates.end(), [](const TerminalCandidate& a, const TerminalCandidate& b) {
-    return a.priority < b.priority;
-  });
+  std::sort(candidates.begin(), candidates.end(),
+            [](const TerminalCandidate& a, const TerminalCandidate& b) { return a.priority < b.priority; });
 
   for (const auto& candidate : candidates) {
     if (!executableAvailable(candidate.binary)) continue;
@@ -287,9 +302,7 @@ bool ensureTerminalAttached(int argc, char* argv[]) {
   return false;
 }
 
-bool openUrl(const string& url) {
-  return openableUrl(url) && spawnDetached("xdg-open", url);
-}
+bool openUrl(const string& url) { return openableUrl(url) && spawnDetached("xdg-open", url); }
 
 bool copyToClipboard(const string& text) {
   // The only caller copies the Scan R1 pairing token, so request the "sensitive" clipboard hint where
@@ -328,8 +341,9 @@ PathDialogResult saveFileDialog(filesystem::path& selectedPath, const string& ti
                              : selectedPath.string();
   vector<string> zenity{"zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=" + title};
   if (!initial.empty()) zenity.push_back("--filename=" + initial);
-  const auto start = initial.empty() ? homeDirectory().string()
-                     : filesystem::u8path(initial).is_absolute() ? initial : homeDirectory().string() + "/" + initial;
+  const auto start = initial.empty()                             ? homeDirectory().string()
+                     : filesystem::u8path(initial).is_absolute() ? initial
+                                                                 : homeDirectory().string() + "/" + initial;
   const auto result = runFileChooser({zenity, {"kdialog", "--title", title, "--getsavefilename", start}}, selectedPath);
   if (result == PathDialogResult::Chosen && !defaultExtension.empty() && selectedPath.extension().empty()) {
     selectedPath += filesystem::u8path("." + defaultExtension);
@@ -350,8 +364,9 @@ vector<string> privateLocalAddresses() {
   ifaddrs* interfaces = nullptr;
   if (getifaddrs(&interfaces) != 0) return addresses;
   for (auto* entry = interfaces; entry != nullptr; entry = entry->ifa_next) {
-    if (entry->ifa_addr == nullptr || (entry->ifa_flags & IFF_UP) == 0 ||
-        (entry->ifa_flags & IFF_LOOPBACK) != 0 || entry->ifa_addr->sa_family != AF_INET) continue;
+    if (entry->ifa_addr == nullptr || (entry->ifa_flags & IFF_UP) == 0 || (entry->ifa_flags & IFF_LOOPBACK) != 0 ||
+        entry->ifa_addr->sa_family != AF_INET)
+      continue;
     const auto* ipv4 = reinterpret_cast<const sockaddr_in*>(entry->ifa_addr);
     const auto hostOrder = ntohl(ipv4->sin_addr.s_addr);
     const auto first = (hostOrder >> 24U) & 0xffU;

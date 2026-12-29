@@ -40,7 +40,8 @@ struct SupplierRefresh {
   std::vector<Result> found;                // Answers that aren't in the inventory yet.
   std::unordered_set<std::string> scanned;  // Parts from a scan, their label waits for the answer.
   bool all = false;                         // It asks about all parts, and not only about what was scanned.
-  std::unordered_map<std::string, std::string> askedFor;  // Item id, and the number it had when all parts were asked for.
+  std::unordered_map<std::string, std::string>
+      askedFor;  // Item id, and the number it had when all parts were asked for.
 
   // The user can correct a number while the store looks for the old one.
   bool numberHasChanged(const std::string& itemId, const std::string& number) const {
@@ -108,7 +109,8 @@ inline std::string refreshWords(const std::string& store, std::size_t updated, s
   auto words = store + " updated " + std::to_string(updated) + (updated == 1 ? " part" : " parts");
   if (notFound > 0) words += ", " + std::to_string(notFound) + " not found";
   if (failed > 0) words += ", " + std::to_string(failed) + " without an answer";
-  if (leftAlone > 0) words += ", " + std::to_string(leftAlone) + " left as " + (leftAlone == 1 ? "it was" : "they were");
+  if (leftAlone > 0)
+    words += ", " + std::to_string(leftAlone) + " left as " + (leftAlone == 1 ? "it was" : "they were");
   return words;
 }
 

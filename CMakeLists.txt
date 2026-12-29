@@ -172,6 +172,7 @@ add_library(inventatory_app OBJECT
   src/ui/pages/ImportPage.cpp
   src/ui/pages/StoragePage.cpp
   src/ui/pages/BuyingPages.cpp
+  src/ui/pages/SettingsList.cpp
   src/ui/pages/SettingsPage.cpp
   src/ui/pages/GuidePage.cpp
   src/ui/pages/RacksPage.cpp

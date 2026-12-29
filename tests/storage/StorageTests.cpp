@@ -27,7 +27,6 @@
 #include <cerrno>
 #include <sys/syscall.h>
 #include <sys/xattr.h>
-#include <unistd.h>
 
 namespace {
 bool flushFails = false;
@@ -211,8 +210,9 @@ void testSqliteUpgradesLegacyDatabase() {
     SqliteConnection connection;
     assert(openDatabase(path, connection));
     assert(scalarInt(connection, "SELECT COUNT(*) FROM inventatory_inventory_commit_items") > 0);
-    assert(execSql(connection,
-                   "UPDATE inventatory_inventory_commit_items SET item_data = substr(item_data, 1, length(item_data) - 3)"));
+    assert(execSql(
+        connection,
+        "UPDATE inventatory_inventory_commit_items SET item_data = substr(item_data, 1, length(item_data) - 3)"));
     assert(execSql(connection, "ALTER TABLE inventatory_items DROP COLUMN vendor_sources"));
     assert(execSql(connection, "PRAGMA user_version = 1"));
   }
@@ -348,10 +348,9 @@ void testSqliteSchemaValidation() {
   };
   const auto readSchema = [](SqliteConnection& connection) {
     SqliteStatement statement;
-    assert(sqliteApi().prepare_v2(
-               connection.db,
-               "SELECT name, sql FROM sqlite_master WHERE type IN ('table', 'index') ORDER BY name",
-               -1, &statement.stmt, nullptr) == SQLITE_OK);
+    assert(sqliteApi().prepare_v2(connection.db,
+                                  "SELECT name, sql FROM sqlite_master WHERE type IN ('table', 'index') ORDER BY name",
+                                  -1, &statement.stmt, nullptr) == SQLITE_OK);
     string schema;
     int stepResult = SQLITE_OK;
     while ((stepResult = sqliteApi().step(statement.stmt)) == SQLITE_ROW) {
@@ -459,8 +458,14 @@ void testSqliteSchemaValidation() {
   filesystem::remove(duplicatePath, cleanupError);
   {
     InventoryStore duplicate;
-    duplicate.items().push_back({"same-id", "First", "Acme", "Resistors", 1, 0, "", {}, {}, "", "", "", "", "synced", "", 0, "", 0, "", "", "", RackAssignmentMode::Automatic, "", {}, {}});
-    duplicate.items().push_back({"same-id", "Second", "Acme", "Resistors", 1, 0, "", {}, {}, "", "", "", "", "synced", "", 0, "", 0, "", "", "", RackAssignmentMode::Automatic, "", {}, {}});
+    duplicate.items().push_back(
+        {"same-id", "First", "Acme",   "Resistors", 1, 0,  "", {}, {}, "", "",
+         "",        "",      "synced", "",          0, "", 0,  "", "", "", RackAssignmentMode::Automatic,
+         "",        {},      {}});
+    duplicate.items().push_back(
+        {"same-id", "Second", "Acme",   "Resistors", 1, 0,  "", {}, {}, "", "",
+         "",        "",       "synced", "",          0, "", 0,  "", "", "", RackAssignmentMode::Automatic,
+         "",        {},       {}});
     assert(!duplicate.save(duplicatePath));
   }
   filesystem::remove(duplicatePath, cleanupError);
@@ -579,8 +584,8 @@ static_assert(std::is_default_constructible_v<SqliteConnection> && std::is_defau
 
 // Must test the pinned, statically linked SQLite, not an ambient sqlite3.dll.
 void testPinnedSqliteLibrary() {
-assert(sqliteApi().load());
-assert(sqlite3_libversion_number() == 3053004);
+  assert(sqliteApi().load());
+  assert(sqlite3_libversion_number() == 3053004);
 }
 
 void testItemSerializationRoundTrip() {
@@ -640,7 +645,31 @@ void testIncompleteRackLoadIsNotWrittenBack() {
   filesystem::remove(databasePath, removeError);
 
   InventoryStore persisted;
-  persisted.items().push_back({"persisted-item", "Persisted item", "Acme", "Resistors", 7, 0, "", {}, {}, "", "", "", "", "synced", "", 0, "", 0, "", "", "", RackAssignmentMode::Automatic, "", {}, {}});
+  persisted.items().push_back({"persisted-item",
+                               "Persisted item",
+                               "Acme",
+                               "Resistors",
+                               7,
+                               0,
+                               "",
+                               {},
+                               {},
+                               "",
+                               "",
+                               "",
+                               "",
+                               "synced",
+                               "",
+                               0,
+                               "",
+                               0,
+                               "",
+                               "",
+                               "",
+                               RackAssignmentMode::Automatic,
+                               "",
+                               {},
+                               {}});
   assert(persisted.save(databasePath));
 
   {
@@ -650,7 +679,10 @@ void testIncompleteRackLoadIsNotWrittenBack() {
   }
 
   InventoryStore retained;
-  retained.items().push_back({"live-item", "Live item", "Acme", "Capacitors", 3, 0, "", {}, {}, "", "", "", "", "synced", "", 0, "", 0, "", "", "", RackAssignmentMode::Automatic, "", {}, {}});
+  retained.items().push_back(
+      {"live-item", "Live item", "Acme",   "Capacitors", 3, 0,  "", {}, {}, "", "",
+       "",          "",          "synced", "",           0, "", 0,  "", "", "", RackAssignmentMode::Automatic,
+       "",          {},          {}});
   assert(!retained.load(databasePath));
   assert(retained.items().size() == 1);
   assert(retained.items().front().id == "live-item");
@@ -983,7 +1015,7 @@ void testAFileThatIsNotFlushedDoesNotReplaceTheGoodOne() {
 
 #ifndef _WIN32
 int accessOf(const filesystem::path& path) {
-  struct stat status {};
+  struct stat status{};
   assert(lstat(path.c_str(), &status) == 0);
   return static_cast<int>(status.st_mode & 07777);
 }
@@ -1035,7 +1067,8 @@ bool shareWithOneUser(const filesystem::path& path) {
   };
   const uint32_t nobody = 0xffffffffU;
   const uint32_t version = 2;
-  const Entry entries[] = {{0x01, 7, nobody}, {0x02, 7, 12345}, {0x04, 0, nobody}, {0x10, 7, nobody}, {0x20, 0, nobody}};
+  const Entry entries[] = {
+      {0x01, 7, nobody}, {0x02, 7, 12345}, {0x04, 0, nobody}, {0x10, 7, nobody}, {0x20, 0, nobody}};
   string list(reinterpret_cast<const char*>(&version), sizeof(version));
   list.append(reinterpret_cast<const char*>(entries), sizeof(entries));
   return setxattr(path.c_str(), "system.posix_acl_access", list.data(), list.size(), 0) == 0;
@@ -1132,12 +1165,14 @@ void inventatory_test::registerStorageTests(TestList& tests) {
   tests.add("storage", "OtherUsersCannotReadNewFiles", testOtherUsersCannotReadNewFiles);
   tests.add("storage", "AnOldFolderIsClosedToOthers", testAnOldFolderIsClosedToOthers);
 #ifdef __linux__
-  tests.add("storage", "AFolderSharedWithOneUserStaysSharedWithThatUser", testAFolderSharedWithOneUserStaysSharedWithThatUser);
+  tests.add("storage", "AFolderSharedWithOneUserStaysSharedWithThatUser",
+            testAFolderSharedWithOneUserStaysSharedWithThatUser);
 #endif
   tests.add("storage", "CreatingFoldersReportsWhatIsInTheWay", testCreatingFoldersReportsWhatIsInTheWay);
   tests.add("storage", "AFileThatIsCutShortDoesNotReplaceTheGoodOne", testAFileThatIsCutShortDoesNotReplaceTheGoodOne);
 #endif
 #ifdef __linux__
-  tests.add("storage", "AFileThatIsNotFlushedDoesNotReplaceTheGoodOne", testAFileThatIsNotFlushedDoesNotReplaceTheGoodOne);
+  tests.add("storage", "AFileThatIsNotFlushedDoesNotReplaceTheGoodOne",
+            testAFileThatIsNotFlushedDoesNotReplaceTheGoodOne);
 #endif
 }

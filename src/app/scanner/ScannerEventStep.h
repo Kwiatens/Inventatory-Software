@@ -98,7 +98,6 @@ ScannerEventPlan planScannerEvent(const DeviceSyncEvent& event, const InventoryS
 // successful one clears it.
 ScannerEventStep runScannerEventStep(const std::filesystem::path& inventoryPath, const InventoryStore& live,
                                      const InventoryStore* saved, ScannerRetryState& retry,
-                                     std::chrono::steady_clock::time_point now,
-                                     std::uint64_t workspaceGeneration);
+                                     std::chrono::steady_clock::time_point now, std::uint64_t workspaceGeneration);
 
 }  // namespace inventatory

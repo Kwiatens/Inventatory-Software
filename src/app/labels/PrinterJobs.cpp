@@ -33,9 +33,7 @@ PrinterJobResult runPrinterJob(const PrinterJob& job) {
     case PrinterJobKind::PrintItem:
       result.success = printer.printItemLabel(job.item, &result.error, job.rackLocation);
       break;
-    case PrinterJobKind::PrintWire:
-      result.success = printer.printWireLabel(job.text, &result.error);
-      break;
+    case PrinterJobKind::PrintWire: result.success = printer.printWireLabel(job.text, &result.error); break;
     case PrinterJobKind::PrintRack:
       result.success = printer.printRackLabel(job.rack, &result.error, job.symbolStandard);
       break;

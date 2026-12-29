@@ -14,6 +14,7 @@
 #include <ftxui/screen/string.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <sstream>
 #include <unordered_set>
 
@@ -48,116 +49,128 @@ int columnsOf(const string& text) { return ftxui::string_width(text); }
 
 }  // namespace
 
+vector<App::FieldOption> App::formOptions() const {
+  vector<EditField> wanted;
+  if (ui_.form.placeOnly) {
+    wanted = {EditField::Storage};
+  } else {
+    wanted = {EditField::PartName, EditField::Category, EditField::TypeParameter};
+    if (workingCopy_.isNew || workingCopy_.importRow.has_value())
+      wanted.insert(wanted.end(), {EditField::Quantity, EditField::Storage});
+    wanted.insert(wanted.end(), {EditField::Manufacturer, EditField::PartNumber});
+    if (anyStoreConnected() && originProvider(workingCopy_.item).empty()) wanted.push_back(EditField::VendorSource);
+    wanted.insert(wanted.end(), {EditField::ReorderThreshold, EditField::Notes, EditField::Parameters, EditField::Tags,
+                                 EditField::LabelOverride, EditField::DigiKeyPart, EditField::TmeSymbol,
+                                 EditField::DatasheetUrl, EditField::ProductUrl, EditField::Sku});
+  }
+  const auto all = fieldOptions();
+  vector<FieldOption> options;
+  for (const auto field : wanted) {
+    copy_if(all.begin(), all.end(), back_inserter(options),
+            [field](const FieldOption& option) { return option.field == field; });
+  }
+  return options;
+}
+
+PageState::Form::Field App::formField(size_t option) const {
+  const auto& choice = menuOptions_[option];
+  PageState::Form::Field field;
+  field.option = option;
+  field.label = choice.label;
+  auto value = currentFieldValue(choice);
+  switch (choice.field) {
+    case EditField::PartName:
+    case EditField::PartNumber:
+    case EditField::Notes:
+    case EditField::Tags:
+    case EditField::LabelOverride: field.wide = true; break;
+    case EditField::Category: field.label = "Kind"; break;
+    case EditField::TypeParameter:
+      if (isMainValue(choice.parameterNames)) field.label = "Value";
+      break;
+    case EditField::Quantity:
+      field.label = "Count";
+      if (!ui_.form.counted && workingCopy_.isNew) value.clear();
+      break;
+    case EditField::Storage:
+      field.label = "Location";
+      if (value == "AUTO") value.clear();
+      else if (value.empty()) value = store_.racks().empty() ? string() : string(kNoPlace);
+      break;
+    case EditField::Manufacturer: field.label = "Maker"; break;
+    case EditField::VendorSource:
+      field.label.clear();
+      field.button = true;
+      field.wide = true;
+      value = "Fill in the rest from a store";
+      break;
+    case EditField::ReorderThreshold:
+      field.label = "Low at";
+      if (value == "0") value.clear();
+      break;
+    case EditField::Parameters:
+      field.label = "All specs";
+      field.wide = true;
+      break;
+    case EditField::DigiKeyPart: field.label = "DigiKey no."; break;
+    case EditField::TmeSymbol: field.label = "TME no."; break;
+    case EditField::DatasheetUrl:
+      field.label = "Datasheet";
+      field.wide = true;
+      break;
+    case EditField::ProductUrl:
+      field.label = "Shop page";
+      field.wide = true;
+      break;
+    case EditField::Sku: field.label = "SKU"; break;
+    default: break;
+  }
+  field.edit.set(value);
+  field.kept = value;
+  return field;
+}
+
+// Whether the form asks how many slots this location gets, because the app doesn't know it yet.
+bool App::asksForSlots(const string& place) const {
+  if (place.empty() || place == kNoPlace || !workingCopy_.item.rackId.empty() || workingCopy_.importRow.has_value())
+    return false;
+  StorageChoice choice;
+  string error;
+  return resolveStorageInput(store_, workingCopy_.item, place, choice, error) && choice.newPlace;
+}
+
+// The cursor stays in its field, also when there are more or fewer fields than before.
 void App::readForm() {
   auto& form = ui_.form;
-  const bool isNew = workingCopy_.isNew;
+  const bool hadFields = !form.fields.empty();
   const auto option = form.active < form.fields.size() ? form.fields[form.active].option : 0;
   const bool onSlots = option == PageState::Form::kSlots;
   const auto last = !onSlots && option < menuOptions_.size() ? menuOptions_[option] : FieldOption{};
-  const bool hadFields = !form.fields.empty();
 
-  const auto all = fieldOptions();
-  const auto one = [&](EditField field) {
-    for (const auto& candidate : all) {
-      if (candidate.field == field) menuOptions_.push_back(candidate);
-    }
-  };
-  menuOptions_.clear();
-  if (form.placeOnly) {
-    one(EditField::Storage);
-  } else {
-    one(EditField::PartName);
-    one(EditField::Category);
-    one(EditField::TypeParameter);
-    if (isNew || workingCopy_.importRow.has_value()) {
-      one(EditField::Quantity);
-      one(EditField::Storage);
-    }
-    one(EditField::Manufacturer);
-    one(EditField::PartNumber);
-    const bool stores = anyStoreConnected();
-    if (stores && originProvider(workingCopy_.item).empty()) one(EditField::VendorSource);
-    for (const auto field : {EditField::ReorderThreshold, EditField::Notes, EditField::Parameters, EditField::Tags, EditField::LabelOverride,
-                             EditField::DigiKeyPart, EditField::TmeSymbol, EditField::DatasheetUrl, EditField::ProductUrl, EditField::Sku}) {
-      one(field);
-    }
-  }
-
+  menuOptions_ = formOptions();
   form.fields.clear();
-  bool asksForSlots = false;
+  bool slotsAsked = false;
   for (size_t index = 0; index < menuOptions_.size(); ++index) {
-    const auto& choice = menuOptions_[index];
-    PageState::Form::Field field;
-    field.option = index;
-    field.label = choice.label;
-    auto value = currentFieldValue(choice);
-    switch (choice.field) {
-      case EditField::Category: field.label = "Kind"; break;
-      case EditField::TypeParameter:
-        if (isMainValue(choice.parameterNames)) field.label = "Value";
-        break;
-      case EditField::Quantity:
-        field.label = "Count";
-        if (!form.counted && isNew) value.clear();
-        break;
-      case EditField::Storage:
-        field.label = "Location";
-        if (value == "AUTO") value.clear();
-        else if (value.empty()) value = store_.racks().empty() ? string() : string(kNoPlace);
-        break;
-      case EditField::Manufacturer: field.label = "Maker"; break;
-      case EditField::VendorSource:
-        field.label.clear();
-        field.button = true;
-        value = "Fill in the rest from a store";
-        break;
-      case EditField::ReorderThreshold:
-        field.label = "Low at";
-        if (value == "0") value.clear();
-        break;
-      case EditField::Parameters: field.label = "All specs"; break;
-      case EditField::DigiKeyPart: field.label = "DigiKey no."; break;
-      case EditField::TmeSymbol: field.label = "TME no."; break;
-      case EditField::DatasheetUrl: field.label = "Datasheet"; break;
-      case EditField::ProductUrl: field.label = "Shop page"; break;
-      case EditField::Sku: field.label = "SKU"; break;
-      default: break;
-    }
-    field.wide = choice.field == EditField::PartName || choice.field == EditField::PartNumber || choice.field == EditField::Notes ||
-                 choice.field == EditField::Parameters || choice.field == EditField::Tags || choice.field == EditField::LabelOverride ||
-                 choice.field == EditField::DatasheetUrl || choice.field == EditField::ProductUrl || field.button;
-    field.edit.set(value);
-    field.kept = value;
-    form.fields.push_back(move(field));
-    if (choice.field == EditField::Storage) {
-      StorageChoice place;
-      string error;
-      if (!value.empty() && value != kNoPlace && workingCopy_.item.rackId.empty() && !workingCopy_.importRow.has_value() &&
-          resolveStorageInput(store_, workingCopy_.item, value, place, error) && place.newPlace) {
-        PageState::Form::Field slots;
-        slots.label = "Slots";
-        slots.option = PageState::Form::kSlots;
-        slots.edit.set(form.slots);
-        slots.kept = form.slots;
-        form.fields.push_back(move(slots));
-        asksForSlots = true;
-      }
-    }
+    form.fields.push_back(formField(index));
+    if (menuOptions_[index].field != EditField::Storage || !asksForSlots(form.fields.back().kept)) continue;
+    PageState::Form::Field slots;
+    slots.label = "Slots";
+    slots.option = PageState::Form::kSlots;
+    slots.edit.set(form.slots);
+    slots.kept = form.slots;
+    form.fields.push_back(move(slots));
+    slotsAsked = true;
   }
-  if (!asksForSlots) form.slots.clear();
-
+  if (!slotsAsked) form.slots.clear();
   if (!hadFields) return;
-  for (size_t index = 0; index < form.fields.size(); ++index) {
-    const auto& field = form.fields[index];
-    const bool same = field.option == PageState::Form::kSlots
-                          ? onSlots
-                          : !onSlots && menuOptions_[field.option].field == last.field &&
-                                menuOptions_[field.option].parameterNames == last.parameterNames;
-    if (!same) continue;
-    form.active = index;
-    return;
-  }
-  form.active = min(form.active, form.fields.size() - 1);
+
+  const auto same = find_if(form.fields.begin(), form.fields.end(), [&](const PageState::Form::Field& field) {
+    if (field.option == PageState::Form::kSlots || onSlots) return field.option == PageState::Form::kSlots && onSlots;
+    const auto& now = menuOptions_[field.option];
+    return now.field == last.field && now.parameterNames == last.parameterNames;
+  });
+  if (same != form.fields.end()) form.active = static_cast<size_t>(same - form.fields.begin());
+  else form.active = min(form.active, form.fields.size() - 1);
 }
 
 void App::beginPartForm() {
@@ -194,7 +207,8 @@ void App::beginNewPartNamed(const string& typed) {
   if (value.has_value()) workingCopy_.item.partName = look::typedValueText(typed, *value);
   else workingCopy_.item.partName = typed;
   // "res 10k 0603" is a name, a part number has no spaces.
-  if (!value.has_value() && typed.find(' ') == string::npos) workingCopy_.item.vendorMetadata.manufacturerPartNumber = typed;
+  if (!value.has_value() && typed.find(' ') == string::npos)
+    workingCopy_.item.vendorMetadata.manufacturerPartNumber = typed;
   beginPartForm();
   // "res 10k 0603" says what it is. A value alone doesn't, so then the kind is the next question.
   const auto kind = inferCategoryFromDescription(typed);
@@ -207,7 +221,8 @@ void App::beginNewPartNamed(const string& typed) {
   fillFormFromName();
   const auto& fields = ui_.form.fields;
   const auto count = find_if(fields.begin(), fields.end(), [&](const auto& field) {
-    return !field.button && field.option != PageState::Form::kSlots && menuOptions_[field.option].field == EditField::Quantity;
+    return !field.button && field.option != PageState::Form::kSlots &&
+           menuOptions_[field.option].field == EditField::Quantity;
   });
   enterField(static_cast<size_t>(count - fields.begin()));
 }
@@ -219,7 +234,9 @@ void App::fillFormFromName() {
     istringstream words(item.partName);
     for (string word; words >> word;) {
       const auto digits = word.find_first_not_of("0123456789.");
-      if (package ? isImperialPackageCode(word) : digits != 0 && digits != string::npos && sameText(word.substr(digits), unit)) return word;
+      if (package ? isImperialPackageCode(word)
+                  : digits != 0 && digits != string::npos && sameText(word.substr(digits), unit))
+        return word;
     }
     return string();
   };
@@ -230,7 +247,8 @@ void App::fillFormFromName() {
     if (isMainValue(option.parameterNames)) {
       for (const auto& part : {item.partName, splitPartName(item.partName).value}) {
         const auto value = look::typedValue(part, valueKind(name));
-        if (text.empty() && value.has_value() && value->type == valueKind(name)) text = look::typedValueText(part, *value);
+        if (text.empty() && value.has_value() && value->type == valueKind(name))
+          text = look::typedValueText(part, *value);
       }
     } else if (option.parameterNames.back() == "Package") {
       text = wordLike("", true);
@@ -271,7 +289,8 @@ const InventoryItem* App::partLike(const InventoryItem& item) const {
   const auto& items = store_.items();
   const auto found = find_if(items.begin(), items.end(), [&](const InventoryItem& other) {
     const auto known = look::partFacts(other);
-    if (other.id == item.id || known.kind != facts.kind || known.value != facts.value || known.package != facts.package) return false;
+    if (other.id == item.id || known.kind != facts.kind || known.value != facts.value || known.package != facts.package)
+      return false;
     istringstream ratings(facts.rating);
     for (string rating; ratings >> rating;) {
       if ((" " + known.rating + " ").find(" " + rating + " ") == string::npos) return false;
@@ -312,13 +331,16 @@ vector<string> App::kindsLike(const string& text) const {
   };
   for (const auto& item : store_.items()) add(item.category);
   sort(known.begin(), known.end());
-  for (const auto* usual : {"Resistors", "Capacitors", "Inductors", "Diodes", "Transistors", "Integrated Circuits", "Connectors", "LEDs"}) add(usual);
+  for (const auto* usual :
+       {"Resistors", "Capacitors", "Inductors", "Diodes", "Transistors", "Integrated Circuits", "Connectors", "LEDs"})
+    add(usual);
   vector<string> kinds;
   for (const auto& name : known) {
     if (toLower(name).rfind(typed, 0) == 0) kinds.push_back(name);
   }
   for (const auto& name : known) {
-    if (!typed.empty() && toLower(name).find(typed, 1) != string::npos && toLower(name).rfind(typed, 0) != 0) kinds.push_back(name);
+    if (!typed.empty() && toLower(name).find(typed, 1) != string::npos && toLower(name).rfind(typed, 0) != 0)
+      kinds.push_back(name);
   }
   return kinds;
 }
@@ -338,7 +360,8 @@ vector<string> App::formSuggestions() const {
     suggestions = storageSuggestions(store_, base, kSuggestions - 1);
     if (typed.empty() && !store_.racks().empty()) suggestions.emplace_back(kNoPlace);
   }
-  suggestions.erase(remove_if(suggestions.begin(), suggestions.end(), [&](const string& name) { return toLower(name) == typed; }),
+  suggestions.erase(remove_if(suggestions.begin(), suggestions.end(),
+                              [&](const string& name) { return toLower(name) == typed; }),
                     suggestions.end());
   if (suggestions.size() > kSuggestions) suggestions.resize(kSuggestions);
   return suggestions;
@@ -379,12 +402,15 @@ bool App::leaveField() {
   }
   // "330n" is kept the way it is shown beside the field.
   if (option.field == EditField::TypeParameter && isMainValue(option.parameterNames)) {
-    if (const auto value = look::typedValue(text, valueKind(option.parameterNames.front()))) text = look::typedValueText(text, *value);
+    if (const auto value = look::typedValue(text, valueKind(option.parameterNames.front())))
+      text = look::typedValueText(text, *value);
   }
   string error;
   string notice;
   if (!setPartField(item, option, text, error, notice)) {
-    field.problem = option.field == EditField::Quantity || option.field == EditField::ReorderThreshold ? "Only digits, like 12" : error;
+    field.problem = option.field == EditField::Quantity || option.field == EditField::ReorderThreshold
+                        ? "Only digits, like 12"
+                        : error;
     return false;
   }
   if (option.field == EditField::Quantity) form.counted = true;
@@ -408,7 +434,8 @@ void App::enterField(size_t index) {
   bool replace = false;
   if (!field.button && field.option != PageState::Form::kSlots) {
     const auto kind = menuOptions_[field.option].field;
-    replace = kind == EditField::Quantity || kind == EditField::ReorderThreshold || kind == EditField::Category || kind == EditField::Storage;
+    replace = kind == EditField::Quantity || kind == EditField::ReorderThreshold || kind == EditField::Category ||
+              kind == EditField::Storage;
   }
   field.edit.set(field.edit.text, replace);
   dirty_ = true;
@@ -451,7 +478,8 @@ bool App::makeStorage() {
   }
   logActivity("rack", name + " organizer created, " + to_string(numbers) + "x" + to_string(letters));
   StorageChoice choice;
-  if (resolveStorageInput(store_, item, slot.empty() ? name : name + "-" + slot, choice, error)) applyStorageChoice(item, choice);
+  if (resolveStorageInput(store_, item, slot.empty() ? name : name + "-" + slot, choice, error))
+    applyStorageChoice(item, choice);
   form.slots.clear();
   return true;
 }
@@ -463,7 +491,9 @@ void App::saveForm() {
   auto& item = workingCopy_.item;
   const auto ask = [&](EditField field, const string& problem) {
     for (size_t index = 0; index < form.fields.size(); ++index) {
-      if (form.fields[index].option == PageState::Form::kSlots || menuOptions_[form.fields[index].option].field != field) continue;
+      if (form.fields[index].option == PageState::Form::kSlots ||
+          menuOptions_[form.fields[index].option].field != field)
+        continue;
       enterField(index);
       form.fields[index].problem = problem;
       return;
@@ -506,11 +536,11 @@ void App::saveForm() {
   const auto to = look::placeText(item, store_.racks());
   const bool hadPlace = look::hasPlace(workingCopy_.original, store_.racks());
   const bool hasPlace = look::hasPlace(item, store_.racks());
-  workingCopy_.forHistory = isNew                    ? "Added " + to_string(item.quantity) + " of " + name
-                            : !moved                 ? "Edited " + name
-                            : !hasPlace              ? "Took " + name + " out of " + from
-                            : !hadPlace              ? "Put " + name + " in " + to
-                                                     : "Moved " + name + " from " + from + " to " + to;
+  workingCopy_.forHistory = isNew       ? "Added " + to_string(item.quantity) + " of " + name
+                            : !moved    ? "Edited " + name
+                            : !hasPlace ? "Took " + name + " out of " + from
+                            : !hadPlace ? "Put " + name + " in " + to
+                                        : "Moved " + name + " from " + from + " to " + to;
   const auto before = inventoryCommits_.empty() ? string() : inventoryCommits_.front().id;
   ui_.mode = PageState::Mode::Browse;
   ui_.form = {};
@@ -552,7 +582,9 @@ void App::handleFormKey(const KeyEvent& key) {
       form.answers = false;
       message_.clear();
       if (key.type == KeyType::Enter) {
-        const auto store = vendorCandidateIndex_ < vendorCandidates_.size() ? vendorDisplayName(vendorCandidates_[vendorCandidateIndex_].provider) : string();
+        const auto store = vendorCandidateIndex_ < vendorCandidates_.size()
+                               ? vendorDisplayName(vendorCandidates_[vendorCandidateIndex_].provider)
+                               : string();
         chooseVendorCandidate(vendorCandidateIndex_);
         setMessage("Filled in from " + store + ". Press Enter to save it", 6, UiMessageSeverity::Success);
       }
@@ -613,22 +645,14 @@ void App::drawFormSide(look::PageCanvas& page, int top, int bottom, const Invent
   const auto suggestions = formSuggestions();
 
   if (workingCopy_.isNew) {
-    const auto& racks = store_.racks();
-    const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
-    if (rack != racks.end() && isValidRackSlot(item.rackSlot)) {
-      look::StoreFace face;
-      face.name = rackTitle(*rack);
-      face.across = storageGridRows(*rack);
-      face.down = storageGridColumns(*rack);
-      for (const auto& other : store_.items()) {
-        if (other.rackId == rack->id && isValidRackSlot(other.rackSlot)) face.slots[{other.rackSlot[0] - 'A', atoi(other.rackSlot.c_str() + 1) - 1}] = {};
-      }
-      look::placePicture(page, y, face, {item.rackSlot[0] - 'A', atoi(item.rackSlot.c_str() + 1) - 1});
+    if (const auto rack = rackOf(item)) {
+      look::placePicture(page, y, *rack, look::slotAt(item.rackSlot).value_or(look::SlotAt{}));
       y += page.small ? 13 : 14;
     }
   } else if (suggestions.empty()) {
     const auto plan = printerService_.buildLabelPlan(item, storageLocation(item, store_.racks()));
-    const auto old = printerService_.buildLabelPlan(workingCopy_.original, storageLocation(workingCopy_.original, store_.racks()));
+    const auto old = printerService_.buildLabelPlan(workingCopy_.original,
+                                                    storageLocation(workingCopy_.original, store_.racks()));
     const auto lines = [](const InventatoryLabelPlan& label) {
       vector<string> words{trim(label.mainValue + " " + label.mainTolerance)};
       string specs;
@@ -644,7 +668,8 @@ void App::drawFormSide(look::PageCanvas& page, int top, int bottom, const Invent
     canvas.put(left + 6, y, "The label", Ink::Muted);
     canvas.fill(left + 6, y + 2, 21, 7, Ink::Paper);
     for (size_t index = 0; index < words.size(); ++index) {
-      canvas.put(left + 7, y + 3 + static_cast<int>(index), look::fit(words[index], 19), index == 0 ? Ink::PaperText : Ink::PaperMuted, index == 0);
+      canvas.put(left + 7, y + 3 + static_cast<int>(index), look::fit(words[index], 19),
+                 index == 0 ? Ink::PaperText : Ink::PaperMuted, index == 0);
     }
     canvas.put(left + 7, y + 7, look::fitPlace(look::placeText(item, store_.racks()), 19), Ink::PaperText, true);
     const bool moved = look::placeText(item, store_.racks()) != look::placeText(workingCopy_.original, store_.racks());
@@ -692,19 +717,124 @@ void App::drawStoreAnswers(look::PageCanvas& page, look::FrameText& about) const
     canvas.put(page.text + 11, y + 1, look::fit(answer.partNumber, 34), Ink::Text, true);
     canvas.putRight(page.right, y + 1, look::fit(answer.price, 20), Ink::Text);
     canvas.put(page.text + 11, y + 2, look::fit(answer.description, 76), Ink::Second);
-    canvas.put(page.text + 11, y + 3, look::fit(answer.manufacturer + (answer.packageName.empty() ? "" : "  " + answer.packageName), 60), Ink::Muted);
+    canvas.put(page.text + 11, y + 3,
+               look::fit(answer.manufacturer + (answer.packageName.empty() ? "" : "  " + answer.packageName), 60),
+               Ink::Muted);
     if (chosen) page.buttons(page.text + 11, y + 5, {{"Fill it in", "Enter", look::ButtonKind::Main}});
-    else canvas.click(page.left, y, look::kColumnWidth, 5, id, [self, index] {
-      self->vendorCandidateIndex_ = index;
-      self->dirty_ = true;
-    });
+    else
+      canvas.click(page.left, y, look::kColumnWidth, 5, id, [self, index] {
+        self->vendorCandidateIndex_ = index;
+        self->dirty_ = true;
+      });
     y += chosen ? 8 : 5;
   }
-  if (!vendorLookupNotes_.empty() && y + 1 <= page.bottom) canvas.put(page.text, y + 1, look::fit(vendorLookupNotes_.front(), 86), Ink::Muted);
+  if (!vendorLookupNotes_.empty() && y + 1 <= page.bottom)
+    canvas.put(page.text, y + 1, look::fit(vendorLookupNotes_.front(), 86), Ink::Muted);
+}
+
+vector<look::KeyHint> App::formKeys() const {
+  const auto& form = ui_.form;
+  const bool isNew = workingCopy_.isNew;
+  if (form.asking) return {{"Enter", isNew ? "add" : "save"}, {"x", "no"}, {"Esc", "keep editing"}};
+  const bool suggested = !formSuggestions().empty();
+  const bool onButton = form.active < form.fields.size() && form.fields[form.active].button;
+  vector<look::KeyHint> keys;
+  if (form.fields.size() > 1) keys.push_back({"Tab", "next"});
+  if (suggested || form.fields.size() > 1) keys.push_back({"Up/Down", suggested ? "choose" : "other field"});
+  keys.push_back({"Enter", onButton ? "look it up" : isNew ? "add" : "save"});
+  keys.push_back({"Esc", "cancel"});
+  return keys;
+}
+
+// What stands beside or below a field: what is wrong with it, what it was before, or how to fill it in.
+App::FieldHint App::fieldHint(const PageState::Form::Field& field, bool here, const InventoryItem& item) const {
+  if (!field.problem.empty()) return {field.problem, Ink::Warn};
+  if (field.button) return {};
+  if (field.option == PageState::Form::kSlots) return {"New location. Type 4x6 if it has slots", Ink::Muted};
+
+  const bool isNew = workingCopy_.isNew;
+  const auto& option = menuOptions_[field.option];
+  if (option.field == EditField::TypeParameter && isMainValue(option.parameterNames)) {
+    const auto value = here ? look::typedValue(field.edit.text, valueKind(option.parameterNames.front())) : nullopt;
+    const auto words = value.has_value() ? look::typedValueText(field.edit.text, *value) : string();
+    if (!words.empty() && !sameText(words, field.edit.text)) return {words, Ink::Muted};
+    const auto* other = isNew ? partLike(item) : nullptr;
+    if (other != nullptr) return {"You have one like it: " + piecesAndPlace(*other), Ink::Warn};
+  }
+  const auto now = partFieldValue(item, option);
+  if (option.field == EditField::PartNumber && !trim(now).empty()) {
+    const auto& items = store_.items();
+    const auto other = find_if(items.begin(), items.end(), [&](const InventoryItem& candidate) {
+      return candidate.id != item.id && sameText(candidate.vendorMetadata.manufacturerPartNumber, now);
+    });
+    if (other != items.end()) return {"You have this one already: " + piecesAndPlace(*other), Ink::Warn};
+  }
+  const auto was = partFieldValue(workingCopy_.original, option);
+  if (!isNew && now != was && option.field != EditField::Parameters)
+    return {was.empty() ? "was empty" : "was " + was, Ink::Warn};
+
+  if (!here) return {};
+  switch (option.field) {
+    case EditField::Storage: {
+      if (trim(field.edit.text).empty())
+        return {store_.racks().empty() ? "" : "Empty: the app finds a slot", Ink::Muted};
+      StorageChoice choice;
+      string error;
+      if (sameText(field.edit.text, kNoPlace) ||
+          resolveStorageInput(store_, workingCopy_.item, field.edit.text, choice, error))
+        return {};
+      return {error, Ink::Warn};
+    }
+    case EditField::ReorderThreshold: return {"Yellow at this count", Ink::Muted};
+    case EditField::Tags: return {"Put commas between them", Ink::Muted};
+    case EditField::Parameters: return {"Like Height=2 mm; Color=red", Ink::Muted};
+    default: return {};
+  }
+}
+
+void App::clickField(size_t index) {
+  auto& form = ui_.form;
+  if (form.asking || index >= form.fields.size()) return;
+  const auto label = form.fields[index].label;
+  if (!leaveField()) return;
+  // Leaving a field can add others, such as Slots for a new place.
+  for (size_t now = 0; now < form.fields.size(); ++now) {
+    if (form.fields[now].label != label) continue;
+    enterField(now);
+    if (form.fields[now].button) openStoreAnswers();
+    return;
+  }
+}
+
+void App::drawFormField(look::PageCanvas& page, int y, size_t index, const InventoryItem& item) const {
+  auto* self = const_cast<App*>(this);
+  auto& canvas = page.canvas;
+  const auto& field = ui_.form.fields[index];
+  const bool here = index == ui_.form.active;
+  const int label = page.text + 11;
+  const int fieldAt = page.text + 24;
+  const int columns = field.wide ? kWideField : kNarrowField;
+  const string id = "field." + to_string(index);
+  if (field.button) {
+    canvas.fill(fieldAt, y, columnsOf(field.edit.text) + 2, 1,
+                here                 ? Ink::Lit
+                : canvas.hovered(id) ? Ink::Selected
+                                     : Ink::Raised);
+    canvas.put(fieldAt + 1, y, field.edit.text, here ? Ink::LitText : Ink::Text, here);
+  } else {
+    canvas.put(label, y, field.label, here ? Ink::Text : canvas.hovered(id) ? Ink::Second : Ink::Muted, here);
+    page.editField(fieldAt, y, columns, field.edit, here && !ui_.form.asking);
+  }
+  canvas.click(label, y, columns + 13, 1, id, [self, index] { self->clickField(index); });
+
+  const auto hint = fieldHint(field, here, item);
+  if (hint.words.empty()) return;
+  const bool below = field.wide || field.option == PageState::Form::kSlots || columnsOf(hint.words) > 16;
+  if (below) canvas.put(fieldAt + 1, y + 1, look::fit(hint.words, 52), hint.ink);
+  else canvas.put(fieldAt + columns + 1, y, hint.words, hint.ink);
 }
 
 void App::drawForm(look::PageCanvas& page, look::FrameText& about) const {
-  auto* self = const_cast<App*>(this);
   auto& canvas = page.canvas;
   const auto& form = ui_.form;
   about.searchable = false;
@@ -714,143 +844,49 @@ void App::drawForm(look::PageCanvas& page, look::FrameText& about) const {
   }
   const bool isNew = workingCopy_.isNew;
   const auto item = formItem();
-  const auto facts = look::partFacts(item);
   const int changes = formChanges();
   about.text = isNew ? (workingCopy_.copiedFrom.empty() ? string("New part") : "A copy of " + workingCopy_.copiedFrom)
                      : (form.placeOnly ? "Moving " : "Editing ") + look::partFacts(workingCopy_.original).name();
-  about.note = isNew ? "Not added yet" : changes == 0 ? "Nothing changed yet" : to_string(changes) + " changed, not saved";
-  const auto suggestions = formSuggestions();
-  const bool onButton = form.active < form.fields.size() && form.fields[form.active].button;
-  if (form.asking) {
-    about.keys = {{"Enter", isNew ? "add" : "save"}, {"x", "no"}, {"Esc", "keep editing"}};
-  } else {
-    if (form.fields.size() > 1) about.keys.push_back({"Tab", "next"});
-    if (!suggestions.empty() || form.fields.size() > 1) about.keys.push_back({"Up/Down", suggestions.empty() ? "other field" : "choose"});
-    about.keys.push_back({"Enter", onButton ? "look it up" : isNew ? "add" : "save"});
-    about.keys.push_back({"Esc", "cancel"});
-  }
+  about.note = isNew          ? "Not added yet"
+               : changes == 0 ? "Nothing changed yet"
+                              : to_string(changes) + " changed, not saved";
+  about.keys = formKeys();
 
+  constexpr int kLabelRows = 13;  // beside the fields
   const int details = page.text + 11;
-  const int fieldAt = page.text + 24;
-  const int head = page.small ? 0 : 1;
-  const int firstField = page.top + head + 3 - (page.small ? 1 : 0);
+  const int lastColumn = page.text + 24 + kWideField - 1;
+  const int first = page.top + (page.small ? 0 : 1);
+  const int firstField = first + (page.small ? 2 : 3);
+  // Two rows for each field, and at the end the buttons with an empty row above them.
+  const int end = page.small ? 2 : 4;
+  const int above = firstField - page.top;
   const int room = page.bottom - page.top + 1;
   const int total = static_cast<int>(form.fields.size());
-  // Two rows for each field, and at the end the buttons with an empty row above them.
-  const int most = max(1, (room - (firstField - page.top) - (page.small ? 2 : 4)) / 2);
-  const int shown = min(total, most);
-  const int active = static_cast<int>(form.active);
-  const int from = clamp(active - shown + 2, 0, total - shown);
-  constexpr int kLabelRows = 13;  // beside the fields
-  const int height = (firstField - page.top) + max(shown * 2 + (page.small ? 2 : 4), isNew ? 0 : kLabelRows);
+  const int shown = min(total, max(1, (room - above - end) / 2));
+  const int from = clamp(static_cast<int>(form.active) - shown + 2, 0, total - shown);
+  const int height = above + max(shown * 2 + end, isNew ? 0 : kLabelRows);
 
   page.opened(page.top, min(height, room), form.asking ? Ink::Warn : Ink::Accent);
-  const int first = page.top + head;
-  canvas.put(page.text, first, look::fit(facts.value, facts.type.empty() ? 24 : 10), Ink::Text, true);
-  canvas.put(details, first, look::fit(facts.type, 13));
-  canvas.put(page.text + 25, first, look::fit(facts.package, 8));
-  canvas.put(page.text + 34, first, look::fit(facts.rating, 24));
+  look::partHead(page, first, look::partFacts(item));
   if (!isNew) {
     canvas.put(page.text + 59, first, look::fitPlace(look::placeText(item, store_.racks()), 20), Ink::Text, true);
     page.pieces(first, item.quantity, Ink::Text);
   }
+  for (int row = 0; row < shown; ++row)
+    drawFormField(page, firstField + row * 2, static_cast<size_t>(from + row), item);
 
-  for (int row = 0; row < shown; ++row) {
-    const auto index = static_cast<size_t>(from + row);
-    const auto& field = form.fields[index];
-    const int y = firstField + row * 2;
-    const bool here = index == form.active;
-    const string id = "field." + to_string(index);
-    const int columns = field.wide ? kWideField : kNarrowField;
-    if (field.button) {
-      canvas.fill(fieldAt, y, columnsOf(field.edit.text) + 2, 1, here ? Ink::Lit : canvas.hovered(id) ? Ink::Selected : Ink::Raised);
-      canvas.put(fieldAt + 1, y, field.edit.text, here ? Ink::LitText : Ink::Text, here);
-    } else {
-      canvas.put(details, y, field.label, here ? Ink::Text : canvas.hovered(id) ? Ink::Second : Ink::Muted, here);
-      page.editField(fieldAt, y, columns, field.edit, here && !form.asking);
-    }
-    canvas.click(details, y, columns + 13, 1, id, [self, index] {
-      auto& open = self->ui_.form;
-      if (open.asking || index >= open.fields.size()) return;
-      const auto label = open.fields[index].label;
-      if (!self->leaveField()) return;
-      // Leaving a field can add others, such as Slots for a new place.
-      for (size_t now = 0; now < open.fields.size(); ++now) {
-        if (open.fields[now].label != label) continue;
-        self->enterField(now);
-        if (open.fields[now].button) self->openStoreAnswers();
-        return;
-      }
-    });
-
-    string hint = field.problem;
-    auto ink = Ink::Warn;
-    if (hint.empty() && !field.button && field.option == PageState::Form::kSlots) {
-      hint = "New location. Type 4x6 if it has slots";
-      ink = Ink::Muted;
-    } else if (hint.empty() && !field.button) {
-      const auto& option = menuOptions_[field.option];
-      const auto now = partFieldValue(item, option);
-      const auto was = partFieldValue(workingCopy_.original, option);
-      if (option.field == EditField::TypeParameter && isMainValue(option.parameterNames) && here) {
-        const auto value = look::typedValue(field.edit.text, valueKind(option.parameterNames.front()));
-        const auto words = value.has_value() ? look::typedValueText(field.edit.text, *value) : string();
-        if (!words.empty() && !sameText(words, field.edit.text)) {
-          hint = words;
-          ink = Ink::Muted;
-        }
-      }
-      if (hint.empty() && isNew && option.field == EditField::TypeParameter && isMainValue(option.parameterNames)) {
-        if (const auto* other = partLike(item)) {
-          hint = "You have one like it: " + piecesAndPlace(*other);
-        }
-      }
-      if (hint.empty() && option.field == EditField::PartNumber && !trim(now).empty()) {
-        const auto& items = store_.items();
-        const auto other = find_if(items.begin(), items.end(), [&](const InventoryItem& candidate) {
-          return candidate.id != item.id && sameText(candidate.vendorMetadata.manufacturerPartNumber, now);
-        });
-        if (other != items.end()) {
-          hint = "You have this one already: " + piecesAndPlace(*other);
-        }
-      }
-      if (hint.empty() && !isNew && now != was && option.field != EditField::Parameters) {
-        hint = was.empty() ? "was empty" : "was " + was;
-      }
-      if (hint.empty() && here) {
-        ink = Ink::Muted;
-        if (option.field == EditField::Storage) {
-          StorageChoice choice;
-          string error;
-          if (trim(field.edit.text).empty()) {
-            if (!store_.racks().empty()) hint = "Empty: the app finds a slot";
-          } else if (!sameText(field.edit.text, kNoPlace) && !resolveStorageInput(store_, workingCopy_.item, field.edit.text, choice, error)) {
-            hint = error;
-            ink = Ink::Warn;
-          }
-        } else if (option.field == EditField::ReorderThreshold) {
-          hint = "Yellow at this count";
-        } else if (option.field == EditField::Tags) {
-          hint = "Put commas between them";
-        } else if (option.field == EditField::Parameters) {
-          hint = "Like Height=2 mm; Color=red";
-        }
-      }
-    }
-    if (hint.empty()) continue;
-    if (field.wide || field.option == PageState::Form::kSlots || columnsOf(hint) > 16) canvas.put(fieldAt + 1, y + 1, look::fit(hint, 52), ink);
-    else canvas.put(fieldAt + columns + 1, y, hint, ink);
-  }
   const int below = total - from - shown;
   const int buttonRow = firstField + shown * 2 + (page.small ? 0 : 2);
   // The small window has no row to spare for it.
-  if (below > 0 && page.small) canvas.putRight(fieldAt + kWideField - 1, buttonRow, to_string(below) + " more", Ink::Dim);
+  if (below > 0 && page.small) canvas.putRight(lastColumn, buttonRow, to_string(below) + " more", Ink::Dim);
   else if (below > 0) canvas.put(details, buttonRow - 2, to_string(below) + " more", Ink::Dim);
-  if (from > 0) canvas.putRight(fieldAt + kWideField - 1, firstField - 1, to_string(from) + " above", Ink::Dim);
+  if (from > 0) canvas.putRight(lastColumn, firstField - 1, to_string(from) + " above", Ink::Dim);
 
+  const bool onButton = form.active < form.fields.size() && form.fields[form.active].button;
   if (form.asking) {
     const int at = canvas.put(details, buttonRow, isNew ? "Add it first?" : "Save the change?", Ink::Text, true) + 2;
-    page.buttons(at, buttonRow, {{isNew ? "Add" : "Save", "Enter", look::ButtonKind::Main}, {"No", "x"}, {"Keep editing", "Esc"}});
+    page.buttons(at, buttonRow,
+                 {{isNew ? "Add" : "Save", "Enter", look::ButtonKind::Main}, {"No", "x"}, {"Keep editing", "Esc"}});
   } else if (!onButton) {
     page.buttons(details, buttonRow, {{isNew ? "Add" : "Save", "Enter", look::ButtonKind::Main}, {"Cancel", "Esc"}});
   }

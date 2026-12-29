@@ -45,8 +45,10 @@ optional<App::GuidePage> App::guidePage() const {
     guide.title = pathPrompt_.label;
     guide.lines = {{"The file window of your computer can't open here, so type the whole path.", Ink::Muted}};
     if (!pathPromptConfirm_.empty()) {
-      guide.lines.push_back({pathPrompt_.kind == PathKind::SaveFile ? "There is a file with this name already. Press Enter again to replace it."
-                                                                    : "That folder doesn't exist yet. Press Enter again to make it.", Ink::Warn});
+      guide.lines.push_back({pathPrompt_.kind == PathKind::SaveFile
+                                 ? "There is a file with this name already. Press Enter again to replace it."
+                                 : "That folder doesn't exist yet. Press Enter again to make it.",
+                             Ink::Warn});
     }
     guide.label = "Path";
     guide.typed = inputBuffer_;
@@ -59,7 +61,8 @@ optional<App::GuidePage> App::guidePage() const {
     guide.title = "Your last change isn't saved yet";
     guide.warns = true;
     guide.lines = {{persistenceError_.empty() ? string("The disk didn't take it.") : persistenceError_, Ink::Second}};
-    if (inventorySaver_.status() == InventorySaveStatus::Conflict) guide.lines = {{"Another program changed your inventory, so it can't be saved any more.", Ink::Second}};
+    if (inventorySaver_.status() == InventorySaveStatus::Conflict)
+      guide.lines = {{"Another program changed your inventory, so it can't be saved any more.", Ink::Second}};
     else guide.buttons = {{"Try to save it again", "s", Main::Main}};
     guide.buttons.push_back({"Close without it", "d"});
     guide.buttons.push_back({"Stay here", "Esc"});
@@ -82,14 +85,17 @@ App::GuidePage App::firstStartGuide() const {
   switch (onboardingStep_) {
     case OnboardingStep::Welcome:
       guide.title = "Welcome to Inventatory";
-      guide.lines = {{"It knows which parts you have and where they are. Four questions and you can start.", Ink::Second},
-                     {"Once a day it asks GitHub for a new version. You can turn that off in the settings.", Ink::Muted}};
+      guide.lines = {{"It knows which parts you have and where they are. Four questions and you can start.",
+                      Ink::Second},
+                     {"Once a day it asks GitHub for a new version. You can turn that off in the settings.",
+                      Ink::Muted}};
       guide.buttons = {{"Start", "Enter", Main::Main}};
       break;
     case OnboardingStep::DataFolder:
       guide.note = stepOf(1, kSteps);
       guide.title = "Where should your inventory be kept?";
-      guide.lines = {{fitPath(dataPath_.u8string(), 86), Ink::Text}, {"Everything you add is in this folder, on this computer.", Ink::Muted}};
+      guide.lines = {{fitPath(dataPath_.u8string(), 86), Ink::Text},
+                     {"Everything you add is in this folder, on this computer.", Ink::Muted}};
       guide.buttons = {{"Use this folder", "Enter", Main::Main}, {"Choose another one", "b"}};
       break;
     case OnboardingStep::Currency: {
@@ -140,18 +146,28 @@ App::GuidePage App::scannerGuide() const {
     case ScanSetupStep::Introduction:
       guide.title = "Turn on the scanner and keep it close";
       guide.lines = {{"It gets your Wi-Fi over Bluetooth, so turn on Bluetooth on this computer too.", Ink::Second},
-                     {"You need the name and password of your Wi-Fi, and the code on the scanner's screen.", Ink::Muted}};
+                     {"You need the name and password of your Wi-Fi, and the code on the scanner's screen.",
+                      Ink::Muted}};
       guide.buttons = {{"Start", "Enter", Main::Main}};
       break;
-    case ScanSetupStep::WifiName: field(1, "What is the name of your Wi-Fi?", "It has to be the network that this computer is in.", "Wi-Fi", false); break;
-    case ScanSetupStep::WifiPassword: field(2, "And the password?", "Leave it empty if the network has none.", "Password", true); break;
-    case ScanSetupStep::PairingCode: field(3, "Which code does the scanner show?", "Six digits on its screen.", "Code", false); break;
+    case ScanSetupStep::WifiName:
+      field(1, "What is the name of your Wi-Fi?", "It has to be the network that this computer is in.", "Wi-Fi", false);
+      break;
+    case ScanSetupStep::WifiPassword:
+      field(2, "And the password?", "Leave it empty if the network has none.", "Password", true);
+      break;
+    case ScanSetupStep::PairingCode:
+      field(3, "Which code does the scanner show?", "Six digits on its screen.", "Code", false);
+      break;
     case ScanSetupStep::FindScanner: {
       guide.note = stepOf(4, kSteps);
       const auto devices = bleProvisioning_.devices();
       guide.title = devices.empty() ? "Looking for the scanner..." : "Is this your scanner?";
-      guide.lines = {{devices.empty() ? "It has to be on, close to you, and not set up yet." : "Choose it with Up and Down if there are more.", Ink::Muted}};
-      for (const auto& device : devices) guide.rows.push_back({device.name, device.rssi == 0 ? string() : "signal " + to_string(device.rssi) + " dBm"});
+      guide.lines = {{devices.empty() ? "It has to be on, close to you, and not set up yet."
+                                      : "Choose it with Up and Down if there are more.",
+                      Ink::Muted}};
+      for (const auto& device : devices)
+        guide.rows.push_back({device.name, device.rssi == 0 ? string() : "signal " + to_string(device.rssi) + " dBm"});
       guide.row = static_cast<int>(bleSetupSelection_);
       if (!devices.empty()) guide.buttons.push_back({"Yes, this one", "Enter", Main::Main});
       guide.buttons.push_back({"Look again", "r"});
@@ -160,7 +176,8 @@ App::GuidePage App::scannerGuide() const {
     case ScanSetupStep::Confirm: {
       guide.note = stepOf(5, kSteps);
       const auto devices = bleProvisioning_.devices();
-      guide.rows = {{"Scanner", bleSetupSelection_ < devices.size() ? devices[bleSetupSelection_].name : string("None chosen")},
+      guide.rows = {{"Scanner",
+                     bleSetupSelection_ < devices.size() ? devices[bleSetupSelection_].name : string("None chosen")},
                     {"Wi-Fi", bleWifiSsid_},
                     {"Password", bleWifiPassword_.empty() ? string("None") : string("********")},
                     {"Code", blePairingCode_}};
@@ -206,12 +223,16 @@ App::GuidePage App::storeGuide() const {
     const char* words;
     bool secret;
   };
-  static const vector<Field> kDigiKey = {{"Client ID", "Paste the client ID", "DigiKey shows it on the page of your application.", false},
-                                         {"Client secret", "Paste the client secret", "It is next to the client ID.", true},
-                                         {"Account ID", "Do you have an account ID?", "Only if DigiKey gave you one. Leave it empty if not.", false}};
-  static const vector<Field> kTme = {{"Token", "Paste the token", "TME shows it on the page of your application.", true},
-                                     {"Application secret", "Paste the application secret", "It is next to the token.", true}};
-  static const vector<Field> kMouser = {{"API key", "Paste the API key", "Mouser sends you the key for its Search API.", true}};
+  static const vector<Field> kDigiKey = {
+      {"Client ID", "Paste the client ID", "DigiKey shows it on the page of your application.", false},
+      {"Client secret", "Paste the client secret", "It is next to the client ID.", true},
+      {"Account ID", "Do you have an account ID?", "Only if DigiKey gave you one. Leave it empty if not.", false}};
+  static const vector<Field> kTme = {{"Token", "Paste the token", "TME shows it on the page of your application.",
+                                      true},
+                                     {"Application secret", "Paste the application secret", "It is next to the token.",
+                                      true}};
+  static const vector<Field> kMouser = {
+      {"API key", "Paste the API key", "Mouser sends you the key for its Search API.", true}};
   const bool digiKey = vendorSetupVendor_ == VendorSetupVendor::DigiKey;
   const auto& fields = digiKey ? kDigiKey : vendorSetupVendor_ == VendorSetupVendor::Tme ? kTme : kMouser;
   const string name = digiKey ? "DigiKey" : vendorSetupVendor_ == VendorSetupVendor::Tme ? "TME" : "Mouser";
@@ -223,8 +244,9 @@ App::GuidePage App::storeGuide() const {
   if (vendorSetupStep_ == 0) {
     guide.title = "You need a key from " + name;
     guide.lines = {{digiKey ? "Make an application on developer.digikey.com and copy its client ID and secret."
-                    : vendorSetupVendor_ == VendorSetupVendor::Tme ? "Make an application on developers.tme.eu and copy its token and secret."
-                                                                   : "Ask for a Search API key in your Mouser account and copy it.",
+                    : vendorSetupVendor_ == VendorSetupVendor::Tme
+                        ? "Make an application on developers.tme.eu and copy its token and secret."
+                        : "Ask for a Search API key in your Mouser account and copy it.",
                     Ink::Second},
                    {"It is free. The key stays on this computer, in its password store.", Ink::Muted}};
     guide.buttons = {{"I have it", "Enter", Main::Main}};
@@ -263,7 +285,8 @@ App::GuidePage App::updateGuide() const {
       break;
     case UpdateWizardStep::Preview:
       guide.title = "Update to " + next + "?";
-      guide.lines = {{"You have " + softwareVersion() + ". Inventatory closes for a moment and opens again.", Ink::Muted}};
+      guide.lines = {
+          {"You have " + softwareVersion() + ". Inventatory closes for a moment and opens again.", Ink::Muted}};
       if (updatePackage_.has_value()) guide.notes = previewNotes(updatePackage_->release.releaseNotes);
       guide.buttons = {{"Update", "Enter", Main::Main}, {"Not now", "Esc"}};
       break;
@@ -274,9 +297,10 @@ App::GuidePage App::updateGuide() const {
         const auto done = updateDownloadState_->downloadedBytes;
         const auto total = updateDownloadState_->totalBytes;
         const auto speed = updateDownloadState_->bytesPerSecond;
-        guide.lines = {{formatBytes(done) + (total == 0 ? string() : " of " + formatBytes(total)) +
-                            (speed > 0.0 && total > 0 ? ", " + formatEta(updateEtaSeconds(done, total, speed)) : string()),
-                        Ink::Second}};
+        guide.lines = {
+            {formatBytes(done) + (total == 0 ? string() : " of " + formatBytes(total)) +
+                 (speed > 0.0 && total > 0 ? ", " + formatEta(updateEtaSeconds(done, total, speed)) : string()),
+             Ink::Second}};
         if (total > 0) guide.progress = min(1.0, static_cast<double>(done) / static_cast<double>(total));
       }
       guide.buttons = {{"Cancel", "Esc"}};
@@ -294,7 +318,8 @@ App::GuidePage App::updateGuide() const {
       break;
     case UpdateWizardStep::Complete:
       guide.leave = "close";
-      guide.title = "You have " + (updateCompletionVersion_.empty() ? softwareVersion() : updateCompletionVersion_) + " now";
+      guide.title = "You have " + (updateCompletionVersion_.empty() ? softwareVersion() : updateCompletionVersion_) +
+                    " now";
       guide.notes = updateCompletionNotes_;
       guide.buttons = {{"Continue", "Enter", Main::Main}};
       break;
@@ -302,7 +327,8 @@ App::GuidePage App::updateGuide() const {
       guide.leave = "back";
       guide.title = "The update didn't work";
       guide.warns = true;
-      guide.lines = {{updateError_.empty() ? string("You still have the version from before.") : updateError_, Ink::Second}};
+      guide.lines = {
+          {updateError_.empty() ? string("You still have the version from before.") : updateError_, Ink::Second}};
       guide.buttons = {{"Try again", "r", Main::Main}, {"Back", "Esc"}};
       break;
   }
@@ -332,19 +358,24 @@ App::GuidePage App::recoveryGuide() const {
       guide.lines = {{fitPath(recoveryQuestion_->folder.u8string(), 86), Ink::Text}};
       guide.buttons = {{"Yes, start a new one", "y", Main::Main}, {"No", "x"}};
     } else {
-      guide.title = (parts < 0 ? string("This is a backup.") : "This is a backup with " + voiceCount(parts, "part", "parts") + ".") + " Bring it back into a new folder?";
-      guide.lines = {{fitPath(recoveryQuestion_->target.u8string(), 86), Ink::Text}, {"The old folder stays as it is.", Ink::Muted}};
+      guide.title = (parts < 0 ? string("This is a backup.")
+                               : "This is a backup with " + voiceCount(parts, "part", "parts") + ".") +
+                    " Bring it back into a new folder?";
+      guide.lines = {{fitPath(recoveryQuestion_->target.u8string(), 86), Ink::Text},
+                     {"The old folder stays as it is.", Ink::Muted}};
       guide.buttons = {{"Yes, bring it back", "y", Main::Main}, {"No", "x"}};
     }
     return guide;
   }
   // After a restore the message ends with what to do, and the other ones with "It wasn't changed".
-  string hint = persistenceError_ == inventoryRecoveryDetail_ ? "Inventatory stays closed so that nothing gets lost."
-                                                              : "Nothing was changed. Inventatory stays closed so that nothing gets lost.";
+  string hint = persistenceError_ == inventoryRecoveryDetail_
+                    ? "Inventatory stays closed so that nothing gets lost."
+                    : "Nothing was changed. Inventatory stays closed so that nothing gets lost.";
   switch (folderTrouble_) {
     case FolderTrouble::Missing:
     case FolderTrouble::NoInventory:
-      guide.title = folderTrouble_ == FolderTrouble::Missing ? "Your inventory folder is gone" : "There is no inventory in your folder";
+      guide.title = folderTrouble_ == FolderTrouble::Missing ? "Your inventory folder is gone"
+                                                             : "There is no inventory in your folder";
       hint = "Is it on a drive? Plug the drive in, and Inventatory opens it by itself.";
       break;
     case FolderTrouble::NoAccess:
@@ -355,9 +386,7 @@ App::GuidePage App::recoveryGuide() const {
       guide.title = "Your inventory folder doesn't answer";
       hint = "Is it on a drive or in the network? Inventatory opens it as soon as it answers.";
       break;
-    case FolderTrouble::None:
-      guide.title = "Your inventory can't be opened";
-      break;
+    case FolderTrouble::None: guide.title = "Your inventory can't be opened"; break;
   }
   guide.lines = {{inventoryRecoveryDetail_, Ink::Second}, {hint, Ink::Muted}};
   guide.buttons = {{"Open another folder or a backup", "d", Main::Main}};
@@ -375,7 +404,9 @@ void App::drawGuide(look::PageCanvas& page, look::FrameText& about, const GuideP
   for (const auto& button : guide.buttons) {
     // "Use it" is "use it" in a sentence, but "EUR" and "I have it" stay as they are.
     const bool word = button.label.size() > 1 && button.label[1] >= 'a' && button.label[1] <= 'z';
-    if (button.key != "Esc") about.keys.push_back({button.key, word ? toLower(button.label.substr(0, 1)) + button.label.substr(1) : button.label});
+    if (button.key != "Esc")
+      about.keys.push_back(
+          {button.key, word ? toLower(button.label.substr(0, 1)) + button.label.substr(1) : button.label});
   }
   if (!guide.leave.empty()) about.keys.push_back({"Esc", guide.leave});
 
@@ -434,8 +465,11 @@ void App::drawGuide(look::PageCanvas& page, look::FrameText& about, const GuideP
   for (int row = 0; row < room && from + row < count; ++row) {
     const auto& note = notes[static_cast<size_t>(from + row)];
     const bool head = note.kind == UpdateNoteLineKind::Heading;
-    const int indent = note.kind == UpdateNoteLineKind::BulletStart ? 2 : note.kind == UpdateNoteLineKind::BulletContinuation ? 4 : 0;
-    canvas.put(page.text + indent, top + 2 + row, look::fit(note.text, 86 - indent), head ? Ink::Text : Ink::Second, head);
+    const int indent = note.kind == UpdateNoteLineKind::BulletStart          ? 2
+                       : note.kind == UpdateNoteLineKind::BulletContinuation ? 4
+                                                                             : 0;
+    canvas.put(page.text + indent, top + 2 + row, look::fit(note.text, 86 - indent), head ? Ink::Text : Ink::Second,
+               head);
   }
   if (count > room) about.keys.insert(about.keys.begin() + 1, {"Up/Down", "read"});
 }

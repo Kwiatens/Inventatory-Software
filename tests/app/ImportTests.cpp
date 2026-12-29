@@ -155,8 +155,11 @@ void testBackorderedPiecesStayOut() {
   const auto write = [&](const string& capacitors, const string& leds) {
     ofstream(path, ios::binary) << "Index,DigiKey Part #,Manufacturer Part Number,Description,Customer Reference,"
                                    "Quantity,Backorder,Unit Price,Extended Price\n"
-                                   "1,399-CAP-ND,C0603C105K4RACTU,CAP CER 1UF 16V X7R 0603,,50," << capacitors << ",0.10,5.00\n"
-                                   "2,160-LED-ND,LTST-C190GKT,LED GREEN CLEAR 0603,,20," << leds << ",0.20,4.00\n";
+                                   "1,399-CAP-ND,C0603C105K4RACTU,CAP CER 1UF 16V X7R 0603,,50,"
+                                << capacitors
+                                << ",0.10,5.00\n"
+                                   "2,160-LED-ND,LTST-C190GKT,LED GREEN CLEAR 0603,,20,"
+                                << leds << ",0.20,4.00\n";
   };
   write("10", "20");
   AppDriver app(folder);
@@ -193,7 +196,8 @@ void testARowCorrectedInTheReviewIsNotCountedTwice() {
       ofstream(path, ios::binary) << "Index,DigiKey Part #,Manufacturer Part Number,Description,Customer Reference,"
                                      "Quantity,Backorder,Unit Price,Extended Price\n"
                                      "1,160-LED-ND,LTST-C190GKT,LED GREEN CLEAR 0603,,20,0,0.20,4.00\n"
-                                     "2,399-CAP-ND,C0603C105K4RACTU,CAP CER 1UF 16V X7R 0603,,50," << capacitors << ",0.10,5.00\n";
+                                     "2,399-CAP-ND,C0603C105K4RACTU,CAP CER 1UF 16V X7R 0603,,50,"
+                                  << capacitors << ",0.10,5.00\n";
     };
     write("40");
     AppDriver app(folder);
@@ -240,7 +244,8 @@ void testTheRestOfAnOrderKnowsWhatHasArrived() {
       ofstream(path, ios::binary) << "Index,DigiKey Part #,Manufacturer Part Number,Description,Customer Reference,"
                                      "Quantity,Backorder,Unit Price,Extended Price\n"
                                      "1,399-CAP-ND,C0603C105K4RACTU,CAP CER 1UF 16V X7R 0603,,50,0,0.10,5.00\n"
-                                     "2,160-LED-ND,LTST-C190GKT,LED GREEN CLEAR 0603,,20," << leds << ",0.20,4.00\n";
+                                     "2,160-LED-ND,LTST-C190GKT,LED GREEN CLEAR 0603,,20,"
+                                  << leds << ",0.20,4.00\n";
     };
     write("15");
     {
@@ -254,11 +259,13 @@ void testTheRestOfAnOrderKnowsWhatHasArrived() {
       SqliteConnection connection;
       assert(openDatabase(folder.database(), connection));
       if (fromOlderVersion) {
-        assert(execSql(connection, "UPDATE inventatory_inventory_commits SET reference = 'order.csv' WHERE source = 'import'"));
+        assert(execSql(connection,
+                       "UPDATE inventatory_inventory_commits SET reference = 'order.csv' WHERE source = 'import'"));
       }
     }
     auto items = folder.load().items();
-    items.erase(remove_if(items.begin(), items.end(), [](const InventoryItem& item) { return item.quantity == 50; }), items.end());
+    items.erase(remove_if(items.begin(), items.end(), [](const InventoryItem& item) { return item.quantity == 50; }),
+                items.end());
     for (auto& item : items) {
       if (item.quantity == 5 && item.id != "led") item.digikeyPartNumber = item.sku = "MY-LED";
     }

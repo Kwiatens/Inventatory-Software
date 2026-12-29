@@ -77,8 +77,8 @@ void testBackgroundRuntimeDirectory() {
   assert(backgroundRuntimeDirectory(string(), userRun, fallbackRoot) == expectedUserRun);
   assert(backgroundRuntimeDirectory(string("relative/path"), userRun, fallbackRoot) == expectedUserRun);
   // A run directory that other users can enter is not trusted.
-  filesystem::permissions(userRun / to_string(geteuid()), filesystem::perms::owner_all | filesystem::perms::group_read |
-                                                              filesystem::perms::group_exec,
+  filesystem::permissions(userRun / to_string(geteuid()),
+                          filesystem::perms::owner_all | filesystem::perms::group_read | filesystem::perms::group_exec,
                           filesystem::perm_options::replace);
   // In a folder like /tmp another user can put a link with our name on it.
   const auto fallbackPath = fallbackRoot / ("inventatory-" + to_string(geteuid()));
@@ -207,7 +207,8 @@ void testLinuxChildProcessIsBounded() {
     ChildProcessOptions options;
     options.timeout = milliseconds(400);
     const auto begin = steady_clock::now();
-    const auto result = runChildProcess({"sh", "-c", "sleep 30 & echo $! > \"$1\"; wait", "sh", pidFile.string()}, options);
+    const auto result = runChildProcess({"sh", "-c", "sleep 30 & echo $! > \"$1\"; wait", "sh", pidFile.string()},
+                                        options);
     assert(result.timedOut);
     assert(!result.succeeded());
     assert(steady_clock::now() - begin < seconds(10));
@@ -245,13 +246,17 @@ struct StartupTestEnvironment {
     error_code ignored;
     filesystem::remove_all(root, ignored);
     filesystem::create_directories(root / "desktop");
-    writeTextFile(root / "bin" / "systemctl",
-                  "#!/bin/sh\necho \"$*\" >> '" + (root / "systemctl.log").string() + "'\n"
-                  "echo 'systemctl: noisy warning' >&2\n"
-                  "if [ -e '" + failEnable.string() + "' ]; then\n"
-                  "  case \"$*\" in *\" enable \"*) echo 'Failed to enable unit: bus unavailable' >&2; exit 1;; esac\n"
-                  "fi\nexit 0\n",
-                  true);
+    writeTextFile(
+        root / "bin" / "systemctl",
+        "#!/bin/sh\necho \"$*\" >> '" + (root / "systemctl.log").string() +
+            "'\n"
+            "echo 'systemctl: noisy warning' >&2\n"
+            "if [ -e '" +
+            failEnable.string() +
+            "' ]; then\n"
+            "  case \"$*\" in *\" enable \"*) echo 'Failed to enable unit: bus unavailable' >&2; exit 1;; esac\n"
+            "fi\nexit 0\n",
+        true);
   }
   ~StartupTestEnvironment() {
     error_code ignored;
@@ -355,9 +360,9 @@ void testDesktopLauncherExecQuoting() {
   writeTextFile(special, "#!/bin/sh\n", true);
   // Key-file text of a spec-conformant Exec value: \" ` $ are backslash-escaped, and
   // every backslash is doubled, and % is written as %%.
-  const string quoted = "Exec=\"" +
-                        (environment.root / "sp \\\\$dollar \\\\`tick\\\\` \\\\\\\\slash \\\\\"quote\\\\\" 100%%").string() +
-                        "/inventatory\"\n";
+  const string quoted =
+      "Exec=\"" + (environment.root / "sp \\\\$dollar \\\\`tick\\\\` \\\\\\\\slash \\\\\"quote\\\\\" 100%%").string() +
+      "/inventatory\"\n";
   string text = readTextFile(applications);
   const auto execAt = text.find("Exec=");
   text.replace(execAt, text.find('\n', execAt) - execAt + 1U, quoted);
@@ -410,8 +415,8 @@ void testWindowsMoveRetriesSharingViolation() {
   // late, after about half a second of retries, and then it is tried again.
   bool movedInTime = false;
   for (int attempt = 0; attempt < 20 && !movedInTime; ++attempt) {
-    HANDLE held = CreateFileW(retryDestination.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE held = CreateFileW(retryDestination.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                              nullptr);
     assert(held != INVALID_HANDLE_VALUE);
     thread releaser([held] {
       this_thread::sleep_for(chrono::milliseconds(120));
@@ -441,8 +446,8 @@ void testWindowsMoveGivesUpWhenDestinationStaysLocked() {
     ofstream(lockedSource, ios::binary) << "new";
     ofstream(lockedDestination, ios::binary) << "old";
   }
-  HANDLE held = CreateFileW(lockedDestination.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
-                            FILE_ATTRIBUTE_NORMAL, nullptr);
+  HANDLE held = CreateFileW(lockedDestination.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                            nullptr);
   assert(held != INVALID_HANDLE_VALUE);
   unsigned long moveError = 0;
   const bool moved = moveFileReplacing(lockedSource, lockedDestination, moveError);
@@ -462,7 +467,11 @@ void testWindowsEnvironmentValueIsUtf8() {
   assert(_wputenv_s(L"INVENTATORY_TEST_ENVIRONMENT_WIDE", L"\u0141\u00f3d\u017a") == 0);
   const auto wide = environmentValue("INVENTATORY_TEST_ENVIRONMENT_WIDE");
   assert(wide.has_value());
-  assert(*wide == "\xC5\x81" "\xC3\xB3" "d" "\xC5\xBA");
+  assert(*wide ==
+         "\xC5\x81"
+         "\xC3\xB3"
+         "d"
+         "\xC5\xBA");
   assert(_wputenv_s(L"INVENTATORY_TEST_ENVIRONMENT_WIDE", L"") == 0);
   assert(!environmentValue("INVENTATORY_TEST_ENVIRONMENT_WIDE").has_value());
 
@@ -491,10 +500,8 @@ void testBackgroundStartupLauncherPath() {
   assert(launcherPath == L"C:\\Program Files\\Inventatory\\inventatory-background.exe");
   assert(buildBackgroundStartupCommand(launcherPath) ==
          L"\"C:\\Program Files\\Inventatory\\inventatory-background.exe\" --background");
-  assert(buildDesktopShortcutPath(L"C:\\Users\\user\\Desktop") ==
-         L"C:\\Users\\user\\Desktop\\Inventatory.lnk");
-  assert(buildDesktopShortcutPath(L"C:\\Users\\user\\Desktop\\") ==
-         L"C:\\Users\\user\\Desktop\\Inventatory.lnk");
+  assert(buildDesktopShortcutPath(L"C:\\Users\\user\\Desktop") == L"C:\\Users\\user\\Desktop\\Inventatory.lnk");
+  assert(buildDesktopShortcutPath(L"C:\\Users\\user\\Desktop\\") == L"C:\\Users\\user\\Desktop\\Inventatory.lnk");
 }
 
 #ifndef _WIN32
@@ -582,7 +589,8 @@ void testLinuxDesktopShortcuts() {
 
   const vector<int> expectedSizes = {16, 24, 32, 48, 64, 128, 256, 512};
   for (int size : expectedSizes) {
-    const auto iconPath = testData / "icons" / "hicolor" / (to_string(size) + "x" + to_string(size)) / "apps" / "inventatory.png";
+    const auto iconPath = testData / "icons" / "hicolor" / (to_string(size) + "x" + to_string(size)) / "apps" /
+                          "inventatory.png";
     assert(filesystem::is_regular_file(iconPath));
     ifstream iconStream(iconPath, ios::binary);
     char header[8] = {};
@@ -665,15 +673,25 @@ void testInstanceStopSteps() {
   {
     bool running = true;
     bool forced = false;
-    const InstanceStopSteps polite{[&running] { return running; }, [&running] { running = false; return true; },
-                                   [&forced] { forced = true; return true; }};
+    const InstanceStopSteps polite{[&running] { return running; },
+                                   [&running] {
+                                     running = false;
+                                     return true;
+                                   },
+                                   [&forced] {
+                                     forced = true;
+                                     return true;
+                                   }};
     assert(stopInstance(polite, 1000, 100) == BackgroundStopResult::Stopped);
     assert(!forced);
   }
   {
     bool running = true;
     const InstanceStopSteps stubborn{[&running] { return running; }, [] { return true; },
-                                     [&running] { running = false; return true; }};
+                                     [&running] {
+                                       running = false;
+                                       return true;
+                                     }};
     assert(stopInstance(stubborn, 50, 100) == BackgroundStopResult::Forced);
   }
   {
@@ -985,7 +1003,8 @@ void testFileDialogWithoutADisplay() {
   const auto dialog = [&](const char* name, const string& body) {
     writeTextFile(root / "bin" / name, "#!/bin/sh\n" + body + "\n", true);
   };
-  const ScopedEnvironment path("PATH", (root / "bin").string() + ":" + (getenv("PATH") != nullptr ? getenv("PATH") : ""));
+  const ScopedEnvironment path("PATH",
+                               (root / "bin").string() + ":" + (getenv("PATH") != nullptr ? getenv("PATH") : ""));
   const ScopedEnvironment display("DISPLAY", ":97");
   filesystem::path selected;
   dialog("zenity", "echo 'Failed to open display' >&2; exit 1");
@@ -1011,7 +1030,8 @@ void testSystemdUnitRegistration() {
     shim << "#!/bin/sh\necho \"$*\" >> '" << log.string() << "'\nexit 0\n";
   }
   filesystem::permissions(root / "bin" / "systemctl", filesystem::perms::owner_all, filesystem::perm_options::replace);
-  const ScopedEnvironment shimmedPath("PATH", (root / "bin").string() + ":" + (getenv("PATH") != nullptr ? getenv("PATH") : ""));
+  const ScopedEnvironment shimmedPath("PATH", (root / "bin").string() + ":" +
+                                                  (getenv("PATH") != nullptr ? getenv("PATH") : ""));
   const ScopedEnvironment configHome("XDG_CONFIG_HOME", (root / "config").string());
 
   const auto countLines = [&log](const string& needle) {
@@ -1075,12 +1095,14 @@ void inventatory_test::registerPlatformTests(TestList& tests) {
 #ifndef _WIN32
   tests.add("platform", "LinuxExecutablePathHasNoDeletedSuffix", testLinuxExecutablePathHasNoDeletedSuffix);
   tests.add("platform", "BackgroundRuntimeDirectory", testBackgroundRuntimeDirectory);
-  tests.add("platform", "LinuxControllerLockProbesNeverBlockAcquisition", testLinuxControllerLockProbesNeverBlockAcquisition);
+  tests.add("platform", "LinuxControllerLockProbesNeverBlockAcquisition",
+            testLinuxControllerLockProbesNeverBlockAcquisition);
 #endif
   tests.add("platform", "EnvironmentValueLookup", testEnvironmentValueLookup);
 #ifdef _WIN32
   tests.add("platform", "WindowsMoveRetriesSharingViolation", testWindowsMoveRetriesSharingViolation);
-  tests.add("platform", "WindowsMoveGivesUpWhenDestinationStaysLocked", testWindowsMoveGivesUpWhenDestinationStaysLocked);
+  tests.add("platform", "WindowsMoveGivesUpWhenDestinationStaysLocked",
+            testWindowsMoveGivesUpWhenDestinationStaysLocked);
   tests.add("platform", "WindowsEnvironmentValueIsUtf8", testWindowsEnvironmentValueIsUtf8);
 #endif
 #ifndef _WIN32

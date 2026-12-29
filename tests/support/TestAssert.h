@@ -48,7 +48,8 @@ inline std::string quotedText(std::string_view text) {
   for (const char ch : text.substr(0, kMostShown)) {
     const auto byte = static_cast<unsigned char>(ch);
     if (ch == '\n') out << "\\n";
-    else if (byte < 0x20 || byte == 0x7F) out << "\\x" << "0123456789abcdef"[byte >> 4U] << "0123456789abcdef"[byte & 15U];
+    else if (byte < 0x20 || byte == 0x7F)
+      out << "\\x" << "0123456789abcdef"[byte >> 4U] << "0123456789abcdef"[byte & 15U];
     else out << ch;
   }
   out << '"';
@@ -117,17 +118,29 @@ class AssertLeft {
   explicit AssertLeft(const Left& left) : left_(left) {}
 
   template <typename Right>
-  AssertResult operator==(const Right& right) const { return result(static_cast<bool>(left_ == right), right); }
+  AssertResult operator==(const Right& right) const {
+    return result(static_cast<bool>(left_ == right), right);
+  }
   template <typename Right>
-  AssertResult operator!=(const Right& right) const { return result(static_cast<bool>(left_ != right), right); }
+  AssertResult operator!=(const Right& right) const {
+    return result(static_cast<bool>(left_ != right), right);
+  }
   template <typename Right>
-  AssertResult operator<(const Right& right) const { return result(static_cast<bool>(left_ < right), right); }
+  AssertResult operator<(const Right& right) const {
+    return result(static_cast<bool>(left_ < right), right);
+  }
   template <typename Right>
-  AssertResult operator<=(const Right& right) const { return result(static_cast<bool>(left_ <= right), right); }
+  AssertResult operator<=(const Right& right) const {
+    return result(static_cast<bool>(left_ <= right), right);
+  }
   template <typename Right>
-  AssertResult operator>(const Right& right) const { return result(static_cast<bool>(left_ > right), right); }
+  AssertResult operator>(const Right& right) const {
+    return result(static_cast<bool>(left_ > right), right);
+  }
   template <typename Right>
-  AssertResult operator>=(const Right& right) const { return result(static_cast<bool>(left_ >= right), right); }
+  AssertResult operator>=(const Right& right) const {
+    return result(static_cast<bool>(left_ >= right), right);
+  }
 
   explicit operator bool() const { return static_cast<bool>(left_); }
 
@@ -149,12 +162,16 @@ class AssertLeft {
 
 struct AssertStart {
   template <typename Left>
-  AssertLeft<Left> operator<=(const Left& left) const { return AssertLeft<Left>(left); }
+  AssertLeft<Left> operator<=(const Left& left) const {
+    return AssertLeft<Left>(left);
+  }
 };
 
 inline AssertResult assertResult(AssertResult result) { return result; }
 template <typename Left>
-AssertResult assertResult(const AssertLeft<Left>& value) { return {static_cast<bool>(value), {}}; }
+AssertResult assertResult(const AssertLeft<Left>& value) {
+  return {static_cast<bool>(value), {}};
+}
 inline AssertResult assertResult(bool passed) { return {passed, {}}; }
 
 }  // namespace inventatory_test
@@ -162,11 +179,11 @@ inline AssertResult assertResult(bool passed) { return {passed, {}}; }
 // It exits rather than throws: code under test catches exceptions from hooks and callbacks and
 // would swallow the failure.
 #undef assert
-#define assert(...)                                                                                          \
-  do {                                                                                                       \
-    if (const ::inventatory_test::AssertResult assertion =                                                   \
-            ::inventatory_test::assertResult(::inventatory_test::AssertStart{} <= __VA_ARGS__);              \
-        !assertion.passed) {                                                                                 \
-      ::inventatory_test::testAssertionFailed(#__VA_ARGS__, assertion.values, __FILE__, __LINE__);           \
-    }                                                                                                        \
+#define assert(...)                                                                                \
+  do {                                                                                             \
+    if (const ::inventatory_test::AssertResult assertion = ::inventatory_test::assertResult(       \
+            ::inventatory_test::AssertStart{} <= __VA_ARGS__);                                     \
+        !assertion.passed) {                                                                       \
+      ::inventatory_test::testAssertionFailed(#__VA_ARGS__, assertion.values, __FILE__, __LINE__); \
+    }                                                                                              \
   } while (false)

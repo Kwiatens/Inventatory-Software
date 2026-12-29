@@ -168,8 +168,7 @@ bool validateWorkspaceData(const filesystem::path& directory, string& error) {
   };
   if (!rejectLinkedArtifact(directory / "inventory.db", "inventory database")) return false;
   SqliteConnection connection;
-  if (!openDatabaseReadOnly(directory / "inventory.db", connection) ||
-      !validateInventoryDatabase(connection, &error)) {
+  if (!openDatabaseReadOnly(directory / "inventory.db", connection) || !validateInventoryDatabase(connection, &error)) {
     if (error.empty()) error = "the inventory in it can't be read";
     return false;
   }
@@ -248,15 +247,15 @@ bool validateWorkspaceSettings(const filesystem::path& settingsPath, const files
   return true;
 }
 
-bool pathContains(const filesystem::path& ancestor, const filesystem::path& candidate, bool& contains,
-                  string& error) {
+namespace {
+
+bool pathContains(const filesystem::path& ancestor, const filesystem::path& candidate, bool& contains, string& error) {
   error_code ancestorError;
   error_code candidateError;
   const auto ancestorAbsolute = filesystem::weakly_canonical(ancestor, ancestorError).lexically_normal();
   const auto candidateAbsolute = filesystem::weakly_canonical(candidate, candidateError).lexically_normal();
   if (ancestorError || candidateError) {
-    error = "the folder can't be read: " +
-            (ancestorError ? ancestorError.message() : candidateError.message());
+    error = "the folder can't be read: " + (ancestorError ? ancestorError.message() : candidateError.message());
     return false;
   }
 #ifdef _WIN32
@@ -274,6 +273,8 @@ bool pathContains(const filesystem::path& ancestor, const filesystem::path& cand
   contains = rhs.rfind(lhs, 0) == 0;
   return true;
 }
+
+}  // namespace
 
 bool pathsOverlap(const filesystem::path& first, const filesystem::path& second, bool& overlaps, string& error) {
   bool firstContainsSecond = false;
@@ -333,8 +334,7 @@ bool inspectOwnedArtifact(const filesystem::path& artifact, const filesystem::pa
   const bool correctType = expectedDirectory ? filesystem::is_directory(artifact, filesystemError)
                                              : filesystem::is_regular_file(artifact, filesystemError);
   if (filesystemError || !correctType) {
-    error = expectedDirectory ? "Restore artifact is not a real directory"
-                              : "Restore artifact is not a regular file";
+    error = expectedDirectory ? "Restore artifact is not a real directory" : "Restore artifact is not a regular file";
     return false;
   }
   return true;
@@ -369,12 +369,14 @@ bool restoreSettingsFromJournal(const RestoreJournal& journal, const TransferOps
   if (journal.settingsExisted) {
     bool backupExists = false;
     if (!inspectOwnedArtifact(journal.settingsBackup, journal.settings, ".restore-old", false, true, backupExists,
-                              error)) return false;
+                              error))
+      return false;
     return copyToAtomicTarget(journal.settingsBackup, journal.settings, ops, error);
   }
   bool backupExists = false;
   if (!inspectOwnedArtifact(journal.settingsBackup, journal.settings, ".restore-old", false, false, backupExists,
-                            error)) return false;
+                            error))
+    return false;
   if (backupExists) {
     error = "Unexpected settings backup is present during restore rollback";
     return false;

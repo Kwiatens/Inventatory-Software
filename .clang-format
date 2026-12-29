@@ -1,0 +1,18 @@
+# The version is pinned in tools/lint-requirements.txt, because another one formats some lines differently.
+BasedOnStyle: Google
+ColumnLimit: 120
+AlignTrailingComments:
+  Kind: Leave
+AllowShortBlocksOnASingleLine: Empty
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+BreakStringLiterals: false
+DerivePointerAlignment: false
+EmptyLineBeforeAccessModifier: Leave
+PenaltyBreakAssignment: 100
+PenaltyBreakBeforeFirstCallParameter: 100
+PointerAlignment: Left
+ReflowComments: Never
+SortIncludes:
+  Enabled: false
+SortUsingDeclarations: Never

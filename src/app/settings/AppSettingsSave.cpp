@@ -1,3 +1,6 @@
+// Inventatory
+// Saves the settings, with the store keys, the quick labels, and the data folder when it changes.
+//
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
@@ -17,12 +20,75 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace inventatory {
 
 using namespace std;
+
+namespace {
+
+#ifdef _WIN32
+constexpr const char* kStartNotChanged = "Windows didn't take the new start setting";
+#else
+constexpr const char* kStartNotChanged = "The background service couldn't be changed";
+#endif
+
+}  // namespace
+
+// What a save changes outside settings.conf: the keyring, and whether the app starts with the computer.
+// undo() puts it back when a later step fails.
+class App::SystemChanges {
+ public:
+  bool writeSecret(const char* name, const string& secret) {
+    const auto before = CredentialStore::lookup(name);
+    if (!CredentialStore::write(name, secret)) return false;
+    remember(name, before);
+    return true;
+  }
+
+  bool eraseSecret(const char* name) {
+    const auto before = CredentialStore::lookup(name);
+    if (!CredentialStore::erase(name)) return false;
+    remember(name, before);
+    return true;
+  }
+
+  // Returns what went wrong, or nothing.
+  string startWithComputer(bool on) {
+    string error;
+    if (!setBackgroundStartupEnabled(on, error)) return error.empty() ? kStartNotChanged : error;
+    undo_.push_back([on] {
+      string ignored;
+      setBackgroundStartupEnabled(!on, ignored);
+    });
+    return {};
+  }
+
+  void undo() {
+    for (auto step = undo_.rbegin(); step != undo_.rend(); ++step) (*step)();
+    undo_.clear();
+  }
+
+ private:
+  void remember(const char* name, const CredentialLookup& before) {
+    undo_.push_back([name, before] { putBack(name, before); });
+  }
+
+  // A secret that couldn't be read before is left alone, because nobody knows what it was.
+  static void putBack(const char* name, const CredentialLookup& before) {
+    if (before.status == CredentialReadStatus::Found && before.secret.has_value()) {
+      CredentialStore::write(name, *before.secret);
+    } else if (before.status == CredentialReadStatus::NotFound) {
+      CredentialStore::erase(name);
+    }
+  }
+
+  vector<function<void()>> undo_;
+};
 
 bool App::saveSettingsDraft() {
   if (settingsDraft_.dataDirectory.empty()) {
@@ -38,232 +104,200 @@ bool App::saveSettingsDraft() {
     return false;
   }
 
-  const bool dataChanged = settingsDraft_.dataDirectory != dataPath_;
-  const bool portChanged = settingsDraft_.deviceServicePort != settings_.deviceServicePort;
-  const bool backgroundChanged = settingsDraft_.backgroundServiceEnabled != settings_.backgroundServiceEnabled;
-  const bool quickLabelsChanged = settingsDraft_.quickLabelPresets != settings_.quickLabelPresets;
-  if (quickLabelsChanged) {
-    settingsDraft_.quickLabelRevision = settings_.quickLabelRevision == UINT32_MAX
+  const AppSettings before = settings_;
+  const auto folderBefore = workspaceContext_ != nullptr ? workspaceContext_->paths
+                                                         : makeInventatoryDataPaths(dataPath_);
+  const bool folderChanged = settingsDraft_.dataDirectory != dataPath_;
+  const bool portChanged = settingsDraft_.deviceServicePort != before.deviceServicePort;
+  const bool backgroundChanged = settingsDraft_.backgroundServiceEnabled != before.backgroundServiceEnabled;
+  const bool labelsChanged = settingsDraft_.quickLabelPresets != before.quickLabelPresets;
+  if (labelsChanged) {
+    settingsDraft_.quickLabelRevision = before.quickLabelRevision == UINT32_MAX
                                             ? 1U
-                                            : max(1U, settings_.quickLabelRevision + 1U);
+                                            : max(1U, before.quickLabelRevision + 1U);
   }
+  const bool startedNew = folderChanged &&
+                          !filesystem::exists(makeInventatoryDataPaths(settingsDraft_.dataDirectory).inventory, error);
+  if (folderChanged && !canOpenFolderOfDraft(labelsChanged)) return false;
 
-  // Read the candidate fully before stopping the service or changing settings. A missing
-  // database is an empty workspace; an existing one must load.
-  InventoryStore candidateStore;
-  const AppSettings oldSettings = settings_;
-  const auto oldPaths = makeInventatoryDataPaths(dataPath_);
-  const auto oldContext = currentWorkspaceContext();
-  vector<ActivityEntry> candidateActivities;
-  vector<string> candidateQuickLabels;
-  uint32_t candidateQuickLabelRevision = settingsDraft_.quickLabelRevision;
-  bool candidateQuickLabelsLoaded = false;
-  auto candidatePaths = makeInventatoryDataPaths(settingsDraft_.dataDirectory);
-  const bool startedNew = dataChanged && !filesystem::exists(candidatePaths.inventory, error);
-  if (dataChanged) {
-    // Working in a backup changes its files, and then it no longer passes its own checks.
-    if (filesystem::exists(settingsDraft_.dataDirectory / "manifest.tsv", error)) {
-      setMessage("That folder is a backup. Use Restore a backup in the settings", 6);
-      return false;
-    }
-    if (filesystem::exists(candidatePaths.inventory, error)) {
-      SqliteConnection candidateConnection;
-      string candidateValidationError;
-      if (!openDatabaseReadOnly(candidatePaths.inventory, candidateConnection)) {
-        setMessage("The inventory in that folder can't be read", 5);
-        return false;
-      }
-      if (!validateInventoryDatabase(candidateConnection, &candidateValidationError)) {
-        setMessage("The inventory in that folder is damaged, or this version can't read it", 6);
-        return false;
-      }
-      if (!candidateStore.load(candidatePaths.inventory)) {
-        setMessage("The inventory in that folder can't be read", 5);
-        return false;
-      }
-    }
-    if (filesystem::exists(candidatePaths.activity, error) &&
-        !loadActivities(candidatePaths.activity, candidateActivities)) {
-      setMessage("The history in that folder can't be read", 5);
-      return false;
-    }
-    candidateQuickLabels.clear();
-    if (filesystem::exists(quickLabelsPath(settingsDraft_.dataDirectory), error) &&
-        !loadQuickLabels(quickLabelsPath(settingsDraft_.dataDirectory), candidateQuickLabels,
-                         candidateQuickLabelRevision)) {
-      setMessage("The quick labels in that folder can't be read", 5);
-      return false;
-    }
-    candidateQuickLabelsLoaded = filesystem::exists(quickLabelsPath(settingsDraft_.dataDirectory), error);
-    InventatoryScanConfig candidateScan;
-    if (filesystem::exists(candidatePaths.scanConfig, error) &&
-        !loadInventatoryScanConfig(candidatePaths.scanConfig, candidateScan)) {
-      setMessage("The scanner settings in that folder can't be read", 5);
-      return false;
-    }
-    if (!quickLabelsChanged && candidateQuickLabelsLoaded) {
-      settingsDraft_.quickLabelPresets = candidateQuickLabels;
-      settingsDraft_.quickLabelRevision = candidateQuickLabelRevision;
-    }
-  }
-
-  // No workspace switch during a visible sync. Other workspace lookups stop below, and their
-  // results must not cross the generation boundary.
-  if (dataChanged && importSyncRunning_) {
-    setMessage("DigiKey is still filling in an order. Wait for it before you open another folder", 5);
-    return false;
-  }
-
-  // Scans the R1 still holds belong to this workspace, and the ones in the inbox stay behind in it.
-  if (dataChanged && !outstandingScansText().empty() && !saidYes("switch-with-scans")) return false;
-
+  SystemChanges changes;
   const bool serviceWasRunning = server_.running();
-  const auto restartOldService = [&] {
-    if (serviceWasRunning) restartDeviceService();
-  };
-  // Only what this save replaces: a locked keyring asks for its password at every read.
-  const auto oldValue = [](bool replaced, const char* name) {
-    return replaced ? CredentialStore::lookup(name) : CredentialLookup{};
-  };
-  const auto oldDigiKeySecret = oldValue(stagedDigiKeySecretChanged_, kDigiKeySecretCredentialName);
-  const auto oldTmeToken = oldValue(stagedTmeTokenChanged_, kTmeTokenCredentialName);
-  const auto oldTmeSecret = oldValue(stagedTmeSecretChanged_, kTmeSecretCredentialName);
-  const auto oldMouserKey = oldValue(stagedMouserKeyChanged_, kMouserApiKeyCredentialName);
-  bool startupChanged = false;
-  bool digiKeySecretChanged = false;
-  bool tmeTokenChanged = false;
-  bool tmeSecretChanged = false;
-  bool mouserKeyChanged = false;
-  // Restores one credential after a later step failed. An unreadable previous state erases nothing.
-  const auto restoreCredential = [](const char* name, const CredentialLookup& previous) {
-    if (previous.status == CredentialReadStatus::Found && previous.secret.has_value()) {
-      CredentialStore::write(name, *previous.secret);
-    } else if (previous.status == CredentialReadStatus::NotFound) {
-      CredentialStore::erase(name);
-    }
-  };
-  // Puts back what earlier steps of this save changed outside the settings file.
-  const auto undoSystemChanges = [&] {
-    if (startupChanged) {
-      string ignored;
-      setBackgroundStartupEnabled(oldSettings.backgroundServiceEnabled, ignored);
-    }
-    if (digiKeySecretChanged) restoreCredential(kDigiKeySecretCredentialName, oldDigiKeySecret);
-    if (tmeTokenChanged) restoreCredential(kTmeTokenCredentialName, oldTmeToken);
-    if (tmeSecretChanged) restoreCredential(kTmeSecretCredentialName, oldTmeSecret);
-    if (mouserKeyChanged) restoreCredential(kMouserApiKeyCredentialName, oldMouserKey);
-  };
   const auto fail = [&](const string& message, int seconds) {
-    undoSystemChanges();
-    restartOldService();
+    changes.undo();
+    if (serviceWasRunning) restartDeviceService();
     setMessage(message, seconds, UiMessageSeverity::Error);
     return false;
   };
-
-  if (dataChanged) {
+  if (folderChanged) {
     mdnsService_.stop();
     server_.stop();
     stopWorkspaceBoundWork();
-    if (!saveWhatWaits()) {
+    if (!saveWhatWaits())
       return fail(persistenceError_.empty() ? "Your last changes couldn't be saved" : persistenceError_, 5);
-    }
   }
-  if (stagedDigiKeySecretChanged_) {
-    if (!CredentialStore::write(kDigiKeySecretCredentialName, stagedDigiKeySecret_)) {
-      return fail("The DigiKey secret couldn't be saved in the keyring", 5);
-    }
-    digiKeySecretChanged = true;
-  }
-  if (stagedTmeTokenChanged_) {
-    if (!CredentialStore::write(kTmeTokenCredentialName, stagedTmeToken_)) {
-      return fail("The TME token couldn't be saved in the keyring", 5);
-    }
-    tmeTokenChanged = true;
-  }
-  if (stagedTmeSecretChanged_) {
-    if (!CredentialStore::write(kTmeSecretCredentialName, stagedTmeSecret_)) {
-      return fail("The TME secret couldn't be saved in the keyring", 5);
-    }
-    tmeSecretChanged = true;
-  }
-  if (stagedMouserKeyChanged_) {
-    // An empty staged key means the key was cleared, so the stored one is erased.
-    const bool stored = stagedMouserKey_.empty() ? CredentialStore::erase(kMouserApiKeyCredentialName)
-                                                 : CredentialStore::write(kMouserApiKeyCredentialName, stagedMouserKey_);
-    if (!stored) return fail("The Mouser key couldn't be saved in the keyring", 5);
-    mouserKeyChanged = true;
-  }
-  if (backgroundChanged) {
-    string startupError;
-    if (!setBackgroundStartupEnabled(settingsDraft_.backgroundServiceEnabled, startupError)) {
-#ifdef _WIN32
-      const char* unnamed = "Windows didn't take the new start setting";
-#else
-      const char* unnamed = "The background service couldn't be changed";
-#endif
-      return fail(startupError.empty() ? unnamed : startupError, 5);
-    }
-    startupChanged = true;
-    settingsDraft_.backgroundConsentAsked = true;
-  }
+  if (const auto problem = saveKeysAndStart(changes, backgroundChanged); !problem.empty()) return fail(problem, 5);
   if (!saveAppSettings(settingsPath_, settingsDraft_)) return fail("Your settings couldn't be saved", 5);
   appSettingsSavePending_ = false;
 
   // Quick labels have a file of their own, in the data folder this save ends up with.
-  if (quickLabelsChanged && !saveQuickLabels(quickLabelsPath(settingsDraft_.dataDirectory),
-                                             settingsDraft_.quickLabelPresets, settingsDraft_.quickLabelRevision)) {
-    const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
+  if (labelsChanged && !saveQuickLabels(quickLabelsPath(settingsDraft_.dataDirectory), settingsDraft_.quickLabelPresets,
+                                        settingsDraft_.quickLabelRevision)) {
+    const bool putBack = saveAppSettings(settingsPath_, before);
     // The draft stays, so the user can retry or pick another folder without typing it again.
-    if (dataChanged) {
-      return fail(rollbackSaved ? "The quick labels couldn't be saved in that folder"
-                                : "The quick labels couldn't be saved, and neither could the settings from before. Check settings.conf",
-                  7);
+    if (folderChanged) {
+      return fail(
+          putBack
+              ? "The quick labels couldn't be saved in that folder"
+              : "The quick labels couldn't be saved, and neither could the settings from before. Check settings.conf",
+          7);
     }
-    return fail(rollbackSaved ? "The quick labels couldn't be saved"
-                              : "The quick labels couldn't be saved, and neither could the settings from before",
+    return fail(putBack ? "The quick labels couldn't be saved"
+                        : "The quick labels couldn't be saved, and neither could the settings from before",
+                7);
+  }
+  if (folderChanged && !openFolderOfDraft(labelsChanged)) {
+    settings_ = before;
+    settingsDraft_ = before;
+    const bool putBack = saveAppSettings(settingsPath_, before);
+    changes.undo();
+    clearStagedVendorCredentials();
+    activateWorkspaceContext(folderBefore);
+    reloadOldFolder();
+    return fail(putBack ? "That folder couldn't be opened, so you are still in the one from before"
+                        : "That folder couldn't be opened, and the settings from before are lost. Check settings.conf",
                 7);
   }
 
-  if (dataChanged) {
-    settings_ = settingsDraft_;
-    settings_.dataDirectory = candidatePaths.dataDirectory;
-    settingsDraft_ = settings_;
-    inventatoryScanConfig_ = {};
-    activateWorkspaceContext(candidatePaths);
-    loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
-    if (!quickLabelsChanged) {
-      settingsDraft_.quickLabelPresets.clear();
-      settingsDraft_.quickLabelRevision = 1;
-      loadQuickLabels(quickLabelsPath_, settingsDraft_.quickLabelPresets, settingsDraft_.quickLabelRevision);
-    }
-    settings_.quickLabelPresets = settingsDraft_.quickLabelPresets;
-    settings_.quickLabelRevision = settingsDraft_.quickLabelRevision;
-    settingsDraft_ = settings_;
-    keyringRefused_ = false;  // The other folder has a pairing of its own, so one more question is fine.
-    loadState();
-    if (inventoryRecoveryRequired_) {
-      settings_ = oldSettings;
-      settingsDraft_ = oldSettings;
-      const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
-      undoSystemChanges();
-      clearStagedVendorCredentials();
-      if (oldContext != nullptr) {
-        activateWorkspaceContext(oldContext->paths);
-      } else {
-        activateWorkspaceContext(oldPaths);
-      }
-      reloadOldFolder();
-      restartOldService();
-      setMessage(rollbackSaved
-                     ? "That folder couldn't be opened, so you are still in the one from before"
-                     : "That folder couldn't be opened, and the settings from before are lost. Check settings.conf",
-                 7, UiMessageSeverity::Error);
-      return false;
-    }
-    server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
-                                 inventatoryScanReplayStatePath(dataPath_));
+  useSavedSettings();
+  auto bridgeRestart = DeviceServiceRestart::Restarted;
+  if (portChanged || folderChanged) bridgeRestart = restartDeviceService();
+  // Report a failed background start after the rest of the save, so nothing is left half applied.
+  const auto background = backgroundChanged ? applyBackgroundSetting() : BackgroundChange::Done;
+  if (!usePrinterSetting(before.printerQueue)) return false;
+  clearStagedVendorCredentials();
+  wipeSecret(bleWifiPassword_);
+  if (background == BackgroundChange::NotStartedNotSaved) {
+    persistenceError_ = "The background service didn't start, and that isn't saved yet";
+    setMessage(persistenceError_ + ". Press R to try again", 7, UiMessageSeverity::Error);
+    return false;
+  }
+  if (background == BackgroundChange::NotStarted) {
+    setMessage("Settings saved, but the background service didn't start, so it's off", 7, UiMessageSeverity::Warning);
+    return false;
   }
 
+  const bool linkIsFine = bridgeRestart == DeviceServiceRestart::Restarted ||
+                          bridgeRestart == DeviceServiceRestart::DisabledUntilPaired;
+  if (!restoreNotice.empty()) {
+    setMessage(restoreNotice, 8, UiMessageSeverity::Warning);
+  } else if (folderChanged && (startedNew || linkIsFine)) {
+    setMessage(openedText(startedNew), 7, startedNew ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
+  } else if (portChanged || folderChanged) {
+    const auto notice = settingsBridgeNotice(bridgeRestart);
+    setMessage(notice.text, 4, notice.severity);
+  } else if (page_ != Page::Onboarding) {
+    setMessage("Settings saved", 4, UiMessageSeverity::Success);
+  }
+  return true;
+}
+
+// Reads the other folder completely before anything changes: one without an inventory starts a new one, but an
+// inventory that is there has to load. Takes over its quick labels, unless the user has just changed them.
+bool App::canOpenFolderOfDraft(bool labelsChanged) {
+  const auto refuse = [this](const string& message, int seconds) {
+    setMessage(message, seconds);
+    return false;
+  };
+  error_code error;
+  const auto& folder = settingsDraft_.dataDirectory;
+  const auto paths = makeInventatoryDataPaths(folder);
+  // Working in a backup changes its files, and then it no longer passes its own checks.
+  if (filesystem::exists(folder / "manifest.tsv", error))
+    return refuse("That folder is a backup. Use Restore a backup in the settings", 6);
+  if (filesystem::exists(paths.inventory, error)) {
+    SqliteConnection connection;
+    string problem;
+    InventoryStore store;
+    if (!openDatabaseReadOnly(paths.inventory, connection))
+      return refuse("The inventory in that folder can't be read", 5);
+    if (!validateInventoryDatabase(connection, &problem)) {
+      return refuse("The inventory in that folder is damaged, or this version can't read it", 6);
+    }
+    if (!store.load(paths.inventory)) return refuse("The inventory in that folder can't be read", 5);
+  }
+  vector<ActivityEntry> activities;
+  if (filesystem::exists(paths.activity, error) && !loadActivities(paths.activity, activities)) {
+    return refuse("The history in that folder can't be read", 5);
+  }
+  vector<string> labels;
+  uint32_t labelRevision = settingsDraft_.quickLabelRevision;
+  const bool hasLabels = filesystem::exists(quickLabelsPath(folder), error);
+  if (hasLabels && !loadQuickLabels(quickLabelsPath(folder), labels, labelRevision)) {
+    return refuse("The quick labels in that folder can't be read", 5);
+  }
+  InventatoryScanConfig scanner;
+  if (filesystem::exists(paths.scanConfig, error) && !loadInventatoryScanConfig(paths.scanConfig, scanner)) {
+    return refuse("The scanner settings in that folder can't be read", 5);
+  }
+  if (hasLabels && !labelsChanged) {
+    settingsDraft_.quickLabelPresets = move(labels);
+    settingsDraft_.quickLabelRevision = labelRevision;
+  }
+
+  // The answers for an order belong to the inventory that asked for them.
+  if (importSyncRunning_)
+    return refuse("DigiKey is still filling in an order. Wait for it before you open another folder", 5);
+  // Scans the R1 still holds belong to this inventory, and the ones in the inbox stay behind in it.
+  return outstandingScansText().empty() || saidYes("switch-with-scans");
+}
+
+// Returns what went wrong, or nothing.
+string App::saveKeysAndStart(SystemChanges& changes, bool backgroundChanged) {
+  if (stagedDigiKeySecretChanged_ && !changes.writeSecret(kDigiKeySecretCredentialName, stagedDigiKeySecret_)) {
+    return "The DigiKey secret couldn't be saved in the keyring";
+  }
+  if (stagedTmeTokenChanged_ && !changes.writeSecret(kTmeTokenCredentialName, stagedTmeToken_)) {
+    return "The TME token couldn't be saved in the keyring";
+  }
+  if (stagedTmeSecretChanged_ && !changes.writeSecret(kTmeSecretCredentialName, stagedTmeSecret_)) {
+    return "The TME secret couldn't be saved in the keyring";
+  }
+  if (stagedMouserKeyChanged_) {
+    // An empty staged key means the key was cleared, so the stored one is erased.
+    const bool stored = stagedMouserKey_.empty() ? changes.eraseSecret(kMouserApiKeyCredentialName)
+                                                 : changes.writeSecret(kMouserApiKeyCredentialName, stagedMouserKey_);
+    if (!stored) return "The Mouser key couldn't be saved in the keyring";
+  }
+  if (!backgroundChanged) return {};
+  const auto problem = changes.startWithComputer(settingsDraft_.backgroundServiceEnabled);
+  if (problem.empty()) settingsDraft_.backgroundConsentAsked = true;
+  return problem;
+}
+
+// False when the inventory there can't be used after all.
+bool App::openFolderOfDraft(bool labelsChanged) {
+  const auto paths = makeInventatoryDataPaths(settingsDraft_.dataDirectory);
+  settings_ = settingsDraft_;
+  settings_.dataDirectory = paths.dataDirectory;
+  inventatoryScanConfig_ = {};
+  activateWorkspaceContext(paths);
+  loadInventatoryScanConfig(inventatoryScanConfigPath_, inventatoryScanConfig_);
+  if (!labelsChanged) {
+    settings_.quickLabelPresets.clear();
+    settings_.quickLabelRevision = 1;
+    loadQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision);
+  }
+  settingsDraft_ = settings_;
+  keyringRefused_ = false;  // The other folder has a pairing of its own, so one more question is fine.
+  loadState();
+  if (inventoryRecoveryRequired_) return false;
+  server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
+                               inventatoryScanReplayStatePath(dataPath_));
+  return true;
+}
+
+// Tells the parts of the app that keep a copy of a setting.
+void App::useSavedSettings() {
   settings_ = settingsDraft_;
   // A store that was turned off gets no more requests, also not for what already waits.
   const auto stopAsking = [this](auto& queue) {
@@ -291,69 +325,42 @@ bool App::saveSettingsDraft() {
   if (stagedTmeSecretChanged_) hasStoredTmeSecret_ = !stagedTmeSecret_.empty();
   if (stagedMouserKeyChanged_) hasStoredMouserKey_ = !stagedMouserKey_.empty();
   // A key was written, so the keyring is open.
-  if (stagedDigiKeySecretChanged_ || stagedTmeTokenChanged_ || stagedTmeSecretChanged_ || stagedMouserKeyChanged_) keyringRefused_ = false;
-  auto bridgeRestart = DeviceServiceRestart::Restarted;
-  if (portChanged || dataChanged) bridgeRestart = restartDeviceService();
-  // Report a failed background start after the rest of the save, so nothing is left half applied.
-  bool backgroundStartFailed = false;
-  bool backgroundDisabledSaved = true;
-  if (backgroundChanged) {
-    if (settings_.backgroundServiceEnabled) {
-      const bool backgroundStarted = backgroundController_.start(true, false, [this] {
-        backgroundQuitRequested_.store(true);
-      });
-      if (!backgroundStarted) {
-        // Store the setting as off, so a later launch does not claim a service that never started.
-        settings_.backgroundServiceEnabled = false;
-        settingsDraft_.backgroundServiceEnabled = false;
-        string startupError;
-        setBackgroundStartupEnabled(false, startupError);
-        backgroundStartFailed = true;
-        backgroundDisabledSaved = saveAppSettings(settingsPath_, settings_);
-        if (!backgroundDisabledSaved) appSettingsSavePending_ = true;
-      }
-    } else {
-      backgroundController_.disableBackgroundMode();
-    }
+  if (stagedDigiKeySecretChanged_ || stagedTmeTokenChanged_ || stagedTmeSecretChanged_ || stagedMouserKeyChanged_)
+    keyringRefused_ = false;
+}
+
+App::BackgroundChange App::applyBackgroundSetting() {
+  if (!settings_.backgroundServiceEnabled) {
+    backgroundController_.disableBackgroundMode();
+    return BackgroundChange::Done;
   }
-  if (!settings_.printerQueue.empty()) {
-    printerService_.setConfiguredPrinter(settings_.printerQueue);
-    publishConfiguredPrinter();
-    if (!printerService_.saveConfig(printerPath_)) {
-      persistenceError_ = "The printer settings aren't saved yet";
-      setMessage(persistenceError_ + ". Press R to try again", 6, UiMessageSeverity::Error);
-      return false;
-    }
-    // Its result would hide what the save itself has to say, such as that the new folder is empty.
-    if (settings_.printerQueue != oldSettings.printerQueue) {
-      printerCheck_ = {false, "Checking the printer..."};
-      if (!enqueuePrinterProbe(settings_.printerQueue)) {
-        setMessage("Settings saved, but the printer couldn't be checked", 5, UiMessageSeverity::Warning);
-      }
-    }
-  }
-  clearStagedVendorCredentials();
-  wipeSecret(bleWifiPassword_);
-  if (backgroundStartFailed) {
-    if (!backgroundDisabledSaved) {
-      persistenceError_ = "The background service didn't start, and that isn't saved yet";
-      setMessage(persistenceError_ + ". Press R to try again", 7, UiMessageSeverity::Error);
-      return false;
-    }
-    setMessage("Settings saved, but the background service didn't start, so it's off", 7,
-               UiMessageSeverity::Warning);
+  if (backgroundController_.start(true, false, [this] { backgroundQuitRequested_.store(true); }))
+    return BackgroundChange::Done;
+  // Store the setting as off, so a later launch does not claim a service that never started.
+  settings_.backgroundServiceEnabled = false;
+  settingsDraft_.backgroundServiceEnabled = false;
+  string ignored;
+  setBackgroundStartupEnabled(false, ignored);
+  if (saveAppSettings(settingsPath_, settings_)) return BackgroundChange::NotStarted;
+  appSettingsSavePending_ = true;
+  return BackgroundChange::NotStartedNotSaved;
+}
+
+bool App::usePrinterSetting(const string& printerBefore) {
+  if (settings_.printerQueue.empty()) return true;
+  printerService_.setConfiguredPrinter(settings_.printerQueue);
+  publishConfiguredPrinter();
+  if (!printerService_.saveConfig(printerPath_)) {
+    persistenceError_ = "The printer settings aren't saved yet";
+    setMessage(persistenceError_ + ". Press R to try again", 6, UiMessageSeverity::Error);
     return false;
   }
-  if (!restoreNotice.empty()) {
-    setMessage(restoreNotice, 8, UiMessageSeverity::Warning);
-  } else if (dataChanged && (startedNew || bridgeRestart == DeviceServiceRestart::Restarted ||
-                             bridgeRestart == DeviceServiceRestart::DisabledUntilPaired)) {
-    setMessage(openedText(startedNew), 7, startedNew ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
-  } else if (portChanged || dataChanged) {
-    const auto notice = settingsBridgeNotice(bridgeRestart);
-    setMessage(notice.text, 4, notice.severity);
-  } else if (page_ != Page::Onboarding) {
-    setMessage("Settings saved", 4, UiMessageSeverity::Success);
+  // A check that isn't needed would hide what the save itself has to say, such as that the new folder is empty.
+  if (settings_.printerQueue != printerBefore) {
+    printerCheck_ = {false, "Checking the printer..."};
+    if (!enqueuePrinterProbe(settings_.printerQueue)) {
+      setMessage("Settings saved, but the printer couldn't be checked", 5, UiMessageSeverity::Warning);
+    }
   }
   return true;
 }

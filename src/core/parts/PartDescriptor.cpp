@@ -26,8 +26,6 @@ PartDescriptor describePart(const InventoryItem& item) {
   return resolved(fallback, fallback, PartLabelSource::Fallback);
 }
 
-string partShortDescription(const InventoryItem& item) {
-  return describePart(item).printLabel;
-}
+string partShortDescription(const InventoryItem& item) { return describePart(item).printLabel; }
 
 }  // namespace inventatory

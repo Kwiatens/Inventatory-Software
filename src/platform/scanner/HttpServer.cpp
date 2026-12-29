@@ -44,9 +44,7 @@ struct PendingClient {
 
 }  // namespace
 
-LocalHttpServer::~LocalHttpServer() {
-  stop();
-}
+LocalHttpServer::~LocalHttpServer() { stop(); }
 
 void LocalHttpServer::setDeviceCredentials(string deviceId, string token, path replayStatePath) {
   // Rotation takes the credential lock, then only tries the callback lock: waiting could deadlock
@@ -262,8 +260,7 @@ void LocalHttpServer::readerLoop() {
                 if (!parseHttpHeaders(client.request.substr(0, headerEnd), method, target, version, headers) ||
                     !parseContentLength(headers, bodySize)) {
                   ready = true;
-                } else if (bodySize > kMaxHttpBodyBytes ||
-                           headers.find("transfer-encoding") != headers.end()) {
+                } else if (bodySize > kMaxHttpBodyBytes || headers.find("transfer-encoding") != headers.end()) {
                   ready = true;
                 } else {
                   client.expectedSize = headerEnd + 4 + bodySize;
@@ -284,6 +281,7 @@ void LocalHttpServer::readerLoop() {
           ReadyClient completed{client.socket, move(client.request)};
           client.socket = kInvalidSocket;
           releasePendingSlot(client.address);
+          const auto socket = completed.socket;
           bool queued = false;
           {
             lock_guard<mutex> lock(clientQueueMutex_);
@@ -295,7 +293,7 @@ void LocalHttpServer::readerLoop() {
           if (queued) {
             clientQueueChanged_.notify_one();
           } else {
-            closeSocket(completed.socket);
+            closeSocket(socket);
           }
         }
       }
@@ -323,7 +321,7 @@ void LocalHttpServer::workerLoop() {
       client = move(clientQueue_.front());
       clientQueue_.pop_front();
     }
-    serveConnection(client.socket, move(client.request));
+    serveConnection(client.socket, client.request);
     closeSocket(client.socket);
   }
 }
@@ -339,8 +337,8 @@ string LocalHttpServer::responseText(const string& status, const string& content
   return out.str();
 }
 
-string LocalHttpServer::authenticatedResponseText(int status, uint64_t counter, const string& token,
-                                                  const string& body, const string& contentType) const {
+string LocalHttpServer::authenticatedResponseText(int status, uint64_t counter, const string& token, const string& body,
+                                                  const string& contentType) const {
   ostringstream out;
   out << "HTTP/1.1 " << httpStatusText(status) << "\r\n";
   out << "Content-Type: " << contentType << "\r\n";

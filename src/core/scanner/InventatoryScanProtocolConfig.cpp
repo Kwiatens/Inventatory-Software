@@ -23,9 +23,7 @@ constexpr size_t kMaxScanConfigHostBytes = 256U;
 
 bool validScanConfigText(const string& value, size_t maximum) {
   return value.size() <= maximum &&
-         all_of(value.begin(), value.end(), [](unsigned char ch) {
-           return ch != 0 && ch != '\r' && ch != '\n';
-         });
+         all_of(value.begin(), value.end(), [](unsigned char ch) { return ch != 0 && ch != '\r' && ch != '\n'; });
 }
 
 bool validScanConfig(const InventatoryScanConfig& config) {
@@ -35,9 +33,7 @@ bool validScanConfig(const InventatoryScanConfig& config) {
 
 }  // namespace
 
-bool InventatoryScanConfig::paired() const {
-  return setupComplete;
-}
+bool InventatoryScanConfig::paired() const { return setupComplete; }
 
 bool loadInventatoryScanConfig(const filesystem::path& path, InventatoryScanConfig& config) {
   error_code sizeError;
@@ -74,7 +70,8 @@ bool loadInventatoryScanConfig(const filesystem::path& path, InventatoryScanConf
       loaded.fallbackHost = value;
       hasFallbackHost = true;
     } else if (key == "fallback_port") {
-      if (value.empty() || any_of(value.begin(), value.end(), [](unsigned char ch) { return !isdigit(ch); })) return false;
+      if (value.empty() || any_of(value.begin(), value.end(), [](unsigned char ch) { return !isdigit(ch); }))
+        return false;
       uint64_t port = 0;
       try {
         size_t consumed = 0;

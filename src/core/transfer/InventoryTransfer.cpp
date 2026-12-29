@@ -45,8 +45,8 @@ bool exportInventoryCsv(const InventoryStore& store, const filesystem::path& pat
            << csvTextCell(serializeParametersForStorage(item.parameters)) << ',' << csvTextCell(item.notes) << ','
            << csvTextCell(item.datasheetUrl) << ',' << csvTextCell(item.productUrl) << ','
            << csvTextCell(nowTimestampString(item.lastUpdated)) << ','
-           << csvTextCell(item.vendorMetadata.manufacturerPartNumber) << ',' << csvTextCell(tmeProductSymbol(item)) << ','
-           << csvTextCell(mouserPartNumberOf(item)) << "\r\n";
+           << csvTextCell(item.vendorMetadata.manufacturerPartNumber) << ',' << csvTextCell(tmeProductSymbol(item))
+           << ',' << csvTextCell(mouserPartNumberOf(item)) << "\r\n";
   }
 
   string writeError;

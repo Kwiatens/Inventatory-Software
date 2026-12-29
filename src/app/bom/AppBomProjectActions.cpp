@@ -22,12 +22,10 @@ namespace inventatory {
 using namespace std;
 using namespace app_actions;
 
-string App::bomComparisonCategory(const BomLine& line, const BomMatch& match,
-                                  const vector<InventoryItem>& items) {
+string App::bomComparisonCategory(const BomLine& line, const BomMatch& match, const vector<InventoryItem>& items) {
   const auto itemId = match.chosenItemId();
-  const auto item = find_if(items.begin(), items.end(), [&](const InventoryItem& candidate) {
-    return candidate.id == itemId;
-  });
+  const auto item = find_if(items.begin(), items.end(),
+                            [&](const InventoryItem& candidate) { return candidate.id == itemId; });
   if (item != items.end() && !trim(item->category).empty()) {
     return displayCategory(item->category);
   }
@@ -109,9 +107,7 @@ BomProject* App::activeBomProject() {
   return it == bomProjects_.end() ? nullptr : &*it;
 }
 
-const BomProject* App::activeBomProject() const {
-  return const_cast<App*>(this)->activeBomProject();
-}
+const BomProject* App::activeBomProject() const { return const_cast<App*>(this)->activeBomProject(); }
 
 bool App::saveBomProject(const string& id) {
   unsavedBomProjects_.insert(id);
@@ -224,8 +220,8 @@ void App::refreshBomAnalysis() {
     }
   }
 
-  projects_.analysis =
-      analyzeBom(projects_.file, store_.items(), project->boards, project->overrides, projects_.suggestions);
+  projects_.analysis = analyzeBom(projects_.file, store_.items(), project->boards, project->overrides,
+                                  projects_.suggestions);
   sortBomAnalysisForProject(projects_.analysis, store_.items(), project->enrichment);
   projects_.analysisValid = true;
   if (!projects_.analysis.matches.empty()) {
@@ -284,8 +280,8 @@ void App::moveBomSelection(int delta) {
       return;
     }
     const auto current = static_cast<int>(min(projects_.projectSelection, bomProjects_.size() - 1));
-    projects_.projectSelection =
-        static_cast<size_t>(clamp(current + delta, 0, static_cast<int>(bomProjects_.size() - 1)));
+    projects_.projectSelection = static_cast<size_t>(
+        clamp(current + delta, 0, static_cast<int>(bomProjects_.size() - 1)));
   } else if (projects_.view == BomView::Lines) {
     if (!projects_.analysisValid || projects_.analysis.matches.empty()) {
       projects_.splitSelection = 0;
@@ -312,12 +308,13 @@ void App::adjustBomBoards(int delta) {
   refreshBomAnalysis();
   const bool saved = saveBomProject(project->id);
   setMessage(saved ? to_string(boards) + (boards == 1 ? " board" : " boards")
-                  : "The number of boards isn't saved yet. Press R to try again",
+                   : "The number of boards isn't saved yet. Press R to try again",
              saved ? 2 : 5);
 }
 
 void App::deleteBomProject(const string& id) {
-  const auto found = find_if(bomProjects_.begin(), bomProjects_.end(), [&](const BomProject& project) { return project.id == id; });
+  const auto found = find_if(bomProjects_.begin(), bomProjects_.end(),
+                             [&](const BomProject& project) { return project.id == id; });
   if (found == bomProjects_.end()) return;
   const auto name = found->name;
   if (id == projects_.activeProjectId) {

@@ -334,7 +334,8 @@ void testAProjectKeepsItsOwnChoice() {
   app.press(KeyType::Down);
   app.press(KeyType::Enter);
   for (const auto& project : projectsOnDisk(folder)) {
-    assert(bomEnrichmentPart(project.enrichment.at(lineKey("10K"))) == (project.id == "psu" ? "RES-MINE" : "RES-OTHER"));
+    assert(bomEnrichmentPart(project.enrichment.at(lineKey("10K"))) ==
+           (project.id == "psu" ? "RES-MINE" : "RES-OTHER"));
   }
 }
 
@@ -383,7 +384,8 @@ void testASlotShowsWhatAllLinesTakeFromIt() {
       "2;\"C2, C3, C4, C5\";\"C_0603_1608Metric\";4;\"100nF\";;;\n";
   const auto store = folder.load();
   for (const auto& line : parseBomText(project.saved.bomText, "psu").lines) {
-    project.saved.overrides[bomLineKey(line)] = encodeBomConfirmation({"cap", bomItemFingerprint(*store.findById("cap"))});
+    project.saved.overrides[bomLineKey(line)] = encodeBomConfirmation(
+        {"cap", bomItemFingerprint(*store.findById("cap"))});
   }
   project.save(folder);
   AppDriver app(folder);
@@ -528,7 +530,8 @@ void testAMouserPartCanBeOrderedTheNextDay() {
   desktop().pick = folder.root() / "list.csv";
   app.action("shopping list");
   const auto list = readTextFile(folder.root() / "list.csv");
-  assert(list.find(R"("Mouser","80-CAP-100N",5,,,,"https://www.mouser.com/ProductDetail/80-CAP-100N")") != string::npos);
+  assert(list.find(R"("Mouser","80-CAP-100N",5,,,,"https://www.mouser.com/ProductDetail/80-CAP-100N")") !=
+         string::npos);
   openStep(app, Step::Order);
   app.press("fy");
   assert(orderOnDisk(folder, "100nF") == 5);
@@ -545,7 +548,8 @@ void testTheShoppingListNamesTheChosenMouserPart() {
   Project project;
   project.confirm(folder, "100nF", "cap");
   project.saved.enrichment[lineKey("100nF")] = encodeBomChoice("CAP-100N", true, kVendorProviderMouser);
-  for (const auto& [lookup, number] : {pair<string, string>{"80-OTHER-100N", "80-OTHER-100N"}, {"OTHER-100N", "80-OTHER-100N"},
+  for (const auto& [lookup, number] : {pair<string, string>{"80-OTHER-100N", "80-OTHER-100N"},
+                                       {"OTHER-100N", "80-OTHER-100N"},
                                        {"CAP-100N", "80-CAP-100N"}}) {
     VendorOffer offer;
     offer.provider = kVendorProviderMouser;
@@ -585,7 +589,8 @@ void testAllLinesHasEachGroupOnce() {
   folder.save({diodes, one});
   Project project;
   project.saved.bomText = kDiodeList;
-  project.saved.enrichment[bomOrderKey(diodeKey())] = encodeBomOrder({kVendorProviderDigiKey, "1N4148W", 10, 1700000000});
+  project.saved.enrichment[bomOrderKey(diodeKey())] = encodeBomOrder(
+      {kVendorProviderDigiKey, "1N4148W", 10, 1700000000});
   project.save(folder);
   AppDriver app(folder);
   app.press("3");
@@ -610,7 +615,8 @@ void testAChoiceFromAnotherProjectDoesNotHideTheDrawer() {
   second.saved.id = second.saved.name = "older";
   first.saved.lastOpened = 1700009000;
   second.saved.enrichment[diodeKey()] = encodeBomChoice("1N4148W", true, kVendorProviderDigiKey);
-  second.saved.enrichment[bomLineKey(parseBomText(kDiodeList, "psu").lines.back())] = encodeBomChoice("LM358DR", true, kVendorProviderDigiKey);
+  second.saved.enrichment[bomLineKey(parseBomText(kDiodeList, "psu").lines.back())] =
+      encodeBomChoice("LM358DR", true, kVendorProviderDigiKey);
   assert(saveBomProjects(folder.database(), {first.saved, second.saved}, {first.saved.id, second.saved.id}));
   AppDriver app(folder);
   app.press("3");
@@ -828,7 +834,8 @@ void inventatory_test::registerAppOrderTests(TestList& tests) {
   tests.add("app", "ADeliveryGoesToThePartConfirmedForTheLine", testADeliveryGoesToThePartConfirmedForTheLine);
   tests.add("app", "ReceivingTakesTheOrderUnderTheCursor", testReceivingTakesTheOrderUnderTheCursor);
   tests.add("app", "ACountedDeliveryStaysWithItsOrder", testACountedDeliveryStaysWithItsOrder);
-  tests.add("app", "ImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts", testImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts);
+  tests.add("app", "ImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts",
+            testImportingTheSameFileAgainKeepsTheBoardsAndTheConfirmedParts);
   tests.add("app", "ABuildThatLacksPartsIsNotMarkedAsBuilt", testABuildThatLacksPartsIsNotMarkedAsBuilt);
   tests.add("app", "TheConfirmedPartIsTheOneOnTheScreen", testTheConfirmedPartIsTheOneOnTheScreen);
   tests.add("app", "APartIsNotSearchedInAStoreThatIsOff", testAPartIsNotSearchedInAStoreThatIsOff);

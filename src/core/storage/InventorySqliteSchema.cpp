@@ -78,8 +78,9 @@ bool createHistoryRows(SqliteConnection& connection) {
              PRIMARY KEY (entity_type, entity_id, sequence)
            )
          )SQL") &&
-         execSql(connection, "CREATE INDEX IF NOT EXISTS idx_inventatory_history_rows_sequence "
-                             "ON inventatory_history_rows(sequence)");
+         execSql(connection,
+                 "CREATE INDEX IF NOT EXISTS idx_inventatory_history_rows_sequence "
+                 "ON inventatory_history_rows(sequence)");
 }
 
 bool createSchemaObjects(SqliteConnection& connection, string* error) {
@@ -183,27 +184,46 @@ bool createSchemaIndexes(SqliteConnection& connection, string* error) {
 bool validateDataValues(SqliteConnection& connection, string* error) {
   const auto intMin = to_string(numeric_limits<int>::min());
   const auto intMax = to_string(numeric_limits<int>::max());
+  // NOLINTBEGIN(bugprone-suspicious-missing-comma): every entry is one long statement.
   const string checks[] = {
       "SELECT 1 FROM inventatory_items WHERE typeof(id)<>'text' OR trim(id)='' OR "
-      "typeof(quantity)<>'integer' OR quantity < " + intMin + " OR quantity > " + intMax + " OR "
-      "typeof(reorder_threshold)<>'integer' OR reorder_threshold < " + intMin + " OR reorder_threshold > " + intMax + " OR "
-      "typeof(last_updated)<>'integer' OR last_updated < 0 OR typeof(created_at)<>'integer' OR created_at < 0 LIMIT 1",
+      "typeof(quantity)<>'integer' OR quantity < " +
+          intMin + " OR quantity > " + intMax +
+          " OR "
+          "typeof(reorder_threshold)<>'integer' OR reorder_threshold < " +
+          intMin + " OR reorder_threshold > " + intMax +
+          " OR "
+          "typeof(last_updated)<>'integer' OR last_updated < 0 OR typeof(created_at)<>'integer' OR created_at < 0 LIMIT 1",
       "SELECT 1 FROM inventatory_racks WHERE typeof(id)<>'text' OR trim(id)='' OR typeof(code)<>'text' OR trim(code)='' OR "
       "typeof(rows_count)<>'integer' OR typeof(columns_count)<>'integer' OR rows_count <= 0 OR columns_count <= 0 OR "
       "rows_count > 10000 OR columns_count > 10000 OR typeof(created_at)<>'integer' OR created_at < 0 LIMIT 1",
       "SELECT 1 FROM inventatory_stock_movements WHERE typeof(movement_id)<>'text' OR trim(movement_id)='' OR "
-      "typeof(quantity_before)<>'integer' OR quantity_before < " + intMin + " OR quantity_before > " + intMax + " OR "
-      "typeof(delta)<>'integer' OR delta < " + intMin + " OR delta > " + intMax + " OR "
-      "typeof(quantity_after)<>'integer' OR quantity_after < " + intMin + " OR quantity_after > " + intMax + " OR "
-      "typeof(occurred_at)<>'integer' OR occurred_at < 0 LIMIT 1",
+      "typeof(quantity_before)<>'integer' OR quantity_before < " +
+          intMin + " OR quantity_before > " + intMax +
+          " OR "
+          "typeof(delta)<>'integer' OR delta < " +
+          intMin + " OR delta > " + intMax +
+          " OR "
+          "typeof(quantity_after)<>'integer' OR quantity_after < " +
+          intMin + " OR quantity_after > " + intMax +
+          " OR "
+          "typeof(occurred_at)<>'integer' OR occurred_at < 0 LIMIT 1",
       "SELECT 1 FROM inventatory_device_events WHERE typeof(event_id)<>'text' OR trim(event_id)='' OR "
-      "typeof(device_id)<>'text' OR trim(device_id)='' OR typeof(event_value)<>'integer' OR event_value < " + intMin + " OR event_value > " + intMax + " OR "
-      "typeof(result_existing)<>'integer' OR result_existing NOT IN (0, 1) OR "
-      "typeof(result_requested_delta)<>'integer' OR result_requested_delta < " + intMin + " OR result_requested_delta > " + intMax + " OR "
-      "typeof(result_applied_delta)<>'integer' OR result_applied_delta < " + intMin + " OR result_applied_delta > " + intMax + " OR "
-      "typeof(result_quantity)<>'integer' OR result_quantity < " + intMin + " OR result_quantity > " + intMax + " OR "
-      "typeof(result_acknowledged)<>'integer' OR result_acknowledged NOT IN (0, 1) OR "
-      "typeof(received_at)<>'integer' OR received_at < 0 OR typeof(completed_at)<>'integer' OR completed_at < 0 LIMIT 1",
+      "typeof(device_id)<>'text' OR trim(device_id)='' OR typeof(event_value)<>'integer' OR event_value < " +
+          intMin + " OR event_value > " + intMax +
+          " OR "
+          "typeof(result_existing)<>'integer' OR result_existing NOT IN (0, 1) OR "
+          "typeof(result_requested_delta)<>'integer' OR result_requested_delta < " +
+          intMin + " OR result_requested_delta > " + intMax +
+          " OR "
+          "typeof(result_applied_delta)<>'integer' OR result_applied_delta < " +
+          intMin + " OR result_applied_delta > " + intMax +
+          " OR "
+          "typeof(result_quantity)<>'integer' OR result_quantity < " +
+          intMin + " OR result_quantity > " + intMax +
+          " OR "
+          "typeof(result_acknowledged)<>'integer' OR result_acknowledged NOT IN (0, 1) OR "
+          "typeof(received_at)<>'integer' OR received_at < 0 OR typeof(completed_at)<>'integer' OR completed_at < 0 LIMIT 1",
       "SELECT 1 FROM inventatory_inventory_commits WHERE typeof(commit_id)<>'text' OR trim(commit_id)='' OR "
       "typeof(sequence)<>'integer' OR sequence <= 0 OR typeof(committed_at)<>'integer' OR committed_at < 0 OR "
       "typeof(changed_item_count)<>'integer' OR changed_item_count < 0 OR "
@@ -216,6 +236,7 @@ bool validateDataValues(SqliteConnection& connection, string* error) {
       "typeof(low_stock_count)<>'integer' OR low_stock_count < 0 OR typeof(out_of_stock_count)<>'integer' OR out_of_stock_count < 0 OR "
       "typeof(data_error_count)<>'integer' OR data_error_count < 0 LIMIT 1",
   };
+  // NOLINTEND(bugprone-suspicious-missing-comma)
   for (const auto& check : checks) {
     bool hasRows = false;
     if (!queryHasRows(connection, check, hasRows)) {
@@ -270,8 +291,7 @@ bool validateCurrentSchema(SqliteConnection& connection, string* error, int sche
         "last_updated"}},
       {"inventatory_racks", {"id", "code", "component_type"}},
       {"inventatory_stock_movements",
-       {"movement_id", "item_id", "item_name", "source", "quantity_before", "delta", "quantity_after",
-        "occurred_at"}},
+       {"movement_id", "item_id", "item_name", "source", "quantity_before", "delta", "quantity_after", "occurred_at"}},
       {"inventatory_device_events", {"event_id", "device_id", "event_type", "event_code", "event_value", "state"}},
       {"inventatory_inventory_history",
        {"timestamp", "item_count", "total_units", "low_stock_count", "out_of_stock_count", "data_error_count"}},
@@ -292,8 +312,8 @@ bool validateCurrentSchema(SqliteConnection& connection, string* error, int sche
     if (!requireColumns(connection, entry.table, entry.columns, error)) return false;
   }
   if (schemaVersion >= kInventoryHistoryRowsSchemaVersion) {
-    if (!requireColumns(connection, "inventatory_history_rows",
-                        {"entity_type", "entity_id", "sequence", "entity_data"}, error)) {
+    if (!requireColumns(connection, "inventatory_history_rows", {"entity_type", "entity_id", "sequence", "entity_data"},
+                        error)) {
       return false;
     }
   } else if (!requireColumns(connection, "inventatory_inventory_commit_items", {"commit_id", "item_id", "item_data"},
@@ -312,9 +332,22 @@ bool validateCurrentSchema(SqliteConnection& connection, string* error, int sche
     return false;
   }
   const char* const itemColumns[] = {
-      "label_override", "vendor_provider", "vendor_product_number", "vendor_manufacturer_part_number",
-      "vendor_category_id", "vendor_category_path", "vendor_title", "vendor_detailed_description", "vendor_parameters",
-      "vendor_product_url", "vendor_locale", "inventatory_id", "created_at", "machine_code", "rack_id", "rack_slot",
+      "label_override",
+      "vendor_provider",
+      "vendor_product_number",
+      "vendor_manufacturer_part_number",
+      "vendor_category_id",
+      "vendor_category_path",
+      "vendor_title",
+      "vendor_detailed_description",
+      "vendor_parameters",
+      "vendor_product_url",
+      "vendor_locale",
+      "inventatory_id",
+      "created_at",
+      "machine_code",
+      "rack_id",
+      "rack_slot",
       "rack_assignment",
   };
   for (const char* column : itemColumns) {
@@ -407,8 +440,7 @@ bool ensureInventoryDatabaseSchema(SqliteConnection& connection, string* error) 
     return false;
   }
   bool hasUserTables = false;
-  if (!queryHasRows(connection,
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1",
+  if (!queryHasRows(connection, "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1",
                     hasUserTables)) {
     setSqlError(connection, error, "Unable to inspect the Inventatory SQLite schema");
     return false;
@@ -438,7 +470,8 @@ bool ensureInventoryDatabaseSchema(SqliteConnection& connection, string* error) 
   };
   if (!createSchemaObjects(connection, error) || !createSchemaIndexes(connection, error) ||
       !execSql(connection, "PRAGMA user_version = " + to_string(kInventoryDatabaseSchemaVersion)) ||
-      !validateInventoryDatabase(connection, error)) return fail();
+      !validateInventoryDatabase(connection, error))
+    return fail();
   if (!execSql(connection, "COMMIT")) {
     setSqlError(connection, error, "Unable to commit SQLite schema initialization");
     return fail();

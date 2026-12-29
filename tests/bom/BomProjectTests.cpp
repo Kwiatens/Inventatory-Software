@@ -239,7 +239,8 @@ void testProjectSaveKeepsOtherRows() {
   assert(saveBomProjects(path, open, {"mine", "forgotten"}));
 
   // Another program adds a project and changes one that is not being edited here.
-  assert(saveBomProjects(path, {named("added", 5, 1710000100), named("forgotten", 9, 1710000200)}, {"added", "forgotten"}));
+  assert(saveBomProjects(path, {named("added", 5, 1710000100), named("forgotten", 9, 1710000200)},
+                         {"added", "forgotten"}));
 
   open[0].boards = 4;
   assert(saveBomProjects(path, open, {"mine"}));
@@ -304,7 +305,9 @@ void testShortageExport() {
 
   // A verified suggestion is exported as verified, and the prefix never reaches the part number.
   map<string, string> verifiedEnrichment;
-  verifiedEnrichment[bomLineKey(shortageBom.lines[0])] = "verified\x1e" "493-13399-ND";
+  verifiedEnrichment[bomLineKey(shortageBom.lines[0])] =
+      "verified\x1e"
+      "493-13399-ND";
   const auto verifiedCsv = buildBomShortageCsv(shortageAnalysis, verifiedEnrichment);
   assert(verifiedCsv.text.find("\"493-13399-ND\",\"DigiKey\",\"verified\"") != string::npos);
   assert(verifiedCsv.text.find(kBomEnrichmentVerified) == string::npos);
@@ -314,11 +317,14 @@ void testShortageExport() {
   assert(bomEnrichmentSupplier("493-13399-ND") == "DigiKey");
 
   // A TME suggestion has its own marker: the part reads back without it, and the supplier is TME.
-  const string tmeEntry = "verified\x1etme\x1e" "0ZCM0010FF2G";
+  const string tmeEntry =
+      "verified\x1etme\x1e"
+      "0ZCM0010FF2G";
   assert(bomEnrichmentPart(tmeEntry) == "0ZCM0010FF2G");
   assert(bomEnrichmentSupplier(tmeEntry) == "TME");
   assert(bomEnrichmentFlags(tmeEntry).verified);
-  assert(bomEnrichmentPart("tme\x1e" "0ZCM0010FF2G") == "0ZCM0010FF2G");
+  assert(bomEnrichmentPart("tme\x1e"
+                           "0ZCM0010FF2G") == "0ZCM0010FF2G");
   assert(bomEnrichmentSupplier(kBomEnrichmentNoMatch).empty());
   map<string, string> tmeEnrichment;
   tmeEnrichment[bomLineKey(shortageBom.lines[0])] = tmeEntry;
@@ -334,7 +340,8 @@ void testShortageExport() {
   InventoryItem candidateTight = candidate;
   candidateTight.id = "res-01pct";
   candidateTight.partName = "RES 10K 0.1% 0402";
-  const auto waitingAnalysis = analyzeBom(bomTestFile({bomTestLine("10k", "R0402", 3)}), {candidate, candidateTight}, 1, {});
+  const auto waitingAnalysis = analyzeBom(bomTestFile({bomTestLine("10k", "R0402", 3)}), {candidate, candidateTight}, 1,
+                                          {});
   const auto waitingCsv = buildBomShortageCsv(waitingAnalysis, {});
   assert(waitingCsv.rows == 1);
   assert(waitingCsv.text.find(",3,0,") != string::npos);
@@ -379,8 +386,9 @@ void testBomProjectProgress() {
   };
   KicadBomFile bom;
   bom.ok = true;
-  bom.lines = {line("10k", "R_0603_1608Metric"), line("100nF", "C_0603_1608Metric"), line("1k", "R_0603_1608Metric"),
-               line("4.7k", "R_0603_1608Metric"), line("22uF", "C_0805_2012Metric"), line("2-pin header", "PinHeader_1x02")};
+  bom.lines = {line("10k", "R_0603_1608Metric"),  line("100nF", "C_0603_1608Metric"),
+               line("1k", "R_0603_1608Metric"),   line("4.7k", "R_0603_1608Metric"),
+               line("22uF", "C_0805_2012Metric"), line("2-pin header", "PinHeader_1x02")};
   map<string, string> confirmations;
   map<string, string> enrichment;
   auto analysis = analyzeBom(bom, store.items(), 1, confirmations);
@@ -405,7 +413,9 @@ void testBomProjectProgress() {
   assert(progress.chosen == 1);
   const BomOrder order{kVendorProviderTme, "CL21A226MAQNNNE", 10, 1700000000};
   assert(decodeBomOrder(encodeBomOrder(order))->quantity == 10);
-  assert(!decodeBomOrder("tme\x1fpart\x1fx\x1f" "1").has_value());
+  assert(!decodeBomOrder("tme\x1fpart\x1fx\x1f"
+                         "1")
+              .has_value());
   enrichment[bomOrderKey(capacitorKey)] = encodeBomOrder(order);
   progress = bomProjectProgress(analysis, enrichment, store);
   assert(progress.chosen == 0);
@@ -430,18 +440,25 @@ void testBomProjectProgress() {
 void testBomEnrichmentFlags() {
   // A part the user picked: stored with its store, and with whether the vendor's record fits the line.
   const auto tme = encodeBomChoice("0ZCM0010FF2G", false, kVendorProviderTme);
-  assert(tme == "chosen\x1etme\x1e" "0ZCM0010FF2G");
+  assert(tme ==
+         "chosen\x1etme\x1e"
+         "0ZCM0010FF2G");
   assert(bomEnrichmentProvider(tme) == kVendorProviderTme);
   assert(bomEnrichmentChosen(tme));
   assert(bomSuggestionCheckText(tme) == "chosen by you");
   const auto fitting = encodeBomChoice(" SYN-0001-ND ", true, kVendorProviderDigiKey);
-  assert(fitting == "verified\x1e" "chosen\x1eSYN-0001-ND");
+  assert(fitting ==
+         "verified\x1e"
+         "chosen\x1eSYN-0001-ND");
   assert(bomEnrichmentPart(fitting) == "SYN-0001-ND");
   assert(bomEnrichmentFlags(fitting).verified);
   assert(bomEnrichmentProvider(fitting) == kVendorProviderDigiKey);
 
   // What the automatic lookup of older versions left behind still reads.
-  const string variant = "verified\x1e" "check\x1enote\x1fvariants: N4, N8\x1e" "ESP32-S3-WROOM-1-N4";
+  const string variant =
+      "verified\x1e"
+      "check\x1enote\x1fvariants: N4, N8\x1e"
+      "ESP32-S3-WROOM-1-N4";
   assert(bomEnrichmentPart(variant) == "ESP32-S3-WROOM-1-N4");
   const auto read = bomEnrichmentFlags(variant);
   assert(read.verified);
@@ -475,10 +492,16 @@ void testBomEnrichmentFlags() {
 void testStoredPartFormats() {
   // Existing databases hold these forms: DigiKey parts are bare, TME and Mouser parts carry their
   // supplier's marker after the flags.
-  const string mouserEntry = "mouser\x1e" "999-SYN-OPA-0001";
-  const string verifiedMouserEntry = "verified\x1emouser\x1e" "999-SYN-OPA-0001";
+  const string mouserEntry =
+      "mouser\x1e"
+      "999-SYN-OPA-0001";
+  const string verifiedMouserEntry =
+      "verified\x1emouser\x1e"
+      "999-SYN-OPA-0001";
   assert(encodeBomChoice("999-SYN-OPA-0001", true, kVendorProviderMouser) ==
-         "verified\x1e" "chosen\x1emouser\x1e" "999-SYN-OPA-0001");
+         "verified\x1e"
+         "chosen\x1emouser\x1e"
+         "999-SYN-OPA-0001");
   // The Mouser marker is not the start of any other marker, and none of them is the start of it.
   for (const char* other : {kBomEnrichmentTme, kBomEnrichmentVerified, kBomEnrichmentNoMatch}) {
     assert(string(other).rfind(kBomEnrichmentMouser, 0) != 0);
@@ -538,8 +561,8 @@ void testStoredPartFormats() {
   assert(verifiedCsv.text.find("\"999-SYN-OPA-0001\",\"Mouser\",\"verified\"\r\n") != string::npos);
   assert(verifiedCsv.text.find(kBomEnrichmentMouser) == string::npos);
   enrichment[bomLineKey(shortageBom.lines[0])] = mouserEntry;
-  assert(buildBomShortageCsv(shortage, enrichment).text.find(
-             "\"999-SYN-OPA-0001\",\"Mouser\",\"check before ordering\"\r\n") != string::npos);
+  assert(buildBomShortageCsv(shortage, enrichment)
+             .text.find("\"999-SYN-OPA-0001\",\"Mouser\",\"check before ordering\"\r\n") != string::npos);
 }
 
 // The walkthrough took one part, and by the time it ends the line points at another one, or the part

@@ -23,8 +23,7 @@ struct QuickLabelPrintCacheIdentity {
 
 inline bool quickLabelPrintCacheIdentityMatches(const QuickLabelPrintCacheIdentity& cached,
                                                 const QuickLabelPrintCacheIdentity& requested) {
-  return cached.deviceId == requested.deviceId &&
-         cached.request.requestId == requested.request.requestId &&
+  return cached.deviceId == requested.deviceId && cached.request.requestId == requested.request.requestId &&
          cached.request.presetIndex == requested.request.presetIndex &&
          cached.request.revision == requested.request.revision;
 }

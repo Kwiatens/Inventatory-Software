@@ -535,8 +535,9 @@ void testThePartFormDoesNotAskAStoreThatIsOff() {
 
 // One store is on. The other two are set up, but the user has turned them off.
 void testThePartFormAsksOnlyTheStoreThatIsOn() {
-  const vector<pair<string, bool AppSettings::*>> stores = {
-      {"digikey", &AppSettings::digiKeyEnabled}, {"tme", &AppSettings::tmeEnabled}, {"mouser", &AppSettings::mouserEnabled}};
+  const vector<pair<string, bool AppSettings::*>> stores = {{"digikey", &AppSettings::digiKeyEnabled},
+                                                            {"tme", &AppSettings::tmeEnabled},
+                                                            {"mouser", &AppSettings::mouserEnabled}};
   for (const auto& [name, enabled] : stores) {
     setTestNote("only " + name + " is on");
     AppFolder folder("form-one-store-" + name);
@@ -585,7 +586,8 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "GoingBackChangesOnePart", testGoingBackChangesOnePart);
   tests.add("app", "GoingBackSeveralChangesIsOneUndo", testGoingBackSeveralChangesIsOneUndo);
   tests.add("app", "AStocktakeWaitsUntilItIsSaved", testAStocktakeWaitsUntilItIsSaved);
-  tests.add("app", "AScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted", testAScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted);
+  tests.add("app", "AScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted",
+            testAScanWhileADeleteIsAskedDoesNotChangeWhatIsDeleted);
   tests.add("app", "TwoUnsavedStocktakesAreOneUndo", testTwoUnsavedStocktakesAreOneUndo);
   tests.add("app", "AnUndoThatCannotBeSavedIsNotDone", testAnUndoThatCannotBeSavedIsNotDone);
   tests.add("app", "NothingIsCalledSavedWhenItIsNot", testNothingIsCalledSavedWhenItIsNot);

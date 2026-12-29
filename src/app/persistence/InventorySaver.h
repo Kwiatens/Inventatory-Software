@@ -36,9 +36,7 @@ struct InventoryRetry {
 
   bool active() const { return next >= 0; }
   bool exhausted() const { return next == static_cast<int>(std::size(deadlines)); }
-  bool due(Time now) const {
-    return active() && !exhausted() && now - start >= std::chrono::seconds(deadlines[next]);
-  }
+  bool due(Time now) const { return active() && !exhausted() && now - start >= std::chrono::seconds(deadlines[next]); }
   void failed(Time now) {
     if (!active()) {
       start = now;
@@ -68,8 +66,7 @@ struct InventorySaveStep {
 // only when `inventorySaved` is true; a retry after a failure computes the movements again from
 // the same `saved`, so the change is recorded once.
 InventorySaveStep saveInventoryChanges(const std::filesystem::path& inventoryPath, InventoryStore& live,
-                                       const InventoryStore& saved, bool savedValid,
-                                       const InventoryCommitDraft& draft,
+                                       const InventoryStore& saved, bool savedValid, const InventoryCommitDraft& draft,
                                        const BomProjectChanges* projects = nullptr);
 
 // What the bottom row says about the inventory. A failure that no retry can clear is Quiet here

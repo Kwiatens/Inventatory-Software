@@ -29,19 +29,32 @@ string rackSymbolKey(const string& componentType) {
   };
   // Matches the singular and plural spellings the rack allocator treats as one type.
   static const Alias aliases[] = {
-      {"resistor", "resistor"},           {"resistors", "resistor"},
-      {"capacitor", "capacitor"},         {"capacitors", "capacitor"},
-      {"inductor", "inductor"},           {"inductors", "inductor"},
-      {"diode", "diode"},                 {"diodes", "diode"},
-      {"indicator", "led"},               {"indicators", "led"},
-      {"led", "led"},                     {"leds", "led"},
-      {"transistor", "transistor"},       {"transistors", "transistor"},
-      {"integratedcircuit", "ic"},        {"integratedcircuits", "ic"},
-      {"ic", "ic"},                       {"ics", "ic"},
-      {"timing", "crystal"},              {"crystal", "crystal"},
-      {"crystals", "crystal"},            {"oscillator", "crystal"},
-      {"oscillators", "crystal"},         {"fuse", "fuse"},
-      {"fuses", "fuse"},                  {"connector", "connector"},
+      {"resistor", "resistor"},
+      {"resistors", "resistor"},
+      {"capacitor", "capacitor"},
+      {"capacitors", "capacitor"},
+      {"inductor", "inductor"},
+      {"inductors", "inductor"},
+      {"diode", "diode"},
+      {"diodes", "diode"},
+      {"indicator", "led"},
+      {"indicators", "led"},
+      {"led", "led"},
+      {"leds", "led"},
+      {"transistor", "transistor"},
+      {"transistors", "transistor"},
+      {"integratedcircuit", "ic"},
+      {"integratedcircuits", "ic"},
+      {"ic", "ic"},
+      {"ics", "ic"},
+      {"timing", "crystal"},
+      {"crystal", "crystal"},
+      {"crystals", "crystal"},
+      {"oscillator", "crystal"},
+      {"oscillators", "crystal"},
+      {"fuse", "fuse"},
+      {"fuses", "fuse"},
+      {"connector", "connector"},
       {"connectors", "connector"},
   };
   const auto normalized = normalizeKey(componentType);
@@ -57,9 +70,7 @@ const RackSymbolBitmap& rackSymbolFor(const string& componentType, SymbolStandar
   return standard == SymbolStandard::Us ? *set->us : *set->eu;
 }
 
-const char* symbolStandardKey(SymbolStandard standard) {
-  return standard == SymbolStandard::Us ? "us" : "eu";
-}
+const char* symbolStandardKey(SymbolStandard standard) { return standard == SymbolStandard::Us ? "us" : "eu"; }
 
 bool parseSymbolStandard(const string& text, SymbolStandard& standard) {
   const auto normalized = normalizeKey(text);

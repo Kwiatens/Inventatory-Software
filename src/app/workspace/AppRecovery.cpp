@@ -69,14 +69,17 @@ void App::reloadOldFolder() {
 void App::openFolderWhenItIsBack() {
   constexpr auto kLookEvery = chrono::seconds(2);
   const auto now = chrono::steady_clock::now();
-  if (folderTrouble_ == FolderTrouble::None || recoveryQuestion_ || inputMode_ != InputMode::None || now < nextFolderLook_) return;
+  if (folderTrouble_ == FolderTrouble::None || recoveryQuestion_ || inputMode_ != InputMode::None ||
+      now < nextFolderLook_)
+    return;
   const auto trouble = folderTrouble(dataPath_);
   // A network folder that is gone can take seconds to say so, and nothing moves on the screen meanwhile.
   const auto looked = chrono::steady_clock::now();
   nextFolderLook_ = looked + max<chrono::steady_clock::duration>(kLookEvery, 5 * (looked - now));
   if (trouble == FolderTrouble::None) {
     folderTrouble_ = FolderTrouble::None;  // One try. If the file is damaged, it has to say so.
-    if (!openInventatoryFolder(dataPath_)) inventoryRecoveryDetail_ = "It's back, but it can't be read: " + inventoryPath_.u8string();
+    if (!openInventatoryFolder(dataPath_))
+      inventoryRecoveryDetail_ = "It's back, but it can't be read: " + inventoryPath_.u8string();
   } else if (trouble != folderTrouble_) {
     lockForFolder(trouble);
   } else {
@@ -88,7 +91,8 @@ void App::openFolderWhenItIsBack() {
 void App::handleRecoveryKey(const KeyEvent& key) {
   dirty_ = true;
   if (inputMode_ == InputMode::PathEntry) return handlePathEntryKey(key);
-  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)))
+                                                 : '\0';
   if (recoveryQuestion_) {
     if (ch == 'y') {
       const auto question = *exchange(recoveryQuestion_, nullopt);
@@ -118,7 +122,7 @@ bool App::restoreIntoNewFolder(const filesystem::path& backup, const filesystem:
     setMessage("Nothing was restored: " + error, 8, UiMessageSeverity::Error);
     return false;
   }
-  if (AppSettings restored; loadAppSettings(settingsPath_, restored)) settings_ = restored;
+  if (AppSettings restored; loadAppSettings(settingsPath_, restored)) settings_ = std::move(restored);
   // A folder of this name may have had a scanner once.
   CredentialStore::eraseForWorkspace(folder, app_actions::kInventatoryScanTokenCredential);
   if (!openInventatoryFolder(folder)) return false;

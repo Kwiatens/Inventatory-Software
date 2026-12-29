@@ -5,11 +5,11 @@ loss = "Stock is deducted by a key repeat"
 file = "src/ui/pages/ProjectPages.cpp"
 old = '''
     if (key.type != KeyType::Character) return;
-    if (key.ch == '+' '''
+    if (key.ch == '+''''
 new = '''
     if (key.type == KeyType::Enter) finishBomBuild(true);
     if (key.type != KeyType::Character) return;
-    if (key.ch == '+' '''
+    if (key.ch == '+''''
 run = "app"
 
 [[break]]
@@ -119,11 +119,13 @@ file = "src/app/bom/AppBomSteps.cpp"
 old = '''
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId,
-                               "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " + project->name);
+                               "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " +
+                                   project->name);
 '''
 new = '''
   const bool saved = saveState("stock_receipt", projects_.activeProjectId,
-                               "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " + project->name);
+                               "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " +
+                                   project->name);
 '''
 run = "app"
 
@@ -133,7 +135,7 @@ decision = "A receipt adds to the count already in stock"
 loss = "The stock that was there is lost"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
- : item->quantity + quantity;
+                                                                          : item->quantity + quantity;
 '''
 new = '''
  : quantity;
@@ -197,9 +199,7 @@ file = "src/app/bom/AppBomProjectActions.cpp"
 old = '''
     project.enrichment = existing->enrichment;
 '''
-new = '''
-
-'''
+new = ""
 run = "app"
 
 [[break]]
@@ -232,9 +232,7 @@ file = "src/app/bom/AppBomSteps.cpp"
 old = '''
     if (current != project->enrichment.end() && bomEnrichmentChosen(current->second)) continue;
 '''
-new = '''
-
-'''
+new = ""
 run = "app"
 
 [[break]]
@@ -403,9 +401,7 @@ file = "src/core/bom/BomPickPlan.cpp"
 old = '''
     if (item != nullptr) remaining[item->id] -= max(0, quantity);
 '''
-new = '''
-
-'''
+new = ""
 run = "bom"
 
 [[break]]
@@ -456,9 +452,7 @@ file = "src/core/bom/BomMatch.cpp"
 old = '''
     if (sameValue != 1) return BomCheckReason::Ambiguous;
 '''
-new = '''
-
-'''
+new = ""
 run = "bom"
 
 [[break]]
@@ -498,9 +492,7 @@ old = '''
     add(parameter.value);
   }
 '''
-new = '''
-
-'''
+new = ""
 run = "bom"
 
 [[break]]
@@ -574,10 +566,12 @@ decision = "Unreadable project data stops the load instead of loading as empty"
 loss = "Orders and confirmations are overwritten with nothing"
 file = "src/core/bom/BomProjectStore.cpp"
 old = '''
-        !deserializeBomMapChecked(sqliteText(statement.stmt, 9), project.enrichment)) return false;
+        !deserializeBomMapChecked(sqliteText(statement.stmt, 9), project.enrichment))
+      return false;
 '''
 new = '''
-        !deserializeBomMapChecked(sqliteText(statement.stmt, 9), project.enrichment)) project.enrichment.clear();
+        !deserializeBomMapChecked(sqliteText(statement.stmt, 9), project.enrichment))
+      project.enrichment.clear();
 '''
 run = "bom"
 
@@ -590,7 +584,7 @@ old = '''
         !deserializeBomMapChecked(sqliteText(statement.stmt, 9), ignored)) {
 '''
 new = '''
-        false) {
+ false) {
 '''
 run = "bom,transfer,storage"
 
@@ -953,10 +947,12 @@ decision = "Going back to an older state opens and closes the orders that belong
 loss = "A delivery is received twice, or never"
 file = "src/app/persistence/AppHistoryPersistence.cpp"
 old = '''
-  draft.message = (everything ? "Restored snapshot from commit #" : "Reversed changes from commit #") + to_string(detail.commit.sequence);
+  draft.message = (everything ? "Restored snapshot from commit #" : "Reversed changes from commit #") +
+                  to_string(detail.commit.sequence);
 '''
 new = '''
-  draft.message = (everything ? "Back to the snapshot of commit #" : "Reversed changes from commit #") + to_string(detail.commit.sequence);
+  draft.message = (everything ? "Back to the snapshot of commit #" : "Reversed changes from commit #") +
+                  to_string(detail.commit.sequence);
 '''
 run = "app"
 

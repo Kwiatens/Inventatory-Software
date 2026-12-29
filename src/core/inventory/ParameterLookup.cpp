@@ -28,12 +28,11 @@ bool looksLikePackagingValue(const string& value) {
     return false;
   }
 
-  static const initializer_list<const char*> kPackagingTokens = {
-      "tapeandreel", "cuttape", "digireel", "tube", "tray", "bulk", "bag", "strip", "ammo", "box", "loose",
-      "reel"};
-  return any_of(kPackagingTokens.begin(), kPackagingTokens.end(), [&](const char* token) {
-    return normalized == token || normalized.find(token) != string::npos;
-  });
+  static const initializer_list<const char*> kPackagingTokens = {"tapeandreel", "cuttape", "digireel", "tube",
+                                                                 "tray",        "bulk",    "bag",      "strip",
+                                                                 "ammo",        "box",     "loose",    "reel"};
+  return any_of(kPackagingTokens.begin(), kPackagingTokens.end(),
+                [&](const char* token) { return normalized == token || normalized.find(token) != string::npos; });
 }
 
 const Parameter* findParameter(const vector<Parameter>& parameters, initializer_list<const char*> names) {

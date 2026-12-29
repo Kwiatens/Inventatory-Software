@@ -15,6 +15,8 @@ namespace inventatory {
 using namespace std;
 namespace digikey_detail {
 
+namespace {
+
 void appendCategoryPathFromNode(const JsonPtr& node, vector<string>& path) {
   if (node == nullptr || path.size() >= kMaximumCategoryPathEntries) {
     return;
@@ -33,6 +35,8 @@ void appendCategoryPathFromNode(const JsonPtr& node, vector<string>& path) {
   }
 }
 
+}  // namespace
+
 vector<string> extractCategoryPath(const JsonPtr& product) {
   for (const auto* key : {"Category", "ProductCategory"}) {
     if (const auto* node = findMember(product, key); node != nullptr) {
@@ -44,9 +48,8 @@ vector<string> extractCategoryPath(const JsonPtr& product) {
     }
   }
 
-  if (const auto* taxonomy = asArray(findMember(product, "LimitedTaxonomy") == nullptr
-                                        ? nullptr
-                                        : *findMember(product, "LimitedTaxonomy"));
+  if (const auto* taxonomy = asArray(
+          findMember(product, "LimitedTaxonomy") == nullptr ? nullptr : *findMember(product, "LimitedTaxonomy"));
       taxonomy != nullptr && !taxonomy->empty()) {
     vector<string> path;
     for (const auto& node : *taxonomy) {
@@ -57,9 +60,8 @@ vector<string> extractCategoryPath(const JsonPtr& product) {
     }
   }
 
-  if (const auto* classifications = asArray(findMember(product, "Classifications") == nullptr
-                                               ? nullptr
-                                               : *findMember(product, "Classifications"));
+  if (const auto* classifications = asArray(
+          findMember(product, "Classifications") == nullptr ? nullptr : *findMember(product, "Classifications"));
       classifications != nullptr && !classifications->empty()) {
     vector<string> path;
     for (const auto& node : *classifications) {
@@ -102,9 +104,8 @@ optional<string> readParameterText(const JsonPtr& entry, const string& label) {
     if (const auto inductance = chooseFirstMatching(looksLikeInductanceValue); inductance.has_value()) {
       return inductance;
     }
-    if (const auto nonFrequency = chooseFirstMatching([&](const string& candidate) {
-          return !looksLikeFrequencyValue(candidate);
-        });
+    if (const auto nonFrequency = chooseFirstMatching(
+            [&](const string& candidate) { return !looksLikeFrequencyValue(candidate); });
         nonFrequency.has_value()) {
       return nonFrequency;
     }
@@ -126,17 +127,17 @@ bool looksLikePackagingType(const string& value) {
     return false;
   }
 
-  static const initializer_list<const char*> kPackagingTokens = {
-      "tapeandreel", "cuttape", "digireel", "reel", "tube", "tray", "bulk", "bag", "strip", "ammo", "box",
-      "loose", "pack"};
-  return any_of(kPackagingTokens.begin(), kPackagingTokens.end(), [&](const char* token) {
-    return normalized == token || normalized.find(token) != string::npos;
-  });
+  static const initializer_list<const char*> kPackagingTokens = {"tapeandreel", "cuttape", "digireel", "reel",  "tube",
+                                                                 "tray",        "bulk",    "bag",      "strip", "ammo",
+                                                                 "box",         "loose",   "pack"};
+  return any_of(kPackagingTokens.begin(), kPackagingTokens.end(),
+                [&](const char* token) { return normalized == token || normalized.find(token) != string::npos; });
 }
 
 optional<string> readParameterValue(const JsonPtr& product, initializer_list<const char*> names,
                                     const function<bool(const string&)>& accept) {
-  const auto* entries = asArray(findMember(product, "Parameters") == nullptr ? nullptr : *findMember(product, "Parameters"));
+  const auto* entries = asArray(findMember(product, "Parameters") == nullptr ? nullptr
+                                                                             : *findMember(product, "Parameters"));
   if (entries == nullptr) {
     return nullopt;
   }
@@ -171,6 +172,8 @@ optional<string> readParameterValue(const JsonPtr& product, initializer_list<con
   return nullopt;
 }
 
+namespace {
+
 bool tokenAppears(const string& haystack, const string& needle) {
   const auto normalizedHaystack = normalizeKey(haystack);
   const auto normalizedNeedle = normalizeKey(needle);
@@ -189,9 +192,8 @@ int scoreSearchMatch(const SearchMatch& match, const string& query, bool exactBu
     }
     if (!normalizedQuery.empty() && normalizedCandidate == normalizedQuery) {
       score += exactScore;
-    } else if (!normalizedQuery.empty() &&
-               (normalizedCandidate.find(normalizedQuery) != string::npos ||
-                normalizedQuery.find(normalizedCandidate) != string::npos)) {
+    } else if (!normalizedQuery.empty() && (normalizedCandidate.find(normalizedQuery) != string::npos ||
+                                            normalizedQuery.find(normalizedCandidate) != string::npos)) {
       score += containsScore;
     }
     for (const auto& token : queryTokens) {
@@ -228,10 +230,12 @@ optional<SearchMatch> extractSearchMatch(const JsonPtr& product) {
   match.productDescription = readPath(product, {"Description", "ProductDescription"}).value_or("");
   match.detailedDescription = readPath(product, {"Description", "DetailedDescription"}).value_or("");
 
-  const auto* variations = asArray(findMember(product, "ProductVariations") == nullptr ? nullptr : *findMember(product, "ProductVariations"));
+  const auto* variations = asArray(
+      findMember(product, "ProductVariations") == nullptr ? nullptr : *findMember(product, "ProductVariations"));
   if (variations != nullptr) {
     for (const auto& variation : *variations) {
-      if (const auto number = readFirstMember(variation, {"DigiKeyProductNumber"}); number.has_value() && !number->empty()) {
+      if (const auto number = readFirstMember(variation, {"DigiKeyProductNumber"});
+          number.has_value() && !number->empty()) {
         match.productNumbers.push_back(*number);
       }
     }
@@ -241,8 +245,8 @@ optional<SearchMatch> extractSearchMatch(const JsonPtr& product) {
     }
   }
 
-  if (const auto directNumber = readFirstMember(product, {"DigiKeyProductNumber"}); directNumber.has_value() &&
-                                                                     !directNumber->empty()) {
+  if (const auto directNumber = readFirstMember(product, {"DigiKeyProductNumber"});
+      directNumber.has_value() && !directNumber->empty()) {
     match.productNumber = *directNumber;
     match.productNumbers.push_back(*directNumber);
     return match;
@@ -268,6 +272,8 @@ optional<string> identifiedProductNumber(const SearchMatch& match, const string&
   return nullopt;
 }
 
+}  // namespace
+
 optional<SearchMatch> resolveSearchResult(const JsonPtr& root, const string& query) {
   optional<SearchMatch> bestMatch;
   int bestScore = 0;
@@ -290,7 +296,8 @@ optional<SearchMatch> resolveSearchResult(const JsonPtr& root, const string& que
     }
   };
 
-  considerMatches(asArray(findMember(root, "ExactMatches") == nullptr ? nullptr : *findMember(root, "ExactMatches")), true);
+  considerMatches(asArray(findMember(root, "ExactMatches") == nullptr ? nullptr : *findMember(root, "ExactMatches")),
+                  true);
   considerMatches(asArray(findMember(root, "Products") == nullptr ? nullptr : *findMember(root, "Products")), false);
 
   if (bestScore <= 0) {

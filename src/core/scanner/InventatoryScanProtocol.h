@@ -179,8 +179,7 @@ std::filesystem::path inventatoryScanReplayStatePath(const std::filesystem::path
 
 std::string deviceRequestMac(const std::string& token, const std::string& method, const std::string& path,
                              const std::string& deviceId, std::uint64_t counter, const std::string& body);
-std::string deviceResponseMac(const std::string& token, std::uint64_t counter, int status,
-                              const std::string& body);
+std::string deviceResponseMac(const std::string& token, std::uint64_t counter, int status, const std::string& body);
 std::string deviceTransportStateFingerprint(const std::string& token);
 
 bool parseDeviceSyncRequestJson(const std::string& body, DeviceSyncRequest& request, std::string& error);
@@ -191,7 +190,8 @@ std::string deviceSyncResponseJson(const DeviceSyncResponse& response);
 // decideHeldDeviceScans(), and none changes stock by itself. After a restore the scans already waiting in
 // the restored copy are held too: they may have been applied after the backup was made.
 enum class DeviceScanHold { NewScans, NewAndWaitingScans };
-bool holdDeviceScansForReview(const std::filesystem::path& databasePath, DeviceScanHold hold = DeviceScanHold::NewScans);
+bool holdDeviceScansForReview(const std::filesystem::path& databasePath,
+                              DeviceScanHold hold = DeviceScanHold::NewScans);
 inline constexpr const char* kDeviceScanNeedsReview = "needs_review";
 bool acceptDeviceSyncEvents(const std::filesystem::path& databasePath, const DeviceSyncRequest& request,
                             DeviceSyncResponse& response, std::string& error);
@@ -211,15 +211,14 @@ enum class HeldScanDecision { Apply, Drop };
 bool decideHeldDeviceScans(const std::filesystem::path& databasePath, HeldScanDecision decision,
                            const std::string& eventId, std::size_t& changedCount);
 bool completeDeviceSyncEvent(InventoryStore& store, const std::filesystem::path& databasePath,
-                              const DeviceSyncResult& result, const InventoryStore* previousStore = nullptr);
+                             const DeviceSyncResult& result, const InventoryStore* previousStore = nullptr);
 // The Scan R1 shows two lines of about 22 characters, so longer names are cut off on the device.
 constexpr std::size_t kDeviceItemNameLimit = 40U;
 // With a detail at its end the name must fit whole, also after the amount ("+100"), as measured on the screen.
 constexpr std::size_t kDeviceDetailedNameLimit = 31U;
 // `detail` tells the part from others of the same name (sameNameDetail). It is kept whole and the name gives way.
 std::string deviceItemName(const InventoryItem& item, const std::string& detail = {});
-DeviceLookupResult lookupDeviceItem(const std::filesystem::path& databasePath,
-                                    const DeviceLookupRequest& request);
+DeviceLookupResult lookupDeviceItem(const std::filesystem::path& databasePath, const DeviceLookupRequest& request);
 DeviceQuantityResult applyDeviceQuantity(InventoryStore& store, const DeviceQuantityRequest& request);
 std::string statusResultJson(bool ok, const std::string& error = {});
 

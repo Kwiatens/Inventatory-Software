@@ -13,8 +13,8 @@ namespace inventatory {
 using namespace std;
 
 InventorySaveStep saveInventoryChanges(const filesystem::path& inventoryPath, InventoryStore& live,
-                                       const InventoryStore& saved, bool savedValid,
-                                       const InventoryCommitDraft& draft, const BomProjectChanges* projects) {
+                                       const InventoryStore& saved, bool savedValid, const InventoryCommitDraft& draft,
+                                       const BomProjectChanges* projects) {
   ensureInventoryIdentifiers(live.items());
   reconcileRackAssignments(live);
   InventorySaveStep step;
@@ -29,8 +29,8 @@ InventorySaveStep saveInventoryChanges(const filesystem::path& inventoryPath, In
     size_t changedItems = 0;
     size_t changedRacks = 0;
     countChangedEntities(changes, changedItems, changedRacks);
-    step.draft.message =
-        defaultInventoryCommitMessage(step.draft.source, step.draft.reference, changedItems, changedRacks);
+    step.draft.message = defaultInventoryCommitMessage(step.draft.source, step.draft.reference, changedItems,
+                                                       changedRacks);
   }
   step.needsCommit = step.draft.checkpoint || !changes.empty();
   // A clean quit or a retry of a secondary settings file must never rewrite inventory.db.
@@ -39,8 +39,8 @@ InventorySaveStep saveInventoryChanges(const filesystem::path& inventoryPath, In
     live.revision = saved.revision;
   } else if (savedValid) {
     InventoryCommit created;
-    step.inventorySaved = live.saveWithCommit(inventoryPath, saved, step.draft, movements, nullptr,
-                                              &created, &step.failure, projects);
+    step.inventorySaved = live.saveWithCommit(inventoryPath, saved, step.draft, movements, nullptr, &created,
+                                              &step.failure, projects);
     step.projectsSaved = step.inventorySaved;
     if (step.inventorySaved) {
       live.revision = created.id.empty() ? saved.revision : InventoryRevision{created.id, created.sequence};
@@ -48,7 +48,7 @@ InventorySaveStep saveInventoryChanges(const filesystem::path& inventoryPath, In
   } else {
     step.inventorySaved = step.needsCommit ? live.saveWithCommit(inventoryPath, saved, step.draft, {}, nullptr, nullptr,
                                                                  nullptr, projects)
-                                          : live.save(inventoryPath);
+                                           : live.save(inventoryPath);
     step.projectsSaved = step.inventorySaved && step.needsCommit;
     if (!step.inventorySaved) step.failure = InventoryWriteFailure::Storage;
   }
@@ -83,8 +83,7 @@ InventorySaveStep InventorySaver::save(const filesystem::path& inventoryPath, In
   static const InventoryStore unknown;
   InventorySaveStep step;
   if (learnWhatIsSaved(inventoryPath)) {
-    step = saveInventoryChanges(inventoryPath, live, saved_ ? *saved_ : unknown, saved_.has_value(), draft,
-                                projects);
+    step = saveInventoryChanges(inventoryPath, live, saved_ ? *saved_ : unknown, saved_.has_value(), draft, projects);
   } else {
     step.failure = InventoryWriteFailure::Storage;
     step.draft = draft;

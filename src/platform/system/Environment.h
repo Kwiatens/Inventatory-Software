@@ -15,6 +15,9 @@ std::optional<std::string> environmentValue(const char* name);
 // The user's folder ($HOME, on Windows %USERPROFILE%), or the working directory when it is unset or empty.
 std::filesystem::path homeDirectory();
 
+// The path as it is shown on the screen, with "~" for the user's folder.
+std::string fromHome(const std::filesystem::path& path);
+
 #ifndef _WIN32
 // $XDG_CONFIG_HOME / $XDG_DATA_HOME when set to an absolute path, otherwise $HOME/.config / $HOME/.local/share.
 std::filesystem::path xdgConfigHome();

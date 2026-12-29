@@ -35,19 +35,13 @@ inline void writeLabelStart(std::ostringstream& out) {
   out << "^XA\r\n^CI28\r\n^PW256\r\n^LL200\r\n^LH0,0\r\n^PR3\r\n^MD12\r\n";
 }
 
-inline int scaledDots(int value, double factor) {
-  return static_cast<int>(value * factor + 0.5);
-}
+inline int scaledDots(int value, double factor) { return static_cast<int>(value * factor + 0.5); }
 
 // Top of a font 0 line whose capitals are centred on centerY.
-inline int centeredTop(double centerY, int size) {
-  return static_cast<int>(centerY - size * kCapHeight / 2 + 0.5);
-}
+inline int centeredTop(double centerY, int size) { return static_cast<int>(centerY - size * kCapHeight / 2 + 0.5); }
 
 // Left edge that centres a text of the given estimated width in a box.
-inline int centeredLeft(int boxX, int boxWidth, int textWidth) {
-  return boxX + (boxWidth - textWidth) / 2;
-}
+inline int centeredLeft(int boxX, int boxWidth, int textWidth) { return boxX + (boxWidth - textWidth) / 2; }
 
 inline void writeText(std::ostringstream& out, int x, int y, int height, int width, const string& text,
                       const string& extra = {}) {

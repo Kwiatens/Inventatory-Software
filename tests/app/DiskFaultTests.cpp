@@ -49,20 +49,21 @@ void failEveryStepOf(AppFolder& folder, const function<void(AppDriver&)>& open, 
   const auto after = databaseSummary(folder.database());
   assert(before != after);
 
-  forEveryDiskFault(start,
-                    [&] {
-                      step(*app);
-                      return saved(*app);
-                    },
-                    [&](bool claimed) {
-                      const auto now = databaseSummary(folder.database());
-                      assert(now == after || (!claimed && now == before));
-                      // Trying again finishes it, and does not do it twice. A disk that cannot be read
-                      // back locks the app until it is started again.
-                      if (app->shows("Your inventory can't be opened")) return;
-                      app->press("R");
-                      assert(databaseSummary(folder.database()) == after);
-                    });
+  forEveryDiskFault(
+      start,
+      [&] {
+        step(*app);
+        return saved(*app);
+      },
+      [&](bool claimed) {
+        const auto now = databaseSummary(folder.database());
+        assert(now == after || (!claimed && now == before));
+        // Trying again finishes it, and does not do it twice. A disk that cannot be read
+        // back locks the app until it is started again.
+        if (app->shows("Your inventory can't be opened")) return;
+        app->press("R");
+        assert(databaseSummary(folder.database()) == after);
+      });
 }
 
 void testDiskFaultWhileReceivingAnOrder() {
@@ -73,8 +74,9 @@ void testDiskFaultWhileReceivingAnOrder() {
   project.confirm(folder, "10K", "res");
   project.save(folder);
   // Parts in stock while their order is still open would be received again after a crash.
-  failEveryStepOf(folder, [](AppDriver& app) { openStep(app, Step::Receive); }, [](AppDriver& app) { app.press("fy"); },
-                  [](const AppDriver& app) { return app.shows("Received 1 part"); });
+  failEveryStepOf(
+      folder, [](AppDriver& app) { openStep(app, Step::Receive); }, [](AppDriver& app) { app.press("fy"); },
+      [](const AppDriver& app) { return app.shows("Received 1 part"); });
 }
 
 void testDiskFaultWhileImporting() {
@@ -86,10 +88,9 @@ void testDiskFaultWhileImporting() {
   ofstream(file, ios::binary) << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,"
                                  "Quantity,Unit Price,Extended Price\n"
                                  "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n";
-  failEveryStepOf(folder,
-                  [&](AppDriver& app) { app.openFile(file); },
-                  [](AppDriver& app) { app.press(KeyType::Enter); },
-                  [](const AppDriver& app) { return app.shows("Where they go"); });
+  failEveryStepOf(
+      folder, [&](AppDriver& app) { app.openFile(file); }, [](AppDriver& app) { app.press(KeyType::Enter); },
+      [](const AppDriver& app) { return app.shows("Where they go"); });
 }
 
 // Whatever fails, the app works in the folder that it will open the next time, and in no other.
@@ -176,7 +177,8 @@ void testDiskFaultWhileRestoring() {
         if (claimed) assert(countIn(folder.data()) == 5);
         bool found = countIn(folder.data()) == 6;
         for (const auto& entry : filesystem::directory_iterator(folder.root())) {
-          if (entry.path().filename().u8string().rfind("Inventatory Pre-Restore", 0) == 0) found = found || countIn(entry.path()) == 6;
+          if (entry.path().filename().u8string().rfind("Inventatory Pre-Restore", 0) == 0)
+            found = found || countIn(entry.path()) == 6;
         }
         assert(found);
       });

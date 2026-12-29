@@ -56,21 +56,28 @@ ftxui::Element App::renderUi() const {
       canvas.put(max(0, (active->dimx() - static_cast<int>(displayWidth(words))) / 2), y, words, ink);
     };
     const int middle = active->dimy() / 2;
-    line(middle - 1, "Inventatory needs a window of " + to_string(kSmallestColumns) + " by " + to_string(kSmallestRows), Ink::Text);
+    line(middle - 1, "Inventatory needs a window of " + to_string(kSmallestColumns) + " by " + to_string(kSmallestRows),
+         Ink::Text);
     line(middle, "This one is " + to_string(active->dimx()) + " by " + to_string(active->dimy()), Ink::Muted);
     return canvas.element(lightTheme());
   }
 
   auto* self = const_cast<App*>(this);
   const auto guide = guidePage();
-  look::PageCanvas page(active != nullptr ? active->dimx() : 120, active != nullptr ? active->dimy() : 40, hoveredTargetId_,
-                        [self](const KeyEvent& key) { self->handleKey(key); },
-                        [self](int number) { self->openPage(number); });
+  look::PageCanvas page(
+      active != nullptr ? active->dimx() : 120, active != nullptr ? active->dimy() : 40, hoveredTargetId_,
+      [self](const KeyEvent& key) { self->handleKey(key); }, [self](int number) { self->openPage(number); });
   ui_.frameStamp = contentStamp();
-  const int number = page_ == Page::Stock || page_ == Page::Import ? 0 : page_ == Page::Racks ? 1 : page_ == Page::Projects ? 2 : page_ == Page::Settings ? kSettingsPage : 3;
+  const int number = page_ == Page::Stock || page_ == Page::Import ? 0
+                     : page_ == Page::Racks                        ? 1
+                     : page_ == Page::Projects                     ? 2
+                     : page_ == Page::Settings                     ? kSettingsPage
+                                                                   : 3;
   auto about = frameText(number);
   // A list ends one row earlier then, so that the message doesn't look like its last row.
-  const bool list = guide || ui_.mode == PageState::Mode::Actions || page_ == Page::Settings || (ui_.mode != PageState::Mode::Form && (number == 0 || number == 2 || number == 3) && page_ != Page::Import);
+  const bool list = guide || ui_.mode == PageState::Mode::Actions || page_ == Page::Settings ||
+                    (ui_.mode != PageState::Mode::Form && (number == 0 || number == 2 || number == 3) &&
+                     page_ != Page::Import);
   if (list && !about.notice.empty()) --page.bottom;
   if (guide) drawGuide(page, about, *guide);
   else if (ui_.mode == PageState::Mode::Actions) drawActions(page, about);
@@ -117,13 +124,16 @@ pair<string, Ink> App::noticeWords() const {
   // The page says already that the inventory is closed. Below it is only what the last key did.
   if (inventoryRecoveryRequired_ && message_.empty()) return {};
   if (!inventoryRecoveryRequired_ && inventorySaver_.status() == InventorySaveStatus::Conflict) {
-    return {ui_.loadAskedUntil != 0 ? "This drops everything that isn't saved. Press R again to load the file as it is now"
-                                    : "Another program changed your inventory, so this isn't saved. Press R to load it again", Ink::Bad};
+    return {ui_.loadAskedUntil != 0
+                ? "This drops everything that isn't saved. Press R again to load the file as it is now"
+                : "Another program changed your inventory, so this isn't saved. Press R to load it again",
+            Ink::Bad};
   }
   if (!inventoryRecoveryRequired_ && inventorySaver_.status() != InventorySaveStatus::Quiet) {
     const auto problem = folderSaveProblem(dataPath_);
     return {"Not saved yet" + (problem.empty() ? string() : ", " + problem) +
-                (inventorySaver_.scansHeld() ? ", and scans are waiting" : "") + kRetry, Ink::Bad};
+                (inventorySaver_.scansHeld() ? ", and scans are waiting" : "") + kRetry,
+            Ink::Bad};
   }
   if (!inventoryRecoveryRequired_ && !persistenceError_.empty()) {
     auto what = persistenceError_;
@@ -149,12 +159,14 @@ string App::backgroundWork() const {
   const auto& download = scanFirmwareDownloadProgress_;
   if (download != nullptr && scanFirmwareDownloadFuture_.valid() &&
       scanFirmwareDownloadFuture_.wait_for(seconds(0)) != future_status::ready) {
-    return "Downloading " + scanFirmwareDownloadVersion_ + " for the scanner, " + part(download->downloaded.load(), download->total.load());
+    return "Downloading " + scanFirmwareDownloadVersion_ + " for the scanner, " +
+           part(download->downloaded.load(), download->total.load());
   }
   const auto transfer = scanFirmware_.transfer();
   if (!transfer.version.empty() && transfer.sentBytes > 0) {
     if (transfer.sentBytes < transfer.imageBytes) {
-      const auto words = "The scanner is getting " + transfer.version + ", " + part(transfer.sentBytes, transfer.imageBytes);
+      const auto words = "The scanner is getting " + transfer.version + ", " +
+                         part(transfer.sentBytes, transfer.imageBytes);
       if (!transfer.lastChunkAt || steady_clock::now() - *transfer.lastChunkAt < kStalledAfter) return words;
       const auto quiet = duration_cast<seconds>(steady_clock::now() - *transfer.lastChunkAt).count();
       return words + ". It has been quiet for " + to_string(quiet) + " s";
@@ -162,13 +174,15 @@ string App::backgroundWork() const {
     if (transfer.status.state == "installing") return "The scanner is installing " + transfer.version + ". Leave it on";
   }
   const auto asking = [](const auto& run, const char* store) {
-    return string("Asking ") + store + " about your parts, " + to_string(min(run.completed, run.total)) + " of " + to_string(run.total);
+    return string("Asking ") + store + " about your parts, " + to_string(min(run.completed, run.total)) + " of " +
+           to_string(run.total);
   };
   if (digiKeyRefresh_.total > 0 && digiKeyRefresh_.running()) return asking(digiKeyRefresh_, "DigiKey");
   if (tmeRefresh_.total > 0 && tmeRefresh_.running()) return asking(tmeRefresh_, "TME");
   if (mouserRefresh_.total > 0 && mouserRefresh_.running()) return asking(mouserRefresh_, "Mouser");
   if (importSyncRunning_) {
-    return "DigiKey is filling in the new parts, " + to_string(min(import_.syncCompleted, import_.syncTotal)) + " of " + to_string(import_.syncTotal);
+    return "DigiKey is filling in the new parts, " + to_string(min(import_.syncCompleted, import_.syncTotal)) + " of " +
+           to_string(import_.syncTotal);
   }
   return {};
 }
@@ -219,8 +233,9 @@ void App::quitOrAsk() {
   constexpr int kAskedSeconds = 8;
   if (counts > 0 && time(nullptr) > ui_.quitAskedUntil) {
     ui_.quitAskedUntil = time(nullptr) + kAskedSeconds;
-    setMessage("You have " + voiceCount(counts, "count", "counts") + " that " + (counts == 1 ? "isn't" : "aren't") + " saved. Press q again to drop " +
-                   (counts == 1 ? "it" : "them") + " and close", kAskedSeconds, UiMessageSeverity::Warning);
+    setMessage("You have " + voiceCount(counts, "count", "counts") + " that " + (counts == 1 ? "isn't" : "aren't") +
+                   " saved. Press q again to drop " + (counts == 1 ? "it" : "them") + " and close",
+               kAskedSeconds, UiMessageSeverity::Warning);
     return;
   }
   requestUserExit();
@@ -243,7 +258,8 @@ void App::updatePages() {
     dirty_ = true;
   }
   const auto fills = [&](const InventoryItem& item) { return item.rackId == ui_.deleting; };
-  if (ui_.mode == PageState::Mode::Deleting && page_ == Page::Racks && any_of(store_.items().begin(), store_.items().end(), fills)) {
+  if (ui_.mode == PageState::Mode::Deleting && page_ == Page::Racks &&
+      any_of(store_.items().begin(), store_.items().end(), fills)) {
     ui_.mode = PageState::Mode::Browse;
     setMessage("There is a part in it now, so it stays", 6, UiMessageSeverity::Warning);
     dirty_ = true;
@@ -344,86 +360,58 @@ void App::handlePageKey(const KeyEvent& key) {
     retrySaveState();
     return;
   }
-  switch (ui_.mode) {
-    case Mode::Actions: handleActionKey(key); return;
-    case Mode::Adding: handleAddKey(key); return;
-    case Mode::Form: handleFormKey(key); return;
-    case Mode::Counting: handleCountKey(key); return;
-    case Mode::Storage: handleStorageKey(key); return;
-    case Mode::Deleting: handleDeleteKey(key); return;
-    case Mode::Buying: handleBuyingAnswer(key); return;
-    case Mode::TakingBack: handleTakeBackKey(key); return;
-    case Mode::Naming: handleCheckpointKey(key); return;
-    default: break;
-  }
+  if (handleModeKey(key)) return;
   if (page_ == Page::Import) {
     if (retry && !import_.commitPending && !importSyncRunning_) retrySaveState();
     else handleImportKey(key);
     return;
   }
   if (page_ == Page::Settings) {
-    const bool text = ui_.settings.typing || ui_.settings.editing;
-    const bool asked = settingQuestion().has_value();
-    const bool number = key.type == KeyType::Character && key.ch >= '1' && key.ch <= '5';
-    if (!text && !asked && number) {
-      openPage(key.ch - '1');
-    } else if (!text && !asked && retry) {
-      retrySaveState();
-    } else if (!text && !asked && key.type == KeyType::Character && (key.ch == 'q' || key.ch == 'Q')) {
-      quitOrAsk();
-    } else {
-      handleSettingsKey(key);
-    }
+    handleSettingsPageKey(key, retry);
     return;
   }
-  switch (ui_.mode) {
-    case Mode::Amount: handleAmountKey(key); return;
-    case Mode::Typing: {
-      const bool parts = page_ == Page::Stock || page_ == Page::Racks;
-      auto& typed = parts ? ui_.query : page_ == Page::Projects ? ui_.projectQuery : ui_.historyQuery;
-      const auto changed = [&] {
-        ui_.open = false;
-        ui_.partScroll = 0;
-        ui_.historyScroll = 0;
-        ui_.storyKey.clear();
-        ui_.storyOpen = false;
-        if (parts) {
-          const auto& found = searchResult();
-          ui_.partId = found.parts.empty() ? string() : store_.items()[found.parts.front()].id;
-        } else if (page_ == Page::Projects) {
-          const auto order = projectOrder();
-          if (!order.empty()) projects_.projectSelection = order.front();
-        }
-      };
-      if (key.type == KeyType::Up || key.type == KeyType::Down) {
-        moveCursor(key.type == KeyType::Down ? 1 : -1);
-      } else if (key.type == KeyType::Escape) {
-        typed.clear();
-        ui_.mode = Mode::Browse;
-        changed();
-      } else if (key.type == KeyType::Enter) {
-        ui_.mode = Mode::Browse;
-        if (page_ == Page::Racks) {
-          jumpToFirstHit();
-        } else if (page_ == Page::Stock && !typed.empty()) {
-          if (const auto* part = chosenPart()) selectPart(string(part->id), true);
-          else beginAdd();
-        }
-      } else if (handleLine(key, typed)) {
-        changed();
-      }
-      return;
-    }
-    default:
-      break;
+  if (ui_.mode == Mode::Amount) {
+    handleAmountKey(key);
+    return;
   }
-
+  if (ui_.mode == Mode::Typing) {
+    handleSearchKey(key);
+    return;
+  }
   if (key.type == KeyType::CtrlZ) {
     undoLast();
     return;
   }
-  const bool moving = ui_.mode == Mode::Moving;
-  if (key.type == KeyType::Character && key.ch != '\0') {
+  if (key.type == KeyType::Character && key.ch != '\0' && handleSharedKey(key.ch, retry)) return;
+  switch (page_) {
+    case Page::Stock: handlePartsKey(key); break;
+    case Page::Racks: handleRacksKey(key); break;
+    case Page::Projects: handleProjectsKey(key); break;
+    case Page::History: handleHistoryKey(key); break;
+    default: break;
+  }
+}
+
+// What the user is in the middle of gets the key before the page does. False when there is nothing like that.
+bool App::handleModeKey(const KeyEvent& key) {
+  using Mode = PageState::Mode;
+  switch (ui_.mode) {
+    case Mode::Actions: handleActionKey(key); return true;
+    case Mode::Adding: handleAddKey(key); return true;
+    case Mode::Form: handleFormKey(key); return true;
+    case Mode::Counting: handleCountKey(key); return true;
+    case Mode::Storage: handleStorageKey(key); return true;
+    case Mode::Deleting: handleDeleteKey(key); return true;
+    case Mode::Buying: handleBuyingAnswer(key); return true;
+    case Mode::TakingBack: handleTakeBackKey(key); return true;
+    case Mode::Naming: handleCheckpointKey(key); return true;
+    default: return false;
+  }
+}
+
+void App::handleSettingsPageKey(const KeyEvent& key, bool retry) {
+  const bool busy = ui_.settings.typing || ui_.settings.editing || settingQuestion().has_value();
+  if (!busy && key.type == KeyType::Character) {
     if (key.ch >= '1' && key.ch <= '5') {
       openPage(key.ch - '1');
       return;
@@ -432,56 +420,97 @@ void App::handlePageKey(const KeyEvent& key) {
       retrySaveState();
       return;
     }
-    if (!moving && !(page_ == Page::Projects && projects_.view == BomView::Build)) {
-      const auto ch = asciiToLower(static_cast<unsigned char>(key.ch));
-      if (ch == ' ' || ch == '?') {
-        ui_.mode = Mode::Actions;
-        ui_.actionText.clear();
-        ui_.lineChosen = false;
-        ui_.actionCursor = 0;
-        return;
-      }
-      if (ch == '/') {
-        const bool projectOpen = page_ == Page::Projects && projects_.analysisValid && projects_.view == BomView::Overview;
-        if (projectOpen) return;
-        if (buyingPage()) {
-          if (projects_.view == BomView::Choose) {
-            askBuying(PageState::Buying::Asking::Words);
-            ui_.buying.words = projects_.picker.query;
-            ui_.lineChosen = true;
-          }
-          return;
-        }
-        if (page_ == Page::Stock && store_.items().empty()) {
-          beginAdd();
-          return;
-        }
-        ui_.mode = Mode::Typing;
-        ui_.lineChosen = true;
-        ui_.open = false;
-        return;
-      }
-      if (ch == 'u') {
-        undoLast();
-        return;
-      }
-      if (ch == ',') {
-        openSettings();
-        return;
-      }
-      if (ch == 'q') {
-        quitOrAsk();
-        return;
-      }
+    if (key.ch == 'q' || key.ch == 'Q') {
+      quitOrAsk();
+      return;
     }
   }
-  switch (page_) {
-    case Page::Stock: handlePartsKey(key); break;
-    case Page::Racks: handleRacksKey(key); break;
-    case Page::Projects: handleProjectsKey(key); break;
-    case Page::History: handleHistoryKey(key); break;
-    default: break;
+  handleSettingsKey(key);
+}
+
+// Keys for the line on top while a search is typed there.
+void App::handleSearchKey(const KeyEvent& key) {
+  const bool parts = page_ == Page::Stock || page_ == Page::Racks;
+  auto& typed = parts ? ui_.query : page_ == Page::Projects ? ui_.projectQuery : ui_.historyQuery;
+  if (key.type == KeyType::Up || key.type == KeyType::Down) {
+    moveCursor(key.type == KeyType::Down ? 1 : -1);
+  } else if (key.type == KeyType::Escape) {
+    typed.clear();
+    ui_.mode = PageState::Mode::Browse;
+    searchChanged();
+  } else if (key.type == KeyType::Enter) {
+    ui_.mode = PageState::Mode::Browse;
+    if (page_ == Page::Racks) {
+      jumpToFirstHit();
+    } else if (page_ == Page::Stock && !typed.empty()) {
+      if (const auto* part = chosenPart()) selectPart(string(part->id), true);
+      else beginAdd();
+    }
+  } else if (handleLine(key, typed)) {
+    searchChanged();
   }
+}
+
+// The list starts over with the first answer chosen.
+void App::searchChanged() {
+  ui_.open = false;
+  ui_.partScroll = 0;
+  ui_.historyScroll = 0;
+  ui_.storyKey.clear();
+  ui_.storyOpen = false;
+  if (page_ == Page::Stock || page_ == Page::Racks) {
+    const auto& found = searchResult();
+    ui_.partId = found.parts.empty() ? string() : store_.items()[found.parts.front()].id;
+  } else if (page_ == Page::Projects) {
+    const auto order = projectOrder();
+    if (!order.empty()) projects_.projectSelection = order.front();
+  }
+}
+
+// Letters that do the same on every page. False when the page gets the letter.
+bool App::handleSharedKey(char letter, bool retry) {
+  if (letter >= '1' && letter <= '5') {
+    openPage(letter - '1');
+    return true;
+  }
+  if (retry) {
+    retrySaveState();
+    return true;
+  }
+  const bool collecting = page_ == Page::Projects && projects_.view == BomView::Build;
+  if (ui_.mode == PageState::Mode::Moving || collecting) return false;
+  switch (asciiToLower(static_cast<unsigned char>(letter))) {
+    case ' ':
+    case '?':
+      ui_.mode = PageState::Mode::Actions;
+      ui_.actionText.clear();
+      ui_.lineChosen = false;
+      ui_.actionCursor = 0;
+      return true;
+    case '/': beginSearch(); return true;
+    case 'u': undoLast(); return true;
+    case ',': openSettings(); return true;
+    case 'q': quitOrAsk(); return true;
+    default: return false;
+  }
+}
+
+void App::beginSearch() {
+  if (page_ == Page::Projects && projects_.analysisValid && projects_.view == BomView::Overview) return;
+  if (buyingPage()) {
+    if (projects_.view != BomView::Choose) return;
+    askBuying(PageState::Buying::Asking::Words);
+    ui_.buying.words = projects_.picker.query;
+    ui_.lineChosen = true;
+    return;
+  }
+  if (page_ == Page::Stock && store_.items().empty()) {
+    beginAdd();
+    return;
+  }
+  ui_.mode = PageState::Mode::Typing;
+  ui_.lineChosen = true;
+  ui_.open = false;
 }
 
 void App::moveCursor(int delta) {
@@ -499,7 +528,8 @@ void App::moveCursor(int delta) {
     return;
   }
   if (ui_.mode == PageState::Mode::Amount || ui_.mode == PageState::Mode::Adding || ui_.mode == PageState::Mode::Form ||
-      ui_.mode == PageState::Mode::Storage || ui_.mode == PageState::Mode::Deleting || ui_.mode == PageState::Mode::Naming) {
+      ui_.mode == PageState::Mode::Storage || ui_.mode == PageState::Mode::Deleting ||
+      ui_.mode == PageState::Mode::Naming) {
     return;
   }
   const auto step = [delta](size_t current, size_t count) {
@@ -543,7 +573,8 @@ void App::moveCursor(int delta) {
     const auto order = projectOrder();
     if (order.empty()) return;
     const auto at = find(order.begin(), order.end(), projects_.projectSelection);
-    projects_.projectSelection = order[step(at == order.end() ? 0 : static_cast<size_t>(at - order.begin()), order.size())];
+    projects_.projectSelection =
+        order[step(at == order.end() ? 0 : static_cast<size_t>(at - order.begin()), order.size())];
   } else if (page_ == Page::History) {
     const auto& stories = partStories();
     if (stories.empty()) return;
@@ -554,7 +585,8 @@ void App::moveCursor(int delta) {
   } else {
     const auto order = partOrder();
     if (order.empty()) return;
-    const auto at = find_if(order.begin(), order.end(), [&](size_t index) { return store_.items()[index].id == ui_.partId; });
+    const auto at = find_if(order.begin(), order.end(),
+                            [&](size_t index) { return store_.items()[index].id == ui_.partId; });
     const auto next = at == order.end() ? 0 : step(static_cast<size_t>(at - order.begin()), order.size());
     const auto itemId = store_.items()[order[next]].id;
     if (ui_.open) selectPart(itemId, true);
@@ -563,99 +595,19 @@ void App::moveCursor(int delta) {
 }
 
 vector<App::PageAction> App::pageActions() const {
-  auto* self = const_cast<App*>(this);
   vector<PageAction> actions;
-  const auto press = [self](const char* key) { return [self, key] { self->pressKey(key); }; };
-  const auto* item = page_ == Page::Stock || page_ == Page::Racks ? chosenPart() : nullptr;
-  if (item != nullptr) {
-    const auto facts = look::partFacts(*item);
-    const auto name = look::fit(trim(facts.name() + " " + facts.rating), 18);
-    actions.push_back({name, "Take", "t", press("t")});
-    actions.push_back({name, "Set count", "a", press("a")});
-    actions.push_back({name, "Move it somewhere else", "m", press("m")});
-    actions.push_back({name, "Print a label", "p", press("p")});
-    actions.push_back({name, "Edit", "e", press("e")});
-    actions.push_back({name, "Copy it as a new part", {}, [self, id = item->id] {
-                         if (const auto* part = self->store_.findById(id)) self->beginCopyOfPart(*part);
-                       }});
-    const auto link = [&](const string& label, const string& url, const string& what) {
-      if (!url.empty()) actions.push_back({name, label, {}, [self, url, what] { self->openCurrentUrl(url, what); }});
-    };
-    link("Open the datasheet", item->datasheetUrl, "datasheet");
-    link("Open the product page", item->productUrl, "product");
-    for (const auto& source : item->vendorSources) {
-      if (trim(source.productUrl) != trim(item->productUrl)) link("Open its page at " + vendorDisplayName(source.provider), trim(source.productUrl), "shop");
-    }
-    if (item->productUrl.empty() && !facts.number.empty()) link("Look for it at DigiKey", digiKeySearchUrl(facts.number), "shop");
-    if (anyStoreConnected()) {
-      actions.push_back({name, "Check the prices again", {}, [self, id = item->id] {
-                           if (const auto* part = self->store_.findById(id)) self->beginOfferRefresh(*part);
-                         }});
-    }
-    actions.push_back({name, "Delete", "Del", press("Del")});
+  if (page_ == Page::Stock || page_ == Page::Racks) {
+    if (const auto* item = chosenPart()) addPartActions(actions, *item);
   }
-  if (page_ == Page::Stock) actions.push_back({"All parts", "Add parts", "n", press("n")});
-  if (page_ == Page::Racks) {
-    const string group = "Racks";
-    actions.push_back({group, "Add a rack or organizer", "n", press("n")});
-    if (const auto* rack = selectedRack()) {
-      actions.push_back({group, "Print the label of " + rackTitle(*rack), {}, [self] { self->printSelectedRackLabel(); }});
-      actions.push_back({group, "Change " + rackTitle(*rack), {}, [self] {
-                           if (const auto* chosen = self->selectedRack()) self->beginStorage(chosen);
-                         }});
-      actions.push_back({group, "Delete " + rackTitle(*rack), {}, [self] { self->askRackDelete(); }});
-    }
-  }
-  if (page_ == Page::Projects) {
-    const bool open = projects_.analysisValid && projects_.view == BomView::Overview;
-    const bool buying = buyingPage();
-    const string group = open || buying ? "This project" : "Projects";
-    if (buying) actions.push_back({group, "Back to the project", "Esc", press("Esc")});
-    if (!open && !buying && !bomProjects_.empty()) actions.push_back({group, "Open", "Enter", press("Enter")});
-    if (!buying && !bomProjects_.empty()) actions.push_back({group, "Collect what you have", "c", press("c")});
-    if (open) {
-      actions.push_back({group, "One more board", "+", press("+")});
-      actions.push_back({group, "One board less", "-", press("-")});
-      actions.push_back({group, "Order the chosen parts", "o", press("o")});
-      actions.push_back({group, "See every line", {}, [self] {
-                           self->projects_.view = BomView::Lines;
-                           self->dirty_ = true;
-                         }});
-      actions.push_back({group, "Save the shopping list as a file", {}, [self] { self->exportBomShortages(); }});
-    } else if (!buying) {
-      actions.push_back({group, "Add a project", "n", press("n")});
-    }
-    const auto* project = open ? activeBomProject() : chosenProject();
-    if (!buying && project != nullptr) {
-      actions.push_back({group, "Delete " + look::fit(project->name, 30), {}, [self, id = project->id] { self->askProjectDelete(id); }});
-    }
-  }
+  if (page_ == Page::Stock) actions.push_back({"All parts", "Add parts", "n", pressing("n")});
+  if (page_ == Page::Racks) addRackActions(actions);
+  if (page_ == Page::Projects) addProjectActions(actions);
   if (page_ == Page::History) addWholeChange(actions);
-  actions.push_back({"Anywhere", "Undo the last change", "u", press("u")});
+  actions.push_back({"Anywhere", "Undo the last change", "u", pressing("u")});
   const bool projectOpen = page_ == Page::Projects && projects_.analysisValid && projects_.view != BomView::List;
-  if (!projectOpen || projects_.view == BomView::Choose) actions.push_back({"Anywhere", "Search", "/", press("/")});
-  const auto& items = store_.items();
-  const auto placed = count_if(items.begin(), items.end(), [&](const InventoryItem& each) { return isInSlot(each); });
-  const auto counts = static_cast<int>(ui_.counting.counts.size());
-  if (counts > 0) {
-    actions.push_back({"Counting", "Save " + voiceCount(counts, "count", "counts"), {}, [self] { self->reviewCounts(); }});
-    actions.push_back({"Counting", "Drop " + voiceCount(counts, "count", "counts"), {}, [self] {
-                         self->ui_.counting = {};
-                         self->setMessage("The counts are gone. Your stock is as it was", 5);
-                       }});
-  }
-  if (placed > 0) {
-    const auto* rack = page_ == Page::Racks ? selectedRack() : nullptr;
-    actions.push_back({"Counting", "Count what is in " + (rack == nullptr ? string("the racks") : rackTitle(*rack)), {}, [self] { self->beginCount(true); }});
-  }
-  if (placed < static_cast<long>(items.size())) {
-    actions.push_back({"Counting", placed == 0 ? "Count all parts" : "Count the parts outside racks", {}, [self] { self->beginCount(false); }});
-  }
-  if (!items.empty()) actions.push_back({"Now and then", "Save a checkpoint", {}, [self] { self->beginCheckpoint(); }});
-  actions.push_back({"Now and then", "Save the list as a file", {}, [self] { self->exportInventory(); }});
-  actions.push_back({"Now and then", "Back up everything", {}, [self] { self->backupData(); }});
-  actions.push_back({"Now and then", "Settings", ",", press(",")});
-  actions.push_back({"Now and then", "Close Inventatory", "q", press("q")});
+  if (!projectOpen || projects_.view == BomView::Choose) actions.push_back({"Anywhere", "Search", "/", pressing("/")});
+  addCountActions(actions);
+  addRareActions(actions);
 
   if (ui_.actionText.empty()) return actions;
   vector<PageAction> wanted;
@@ -663,6 +615,120 @@ vector<App::PageAction> App::pageActions() const {
     if (containsInsensitive(action.label, trim(ui_.actionText))) wanted.push_back(move(action));
   }
   return wanted;
+}
+
+function<void()> App::pressing(const char* key) const {
+  return [self = const_cast<App*>(this), key] { self->pressKey(key); };
+}
+
+void App::addPartActions(vector<PageAction>& actions, const InventoryItem& item) const {
+  auto* self = const_cast<App*>(this);
+  const auto facts = look::partFacts(item);
+  const auto name = look::fit(trim(facts.name() + " " + facts.rating), 18);
+  actions.push_back({name, "Take", "t", pressing("t")});
+  actions.push_back({name, "Set count", "a", pressing("a")});
+  actions.push_back({name, "Move it somewhere else", "m", pressing("m")});
+  actions.push_back({name, "Print a label", "p", pressing("p")});
+  actions.push_back({name, "Edit", "e", pressing("e")});
+  actions.push_back({name, "Copy it as a new part", {}, [self, id = item.id] {
+                       if (const auto* part = self->store_.findById(id)) self->beginCopyOfPart(*part);
+                     }});
+  const auto link = [&](const string& label, const string& url, const string& what) {
+    if (!url.empty()) actions.push_back({name, label, {}, [self, url, what] { self->openCurrentUrl(url, what); }});
+  };
+  link("Open the datasheet", item.datasheetUrl, "datasheet");
+  link("Open the product page", item.productUrl, "product");
+  for (const auto& source : item.vendorSources) {
+    if (trim(source.productUrl) != trim(item.productUrl))
+      link("Open its page at " + vendorDisplayName(source.provider), trim(source.productUrl), "shop");
+  }
+  if (item.productUrl.empty() && !facts.number.empty())
+    link("Look for it at DigiKey", digiKeySearchUrl(facts.number), "shop");
+  if (anyStoreConnected()) {
+    actions.push_back({name, "Check the prices again", {}, [self, id = item.id] {
+                         if (const auto* part = self->store_.findById(id)) self->beginOfferRefresh(*part);
+                       }});
+  }
+  actions.push_back({name, "Delete", "Del", pressing("Del")});
+}
+
+void App::addRackActions(vector<PageAction>& actions) const {
+  auto* self = const_cast<App*>(this);
+  const string group = "Racks";
+  actions.push_back({group, "Add a rack or organizer", "n", pressing("n")});
+  const auto* rack = selectedRack();
+  if (rack == nullptr) return;
+  actions.push_back({group, "Print the label of " + rackTitle(*rack), {}, [self] { self->printSelectedRackLabel(); }});
+  actions.push_back({group, "Change " + rackTitle(*rack), {}, [self] {
+                       if (const auto* chosen = self->selectedRack()) self->beginStorage(chosen);
+                     }});
+  actions.push_back({group, "Delete " + rackTitle(*rack), {}, [self] { self->askRackDelete(); }});
+}
+
+void App::addProjectActions(vector<PageAction>& actions) const {
+  auto* self = const_cast<App*>(this);
+  if (buyingPage()) {
+    actions.push_back({"This project", "Back to the project", "Esc", pressing("Esc")});
+    return;
+  }
+  const bool open = projects_.analysisValid && projects_.view == BomView::Overview;
+  const string group = open ? "This project" : "Projects";
+  if (!open && !bomProjects_.empty()) actions.push_back({group, "Open", "Enter", pressing("Enter")});
+  if (!bomProjects_.empty()) actions.push_back({group, "Collect what you have", "c", pressing("c")});
+  if (open) {
+    actions.push_back({group, "One more board", "+", pressing("+")});
+    actions.push_back({group, "One board less", "-", pressing("-")});
+    actions.push_back({group, "Order the chosen parts", "o", pressing("o")});
+    actions.push_back({group, "See every line", {}, [self] {
+                         self->projects_.view = BomView::Lines;
+                         self->dirty_ = true;
+                       }});
+    actions.push_back({group, "Save the shopping list as a file", {}, [self] { self->exportBomShortages(); }});
+  } else {
+    actions.push_back({group, "Add a project", "n", pressing("n")});
+  }
+  if (const auto* project = open ? activeBomProject() : chosenProject()) {
+    actions.push_back({group, "Delete " + look::fit(project->name, 30), {}, [self, id = project->id] {
+                         self->askProjectDelete(id);
+                       }});
+  }
+}
+
+void App::addCountActions(vector<PageAction>& actions) const {
+  auto* self = const_cast<App*>(this);
+  const string group = "Counting";
+  const auto counts = static_cast<int>(ui_.counting.counts.size());
+  if (counts > 0) {
+    actions.push_back({group, "Save " + voiceCount(counts, "count", "counts"), {}, [self] { self->reviewCounts(); }});
+    actions.push_back({group, "Drop " + voiceCount(counts, "count", "counts"), {}, [self] {
+                         self->ui_.counting = {};
+                         self->setMessage("The counts are gone. Your stock is as it was", 5);
+                       }});
+  }
+  const auto& items = store_.items();
+  const auto placed = count_if(items.begin(), items.end(), [&](const InventoryItem& each) { return isInSlot(each); });
+  if (placed > 0) {
+    const auto* rack = page_ == Page::Racks ? selectedRack() : nullptr;
+    actions.push_back(
+        {group, "Count what is in " + (rack == nullptr ? string("the racks") : rackTitle(*rack)), {}, [self] {
+           self->beginCount(true);
+         }});
+  }
+  if (placed < static_cast<ptrdiff_t>(items.size())) {
+    actions.push_back({group, placed == 0 ? "Count all parts" : "Count the parts outside racks", {}, [self] {
+                         self->beginCount(false);
+                       }});
+  }
+}
+
+void App::addRareActions(vector<PageAction>& actions) const {
+  auto* self = const_cast<App*>(this);
+  const string group = "Now and then";
+  if (!store_.items().empty()) actions.push_back({group, "Save a checkpoint", {}, [self] { self->beginCheckpoint(); }});
+  actions.push_back({group, "Save the list as a file", {}, [self] { self->exportInventory(); }});
+  actions.push_back({group, "Back up everything", {}, [self] { self->backupData(); }});
+  actions.push_back({group, "Settings", ",", pressing(",")});
+  actions.push_back({group, "Close Inventatory", "q", pressing("q")});
 }
 
 void App::pressKey(const string& name) {

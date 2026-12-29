@@ -38,20 +38,26 @@ inline bool nextUtf8CodePoint(const std::string& input, std::size_t& offset, std
     return true;
   }
   unsigned int continuationCount = 0;
-  if ((first & 0xE0U) == 0xC0U) { codePoint = first & 0x1FU; continuationCount = 1; }
-  else if ((first & 0xF0U) == 0xE0U) { codePoint = first & 0x0FU; continuationCount = 2; }
-  else if ((first & 0xF8U) == 0xF0U) { codePoint = first & 0x07U; continuationCount = 3; }
-  else return false;
+  if ((first & 0xE0U) == 0xC0U) {
+    codePoint = first & 0x1FU;
+    continuationCount = 1;
+  } else if ((first & 0xF0U) == 0xE0U) {
+    codePoint = first & 0x0FU;
+    continuationCount = 2;
+  } else if ((first & 0xF8U) == 0xF0U) {
+    codePoint = first & 0x07U;
+    continuationCount = 3;
+  } else return false;
   if (input.size() - offset < continuationCount) return false;
   for (unsigned int index = 0; index < continuationCount; ++index) {
     const auto continuation = static_cast<unsigned char>(input[offset++]);
     if ((continuation & 0xC0U) != 0x80U) return false;
     codePoint = (codePoint << 6U) | (continuation & 0x3FU);
   }
-  if ((continuationCount == 1U && codePoint < 0x80U) ||
-      (continuationCount == 2U && codePoint < 0x800U) ||
+  if ((continuationCount == 1U && codePoint < 0x80U) || (continuationCount == 2U && codePoint < 0x800U) ||
       (continuationCount == 3U && codePoint < 0x10000U) || codePoint > 0x10FFFFU ||
-      (codePoint >= 0xD800U && codePoint <= 0xDFFFU)) return false;
+      (codePoint >= 0xD800U && codePoint <= 0xDFFFU))
+    return false;
   return true;
 }
 

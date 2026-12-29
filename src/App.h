@@ -46,6 +46,7 @@
 #include "platform/scanner/MdnsService.h"
 #include "platform/system/UpdateService.h"
 #include "ui/look/Pieces.h"
+#include "ui/pages/SettingRow.h"
 
 #include <ftxui/dom/elements.hpp>
 #include <ftxui/component/mouse.hpp>
@@ -73,9 +74,6 @@
 
 namespace inventatory {
 
-std::filesystem::path documentsInventatoryPath();
-std::filesystem::path discoverInventatoryDataPath();
-
 enum class UiMessageSeverity { Info, Success, Warning, Error };
 
 // DisabledUntilPaired is expected, not a failure. With KeyringLocked there may be a pairing, but the app
@@ -88,8 +86,7 @@ inline bool parseIntegerInRange(const std::string& text, int minimum, int maximu
   if (text.empty()) return false;
   int parsed = 0;
   const auto result = std::from_chars(text.data(), text.data() + text.size(), parsed, 10);
-  if (result.ec != std::errc{} || result.ptr != text.data() + text.size() ||
-      parsed < minimum || parsed > maximum) {
+  if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || parsed < minimum || parsed > maximum) {
     return false;
   }
   value = parsed;
@@ -361,8 +358,8 @@ class App {
   // and activity history. True only when all of them were saved. False does not by itself mean
   // the stock change is unsaved: when only a later file failed, inventory.db already holds it,
   // and R skips the unchanged inventory.
-  bool saveState(const std::string& movementSource = "manual",
-                 const std::string& movementReference = {}, const std::string& commitMessage = {});
+  bool saveState(const std::string& movementSource = "manual", const std::string& movementReference = {},
+                 const std::string& commitMessage = {});
   bool saveInventoryState(const InventoryCommitDraft& draft);
   // Saves what is not on disk yet, before the app quits, updates, or opens or restores an inventory. A change
   // that waits keeps its kind: an undo saved as an ordinary edit would be undone by the next Ctrl+Z.
@@ -372,6 +369,12 @@ class App {
   bool finishRestoreInto(const filesystem::path& folder, string& notice);
   bool takeBackCommit(const std::string& commitId, bool everything);
   void handleInventatoryScanSetupKey(const KeyEvent& key);
+  void leaveScanSetup();
+  bool retryScanSetupSave(const KeyEvent& key);
+  bool typeScanSetupAnswer(const KeyEvent& key);
+  bool handleFindScannerKey(const KeyEvent& key);
+  void openScanSetupStep(ScanSetupStep step);
+  void finishScanSetupStep();
   void handleVendorSetupKey(const KeyEvent& key);
   void handleOnboardingKey(const KeyEvent& key);
   void handleUpdateKey(const KeyEvent& key);
@@ -393,6 +396,12 @@ class App {
   bool lightTheme() const;
   void quitOrAsk();
   void handlePageKey(const KeyEvent& key);
+  bool handleModeKey(const KeyEvent& key);
+  void handleSettingsPageKey(const KeyEvent& key, bool retry);
+  bool handleSharedKey(char letter, bool retry);
+  void beginSearch();
+  void handleSearchKey(const KeyEvent& key);
+  void searchChanged();
   void moveCursor(int delta);
   void openPage(int number);  // the user wants to
   void goToPage(int number);
@@ -406,6 +415,12 @@ class App {
     std::function<void()> run;
   };
   std::vector<PageAction> pageActions() const;
+  std::function<void()> pressing(const char* key) const;
+  void addPartActions(std::vector<PageAction>& actions, const InventoryItem& item) const;
+  void addRackActions(std::vector<PageAction>& actions) const;
+  void addProjectActions(std::vector<PageAction>& actions) const;
+  void addCountActions(std::vector<PageAction>& actions) const;
+  void addRareActions(std::vector<PageAction>& actions) const;
   // Closes the list or prompt that is open, and presses this key on the page.
   void pressKey(const std::string& key);
   void drawActions(look::PageCanvas& page, look::FrameText& about) const;
@@ -430,7 +445,28 @@ class App {
   look::PartFacts factsOf(const std::string& itemId, const std::string& nameThen) const;
   std::string projectsUsing(const InventoryItem& item) const;
   void drawParts(look::PageCanvas& page, look::FrameText& about) const;
+  std::vector<look::KeyHint> partsKeys(const InventoryItem* chosen) const;
+  struct PartRowKind {
+    bool chosen = false;
+    bool open = false;
+    bool faint = false;     // only close to what was searched
+    bool roomy = false;     // with a second line for the maker
+    bool repeated = false;  // the row above has the same value
+  };
+  PartRowKind partRowKind(std::size_t index, const InventoryItem* chosen) const;
+  void addPartRow(look::PageCanvas& page, look::Flow& flow, std::size_t index, const PartRowKind& kind,
+                  int headingAbove) const;
+  void addAllParts(look::PageCanvas& page, look::Flow& flow, const InventoryItem* chosen) const;
+  void addFoundParts(look::PageCanvas& page, look::Flow& flow, const InventoryItem* chosen) const;
   void drawOpenPart(look::PageCanvas& page, int y, const InventoryItem& item) const;
+  void drawPartTabs(look::PageCanvas& page, int y) const;
+  void drawPartSpecs(look::PageCanvas& page, int y, int linksAt, const InventoryItem& item) const;
+  void drawPartOffers(look::PageCanvas& page, int y, const InventoryItem& item, const std::string& partNumber) const;
+  void drawPartHistory(look::PageCanvas& page, int y, const InventoryItem& item) const;
+  void drawPartNotes(look::PageCanvas& page, int y, const InventoryItem& item) const;
+  void drawPartPlace(look::PageCanvas& page, int y, const InventoryItem& item) const;
+  // The rack a part is in with every slot that is taken, or nothing when the part has no slot.
+  std::optional<look::StoreFace> rackOf(const InventoryItem& item) const;
   int openPartRows(bool small) const;
   void drawAmount(look::PageCanvas& page, int x, int y, bool buttonRight) const;
   void handlePartsKey(const KeyEvent& key);
@@ -450,6 +486,9 @@ class App {
   const InventoryItem* partLike(const InventoryItem& item) const;
   std::string piecesAndPlace(const InventoryItem& item) const;
   void readForm();
+  std::vector<FieldOption> formOptions() const;
+  PageState::Form::Field formField(std::size_t option) const;
+  bool asksForSlots(const std::string& place) const;
   bool formOpen() const { return ui_.mode == PageState::Mode::Form; }
   bool formChanged() const;
   int formChanges() const;
@@ -463,6 +502,14 @@ class App {
   void closeForm();
   void handleFormKey(const KeyEvent& key);
   void drawForm(look::PageCanvas& page, look::FrameText& about) const;
+  std::vector<look::KeyHint> formKeys() const;
+  void drawFormField(look::PageCanvas& page, int y, std::size_t index, const InventoryItem& item) const;
+  void clickField(std::size_t index);
+  struct FieldHint {
+    std::string words;
+    look::Ink ink = look::Ink::Muted;
+  };
+  FieldHint fieldHint(const PageState::Form::Field& field, bool here, const InventoryItem& item) const;
   void drawFormSide(look::PageCanvas& page, int top, int bottom, const InventoryItem& item) const;
   void drawStoreAnswers(look::PageCanvas& page, look::FrameText& about) const;
   // Counting, in CountPage.cpp: a rack on the Racks page, or the parts outside racks on the Parts page.
@@ -478,6 +525,9 @@ class App {
   void saveCounts();
   void handleCountKey(const KeyEvent& key);
   void drawCount(look::PageCanvas& page, look::FrameText& about) const;
+  void drawCountRack(look::PageCanvas& page, look::FrameText& about) const;
+  void drawCountList(look::PageCanvas& page, look::FrameText& about) const;
+  std::size_t markCounted(look::StoreFace& store, const std::string& rackId) const;
   void drawCountLine(look::PageCanvas& page, int x, int y, const InventoryItem& item) const;
   void drawCountReview(look::PageCanvas& page, look::FrameText& about) const;
   // Racks and organizers, and deleting, in StoragePage.cpp.
@@ -489,6 +539,15 @@ class App {
   void saveStorage();
   void handleStorageKey(const KeyEvent& key);
   void drawStorage(look::PageCanvas& page, look::FrameText& about) const;
+  std::optional<std::pair<int, int>> storageSize() const;
+  std::string storageName() const;
+  std::vector<look::KeyHint> storageKeys() const;
+  void drawStoragePicture(look::PageCanvas& page, int formAt) const;
+  void drawStorageFields(look::PageCanvas& page, int y) const;
+  void drawStorageKind(look::PageCanvas& page, int x, int y) const;
+  void drawStorageLabel(look::PageCanvas& page, int x, int y, int field, const std::string& words) const;
+  void drawStorageHint(look::PageCanvas& page, int x, int y, int field, const std::string& words) const;
+  void drawStorageButtons(look::PageCanvas& page, int y) const;
   void askDelete(const std::string& id);
   // Shows what taking back this change would do. A change of only one part is taken back at once.
   void askTakeBack(const std::string& commitId, const std::string& what, bool everything = false);
@@ -519,39 +578,35 @@ class App {
   void handleLinesKey(const KeyEvent& key);
   void drawBuying(look::PageCanvas& page, look::FrameText& about) const;
   void drawChoose(look::PageCanvas& page, look::FrameText& about) const;
+  std::vector<look::KeyHint> chooseKeys(const std::string& store, bool keeps) const;
+  void drawNoAnswers(look::PageCanvas& page, const std::string& store, const std::string& kept) const;
+  void drawClosedAnswer(look::PageCanvas& page, int y, std::size_t index) const;
+  void drawOpenAnswer(look::PageCanvas& page, int y, int height, const BomPickerEntry& entry) const;
+  void drawWaysOut(look::PageCanvas& page, int y, std::vector<look::Button> first) const;
   void drawOwnPart(look::PageCanvas& page, look::FrameText& about) const;
   void drawOrder(look::PageCanvas& page, look::FrameText& about) const;
   void drawReceive(look::PageCanvas& page, look::FrameText& about) const;
   void drawLines(look::PageCanvas& page, look::FrameText& about) const;
-  // The settings, in SettingsPage.cpp.
-  struct SettingButton {
-    std::string label;
-    std::function<void()> run;
-  };
-  struct SettingRow {
-    std::string group;
-    std::string id;
-    std::string name;
-    std::string value;
-    look::Ink ink = look::Ink::Second;
-    // Enter does the first of these that is there; Left and Right only `change`.
-    std::function<std::string(const std::string&)> save;  // takes what was typed and says what is wrong with it
-    std::function<void(int)> change;
-    std::function<void()> enter;
-    std::vector<SettingButton> buttons;  // the setting opens in place
-    std::vector<std::pair<std::string, std::string>> facts;
-    std::string text;   // what the field starts with
-    std::string hint;
-    std::string print;  // `p` prints this as a label
-  };
-  struct SettingQuestion {
-    std::string words;
-    std::string more;
-    std::function<void()> yes;
-  };
+  // The settings, in SettingsPage.cpp, and the list of them in SettingsList.cpp.
   bool changeSetting(const std::function<void(AppSettings&)>& change, const std::string& said);
   void dropSettingDraft();
   std::vector<SettingRow> settingRows() const;
+  struct StoreSetting;
+  void addHeldScans(std::vector<SettingRow>& rows) const;
+  void addFailedScans(std::vector<SettingRow>& rows) const;
+  std::string scanWords(const DeviceSyncEventRecord& record) const;
+  void addLookSettings(std::vector<SettingRow>& rows) const;
+  void addStoreSettings(std::vector<SettingRow>& rows) const;
+  void addStore(std::vector<SettingRow>& rows, const StoreSetting& store) const;
+  void addPriceSettings(std::vector<SettingRow>& rows) const;
+  void addStoreRefresh(std::vector<SettingRow>& rows) const;
+  void addScannerSettings(std::vector<SettingRow>& rows) const;
+  void addPrinterSettings(std::vector<SettingRow>& rows) const;
+  void addQuickLabelSettings(std::vector<SettingRow>& rows) const;
+  void addDataSettings(std::vector<SettingRow>& rows) const;
+  void addVersionSettings(std::vector<SettingRow>& rows) const;
+  void addToggle(std::vector<SettingRow>& rows, const char* group, const char* id, const std::string& name,
+                 bool AppSettings::* member) const;
   std::string saveQuickLabel(std::size_t index, const std::string& typed);
   std::optional<SettingQuestion> settingQuestion() const;
   // The first call puts the question on the page and returns false. After a yes the action runs again and gets true.
@@ -560,6 +615,16 @@ class App {
   void openSettingRow(const std::string& id);
   void moveSetting(int by);
   void handleSettingsKey(const KeyEvent& key);
+  void answerSettingQuestion(const SettingQuestion& question, const KeyEvent& key);
+  void typeSettingSearch(const KeyEvent& key);
+  void editSetting(const SettingRow& setting, const KeyEvent& key);
+  bool handleOpenSettingKey(const SettingRow& setting, std::size_t row, const KeyEvent& key);
+  void enterSetting(const SettingRow& setting);
+  void clickSetting(const std::string& id, bool chosen);
+  std::vector<look::KeyHint> settingKeys(const SettingRow& chosen, bool open) const;
+  void drawSettingLine(look::PageCanvas& page, int y, const SettingRow& setting, bool first, bool here) const;
+  void drawSettingButtons(look::PageCanvas& page, int y, const SettingRow& setting) const;
+  void drawOpenSetting(look::PageCanvas& page, int y, const SettingRow& setting, bool first) const;
   void drawSettings(look::PageCanvas& page, look::FrameText& about) const;
   // One question at a time, in GuidePage.cpp.
   struct GuidePage {
@@ -596,12 +661,24 @@ class App {
   void endImport();
   void handleImportKey(const KeyEvent& key);
   void drawImport(look::PageCanvas& page, look::FrameText& about) const;
+  void drawUnsavedImport(look::PageCanvas& page, look::FrameText& about) const;
+  void drawRepeatedImport(look::PageCanvas& page, look::FrameText& about) const;
+  void drawImportRows(look::PageCanvas& page, look::FrameText& about) const;
+  std::string importRowNote(const CsvImportCandidate& row) const;
+  void drawImportRow(look::PageCanvas& page, int y, int height, std::size_t index, const std::string& place,
+                     const std::string& note) const;
+  void drawImportFoot(look::PageCanvas& page) const;
   void drawArrivals(look::PageCanvas& page, look::FrameText& about) const;
   std::string putImportRow(InventoryStore& store, const CsvImportCandidate& row, bool& merged) const;
   void handleAddKey(const KeyEvent& key);
 
   std::vector<look::StoreFace> storeFaces(bool withHits) const;
   void drawRacks(look::PageCanvas& page, look::FrameText& about) const;
+  std::vector<look::KeyHint> racksKeys(bool otherRacks) const;
+  void drawMoveHere(look::PageCanvas& page, int y, const InventoryItem& moving) const;
+  void drawChosenSlot(look::PageCanvas& page, int y) const;
+  bool leaveSlotQuestion();
+  void clickRackSlot(const look::SlotAt& slot, const look::SlotAt& chosen);
   void handleRacksKey(const KeyEvent& key);
   void showPlace(const InventoryItem& item);
   void jumpToFirstHit();
@@ -620,7 +697,17 @@ class App {
   void askProjectDelete(const std::string& id);
   void drawProjects(look::PageCanvas& page, look::FrameText& about) const;
   void drawProject(look::PageCanvas& page, look::FrameText& about) const;
+  int drawProjectSteps(look::PageCanvas& page) const;
+  void addUnclearRows(look::PageCanvas& page, look::Flow& flow) const;
+  void addOpenLines(look::PageCanvas& page, look::Flow& flow, const std::vector<std::string>& keys,
+                    std::size_t chosen) const;
+  void drawClosedLine(look::PageCanvas& page, int y, const BomMatch& match, const std::string& key, bool confirm) const;
+  void drawLineToChoose(look::PageCanvas& page, int y, int height, const BomMatch& match) const;
+  void drawLineToConfirm(look::PageCanvas& page, int y, int height, const BomMatch& match) const;
   void drawCollect(look::PageCanvas& page, look::FrameText& about) const;
+  void drawLooseStop(look::PageCanvas& page, const BomPickStop& stop, bool last) const;
+  void drawRackStop(look::PageCanvas& page, const BomPickPlan& plan, std::size_t index) const;
+  void drawSlotToCollect(look::PageCanvas& page, const BomPickStop& stop, const look::SlotAt& slot, int take) const;
   void drawCollected(look::PageCanvas& page, look::FrameText& about) const;
   void handleProjectsKey(const KeyEvent& key);
   void handleProjectKey(const KeyEvent& key);
@@ -632,6 +719,12 @@ class App {
   const std::vector<PageState::Story>& partStories() const;
   std::string wordsOfCommit(const std::string& commitId) const;
   void drawHistory(look::PageCanvas& page, look::FrameText& about) const;
+  std::vector<look::KeyHint> historyKeys(const PageState::Story* opened) const;
+  void drawStoryLine(look::PageCanvas& page, int y, const PageState::Story& story, bool chosen) const;
+  void drawClosedStory(look::PageCanvas& page, int y, const PageState::Story& story, std::size_t index,
+                       bool chosen) const;
+  void addOpenStory(look::PageCanvas& page, look::Flow& flow, const PageState::Story& story, int headingAbove) const;
+  void drawStoryStep(look::PageCanvas& page, int y, const PageState::Story& story, std::size_t step, bool chosen) const;
   void handleHistoryKey(const KeyEvent& key);
   std::string keyOfStory(const PageState::Story& story) const;
   std::size_t storyAt() const;
@@ -671,6 +764,7 @@ class App {
   template <typename Run>
   bool dropOldAnswer(Run& run, const std::string& itemId, const std::string& number);
   static const std::string& askedNumber(const std::string& lookup) { return lookup; }
+  static const std::string& askedNumber(std::string&& lookup) = delete;
   static const std::string& askedNumber(const TmeIdentifier& lookup) { return lookup.value; }
   static const std::string& askedNumber(const MouserRefreshRequest& lookup) { return lookup.partNumber; }
   void writeDigiKeyAnswers();
@@ -693,8 +787,7 @@ class App {
   void retrySoftwareUpdate();
   void dismissUpdateResult();
   void loadUpdateCompletionMarker();
-  bool writeUpdateMarker(const std::string& state, const std::string& version,
-                         const std::string& error = {});
+  bool writeUpdateMarker(const std::string& state, const std::string& version, const std::string& error = {});
   bool prepareUpdateHandoff();
   // Removes the update download folder unless the installer already owns it.
   void discardUpdateDownload();
@@ -732,7 +825,8 @@ class App {
   void saveItemOffers(const InventoryItem& item, const std::string& provider, const std::vector<VendorOffer>& offers);
   // The offers saved for a BOM line: its chosen stock part's, and its supplier suggestion's.
   std::vector<VendorOffer> offersForBomLine(const BomLine& line, const BomMatch& match) const;
-  std::optional<PurchaseChoice> bestOfferForBomLine(const BomLine& line, const BomMatch& match, std::uint64_t toBuy) const;
+  std::optional<PurchaseChoice> bestOfferForBomLine(const BomLine& line, const BomMatch& match,
+                                                    std::uint64_t toBuy) const;
   // Picking a DigiKey part for the selected BOM line by hand. The pick is kept for the line and reused
   // by every project with the same line.
   void startBomPartPickerSearch(const BomLine& line, const std::string& typed);
@@ -833,6 +927,14 @@ class App {
   // The setting, by its id on the page, is open right away.
   void openSettings(const std::string& setting = {});
   bool saveSettingsDraft();
+  class SystemChanges;
+  enum class BackgroundChange { Done, NotStarted, NotStartedNotSaved };
+  bool canOpenFolderOfDraft(bool labelsChanged);
+  std::string saveKeysAndStart(SystemChanges& changes, bool backgroundChanged);
+  bool openFolderOfDraft(bool labelsChanged);
+  void useSavedSettings();
+  BackgroundChange applyBackgroundSetting();
+  bool usePrinterSetting(const std::string& printerBefore);
   void stageInventatoryFolder(std::function<void()> staged = {});
   bool testStagedDigiKey();
   bool testStagedTme();
@@ -919,8 +1021,7 @@ class App {
   bool digiKeyReady() const;
 
   // KiCad BOM workflow; analysis always runs against live stock.
-  void beginBomProject(const std::string& bomText, const std::string& name,
-                       const std::filesystem::path& sourcePath);
+  void beginBomProject(const std::string& bomText, const std::string& name, const std::filesystem::path& sourcePath);
   void refreshBomAnalysis();
   static std::string bomComparisonCategory(const BomLine& line, const BomMatch& match,
                                            const std::vector<InventoryItem>& items);

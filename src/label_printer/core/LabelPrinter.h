@@ -92,15 +92,15 @@ class LabelPrinterService {
   bool loadConfig(const filesystem::path& path);
   bool saveConfig(const filesystem::path& path) const;
 
-  void setConfiguredPrinter(string printerName);
+  void setConfiguredPrinter(const string& printerName);
   const string& configuredPrinter() const;
   bool hasConfiguredPrinter() const;
 
   PrinterCheckResult probeConfiguredPrinter() const;
 
-  InventatoryLabelPlan buildLabelPlan(const InventoryItem& item, string rackLocation = {}) const;
-  string buildZpl(const InventoryItem& item, string rackLocation = {}) const;
-  bool printItemLabel(const InventoryItem& item, string* error, string rackLocation = {}) const;
+  InventatoryLabelPlan buildLabelPlan(const InventoryItem& item, const string& rackLocation = {}) const;
+  string buildZpl(const InventoryItem& item, const string& rackLocation = {}) const;
+  bool printItemLabel(const InventoryItem& item, string* error, const string& rackLocation = {}) const;
   string buildWireLabelZpl(const string& text) const;
   bool printWireLabel(const string& text, string* error) const;
   InventatoryRackLabelPlan buildRackLabelPlan(const InventatoryRack& rack) const;

@@ -47,22 +47,20 @@ bool takeOverFromBackgroundService(inventatory::BackgroundController& controller
   constexpr int kGracefulMs = 12000;
   constexpr int kForcedMs = 3000;
   bool announced = false;
-  const auto result = controller.stopBackgroundService(
-      kGracefulMs, kForcedMs, waitingDots("Closing Inventatory in the background", announced));
+  const auto result = controller.stopBackgroundService(kGracefulMs, kForcedMs,
+                                                       waitingDots("Closing Inventatory in the background", announced));
   if (announced) std::cout << '\n';
   switch (result) {
     case inventatory::BackgroundStopResult::NotRunning:
-    case inventatory::BackgroundStopResult::Stopped:
-      return true;
+    case inventatory::BackgroundStopResult::Stopped: return true;
     case inventatory::BackgroundStopResult::Forced:
       std::cerr << "Inventatory in the background didn't respond, so it was closed.\n";
       return true;
-    case inventatory::BackgroundStopResult::Failed:
-      break;
+    case inventatory::BackgroundStopResult::Failed: break;
   }
-  reportLaunchProblem(
-      std::string("Inventatory is still running in the background and couldn't be closed.\n") + kCloseItYourself,
-      60000);
+  reportLaunchProblem(std::string("Inventatory is still running in the background and couldn't be closed.\n") +
+                          kCloseItYourself,
+                      60000);
   return false;
 }
 
@@ -73,22 +71,21 @@ bool takeOverFromOtherWindow(inventatory::BackgroundController& controller) {
   constexpr int kGracefulMs = 8000;
   constexpr int kForcedMs = 3000;
   bool announced = false;
-  const auto result = controller.stopInteractiveInstance(
-      kGracefulMs, kForcedMs, waitingDots("Closing Inventatory in your other window", announced));
+  const auto result = controller.stopInteractiveInstance(kGracefulMs, kForcedMs,
+                                                         waitingDots("Closing Inventatory in your other window",
+                                                                     announced));
   if (announced) std::cout << '\n';
   switch (result) {
     case inventatory::BackgroundStopResult::NotRunning:
-    case inventatory::BackgroundStopResult::Stopped:
-      return true;
+    case inventatory::BackgroundStopResult::Stopped: return true;
     case inventatory::BackgroundStopResult::Forced:
       std::cerr << "Your other Inventatory window didn't respond, so it was closed.\n";
       return true;
-    case inventatory::BackgroundStopResult::Failed:
-      break;
+    case inventatory::BackgroundStopResult::Failed: break;
   }
-  reportLaunchProblem(
-      std::string("Inventatory is still open in another window and couldn't be closed.\n") + kCloseItYourself,
-      60000);
+  reportLaunchProblem(std::string("Inventatory is still open in another window and couldn't be closed.\n") +
+                          kCloseItYourself,
+                      60000);
   return false;
 }
 
@@ -143,7 +140,8 @@ int main(int argc, char* argv[]) {
     // The background service draws no UI, so a missing UTF-8 locale must not stop it.
     // A restart loop would silently disable Scan R1 bridging.
     if (!startInBackground) {
-      std::cerr << "Inventatory needs a terminal with UTF-8. Set LANG to a UTF-8 locale, like en_US.UTF-8, and start it again.\n";
+      std::cerr
+          << "Inventatory needs a terminal with UTF-8. Set LANG to a UTF-8 locale, like en_US.UTF-8, and start it again.\n";
       return 1;
     }
   }

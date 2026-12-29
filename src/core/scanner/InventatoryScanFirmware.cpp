@@ -87,8 +87,7 @@ bool readTextField(const string& header, size_t offset, string& text) {
 bool scanFirmwareKeyFromHex(const string& publicKeyHex, ScanFirmwareKey& key) {
   if (publicKeyHex.size() != kPublicKeyHexSize) return false;
   string publicKey;
-  if (!decodeHex(publicKeyHex, publicKey) || publicKey.size() != kPublicKeySize ||
-      publicKey[0] != '\x04') {
+  if (!decodeHex(publicKeyHex, publicKey) || publicKey.size() != kPublicKeySize || publicKey[0] != '\x04') {
     return false;
   }
   const auto digest = scanFirmwareSha256(publicKey);
@@ -107,8 +106,8 @@ vector<ScanFirmwareKey> trustedScanFirmwareKeys() {
   return keys;
 }
 
-bool parseScanFirmwarePackage(const string& package, const vector<ScanFirmwareKey>& keys,
-                              ScanFirmwarePackage& result, string& error) {
+bool parseScanFirmwarePackage(const string& package, const vector<ScanFirmwareKey>& keys, ScanFirmwarePackage& result,
+                              string& error) {
   if (package.size() <= kScanFirmwarePackageHeaderSize) {
     error = "it isn't an update for the scanner";
     return false;

@@ -46,7 +46,8 @@ bool validToken(const std::string& value) {
 }
 
 bool validPairingCode(const std::string& value) {
-  return value.size() == 6 && std::all_of(value.begin(), value.end(), [](unsigned char ch) { return std::isdigit(ch) != 0; });
+  return value.size() == 6 &&
+         std::all_of(value.begin(), value.end(), [](unsigned char ch) { return std::isdigit(ch) != 0; });
 }
 
 #ifdef _WIN32
@@ -95,9 +96,8 @@ vector<BleSetupDevice> BleProvisioningService::devices() const {
 
 void BleProvisioningService::rememberDevice(uint64_t address, const string& name, int rssi) {
   lock_guard<mutex> lock(mutex_);
-  const auto found = find_if(devices_.begin(), devices_.end(), [address](const BleSetupDevice& device) {
-    return device.address == address;
-  });
+  const auto found = find_if(devices_.begin(), devices_.end(),
+                             [address](const BleSetupDevice& device) { return device.address == address; });
   if (found != devices_.end()) {
     found->name = name;
     found->rssi = rssi;
@@ -115,16 +115,16 @@ void BleProvisioningService::discoveryLoop() {
     const auto serviceUuid = winrt::guid{kServiceUuidText};
     BluetoothLEAdvertisementWatcher watcher;
     watcher.ScanningMode(BluetoothLEScanningMode::Active);
-    const auto token = watcher.Received([this, serviceUuid](const auto&, const BluetoothLEAdvertisementReceivedEventArgs& args) {
-      const auto& advertised = args.Advertisement().ServiceUuids();
-      const bool matches = any_of(advertised.begin(), advertised.end(), [serviceUuid](const auto& uuid) {
-        return uuid == serviceUuid;
-      });
-      if (!matches) return;
-      const auto localName = winrt::to_string(args.Advertisement().LocalName());
-      rememberDevice(args.BluetoothAddress(), localName.empty() ? "Inventatory Scanner R1" : localName,
-                     args.RawSignalStrengthInDBm());
-    });
+    const auto token = watcher.Received(
+        [this, serviceUuid](const auto&, const BluetoothLEAdvertisementReceivedEventArgs& args) {
+          const auto& advertised = args.Advertisement().ServiceUuids();
+          const bool matches = any_of(advertised.begin(), advertised.end(),
+                                      [serviceUuid](const auto& uuid) { return uuid == serviceUuid; });
+          if (!matches) return;
+          const auto localName = winrt::to_string(args.Advertisement().LocalName());
+          rememberDevice(args.BluetoothAddress(), localName.empty() ? "Inventatory Scanner R1" : localName,
+                         args.RawSignalStrengthInDBm());
+        });
     watcher.Start();
     for (;;) {
       {
@@ -143,7 +143,7 @@ void BleProvisioningService::discoveryLoop() {
 }
 
 BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRequest& request,
-                                                          string& publicError) const {
+                                                         string& publicError) const {
   publicError.clear();
   if (!validAsciiWifiText(request.wifiSsid, 32) || request.wifiSsid.empty() ||
       !validAsciiWifiText(request.wifiPassword, 63) || !validToken(request.deviceToken) ||
@@ -172,7 +172,8 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
       this_thread::sleep_for(chrono::milliseconds(500));
       device = nullptr;
       info = nullptr;
-      if (unpaired == DeviceUnpairingResultStatus::Unpaired || unpaired == DeviceUnpairingResultStatus::AlreadyUnpaired) {
+      if (unpaired == DeviceUnpairingResultStatus::Unpaired ||
+          unpaired == DeviceUnpairingResultStatus::AlreadyUnpaired) {
         device = BluetoothLEDevice::FromBluetoothAddressAsync(request.address).get();
         if (device) info = DeviceInformation::CreateFromIdAsync(device.DeviceId()).get();
       }
@@ -183,11 +184,14 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     }
     const auto pairDevice = [&](const DeviceInformation& pairingInfo) {
       const auto pairing = pairingInfo.Pairing().Custom();
-      const auto handler = pairing.PairingRequested([pin = request.pairingCode](const auto&, const DevicePairingRequestedEventArgs& args) {
-        if (args.PairingKind() == DevicePairingKinds::ProvidePin) args.Accept(winrt::to_hstring(pin));
-      });
-      const auto result = pairing.PairAsync(DevicePairingKinds::ProvidePin,
-                                            DevicePairingProtectionLevel::EncryptionAndAuthentication).get();
+      const auto handler = pairing.PairingRequested(
+          [pin = request.pairingCode](const auto&, const DevicePairingRequestedEventArgs& args) {
+            if (args.PairingKind() == DevicePairingKinds::ProvidePin) args.Accept(winrt::to_hstring(pin));
+          });
+      const auto result = pairing
+                              .PairAsync(DevicePairingKinds::ProvidePin,
+                                         DevicePairingProtectionLevel::EncryptionAndAuthentication)
+                              .get();
       pairing.PairingRequested(handler);
       return result.Status() == DevicePairingResultStatus::Paired;
     };
@@ -214,7 +218,8 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     const auto serviceUuid = winrt::guid{kServiceUuidText};
     const auto statusUuid = winrt::guid{kStatusUuidText};
     const auto requestUuid = winrt::guid{kRequestUuidText};
-    using GattServicesResult = decltype(device.GetGattServicesForUuidAsync(serviceUuid, BluetoothCacheMode::Uncached).get());
+    using GattServicesResult =
+        decltype(device.GetGattServicesForUuidAsync(serviceUuid, BluetoothCacheMode::Uncached).get());
     const auto discoverServices = [&]() -> optional<GattServicesResult> {
       optional<GattServicesResult> discovered;
       for (int attempt = 0; attempt < 3; ++attempt) {
@@ -242,7 +247,8 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
       publicError = "The scanner isn't ready. Turn it off and on, then try again";
       return BleProvisioningOutcome::Failed;
     }
-    const auto characteristics = service.GetCharacteristicsForUuidAsync(requestUuid, BluetoothCacheMode::Uncached).get();
+    const auto characteristics =
+        service.GetCharacteristicsForUuidAsync(requestUuid, BluetoothCacheMode::Uncached).get();
     if (characteristics.Status() != GattCommunicationStatus::Success || characteristics.Characteristics().Size() == 0) {
       publicError = "The scanner isn't ready. Turn it off and on, then try again";
       return BleProvisioningOutcome::Failed;
@@ -251,8 +257,10 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     const auto statusCharacteristic = statuses.Characteristics().GetAt(0);
     const auto requestCharacteristic = characteristics.Characteristics().GetAt(0);
     requestCharacteristic.ProtectionLevel(GattProtectionLevel::EncryptionAndAuthenticationRequired);
-    const auto notificationStatus = statusCharacteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
-        GattClientCharacteristicConfigurationDescriptorValue::Notify).get();
+    const auto notificationStatus = statusCharacteristic
+                                        .WriteClientCharacteristicConfigurationDescriptorAsync(
+                                            GattClientCharacteristicConfigurationDescriptorValue::Notify)
+                                        .get();
     if (notificationStatus != GattCommunicationStatus::Success) {
       publicError = "The scanner isn't ready. Turn it off and on, then try again";
       return BleProvisioningOutcome::Failed;
@@ -265,31 +273,30 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     bool terminal = false;
     bool terminalSuccess = false;
     bool handlerAttached = false;
-    const auto statusToken = statusCharacteristic.ValueChanged(
-        [&](const auto&, const GattValueChangedEventArgs& args) {
-          try {
-            const auto buffer = args.CharacteristicValue();
-            DataReader reader = DataReader::FromBuffer(buffer);
-            vector<uint8_t> bytes(reader.UnconsumedBufferLength());
-            reader.ReadBytes(bytes);
-            const string status(bytes.begin(), bytes.end());
-            {
-              lock_guard<mutex> lock(statusMutex);
-              latestStatus = status;
-              if (status == "CONNECTING") sawConnecting = true;
-              if (status.rfind("SUCCESS ", 0) == 0) {
-                terminal = true;
-                terminalSuccess = true;
-              } else if (status.rfind("FAILED ", 0) == 0) {
-                terminal = true;
-                terminalSuccess = false;
-              }
-            }
-            statusChanged.notify_one();
-          } catch (...) {
-            // A malformed notification proves nothing; the outcome comes from the write result.
+    const auto statusToken = statusCharacteristic.ValueChanged([&](const auto&, const GattValueChangedEventArgs& args) {
+      try {
+        const auto buffer = args.CharacteristicValue();
+        DataReader reader = DataReader::FromBuffer(buffer);
+        vector<uint8_t> bytes(reader.UnconsumedBufferLength());
+        reader.ReadBytes(bytes);
+        const string status(bytes.begin(), bytes.end());
+        {
+          lock_guard<mutex> lock(statusMutex);
+          latestStatus = status;
+          if (status == "CONNECTING") sawConnecting = true;
+          if (status.rfind("SUCCESS ", 0) == 0) {
+            terminal = true;
+            terminalSuccess = true;
+          } else if (status.rfind("FAILED ", 0) == 0) {
+            terminal = true;
+            terminalSuccess = false;
           }
-        });
+        }
+        statusChanged.notify_one();
+      } catch (...) {
+        // A malformed notification proves nothing; the outcome comes from the write result.
+      }
+    });
     handlerAttached = true;
 
     vector<uint8_t> payload;
@@ -306,8 +313,8 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
     auto writeStatus = GattCommunicationStatus::Unreachable;
     bool writeThrew = false;
     try {
-      writeStatus = requestCharacteristic.WriteValueAsync(writer.DetachBuffer(),
-                                                          GattWriteOption::WriteWithResponse).get();
+      writeStatus =
+          requestCharacteristic.WriteValueAsync(writer.DetachBuffer(), GattWriteOption::WriteWithResponse).get();
     } catch (...) {
       writeThrew = true;
     }
@@ -332,8 +339,10 @@ BleProvisioningOutcome BleProvisioningService::provision(const BleProvisioningRe
         // Best-effort cleanup; the terminal status was already copied.
       }
       try {
-        statusCharacteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
-            GattClientCharacteristicConfigurationDescriptorValue::None).get();
+        statusCharacteristic
+            .WriteClientCharacteristicConfigurationDescriptorAsync(
+                GattClientCharacteristicConfigurationDescriptorValue::None)
+            .get();
       } catch (...) {
         // A cleanup failure must not turn a confirmed result into a failure.
       }

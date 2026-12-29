@@ -17,8 +17,8 @@ using namespace std;
 namespace {
 
 bool hasKicadHeaders(const vector<string>& headers) {
-  const bool designator = findColumn(headers, {"Designator", "Designators", "Reference", "References", "Ref",
-                                               "Refs"}) >= 0;
+  const bool designator = findColumn(headers,
+                                     {"Designator", "Designators", "Reference", "References", "Ref", "Refs"}) >= 0;
   const bool value = findColumn(headers, {"Designation", "Value", "Comment"}) >= 0;
   const bool footprint = findColumn(headers, {"Footprint", "Package", "Footprint Name"}) >= 0;
   return designator && value && footprint;
@@ -39,8 +39,8 @@ bool hasEasyEdaProHeaders(const vector<string>& headers) {
 
 // BOM-shaped header with no usable value column; reported as a BOM problem.
 bool hasBomHeadersWithoutValue(const vector<string>& headers) {
-  const bool designator = findColumn(headers, {"Designator", "Designators", "Reference", "References", "Ref",
-                                               "Refs"}) >= 0;
+  const bool designator = findColumn(headers,
+                                     {"Designator", "Designators", "Reference", "References", "Ref", "Refs"}) >= 0;
   const bool footprint = findColumn(headers, {"Footprint", "Package", "Footprint Name"}) >= 0;
   return designator && footprint && !hasEasyEdaHeaders(headers);
 }
@@ -58,11 +58,12 @@ bool hasDigiKeyHeaders(const vector<string>& headers) {
 }  // namespace
 
 bool canBeSupplierOrder(const vector<string>& headers) {
-  const bool designator =
-      findColumn(headers, {"Reference", "References", "Reference(s)", "Ref", "Refs", "Ref Des", "RefDes", "Part Reference",
-                           "Part References", "Parts", "Oznaczenie", "Oznaczenia"}) >= 0 ||
-      any_of(headers.begin(), headers.end(),
-             [](const string& header) { return toLower(header).find("designator") != string::npos; });
+  const bool designator = findColumn(headers,
+                                     {"Reference", "References", "Reference(s)", "Ref", "Refs", "Ref Des", "RefDes",
+                                      "Part Reference", "Part References", "Parts", "Oznaczenie", "Oznaczenia"}) >= 0 ||
+                          any_of(headers.begin(), headers.end(), [](const string& header) {
+                            return toLower(header).find("designator") != string::npos;
+                          });
   const bool manufacturer = findColumn(headers, {"Manufacturer", "Producent", "Mfr"}) >= 0;
   const bool backorder = findColumn(headers, {"Backorder", "Backorder Quantity", "Niezrealizowana pozycja zamówienia",
                                               "Niezrealizowana pozycja zamowienia"}) >= 0;

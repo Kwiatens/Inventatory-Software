@@ -16,12 +16,11 @@ namespace {
 constexpr size_t kMaximumIdentifierBytes = 64;
 
 // ISO/IEC 15434 Macro 06 envelope. Split so the hex escapes do not absorb the digits after them.
-constexpr char kDigiKeyEnvelope[] = "[)>\x1e"
-                                    "06\x1d";
+constexpr char kDigiKeyEnvelope[] =
+    "[)>\x1e"
+    "06\x1d";
 
-bool isIso15434Separator(char character) {
-  return character == '\x1d' || character == '\x1e' || character == '\x04';
-}
+bool isIso15434Separator(char character) { return character == '\x1d' || character == '\x1e' || character == '\x04'; }
 
 bool isDigiKeyNumberCharacter(char character) {
   return isalnum(static_cast<unsigned char>(character)) || character == '-' || character == '_' || character == '.' ||
@@ -55,8 +54,8 @@ optional<VendorBagIdentity> recognizeDigiKeyBag(const string& code) {
       ++index;
       continue;
     }
-    const auto end = static_cast<size_t>(find_if(code.begin() + static_cast<long>(index), code.end(),
-                                                 isIso15434Separator) - code.begin());
+    const auto end = static_cast<size_t>(
+        find_if(code.begin() + static_cast<long>(index), code.end(), isIso15434Separator) - code.begin());
     const auto field = trim(code.substr(index, end - index));
     index = end;
     if (field.rfind("1P", 0) == 0) {
@@ -88,8 +87,8 @@ optional<VendorBagIdentity> recognizeMouserBag(const string& code) {
       ++index;
       continue;
     }
-    const auto end = static_cast<size_t>(find_if(code.begin() + static_cast<long>(index), code.end(),
-                                                 isIso15434Separator) - code.begin());
+    const auto end = static_cast<size_t>(
+        find_if(code.begin() + static_cast<long>(index), code.end(), isIso15434Separator) - code.begin());
     const auto field = trim(code.substr(index, end - index));
     index = end;
     if (field.rfind("14K", 0) == 0) {

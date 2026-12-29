@@ -31,7 +31,7 @@ constexpr size_t kMaxUrlBytes = 4096U;
 // A setting kept as one line of text, with the longest value the file may hold.
 struct TextSetting {
   const char* key;
-  string AppSettings::*value;
+  string AppSettings::* value;
   size_t maximum;
 };
 
@@ -51,7 +51,7 @@ constexpr TextSetting kTextSettings[] = {
 
 struct SwitchSetting {
   const char* key;
-  bool AppSettings::*value;
+  bool AppSettings::* value;
 };
 
 constexpr SwitchSetting kSwitchSettings[] = {
@@ -66,7 +66,8 @@ constexpr SwitchSetting kSwitchSettings[] = {
 
 template <typename Setting, size_t Count>
 const Setting* findSetting(const Setting (&settings)[Count], const string& key) {
-  const auto found = find_if(begin(settings), end(settings), [&](const Setting& setting) { return key == setting.key; });
+  const auto found = find_if(begin(settings), end(settings),
+                             [&](const Setting& setting) { return key == setting.key; });
   return found == end(settings) ? nullptr : found;
 }
 
@@ -87,9 +88,8 @@ optional<string> settingPathText(const filesystem::path& path) {
 bool validSettingTexts(const AppSettings& settings) {
   const auto dataDirectory = settingPathText(settings.dataDirectory);
   return dataDirectory && validSettingText(*dataDirectory, kMaxDataDirectoryBytes) &&
-         all_of(begin(kTextSettings), end(kTextSettings), [&](const TextSetting& setting) {
-           return validSettingText(settings.*setting.value, setting.maximum);
-         });
+         all_of(begin(kTextSettings), end(kTextSettings),
+                [&](const TextSetting& setting) { return validSettingText(settings.*setting.value, setting.maximum); });
 }
 
 bool validQuickLabel(const string& value) {
@@ -200,7 +200,8 @@ void setSharedVendorRegion(AppSettings& settings, const string& region) {
 }
 
 bool isValidVendorRegion(const string& region) {
-  return region.size() == 2 && all_of(region.begin(), region.end(), [](unsigned char c) { return c >= 'A' && c <= 'Z'; });
+  return region.size() == 2 &&
+         all_of(region.begin(), region.end(), [](unsigned char c) { return c >= 'A' && c <= 'Z'; });
 }
 
 // TME prices in EUR, PLN and USD; DigiKey answers in each where the site sells in it.
@@ -228,9 +229,7 @@ filesystem::path appSettingsDirectory() {
 #endif
 }
 
-filesystem::path appSettingsPath() {
-  return appSettingsDirectory() / "settings.conf";
-}
+filesystem::path appSettingsPath() { return appSettingsDirectory() / "settings.conf"; }
 
 bool loadAppSettings(const filesystem::path& path, AppSettings& settings) {
   if (!fileWithinLimit(path, kMaxSettingsFileBytes)) return false;
@@ -289,8 +288,8 @@ bool loadAppSettings(const filesystem::path& path, AppSettings& settings) {
       }
     } else if (key == "last_update_check_unix_seconds") {
       uint64_t parsed = 0;
-      if (!parseUnsignedValue(value, parsed) ||
-          parsed > static_cast<uint64_t>((numeric_limits<int64_t>::max)())) return false;
+      if (!parseUnsignedValue(value, parsed) || parsed > static_cast<uint64_t>((numeric_limits<int64_t>::max)()))
+        return false;
       loaded.lastUpdateCheckUnixSeconds = static_cast<int64_t>(parsed);
     } else if (key == "device_service_port") {
       uint64_t port = 0;
@@ -304,8 +303,8 @@ bool loadAppSettings(const filesystem::path& path, AppSettings& settings) {
       if (!parseQuotedValue(value, text) || !parseSymbolStandard(text, loaded.symbolStandard)) return false;
     } else if (key == "low_stock_threshold") {
       uint64_t threshold = 0;
-      if (!parseUnsignedValue(value, threshold) || threshold == 0 ||
-          threshold > numeric_limits<int>::max()) return false;
+      if (!parseUnsignedValue(value, threshold) || threshold == 0 || threshold > numeric_limits<int>::max())
+        return false;
       loaded.lowStockThreshold = static_cast<int>(threshold);
     } else {
       // What is left are the appearance_ colours.
@@ -319,7 +318,8 @@ bool loadAppSettings(const filesystem::path& path, AppSettings& settings) {
       }
     }
   }
-  if (!input.eof() || malformedLine || (malformedAppearance && !legacyFormat) || !validSettingTexts(loaded)) return false;
+  if (!input.eof() || malformedLine || (malformedAppearance && !legacyFormat) || !validSettingTexts(loaded))
+    return false;
   if (!legacyFormat && seenRequiredKeys != requiredSettingsKeys()) return false;
   // Files from before themes have no theme line; their colours decide it. A built-in theme always shows its
   // current palette, so a palette change in an update reaches everyone who did not pick their own colours.
@@ -371,8 +371,8 @@ bool saveAppSettings(const filesystem::path& path, const AppSettings& settings) 
   output << "theme=" << quoted(appearanceThemeKey(settings.appearance.theme)) << '\n';
   for (size_t index = 0; index < kAppearanceColorCount; ++index) {
     const auto role = static_cast<AppearanceColorRole>(index);
-    output << "appearance_" << appearanceColorKey(role) << '='
-           << appearanceColorHex(settings.appearance.colors[index]) << '\n';
+    output << "appearance_" << appearanceColorKey(role) << '=' << appearanceColorHex(settings.appearance.colors[index])
+           << '\n';
   }
   const auto text = output.str();
   if (text.size() > kMaxSettingsFileBytes) return false;
@@ -380,9 +380,7 @@ bool saveAppSettings(const filesystem::path& path, const AppSettings& settings) 
   return writeFileAtomically(path, text, &error);
 }
 
-filesystem::path quickLabelsPath(const filesystem::path& dataDirectory) {
-  return dataDirectory / "quick_labels.conf";
-}
+filesystem::path quickLabelsPath(const filesystem::path& dataDirectory) { return dataDirectory / "quick_labels.conf"; }
 
 bool loadQuickLabels(const filesystem::path& path, vector<string>& presets, uint32_t& revision) {
   if (!fileWithinLimit(path, kMaxQuickLabelsFileBytes)) return false;

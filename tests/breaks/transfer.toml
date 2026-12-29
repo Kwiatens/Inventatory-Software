@@ -3,8 +3,10 @@ id = "restore-old-data-kept-until-commit"
 decision = "A restore keeps the old data folder until the new one is in place and checked"
 loss = "A restore that fails half way leaves no old inventory to go back to"
 file = "src/core/transfer/InventoryRestore.cpp"
-old = '''  if (journal.destinationExisted && !ops.rename(destinationDirectory, journal.oldData, primaryError) &&'''
-new = '''  if (journal.destinationExisted && !ops.removeAll(destinationDirectory, primaryError) &&'''
+old = '''
+    if (journal.destinationExisted && !ops.rename(destinationDirectory, journal.oldData, primaryError) &&'''
+new = '''
+    if (journal.destinationExisted && !ops.removeAll(destinationDirectory, primaryError) &&'''
 run = "transfer"
 
 [[break]]
@@ -12,10 +14,12 @@ id = "recovery-protecting-needs-untouched-folder"
 decision = "Startup recovery forgets an interrupted restore only if the data folder was not yet moved"
 loss = "After a crash the inventory is missing and the app starts empty"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
-old = '''  if (journal.state == "protecting" && filesystem::exists(journal.destination) &&
-      !filesystem::exists(journal.oldData)) {
+old = '''
+    if (journal.state == "protecting" && filesystem::exists(journal.destination) &&
+        !filesystem::exists(journal.oldData)) {
 '''
-new = '''  if (journal.state == "protecting") {
+new = '''
+    if (journal.state == "protecting") {
 '''
 run = "transfer"
 
@@ -24,9 +28,11 @@ id = "restore-journal-marks-protecting"
 decision = "The restore records that it is about to move the data folder before it moves it"
 loss = "A crash in the middle of a restore leaves the app unable to recover"
 file = "src/core/transfer/InventoryRestore.cpp"
-old = '''  journal.state = "protecting";
+old = '''
+    journal.state = "protecting";
 '''
-new = '''  journal.state = "prepared";
+new = '''
+    journal.state = "prepared";
 '''
 run = "transfer"
 
@@ -35,10 +41,11 @@ id = "recovery-never-rolls-back-committed"
 decision = "A restore that reached cleanup is finished, not rolled back"
 loss = "A crash during cleanup leaves the app locked or with partly deleted old data"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
-old = '''  if ((journal.state == "settings_activated" || journal.state == "cleanup_pending") &&
+old = '''
+    if ((journal.state == "settings_activated" || journal.state == "cleanup_pending") &&
 '''
-new = '''  if (journal.state == "settings_activated" &&
-'''
+new = '''
+    if (journal.state == "settings_activated" &&'''
 run = "transfer"
 
 [[break]]
@@ -46,10 +53,11 @@ id = "recovery-checks-data-before-commit"
 decision = "Recovery deletes the old data only if the restored data is valid"
 loss = "A damaged restored inventory replaces the good old one"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
-old = '''    if (filesystem::exists(journal.destination) && validateWorkspaceData(journal.destination, validationError) &&
+old = '''
+      if (filesystem::exists(journal.destination) && validateWorkspaceData(journal.destination, validationError) &&
 '''
-new = '''    if (filesystem::exists(journal.destination) &&
-'''
+new = '''
+      if (filesystem::exists(journal.destination) &&'''
 run = "transfer"
 
 [[break]]
@@ -57,9 +65,11 @@ id = "restore-refuses-pending-journal"
 decision = "A new restore does not start while an interrupted one is waiting"
 loss = "The record of where the old inventory is gets overwritten"
 file = "src/core/transfer/InventoryRestore.cpp"
-old = '''  if (filesystem::exists(journalPath, journalError)) {
+old = '''
+    if (filesystem::exists(journalPath, journalError)) {
 '''
-new = '''  if (filesystem::exists(journalPath, journalError) && journalError) {
+new = '''
+    if (filesystem::exists(journalPath, journalError) && journalError) {
 '''
 run = "transfer"
 
@@ -101,9 +111,14 @@ id = "restore-drops-old-wal"
 decision = "The old database's journal files never stay beside the restored database"
 loss = "Old changes are replayed into the restored inventory and damage it"
 file = "src/core/transfer/InventoryTransferOps.cpp"
-old = '''    "inventory.db-wal",  "inventory.db-shm",      "inventory.db-journal"};
+old = '''
+                                                 "inventory.db-wal",
+                                                 "inventory.db-shm",
+                                                 "inventory.db-journal"};
 '''
-new = '''    "inventory.db-shm",  "inventory.db-journal"};
+new = '''
+                                                 "inventory.db-shm",
+                                                 "inventory.db-journal"};
 '''
 run = "transfer"
 
@@ -112,9 +127,11 @@ id = "restore-holds-waiting-scans"
 decision = "Scans waiting in a restored backup are set aside for review"
 loss = "Scans already counted are applied again and stock is doubled"
 file = "src/core/transfer/InventoryRestore.cpp"
-old = '''      !holdDeviceScansForReview(stagedInventory, DeviceScanHold::NewAndWaitingScans)) {
+old = '''
+        !holdDeviceScansForReview(stagedInventory, DeviceScanHold::NewAndWaitingScans)) {
 '''
-new = '''      !holdDeviceScansForReview(stagedInventory)) {
+new = '''
+ !holdDeviceScansForReview(stagedInventory)) {
 '''
 run = "transfer"
 
@@ -123,9 +140,11 @@ id = "restore-reports-unsafe-failure"
 decision = "A restore that could not be rolled back tells the app that the new data is live"
 loss = "The app keeps saving and scanning into a half restored folder"
 file = "src/core/transfer/InventoryRestore.cpp"
-old = '''  if (replacementWorkspaceActiveOnFailure != nullptr) *replacementWorkspaceActiveOnFailure = true;
+old = '''
+    if (replacementWorkspaceActiveOnFailure != nullptr) *replacementWorkspaceActiveOnFailure = true;
 '''
-new = '''  if (replacementWorkspaceActiveOnFailure != nullptr) *replacementWorkspaceActiveOnFailure = false;
+new = '''
+    if (replacementWorkspaceActiveOnFailure != nullptr) *replacementWorkspaceActiveOnFailure = false;
 '''
 run = "transfer"
 
@@ -134,11 +153,13 @@ id = "restore-rolls-back-failed-check"
 decision = "A restore whose final check fails is rolled back"
 loss = "A broken inventory replaces the good one"
 file = "src/core/transfer/InventoryRestore.cpp"
-old = '''  if (!primaryError.empty()) return failWithRollback(primaryError);
-  if (filesystem::exists(destinationDirectory / "manifest.tsv") &&
+old = '''
+    if (!primaryError.empty()) return failWithRollback(primaryError);
+    if (filesystem::exists(destinationDirectory / "manifest.tsv") &&
 '''
-new = '''  if (!primaryError.empty()) return false;
-  if (filesystem::exists(destinationDirectory / "manifest.tsv") &&
+new = '''
+    if (!primaryError.empty()) return false;
+    if (filesystem::exists(destinationDirectory / "manifest.tsv") &&
 '''
 run = "transfer"
 
@@ -227,11 +248,12 @@ id = "bundle-requires-database"
 decision = "A backup without the inventory database is refused"
 loss = "A restore replaces the inventory with nothing"
 file = "src/core/transfer/InventoryTransferManifest.cpp"
-old = '''  if (!formatFound || !applicationVersionFound || entries.empty() || names.count("inventory.db") == 0 ||
+old = '''
+  if (!formatFound || !applicationVersionFound || entries.empty() || names.count("inventory.db") == 0 ||
       names.count("settings.conf") == 0) {
 '''
-new = '''  if (!formatFound || !applicationVersionFound || entries.empty() ||
-      names.count("settings.conf") == 0) {
+new = '''
+  if (!formatFound || !applicationVersionFound || entries.empty() || names.count("settings.conf") == 0) {
 '''
 run = "transfer"
 accepted = "The restore opens the database of the backup next, and stops there when it is missing. This check only gives the better message."
@@ -263,9 +285,12 @@ id = "settings-garbled-line-is-damaged"
 decision = "A settings file with a garbled line is refused"
 loss = "A damaged settings file is used and then saved over"
 file = "src/core/settings/AppSettings.cpp"
-old = '''  if (!input.eof() || malformedLine || (malformedAppearance && !legacyFormat) || !validSettingTexts(loaded)) return false;
+old = '''
+  if (!input.eof() || malformedLine || (malformedAppearance && !legacyFormat) || !validSettingTexts(loaded))
+    return false;
 '''
-new = '''  if (!input.eof() || (malformedAppearance && !legacyFormat) || !validSettingTexts(loaded)) return false;
+new = '''
+  if (!input.eof() || (malformedAppearance && !legacyFormat) || !validSettingTexts(loaded)) return false;
 '''
 run = "settings"
 
@@ -423,12 +448,12 @@ id = "folder-switch-saves-first"
 decision = "Unsaved changes are saved before the data folder changes"
 loss = "The unsaved changes are lost with the switch"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''    stopWorkspaceBoundWork();
-    if (!saveWhatWaits()) {
-'''
-new = '''    stopWorkspaceBoundWork();
-    if (!saveWhatWaits() && persistenceError_.empty()) {
-'''
+old = '''
+    if (!saveWhatWaits())
+      return fail('''
+new = '''
+    if (!saveWhatWaits() && persistenceError_.empty())
+      return fail('''
 run = "app"
 
 [[break]]
@@ -436,11 +461,11 @@ id = "folder-switch-failure-returns"
 decision = "A data folder that cannot be loaded leaves the old folder open"
 loss = "The app stays on a broken folder and locks, and settings point to it"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''      const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
-      undoSystemChanges();
+old = '''    const bool putBack = saveAppSettings(settingsPath_, before);
+    changes.undo();
 '''
-new = '''      const bool rollbackSaved = true;
-      undoSystemChanges();
+new = '''    const bool putBack = true;
+    changes.undo();
 '''
 run = "app"
 
@@ -449,9 +474,8 @@ id = "settings-failure-restores-credential"
 decision = "A failed settings save puts the old credential back"
 loss = "A working supplier key is replaced although the save failed"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''    if (digiKeySecretChanged) restoreCredential(kDigiKeySecretCredentialName, oldDigiKeySecret);
-'''
-new = ''''''
+old = "!changes.writeSecret(kDigiKeySecretCredentialName, stagedDigiKeySecret_)"
+new = "!CredentialStore::write(kDigiKeySecretCredentialName, stagedDigiKeySecret_)"
 run = "app"
 
 [[break]]
@@ -470,10 +494,10 @@ id = "quit-warns-unsaved-projects"
 decision = "Quitting with unsaved project changes asks first"
 loss = "Project changes are lost on quit without a warning"
 file = "src/app/persistence/AppPersistence.cpp"
-old = '''  return inventorySaver_.waiting() || !unsavedBomProjects_.empty() || activitySavePending_ ||
-'''
-new = '''  return inventorySaver_.waiting() || activitySavePending_ ||
-'''
+old = '''
+  return inventorySaver_.waiting() || !unsavedBomProjects_.empty() || activitySavePending_ ||'''
+new = '''
+  return inventorySaver_.waiting() || activitySavePending_ ||'''
 run = "app"
 
 [[break]]
@@ -517,11 +541,10 @@ decision = "The settings do not take a backup folder as the data folder"
 loss = "Working in the backup changes its files, and it can no longer be restored"
 file = "src/app/settings/AppSettingsSave.cpp"
 old = '''
-    if (filesystem::exists(settingsDraft_.dataDirectory / "manifest.tsv", error)) {
-'''
+  if (filesystem::exists(folder / "manifest.tsv", error))
+    return refuse('''
 new = '''
-    if (false) {
-'''
+  if (false) return refuse('''
 run = "app"
 
 [[break]]
@@ -530,10 +553,10 @@ decision = "An interrupted restore is finished when the data folder is a link"
 loss = "The app stays locked and the inventory seems to be gone"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-  const auto destinationDirectory = folderBehindLinks(dataDirectory);
+    const auto destinationDirectory = folderBehindLinks(dataDirectory);
 '''
 new = '''
-  const auto destinationDirectory = dataDirectory;
+    const auto destinationDirectory = dataDirectory;
 '''
 run = "transfer"
 
@@ -543,7 +566,8 @@ decision = "A backup is refused while the current stock cannot be saved"
 loss = "The user trusts a backup without the last changes"
 file = "src/app/persistence/AppBackupRestore.cpp"
 old = '''
-  if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
+  if (!saveWhatWaits() ||
+      !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
     setMessage("Your last changes couldn't be saved, so there is no backup yet", 5);'''
 new = '''
   saveWhatWaits();
@@ -557,7 +581,8 @@ decision = "A restore is refused while the current stock cannot be saved"
 loss = "Unsaved stock is in neither the old nor the restored data"
 file = "src/app/persistence/AppBackupRestore.cpp"
 old = '''
-  if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
+  if (!saveWhatWaits() ||
+      !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
     if (serviceWasRunning)'''
 new = '''
   saveWhatWaits();
@@ -571,10 +596,9 @@ decision = "The restored settings name the folder as the user named it"
 loss = "The next start opens an empty folder"
 file = "src/core/transfer/InventoryRestore.cpp"
 old = '''
-    restoredSettings.dataDirectory = recordedDirectory;
+      restoredSettings.dataDirectory = recordedDirectory;
 '''
-new = '''
-'''
+new = ""
 run = "transfer,app"
 
 [[break]]
@@ -583,12 +607,12 @@ decision = "A restore writes its journal before it makes its copy"
 loss = "After a crash a full copy of the inventory stays on the disk for good"
 file = "src/core/transfer/InventoryRestore.cpp"
 old = '''
-  if (!writeRestoreJournal(journalPath, journal, ops, error)) return discardStage(error);
-  if (!createPrivateDirectory(staging, filesystemError)) {'''
+    if (!writeRestoreJournal(journalPath, journal, ops, error)) return discardStage(error);
+    if (!createPrivateDirectory(staging, filesystemError)) {'''
 new = '''
-  createPrivateDirectory(staging, filesystemError);
-  if (!writeRestoreJournal(journalPath, journal, ops, error)) return discardStage(error);
-  if (!filesystem::is_directory(staging)) {'''
+    createPrivateDirectory(staging, filesystemError);
+    if (!writeRestoreJournal(journalPath, journal, ops, error)) return discardStage(error);
+    if (!filesystem::is_directory(staging)) {'''
 run = "transfer"
 
 [[break]]
@@ -608,8 +632,8 @@ decision = "The restored folder is as open or closed as the old one"
 loss = "A shared folder stops working for the others, or a private one opens up"
 file = "src/core/transfer/InventoryRestore.cpp"
 old = '''
-    copyAccess(destinationDirectory, staging);'''
-new = ''''''
+      copyAccess(destinationDirectory, staging);'''
+new = ""
 run = "transfer"
 
 [[break]]
@@ -629,9 +653,9 @@ decision = "The old folder comes back when it was moved but the flush after it f
 loss = "The app says that nothing changed and opens an empty inventory"
 file = "src/core/transfer/InventoryRestore.cpp"
 old = '''
-      !filesystem::exists(journal.oldData)) {'''
+        !filesystem::exists(journal.oldData)) {'''
 new = '''
-      !journal.oldData.empty()) {'''
+        !journal.oldData.empty()) {'''
 run = "transfer"
 
 [[break]]
@@ -668,10 +692,9 @@ decision = "A save that was cut off is taken back before the recovery checks the
 loss = "After a power cut good data counts as damaged, and the app locks or goes back to the old inventory"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-    takeBackInterruptedSave(journal.destination);
+      takeBackInterruptedSave(journal.destination);
 '''
-new = '''
-'''
+new = ""
 run = "transfer"
 
 [[break]]
@@ -691,9 +714,9 @@ decision = "A finished restore is given up only if the old database is whole"
 loss = "Both copies of the inventory are gone"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-      if (old == DatabaseState::Damaged) {'''
+        if (old == DatabaseState::Damaged) {'''
 new = '''
-      if (false) {'''
+        if (false) {'''
 run = "transfer"
 
 [[break]]
@@ -702,10 +725,9 @@ decision = "A finished restore stays when only another file of it is broken"
 loss = "A broken printer setting throws away the inventory that was just restored"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-      if (restored == DatabaseState::Good) return true;
+        if (restored == DatabaseState::Good) return true;
 '''
-new = '''
-'''
+new = ""
 run = "transfer"
 
 [[break]]
@@ -725,10 +747,9 @@ decision = "A finished restore whose database is gone keeps the folder closed"
 loss = "The app starts with an empty inventory, as if there had never been one"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-        if (!restoredExists) return false;
+          if (!restoredExists) return false;
 '''
-new = '''
-'''
+new = ""
 run = "transfer"
 
 [[break]]
@@ -737,10 +758,9 @@ decision = "A restored database that cannot be checked is left alone"
 loss = "A backup program that reads the file at the wrong moment brings the old inventory back"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-    if (restored == DatabaseState::Unknown) return false;
+      if (restored == DatabaseState::Unknown) return false;
 '''
-new = '''
-'''
+new = ""
 run = "transfer"
 
 [[break]]
@@ -752,7 +772,7 @@ old = '''
       sqliteApi().column_int(version.stmt, 0) > kInventoryDatabaseSchemaVersion) {
 '''
 new = '''
-      false) {
+ false) {
 '''
 run = "transfer"
 
@@ -762,9 +782,9 @@ decision = "A restore is finished also when the settings name another folder by 
 loss = "The restored inventory is deleted when the user comes back to it"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-        loadAppSettings(journal.settings, settings)) {'''
+          loadAppSettings(journal.settings, settings)) {'''
 new = '''
-        validateWorkspaceSettings(journal.settings, journal.destination, validationError)) {'''
+          validateWorkspaceSettings(journal.settings, journal.destination, validationError)) {'''
 run = "transfer"
 
 [[break]]
@@ -776,7 +796,7 @@ old = '''
   error = "The last restore left files behind that couldn't be deleted: " + error;
   return true;'''
 new = '''
-  return false;'''
+ return false;'''
 run = "transfer"
 
 [[break]]
@@ -809,10 +829,10 @@ file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
         cleanupCommittedRestore(journal, ops, error);
         return true;
-    } else if'''
+      } else if'''
 new = '''
         return cleanupCommittedRestore(journal, ops, error);
-    } else if'''
+      } else if'''
 run = "transfer"
 
 [[break]]
@@ -821,11 +841,10 @@ decision = "An unfinished restore of another folder does not lock the app"
 loss = "After a failed restore no other inventory opens either"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-  if (!equivalentPath(journal.destination, destinationDirectory) &&
+    if (!equivalentPath(journal.destination, destinationDirectory) &&
 '''
 new = '''
-  if (false &&
-'''
+    if (false &&'''
 run = "transfer"
 
 [[break]]
@@ -834,10 +853,10 @@ decision = "An unfinished restore of another folder counts as such only if this 
 loss = "The app starts with an empty inventory, as if there had never been one"
 file = "src/core/transfer/InventoryTransferRecovery.cpp"
 old = '''
-      equivalentPath(journal.settings, appSettingsPath) &&
-      filesystem::exists(destinationDirectory / "inventory.db", filesystemError)) {'''
+        equivalentPath(journal.settings, appSettingsPath) &&
+        filesystem::exists(destinationDirectory / "inventory.db", filesystemError)) {'''
 new = '''
-      equivalentPath(journal.settings, appSettingsPath)) {'''
+        equivalentPath(journal.settings, appSettingsPath)) {'''
 run = "transfer"
 
 [[break]]
@@ -846,11 +865,10 @@ decision = "The files of a read-only backup are made writable before the restore
 loss = "A backup on a CD cannot be restored"
 file = "src/core/transfer/InventoryTransferOps.cpp"
 old = '''
-    filesystem::permissions(destination, filesystem::perms::owner_read | filesystem::perms::owner_write,
-                            filesystem::perm_options::add, filesystemError);
+  filesystem::permissions(destination, filesystem::perms::owner_read | filesystem::perms::owner_write,
+                          filesystem::perm_options::add, filesystemError);
 '''
-new = '''
-'''
+new = ""
 run = "transfer"
 
 [[break]]
@@ -859,7 +877,7 @@ decision = "After a rollback at the start the app uses the settings that came ba
 loss = "The settings of the backup stay, although its inventory was not restored"
 file = "src/app.cpp"
 old = '''
-    settings_ = settingsAfterRecovery;
+    settings_ = std::move(settingsAfterRecovery);
 '''
 new = '''
 '''
@@ -942,9 +960,9 @@ decision = "When the folders of an unfinished restore are not there, the user he
 loss = "No backup can be restored any more, and nobody knows why"
 file = "src/core/transfer/InventoryRestore.cpp"
 old = '''
-    if (missing(pending.destination) && missing(pending.staging) && missing(pending.oldData)) {'''
+      if (missing(pending.destination) && missing(pending.staging) && missing(pending.oldData)) {'''
 new = '''
-    if (false) {'''
+      if (false) {'''
 run = "transfer"
 
 [[break]]
@@ -1008,10 +1026,10 @@ decision = "Before a restore the user hears that the waiting counts will be gone
 loss = "An hour of counting is gone without a word"
 file = "src/ui/pages/SettingsPage.cpp"
 old = '''
-                                                     (counts.empty() ? string() : " " + counts + "."),
+                                     (counts.empty() ? string() : " " + counts + "."),
 '''
 new = '''
-                                                     string(),
+                                     string(),
 '''
 run = "app"
 
@@ -1021,10 +1039,11 @@ decision = "When DigiKey has filled in every part, the page says so"
 loss = "The user looks for parts that failed, and there are none"
 file = "src/app/import/AppImportActions.cpp"
 old = '''
-    const auto message = import_.syncFailedItemIds.empty() ? "DigiKey filled in " + voiceCount(static_cast<int>(import_.syncedCount), "part", "parts")
+    const auto message = import_.syncFailedItemIds.empty()
+                             ? "DigiKey filled in " + voiceCount(import_.syncedCount, "part", "parts")
 '''
 new = '''
-    const auto message = false ? string()
+    const auto message = false       ? string()
 '''
 run = "app"
 

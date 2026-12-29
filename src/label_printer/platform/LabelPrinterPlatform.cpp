@@ -50,8 +50,7 @@ bool isValidPrinterName(const string& value) {
 
 }  // namespace
 
-LabelPrinterService::LabelPrinterService(unique_ptr<PrinterBackend> backend)
-    : backend_(move(backend)) {
+LabelPrinterService::LabelPrinterService(unique_ptr<PrinterBackend> backend) : backend_(move(backend)) {
 #if defined(_WIN32) || defined(__linux__)
   if (backend_ == nullptr) {
     backend_ = createPlatformPrinterBackend();
@@ -151,8 +150,7 @@ bool LabelPrinterService::saveConfig(const filesystem::path& path) const {
         case ConfigFileState::InSync:
           if (printerName == persistedPrinter_ && filesystem::exists(path, existsError)) return true;
           break;
-        case ConfigFileState::Unknown:
-          break;
+        case ConfigFileState::Unknown: break;
       }
     }
 
@@ -170,18 +168,14 @@ bool LabelPrinterService::saveConfig(const filesystem::path& path) const {
   }
 }
 
-void LabelPrinterService::setConfiguredPrinter(string printerName) {
+void LabelPrinterService::setConfiguredPrinter(const string& printerName) {
   configuredPrinter_ = trim(printerName);
   printerChosenSinceLoad_ = true;
 }
 
-const string& LabelPrinterService::configuredPrinter() const {
-  return configuredPrinter_;
-}
+const string& LabelPrinterService::configuredPrinter() const { return configuredPrinter_; }
 
-bool LabelPrinterService::hasConfiguredPrinter() const {
-  return !trim(configuredPrinter_).empty();
-}
+bool LabelPrinterService::hasConfiguredPrinter() const { return !trim(configuredPrinter_).empty(); }
 
 string printerStatusWords(const string& statusText) {
   const auto words = toLower(trim(statusText.substr(0, statusText.find('.'))));

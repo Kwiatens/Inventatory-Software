@@ -16,7 +16,7 @@ namespace inventatory {
 using namespace std;
 using namespace label_printer_detail;
 
-InventatoryLabelPlan LabelPrinterService::buildLabelPlan(const InventoryItem& item, string rackLocation) const {
+InventatoryLabelPlan LabelPrinterService::buildLabelPlan(const InventoryItem& item, const string& rackLocation) const {
   InventatoryLabelPlan plan;
   plan.categoryHeader = partContextHeader(item);
   plan.categoryHeaderFull = partContextHeaderFull(item);
@@ -87,8 +87,7 @@ void writeMainValue(ostringstream& out, const InventatoryLabelPlan& plan) {
       const auto unitSize = scaledDots(size, 0.72);
       const auto numberWidth = estimateFont0Width(number, size);
       const auto unitWidth = unit.empty() ? 0 : estimateFont0Width(unit, unitSize) + 1;
-      const auto toleranceWidth =
-          tolerance.empty() ? 0 : estimateFont0Width(tolerance, toleranceSize) + toleranceGap;
+      const auto toleranceWidth = tolerance.empty() ? 0 : estimateFont0Width(tolerance, toleranceSize) + toleranceGap;
       const auto groupWidth = numberWidth + unitWidth + toleranceWidth;
       if (groupWidth > kLeftColumnWidth) continue;
       // Number, unit and tolerance share one baseline; the group is centred.
@@ -202,8 +201,8 @@ void writeSlot(ostringstream& out, const InventatoryLabelPlan& plan) {
     writeBox(out, kRight, kSlotY, kRightColumnWidth, kSlotHeight, 2, 3);
     writeBox(out, kRight, kSlotY, rackWidth, kSlotHeight, kSlotHeight, 3);
     const auto rack = fitFont0Text(plan.rackCode, rackWidth - 5, {17, 16, 15, 14, 13});
-    writeText(out, centeredLeft(kRight, rackWidth, rack.width), centeredTop(textCenterY, rack.size), rack.size, rack.size,
-              rack.text, "^FR");
+    writeText(out, centeredLeft(kRight, rackWidth, rack.width), centeredTop(textCenterY, rack.size), rack.size,
+              rack.size, rack.text, "^FR");
     if (hasCell) {
       const auto cellWidth = kRightColumnWidth - kSlotSplit;
       const auto cell = fitFont0Text(plan.rackCell, cellWidth - 2, {19, 17, 15, 13});
@@ -231,8 +230,8 @@ void writeSlot(ostringstream& out, const InventatoryLabelPlan& plan) {
 
 }  // namespace
 
-string LabelPrinterService::buildZpl(const InventoryItem& item, string rackLocation) const {
-  const auto plan = buildLabelPlan(item, move(rackLocation));
+string LabelPrinterService::buildZpl(const InventoryItem& item, const string& rackLocation) const {
+  const auto plan = buildLabelPlan(item, rackLocation);
   ostringstream out;
   writeLabelStart(out);
   out << "\r\n";
@@ -305,8 +304,8 @@ string LabelPrinterService::buildZpl(const InventoryItem& item, string rackLocat
   return out.str();
 }
 
-bool LabelPrinterService::printItemLabel(const InventoryItem& item, string* error, string rackLocation) const {
-  return sendLabel(makeJobName(item), buildZpl(item, move(rackLocation)), error);
+bool LabelPrinterService::printItemLabel(const InventoryItem& item, string* error, const string& rackLocation) const {
+  return sendLabel(makeJobName(item), buildZpl(item, rackLocation), error);
 }
 
 string LabelPrinterService::buildWireLabelZpl(const string& text) const {
@@ -316,12 +315,12 @@ string LabelPrinterService::buildWireLabelZpl(const string& text) const {
   ostringstream out;
   writeLabelStart(out);
   out << "^FX --- Cable flag: normal-facing half ---\r\n";
-  out << "^FO10,12^A0N," << font.height << ',' << font.width << "^FB236,1,0,C^FD"
-      << sanitizeLabelText(label) << "^FS\r\n";
+  out << "^FO10,12^A0N," << font.height << ',' << font.width << "^FB236,1,0,C^FD" << sanitizeLabelText(label)
+      << "^FS\r\n";
   out << "^FO14,88^GB228,2,2^FS\r\n";
   out << "^FX --- Cable flag: lower half, matching orientation ---\r\n";
-  out << "^FO10,112^A0N," << font.height << ',' << font.width << "^FB236,1,0,C^FD"
-      << sanitizeLabelText(label) << "^FS\r\n";
+  out << "^FO10,112^A0N," << font.height << ',' << font.width << "^FB236,1,0,C^FD" << sanitizeLabelText(label)
+      << "^FS\r\n";
   out << "^FO14,88^GB228,2,2^FS\r\n";
   out << "^XZ\r\n";
   return out.str();

@@ -41,9 +41,7 @@ bool hardenConnection(sqlite3* db) {
 
 }  // namespace
 
-bool SqliteApi::load() {
-  return initialize() == SQLITE_OK;
-}
+bool SqliteApi::load() { return initialize() == SQLITE_OK; }
 
 SqliteApi& sqliteApi() {
   static SqliteApi api;
@@ -89,8 +87,8 @@ bool openDatabase(const filesystem::path& path, SqliteConnection& connection, bo
 
   if (create) createPrivateFile(path);
   const auto utf8Path = sqlitePath(path);
-  if (api.open_v2(utf8Path.c_str(), &connection.db, SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0), nullptr) !=
-          SQLITE_OK ||
+  if (api.open_v2(utf8Path.c_str(), &connection.db, SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0),
+                  nullptr) != SQLITE_OK ||
       !hardenConnection(connection.db)) {
     // SQLite hands back a handle even when opening fails; it must still be closed.
     if (connection.db != nullptr) api.close(connection.db);
@@ -116,8 +114,7 @@ bool openDatabaseReadOnly(const filesystem::path& path, SqliteConnection& connec
   return true;
 }
 
-bool createSqliteSnapshot(const filesystem::path& sourcePath, const filesystem::path& destinationPath,
-                          string* error) {
+bool createSqliteSnapshot(const filesystem::path& sourcePath, const filesystem::path& destinationPath, string* error) {
   if (error != nullptr) error->clear();
   error_code filesystemError;
   if (!filesystem::is_regular_file(sourcePath, filesystemError) || filesystemError) {
@@ -218,9 +215,7 @@ bool tableColumnExists(SqliteConnection& connection, const string& tableName, co
   return false;
 }
 
-namespace {
-
-}  // namespace
+namespace {}  // namespace
 
 bool sqliteInt32(sqlite3_stmt* statement, int column, int& value) {
   if (sqliteApi().column_type(statement, column) != SQLITE_INTEGER) return false;

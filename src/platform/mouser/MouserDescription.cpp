@@ -64,7 +64,8 @@ string withPrefix(double value, const char* unit, bool micro) {
     double factor;
     const char* prefix;
   };
-  const Step steps[] = {{1e9, "G"}, {1e6, "M"}, {1e3, "k"}, {1, ""}, {1e-3, "m"}, {1e-6, micro ? kMicro : "u"}, {1e-9, "n"}, {1e-12, "p"}};
+  const Step steps[] = {{1e9, "G"},  {1e6, "M"},  {1e3, "k"}, {1, ""}, {1e-3, "m"}, {1e-6, micro ? kMicro : "u"},
+                        {1e-9, "n"}, {1e-12, "p"}};
   for (const auto& step : steps) {
     if (value >= step.factor * 0.9999999) return numberText(value / step.factor) + " " + step.prefix + unit;
   }
@@ -73,7 +74,8 @@ string withPrefix(double value, const char* unit, bool micro) {
 
 // The imperial chip codes a description names, one of them or none.
 optional<string> chipCode(const string& description) {
-  static const regex code(R"((?:^|[^0-9A-Za-z.])(01005|0201|0402|0603|0805|1008|1206|1210|1812|2010|2220|2512)(?![0-9A-Za-z]))");
+  static const regex code(
+      R"((?:^|[^0-9A-Za-z.])(01005|0201|0402|0603|0805|1008|1206|1210|1812|2010|2220|2512)(?![0-9A-Za-z]))");
   set<string> found;
   for (sregex_iterator it(description.begin(), description.end(), code), end; it != end; ++it) found.insert((*it)[1]);
   if (found.size() != 1) return nullopt;
@@ -115,7 +117,8 @@ optional<string> resistance(const string& description) {
     return 1.0;
   };
   // "10K OHM", "10kOhms", "0.01 Ohm", "5 mOhm", "100 Ω"
-  static const regex withUnit(R"((?:^|[^0-9A-Za-z.])(\d*\.?\d+)\s*([kKMGm]?)\s*(?:[Oo][Hh][Mm][Ss]?|\xCE\xA9)(?![A-Za-z]))");
+  static const regex withUnit(
+      R"((?:^|[^0-9A-Za-z.])(\d*\.?\d+)\s*([kKMGm]?)\s*(?:[Oo][Hh][Mm][Ss]?|\xCE\xA9)(?![A-Za-z]))");
   // "10K", "2.2M" with no unit word
   static const regex bare(R"((?:^|[^0-9A-Za-z.])(\d*\.?\d+)([kKM])(?![0-9A-Za-z]))");
   // "4R7", "4K7", "100R"
@@ -140,7 +143,8 @@ optional<string> resistance(const string& description) {
 
 optional<string> capacitance(const string& description) {
   UniqueValue unique;
-  static const regex farads(R"((?:^|[^0-9A-Za-z.])(\d*\.?\d+)\s*(pF|nF|uF|\xC2\xB5F|\xCE\xBCF|KPF)(?![A-Za-z]))", regex::icase);
+  static const regex farads(R"((?:^|[^0-9A-Za-z.])(\d*\.?\d+)\s*(pF|nF|uF|\xC2\xB5F|\xCE\xBCF|KPF)(?![A-Za-z]))",
+                            regex::icase);
   for (sregex_iterator it(description.begin(), description.end(), farads), end; it != end; ++it) {
     const auto number = parseNumber((*it)[1]);
     if (!number.has_value()) continue;
@@ -156,7 +160,8 @@ optional<string> capacitance(const string& description) {
 
 optional<string> inductance(const string& description) {
   UniqueValue unique;
-  static const regex henries(R"((?:^|[^0-9A-Za-z.])(\d*\.?\d+)\s*(nH|uH|\xC2\xB5H|\xCE\xBCH)(?![A-Za-z]))", regex::icase);
+  static const regex henries(R"((?:^|[^0-9A-Za-z.])(\d*\.?\d+)\s*(nH|uH|\xC2\xB5H|\xCE\xBCH)(?![A-Za-z]))",
+                             regex::icase);
   for (sregex_iterator it(description.begin(), description.end(), henries), end; it != end; ++it) {
     const auto number = parseNumber((*it)[1]);
     if (!number.has_value()) continue;
@@ -168,7 +173,8 @@ optional<string> inductance(const string& description) {
 }
 
 optional<string> dielectric(const string& description) {
-  static const regex code(R"((?:^|[^0-9A-Za-z])(X7R|X5R|X7S|X6S|X7T|X8R|C0G|COG|NP0|NPO|Y5V|Z5U)(?![0-9A-Za-z]))", regex::icase);
+  static const regex code(R"((?:^|[^0-9A-Za-z])(X7R|X5R|X7S|X6S|X7T|X8R|C0G|COG|NP0|NPO|Y5V|Z5U)(?![0-9A-Za-z]))",
+                          regex::icase);
   set<string> found;
   for (sregex_iterator it(description.begin(), description.end(), code), end; it != end; ++it) {
     found.insert(toUpper((*it)[1]));
@@ -201,14 +207,13 @@ optional<string> crystalSize(const string& description) {
   }
   if (found.size() != 1) return nullopt;
   const auto& text = *found.begin();
-  const auto side = [](const string& tenths) {
-    return formatClassicFixed(stoi(tenths) / 10.0, 2) + "mm";
-  };
+  const auto side = [](const string& tenths) { return formatClassicFixed(stoi(tenths) / 10.0, 2) + "mm"; };
   return side(text.substr(0, 2)) + " x " + side(text.substr(2, 2));
 }
 
 optional<string> ledColour(const string& description) {
-  static const regex colour(R"((?:^|[^0-9A-Za-z])(RED|GREEN|BLUE|YELLOW|WHITE|AMBER|ORANGE)(?![0-9A-Za-z]))", regex::icase);
+  static const regex colour(R"((?:^|[^0-9A-Za-z])(RED|GREEN|BLUE|YELLOW|WHITE|AMBER|ORANGE)(?![0-9A-Za-z]))",
+                            regex::icase);
   set<string> found;
   for (sregex_iterator it(description.begin(), description.end(), colour), end; it != end; ++it) {
     found.insert(toLower((*it)[1]));
@@ -233,13 +238,15 @@ optional<string> currentRating(const string& description) {
 
 bool isResistor(const string& category) {
   return categoryHas(category, "resistors") &&
-         !categoryHasAny(category, {"network", "array", "thermistor", "potentiometer", "trimmer", "varistor", "ntc", "ptc"});
+         !categoryHasAny(category,
+                         {"network", "array", "thermistor", "potentiometer", "trimmer", "varistor", "ntc", "ptc"});
 }
 
 bool isLed(const string& category) {
   static const regex led(R"((^|[^A-Za-z])LEDs?([^A-Za-z]|$))", regex::icase);
   return regex_search(category, led) &&
-         !categoryHasAny(category, {"driver", "display", "lighting", "module", "bar", "array", "matrix", "controller", "emitter", "infrared", "uv"});
+         !categoryHasAny(category, {"driver", "display", "lighting", "module", "bar", "array", "matrix", "controller",
+                                    "emitter", "infrared", "uv"});
 }
 
 }  // namespace
