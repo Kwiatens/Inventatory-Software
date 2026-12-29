@@ -580,7 +580,7 @@ int scenarioUndo(const fs::path& templateDb, const fs::path& workDir, size_t rep
   return 0;
 }
 
-// History page: select an older commit, then restore its snapshot (App::applyHistoryRevert).
+// History page: select an older commit, then restore its snapshot (App::takeBackCommit).
 int scenarioRestore(const fs::path& templateDb, const fs::path& workDir, size_t repeats) {
   for (size_t sample = 0; sample < repeats * 3; ++sample) {
     const auto path = freshCopy(templateDb, workDir, "restore.db");
@@ -675,7 +675,7 @@ int scenarioLookup(const fs::path& templateDb, const fs::path& workDir, size_t r
   return 0;
 }
 
-// Typing in the Stock search box: every key filters and ranks the whole inventory once per frame.
+// Typing in the search on the Parts page: every key filters and ranks the whole inventory once per frame.
 int scenarioSearch(const fs::path& templateDb, const fs::path& workDir, size_t repeats) {
   const auto store = quietLoad(freshCopy(templateDb, workDir, "search.db"));
   const std::pair<const char*, const char*> queries[] = {
@@ -684,7 +684,6 @@ int scenarioSearch(const fs::path& templateDb, const fs::path& workDir, size_t r
     for (const auto& [name, query] : queries) {
       timed("search", name, sample, [&] { return rankedFilterItems(store.items(), query, store.racks(), 10).size(); });
     }
-    timed("search", "closest_value", sample, [&] { return findClosestPhysicalValues(store.items(), "12k").size(); });
   }
   return 0;
 }
