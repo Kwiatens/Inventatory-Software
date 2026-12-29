@@ -77,6 +77,14 @@ std::filesystem::path homeDirectory() {
   return std::filesystem::current_path();
 }
 
+std::string fromHome(const std::filesystem::path& path) {
+  auto text = path.u8string();
+  const auto home = environmentValue("HOME").value_or("");
+  const bool inside = !home.empty() && text.rfind(home, 0) == 0 && (text.size() == home.size() || text[home.size()] == '/');
+  if (inside) text.replace(0, home.size(), "~");
+  return text;
+}
+
 #ifndef _WIN32
 namespace {
 

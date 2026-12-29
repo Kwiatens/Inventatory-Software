@@ -277,72 +277,77 @@ void App::drawCountLine(look::PageCanvas& page, int x, int y, const InventoryIte
 }
 
 void App::drawCount(look::PageCanvas& page, look::FrameText& about) const {
-  auto* self = const_cast<App*>(this);
-  auto& canvas = page.canvas;
-  const auto& counting = ui_.counting;
-  const auto& counts = counting.counts;
   about.searchable = false;
-  if (counting.review) {
-    drawCountReview(page, about);
+  if (ui_.counting.review) drawCountReview(page, about);
+  else if (page_ == Page::Racks) drawCountRack(page, about);
+  else drawCountList(page, about);
+}
+
+// Puts the counts in the slots of a rack. Returns how many slots are counted.
+size_t App::markCounted(look::StoreFace& store, const string& rackId) const {
+  const auto& counts = ui_.counting.counts;
+  size_t done = 0;
+  for (auto& [slot, face] : store.slots) {
+    face.low = false;
+    const auto* item = itemAtRackSlot(store_, rackId, look::slotName(slot));
+    const auto count = item == nullptr ? counts.end() : counts.find(item->id);
+    if (count == counts.end()) continue;
+    ++done;
+    const int now = count->second.result(item->quantity);
+    face.counted = true;
+    face.count = to_string(now);
+    face.low = now != item->quantity;
+    face.note = face.low ? "was " + to_string(item->quantity) : "counted";
+  }
+  if (done > 0) store.extra = to_string(done);
+  return done;
+}
+
+void App::drawCountRack(look::PageCanvas& page, look::FrameText& about) const {
+  auto* self = const_cast<App*>(this);
+  auto stores = storeFaces(false);
+  const auto* rack = selectedRack();
+  if (stores.empty() || rack == nullptr) return;
+  const auto active = min(rackSelection_, stores.size() - 1);
+  const auto indices = sortedRackIndices();
+  size_t doneHere = 0;
+  for (size_t index = 0; index < stores.size() && index < indices.size(); ++index) {
+    const auto done = markCounted(stores[index], store_.racks()[indices[index]].id);
+    if (index == active) doneHere = done;
+  }
+  about.text = "Counting " + rackTitle(*rack);
+  about.note = to_string(doneHere) + " of " + to_string(stores[active].slots.size()) + " counted";
+  about.keys = {{"Enter", "next slot"}, {"Arrows", "jump"}, {"[ ]", "other rack"}, {"f", "finish"}, {"Esc", "stop, your counts stay"}};
+  look::storeLine(page, page.top, stores, active, [self](size_t index) {
+    self->ui_.counting.typed.clear();
+    self->selectRackAt(index);
+    self->dirty_ = true;
+  });
+  const SlotAt here{rackRow_, rackColumn_};
+  look::slotGrid(page, page.top + (page.small ? 1 : 5), stores[active], here, false, [self](SlotAt slot) {
+    self->ui_.counting.typed.clear();
+    self->jumpToRackSlot(slot.first, slot.second);
+  });
+
+  auto& canvas = page.canvas;
+  const int y = look::openSlotStrip(page);
+  const int words = page.text + 4;
+  canvas.put(page.text, y, look::slotName(here), Ink::Accent, true);
+  const auto* item = selectedRackItem();
+  if (item == nullptr) {
+    canvas.put(words, y, "Free slot", Ink::Text, true);
+    page.buttonsRight(y + 1, {{"Next", "Enter", look::ButtonKind::Main}, {"Finish", "f"}});
     return;
   }
+  const auto facts = factsOf(item->id, item->partName);
+  canvas.put(words, y, look::fit(trim(facts.value + "  " + facts.type + "  " + facts.package + "  " + facts.rating), 60), Ink::Text, true);
+  canvas.putRight(page.right, y, "should be " + to_string(item->quantity), Ink::Muted);
+  drawCountLine(page, words, y + 1, *item);
+}
 
-  if (page_ == Page::Racks) {
-    auto stores = storeFaces(false);
-    const auto* rack = selectedRack();
-    if (stores.empty() || rack == nullptr) return;
-    const auto active = min(rackSelection_, stores.size() - 1);
-    vector<size_t> done(stores.size());
-    const auto indices = sortedRackIndices();
-    for (size_t index = 0; index < stores.size() && index < indices.size(); ++index) {
-      const auto& each = store_.racks()[indices[index]];
-      for (auto& [slot, face] : stores[index].slots) {
-        const auto* item = itemAtRackSlot(store_, each.id, look::slotName(slot));
-        const auto count = item == nullptr ? counts.end() : counts.find(item->id);
-        if (count == counts.end()) {
-          face.low = false;
-          continue;
-        }
-        ++done[index];
-        const int now = count->second.result(item->quantity);
-        face.counted = true;
-        face.count = to_string(now);
-        face.low = now != item->quantity;
-        face.note = face.low ? "was " + to_string(item->quantity) : "counted";
-      }
-      if (done[index] > 0) stores[index].extra = to_string(done[index]);
-    }
-    const auto& store = stores[active];
-    about.text = "Counting " + rackTitle(*rack);
-    about.note = to_string(done[active]) + " of " + to_string(store.slots.size()) + " counted";
-    about.keys = {{"Enter", "next slot"}, {"Arrows", "jump"}, {"[ ]", "other rack"}, {"f", "finish"}, {"Esc", "stop, your counts stay"}};
-    look::storeLine(page, page.top, stores, active, [self](size_t index) {
-      self->ui_.counting.typed.clear();
-      self->selectRackAt(index);
-      self->dirty_ = true;
-    });
-    const SlotAt here{rackRow_, rackColumn_};
-    look::slotGrid(page, page.top + (page.small ? 1 : 5), store, here, false, [self](SlotAt slot) {
-      self->ui_.counting.typed.clear();
-      self->jumpToRackSlot(slot.first, slot.second);
-    });
-    const int strip = page.top + (page.small ? 22 : 26);
-    const int first = page.small ? strip : strip + 1;
-    page.opened(strip, page.small ? 2 : 4);
-    canvas.put(page.text, first, look::slotName(here), Ink::Accent, true);
-    const auto* item = selectedRackItem();
-    if (item == nullptr) {
-      canvas.put(page.text + 4, first, "Free slot", Ink::Text, true);
-      page.buttonsRight(first + 1, {{"Next", "Enter", look::ButtonKind::Main}, {"Finish", "f"}});
-      return;
-    }
-    const auto facts = factsOf(item->id, item->partName);
-    canvas.put(page.text + 4, first, look::fit(trim(facts.value + "  " + facts.type + "  " + facts.package + "  " + facts.rating), 60), Ink::Text, true);
-    canvas.putRight(page.right, first, "should be " + to_string(item->quantity), Ink::Muted);
-    drawCountLine(page, page.text + 4, first + 1, *item);
-    return;
-  }
-
+void App::drawCountList(look::PageCanvas& page, look::FrameText& about) const {
+  auto* self = const_cast<App*>(this);
+  const auto& counts = ui_.counting.counts;
   const auto list = countList();
   size_t done = 0;
   for (const auto index : list) done += counts.count(store_.items()[index].id);
@@ -350,15 +355,25 @@ void App::drawCount(look::PageCanvas& page, look::FrameText& about) const {
   about.note = to_string(done) + " of " + to_string(list.size()) + " counted";
   about.keys = {{"Enter", "next part"}, {"Up/Down", "jump"}, {"f", "finish"}, {"Esc", "stop, your counts stay"}};
   if (list.empty()) {
-    canvas.put(page.text, page.top + 1, "Every part has a slot in a rack.", Ink::Text, true);
+    page.canvas.put(page.text, page.top + 1, "Every part has a slot in a rack.", Ink::Text, true);
     return;
   }
   look::Flow flow;
   for (const auto index : list) {
     const auto& item = store_.items()[index];
-    const bool chosen = item.id == ui_.partId;
-    if (chosen) flow.cursorInNext(0, 3);
-    flow.add(chosen ? 4 : 1, [this, self, &page, &counts, &item, index, chosen](int y) {
+    if (item.id == ui_.partId) {
+      flow.cursorInNext(0, 3);
+      flow.add(4, [this, &page, &item, index](int y) {
+        const auto facts = rowOf(index).facts;
+        page.opened(y, 4);
+        page.canvas.put(page.text, y + 1, look::fit(facts.value, facts.type.empty() ? 24 : 10), Ink::Text, true);
+        page.canvas.put(page.text + 11, y + 1, look::fit(facts.type + "  " + facts.package + "  " + facts.rating, 46));
+        page.canvas.putRight(page.right, y + 1, "should be " + to_string(item.quantity), Ink::Muted);
+        drawCountLine(page, page.text + 11, y + 2, item);
+      });
+      continue;
+    }
+    flow.add(1, [this, self, &page, &counts, &item, index](int y) {
       auto row = rowOf(index);
       const auto count = counts.find(item.id);
       if (count != counts.end()) {
@@ -366,14 +381,6 @@ void App::drawCount(look::PageCanvas& page, look::FrameText& about) const {
         row.countInk = row.count == item.quantity ? Ink::Text : Ink::Warn;
         row.place = row.count == item.quantity ? "counted" : "was " + to_string(item.quantity);
         row.placed = true;
-      }
-      if (chosen) {
-        page.opened(y, 4);
-        page.canvas.put(page.text, y + 1, look::fit(row.facts.value, row.facts.type.empty() ? 24 : 10), Ink::Text, true);
-        page.canvas.put(page.text + 11, y + 1, look::fit(row.facts.type + "  " + row.facts.package + "  " + row.facts.rating, 46));
-        page.canvas.putRight(page.right, y + 1, "should be " + to_string(item.quantity), Ink::Muted);
-        drawCountLine(page, page.text + 11, y + 2, item);
-        return;
       }
       look::partRow(page, y, row, count == counts.end() ? look::RowLook::Plain : look::RowLook::Faint, false);
       page.canvas.click(page.left, y, look::kColumnWidth, 1, "count." + item.id, [self, id = item.id] {

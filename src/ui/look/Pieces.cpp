@@ -181,6 +181,14 @@ void PageCanvas::heading(int y, const string& words, const string& count, Ink co
   canvas.putRight(right, y, count, countInk, countInk != Ink::Muted);
 }
 
+void partHead(PageCanvas& page, int y, const PartFacts& facts) {
+  auto& canvas = page.canvas;
+  canvas.put(page.text, y, fit(facts.value, facts.type.empty() ? 24 : 10), Ink::Text, true);
+  canvas.put(page.text + 11, y, fit(facts.type, 13));
+  canvas.put(page.text + 25, y, fit(facts.package, 8));
+  canvas.put(page.text + 34, y, fit(facts.rating, 24));
+}
+
 void partRow(PageCanvas& page, int y, const PartRow& part, RowLook look, bool repeated) {
   auto& canvas = page.canvas;
   const bool chosen = look == RowLook::Chosen;
@@ -203,6 +211,11 @@ void partRow(PageCanvas& page, int y, const PartRow& part, RowLook look, bool re
 }
 
 string slotName(const SlotAt& slot) { return letter(slot.first) + to_string(slot.second + 1); }
+
+optional<SlotAt> slotAt(const string& name) {
+  if (!isValidRackSlot(name)) return nullopt;
+  return SlotAt{name[0] - 'A', atoi(name.c_str() + 1) - 1};
+}
 
 void storeLine(PageCanvas& page, int y, const vector<StoreFace>& stores, size_t active, const function<void(size_t)>& choose) {
   if (stores.empty()) return;
@@ -363,6 +376,12 @@ void slotGrid(PageCanvas& page, int y, const StoreFace& store, const SlotAt& act
       canvas.click(x, row, cell, lines, id, [choose, slot] { choose(slot); });
     }
   }
+}
+
+int openSlotStrip(PageCanvas& page, Ink edge) {
+  const int top = page.top + (page.small ? 22 : 26);
+  page.opened(top, page.small ? 2 : 4, edge);
+  return page.small ? top : top + 1;
 }
 
 void placePicture(PageCanvas& page, int y, const StoreFace& store, const SlotAt& here) {

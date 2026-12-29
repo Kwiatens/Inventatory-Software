@@ -255,150 +255,30 @@ void App::selectPart(const string& itemId, bool opened) {
 int App::openPartRows(bool small) const { return small ? 13 : 17; }
 
 void App::drawOpenPart(look::PageCanvas& page, int y, const InventoryItem& item) const {
-  auto* self = const_cast<App*>(this);
   auto& canvas = page.canvas;
+  const bool deleting = ui_.mode == PageState::Mode::Deleting;
   const auto facts = factsOf(item.id, item.partName);
   const int details = page.text + 11;
-  const int values = page.text + 24;
   const int first = page.small ? y : y + 1;
-  page.opened(y, openPartRows(page.small), ui_.mode == PageState::Mode::Deleting ? Ink::Warn : Ink::Accent);
+  page.opened(y, openPartRows(page.small), deleting ? Ink::Warn : Ink::Accent);
 
-  canvas.put(page.text, first, look::fit(facts.value, facts.type.empty() ? 24 : 10), Ink::Text, true);
-  canvas.put(details, first, look::fit(facts.type, 13));
-  canvas.put(page.text + 25, first, look::fit(facts.package, 8));
-  canvas.put(page.text + 34, first, look::fit(facts.rating, 24));
+  look::partHead(page, first, facts);
   page.pieces(first, item.quantity, countInk(item, settings_.lowStockThreshold));
   canvas.put(details, first + 1, look::fit(makerAndNumber(facts), 56), Ink::Muted);
 
   const int tabRow = first + 3;
-  int x = details;
-  for (int tab = 0; tab < 4; ++tab) {
-    const string name = kTabs[tab];
-    const string id = "tab." + name;
-    const bool here = tab == ui_.tab;
-    const int from = x;
-    x = canvas.put(x, tabRow, name, here || canvas.hovered(id) ? Ink::Text : Ink::Muted, here);
-    if (here) {
-      for (int column = from; column < x; ++column) canvas.put(column, tabRow + 1, "\xE2\x94\x81", Ink::Accent);
-    }
-    canvas.click(from, tabRow, x - from, 1, id, [self, tab] {
-      self->ui_.tab = tab;
-      self->dirty_ = true;
-    });
-    x += 3;
-  }
-
+  drawPartTabs(page, tabRow);
   const int body = page.small ? tabRow + 2 : tabRow + 3;
-  if (ui_.tab == 0) {
-    auto specs = look::partSpecs(item);
-    const auto usedIn = projectsUsing(item);
-    const size_t room = page.small ? 4 : 5;
-    if (specs.size() > room - (usedIn.empty() ? 0 : 1)) specs.resize(room - (usedIn.empty() ? 0 : 1));
-    if (!usedIn.empty()) specs.emplace_back("Used in", usedIn);
-    int row = body;
-    for (const auto& [label, value] : specs) {
-      canvas.put(details, row, label, Ink::Muted);
-      canvas.put(values, row, look::fit(value, 32));
-      ++row;
-    }
-    if (specs.empty()) canvas.put(details, row++, "No specs saved for this part.", Ink::Muted);
-    const int linkRow = max(row + (page.small ? 0 : 1), page.small ? first + 10 : first + 11);
-    int at = details;
-    const auto link = [&](const string& words, const string& url, const string& what) {
-      if (url.empty()) return;
-      const string id = "link." + what;
-      const int from = at;
-      at = canvas.put(at, linkRow, words + kOutside, canvas.hovered(id) ? Ink::Text : Ink::Link);
-      canvas.click(from, linkRow, at - from, 1, id, [self, url, what] { self->openCurrentUrl(url, what); });
-      at = max(at + 3, values);
-    };
-    link("Datasheet", item.datasheetUrl, "datasheet");
-    const auto store = vendorDisplayName(item.vendorMetadata.provider);
-    link(store.empty() ? "Product page" : store, item.productUrl, "product");
-  } else if (ui_.tab == 1) {
-    const auto& offers = itemOffers(item);
-    int row = body;
-    set<string> shown;
-    for (const auto& offer : offers) {
-      if (row >= body + 5) break;
-      const auto store = vendorDisplayName(offer.provider);
-      const auto price = offer.breaks.empty() ? string() : formatPriceMicros(offer.breaks.front().unitMicros) + " " + offer.currency;
-      const auto smallest = max(offer.minimumOrder, offer.breaks.empty() ? uint64_t{1} : offer.breaks.front().quantity);
-      // The same part on a cut tape and on a small reel costs the same.
-      if (!shown.insert(store + price + to_string(smallest)).second) continue;
-      const string id = "offer." + to_string(row - body);
-      canvas.put(details, row, store, canvas.hovered(id) ? Ink::Link : Ink::Text, true);
-      canvas.put(values, row, look::fit(price, 12));
-      canvas.put(values + 13, row, look::fit("from " + to_string(smallest), 11), Ink::Muted);
-      const bool gone = !offer.orderable || (offer.stock.has_value() && *offer.stock == 0);
-      canvas.put(values + 25, row, gone ? "sold out" : offer.stock.has_value() ? "in stock" : "", gone ? Ink::Warn : Ink::Muted);
-      if (!offer.productUrl.empty()) {
-        canvas.click(details, row, 46, 1, id, [self, url = offer.productUrl] { self->openCurrentUrl(url, "shop"); });
-      }
-      ++row;
-    }
-    const auto store = vendorDisplayName(item.vendorMetadata.provider);
-    if (offers.empty() && !store.empty() && !item.productUrl.empty()) {
-      // Mouser's prices may not be saved, so after a restart there is only the way to them.
-      const string id = "offer.page";
-      const int at = canvas.put(details, row, "No prices yet. See them at ", Ink::Muted);
-      const int end = canvas.put(at, row, store + " ↗", canvas.hovered(id) ? Ink::Link : Ink::Text);
-      canvas.click(details, row, end - details, 1, id, [self, url = item.productUrl] { self->openCurrentUrl(url, "shop"); });
-    } else if (offers.empty() && !facts.number.empty()) {
-      const string id = "offer.search";
-      const int at = canvas.put(details, row, "No prices yet. Look for it at ", Ink::Muted);
-      const int end = canvas.put(at, row, "DigiKey ↗", canvas.hovered(id) ? Ink::Link : Ink::Text);
-      canvas.click(details, row, end - details, 1, id, [self, url = digiKeySearchUrl(facts.number)] { self->openCurrentUrl(url, "shop"); });
-    } else if (offers.empty()) {
-      canvas.put(details, row, "No shop prices for this part yet.", Ink::Muted);
-    }
-  } else if (ui_.tab == 2) {
-    int row = body;
-    for (const auto& movement : inventoryMovements_) {
-      if (movement.itemId != item.id) continue;
-      if (row >= body + (page.small ? 5 : 6)) break;
-      canvas.put(details, row, shortTimestampString(movement.occurredAt), Ink::Muted);
-      const auto change = to_string(movement.quantityBefore) + " to " + to_string(movement.quantityAfter);
-      canvas.put(details + 19, row, look::fit(change, 14));
-      canvas.put(details + 34, row, look::fit(movementWords(movement), 13), Ink::Muted);
-      ++row;
-    }
-    if (row == body) canvas.put(details, row, "Nothing has happened to this part yet.", Ink::Muted);
-  } else {
-    int row = body;
-    for (const auto& line : wrapped(item.notes, 46, page.small ? 5 : 6)) canvas.put(details, row++, line);
-    if (row == body) canvas.put(details, row, "No notes. Press e to write one.", Ink::Muted);
+  switch (ui_.tab) {
+    case 0: drawPartSpecs(page, body, first + (page.small ? 10 : 11), item); break;
+    case 1: drawPartOffers(page, body, item, facts.number); break;
+    case 2: drawPartHistory(page, body, item); break;
+    default: drawPartNotes(page, body, item); break;
   }
-
-  const auto& racks = store_.racks();
-  const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
-  if (rack != racks.end() && isValidRackSlot(item.rackSlot)) {
-    look::StoreFace face;
-    face.name = rackTitle(*rack);
-    face.across = storageGridRows(*rack);
-    face.down = storageGridColumns(*rack);
-    for (const auto& other : store_.items()) {
-      if (other.rackId != rack->id || !isValidRackSlot(other.rackSlot)) continue;
-      face.slots[{other.rackSlot[0] - 'A', atoi(other.rackSlot.c_str() + 1) - 1}] = {};
-    }
-    const look::SlotAt here{item.rackSlot[0] - 'A', atoi(item.rackSlot.c_str() + 1) - 1};
-    look::placePicture(page, first + 1, face, here);
-    canvas.click(page.text + 60, first + 1, 27, page.small ? 12 : 13, "place", [self, id = item.id] {
-      const auto* part = self->store_.findById(id);
-      if (part == nullptr) return;
-      self->goToPage(1);
-      self->showPlace(*part);
-    });
-  } else if (look::hasPlace(item, racks)) {
-    look::StoreFace face;
-    face.name = look::placeText(item, racks);
-    look::placePicture(page, first + 1, face, {});
-  } else {
-    canvas.put(page.text + 67, first + 1, "No slot yet", Ink::Dim);
-  }
+  drawPartPlace(page, first + 1, item);
 
   const int buttonRow = page.small ? y + 12 : y + 15;
-  if (ui_.mode == PageState::Mode::Deleting) {
+  if (deleting) {
     // A small window has the rack picture beside the buttons, so the question starts further left.
     const int at = canvas.put(page.small ? page.text : details, buttonRow, item.quantity == 0 ? string("Delete this part?")
                                                                      : "Delete it and its " + voiceCount(item.quantity, "piece", "pieces") + "?", Ink::Text, true) + 2;
@@ -411,108 +291,283 @@ void App::drawOpenPart(look::PageCanvas& page, int y, const InventoryItem& item)
   }
 }
 
-void App::drawParts(look::PageCanvas& page, look::FrameText& about) const {
-  using Mode = PageState::Mode;
+void App::drawPartTabs(look::PageCanvas& page, int y) const {
   auto* self = const_cast<App*>(this);
-  const auto& found = searchResult();
-  const auto& items = store_.items();
-  const bool searched = !trim(ui_.query).empty();
-  const auto* part = chosenPart();
-  const bool typing = ui_.mode == Mode::Typing;
-  const bool open = ui_.open && part != nullptr && !typing;
+  auto& canvas = page.canvas;
+  int x = page.text + 11;
+  for (int tab = 0; tab < static_cast<int>(size(kTabs)); ++tab) {
+    const string name = kTabs[tab];
+    const string id = "tab." + name;
+    const bool here = tab == ui_.tab;
+    const int from = x;
+    x = canvas.put(x, y, name, here || canvas.hovered(id) ? Ink::Text : Ink::Muted, here);
+    if (here) {
+      for (int column = from; column < x; ++column) canvas.put(column, y + 1, "\xE2\x94\x81", Ink::Accent);
+    }
+    canvas.click(from, y, x - from, 1, id, [self, tab] {
+      self->ui_.tab = tab;
+      self->dirty_ = true;
+    });
+    x += 3;
+  }
+}
 
+// The links stand in linksAt, or lower when the specs need the row.
+void App::drawPartSpecs(look::PageCanvas& page, int y, int linksAt, const InventoryItem& item) const {
+  auto* self = const_cast<App*>(this);
+  auto& canvas = page.canvas;
+  const int details = page.text + 11;
+  const int values = page.text + 24;
+  auto specs = look::partSpecs(item);
+  const auto usedIn = projectsUsing(item);
+  const size_t room = (page.small ? 4 : 5) - (usedIn.empty() ? 0 : 1);
+  if (specs.size() > room) specs.resize(room);
+  if (!usedIn.empty()) specs.emplace_back("Used in", usedIn);
+  for (const auto& [label, value] : specs) {
+    canvas.put(details, y, label, Ink::Muted);
+    canvas.put(values, y, look::fit(value, 32));
+    ++y;
+  }
+  if (specs.empty()) canvas.put(details, y++, "No specs saved for this part.", Ink::Muted);
+
+  const int linkRow = max(y + (page.small ? 0 : 1), linksAt);
+  int at = details;
+  const auto link = [&](const string& words, const string& url, const string& what) {
+    if (url.empty()) return;
+    const string id = "link." + what;
+    const int from = at;
+    at = canvas.put(at, linkRow, words + kOutside, canvas.hovered(id) ? Ink::Text : Ink::Link);
+    canvas.click(from, linkRow, at - from, 1, id, [self, url, what] { self->openCurrentUrl(url, what); });
+    at = max(at + 3, values);
+  };
+  link("Datasheet", item.datasheetUrl, "datasheet");
+  const auto store = vendorDisplayName(item.vendorMetadata.provider);
+  link(store.empty() ? "Product page" : store, item.productUrl, "product");
+}
+
+void App::drawPartOffers(look::PageCanvas& page, int y, const InventoryItem& item, const string& partNumber) const {
+  auto* self = const_cast<App*>(this);
+  auto& canvas = page.canvas;
+  const int details = page.text + 11;
+  const int values = page.text + 24;
+  const auto& offers = itemOffers(item);
+  if (offers.empty()) {
+    const auto wayToPrices = [&](const string& id, const string& words, const string& store, const string& url) {
+      const int at = canvas.put(details, y, words, Ink::Muted);
+      const int end = canvas.put(at, y, store + kOutside, canvas.hovered(id) ? Ink::Link : Ink::Text);
+      canvas.click(details, y, end - details, 1, id, [self, url] { self->openCurrentUrl(url, "shop"); });
+    };
+    const auto store = vendorDisplayName(item.vendorMetadata.provider);
+    // Mouser's prices may not be saved, so after a restart there is only the way to them.
+    if (!store.empty() && !item.productUrl.empty()) wayToPrices("offer.page", "No prices yet. See them at ", store, item.productUrl);
+    else if (!partNumber.empty()) wayToPrices("offer.search", "No prices yet. Look for it at ", "DigiKey", digiKeySearchUrl(partNumber));
+    else canvas.put(details, y, "No shop prices for this part yet.", Ink::Muted);
+    return;
+  }
+  constexpr int kOffers = 5;
+  int drawn = 0;
+  set<string> shown;
+  for (const auto& offer : offers) {
+    if (drawn >= kOffers) break;
+    const auto store = vendorDisplayName(offer.provider);
+    const auto price = offer.breaks.empty() ? string() : formatPriceMicros(offer.breaks.front().unitMicros) + " " + offer.currency;
+    const auto smallest = max(offer.minimumOrder, offer.breaks.empty() ? uint64_t{1} : offer.breaks.front().quantity);
+    // The same part on a cut tape and on a small reel costs the same.
+    if (!shown.insert(store + price + to_string(smallest)).second) continue;
+    const int row = y + drawn;
+    const string id = "offer." + to_string(drawn);
+    canvas.put(details, row, store, canvas.hovered(id) ? Ink::Link : Ink::Text, true);
+    canvas.put(values, row, look::fit(price, 12));
+    canvas.put(values + 13, row, look::fit("from " + to_string(smallest), 11), Ink::Muted);
+    const bool gone = !offer.orderable || (offer.stock.has_value() && *offer.stock == 0);
+    canvas.put(values + 25, row, gone ? "sold out" : offer.stock.has_value() ? "in stock" : "", gone ? Ink::Warn : Ink::Muted);
+    if (!offer.productUrl.empty()) {
+      canvas.click(details, row, 46, 1, id, [self, url = offer.productUrl] { self->openCurrentUrl(url, "shop"); });
+    }
+    ++drawn;
+  }
+}
+
+void App::drawPartHistory(look::PageCanvas& page, int y, const InventoryItem& item) const {
+  auto& canvas = page.canvas;
+  const int details = page.text + 11;
+  const int end = y + (page.small ? 5 : 6);
+  int row = y;
+  for (const auto& movement : inventoryMovements_) {
+    if (movement.itemId != item.id) continue;
+    if (row >= end) break;
+    canvas.put(details, row, shortTimestampString(movement.occurredAt), Ink::Muted);
+    const auto change = to_string(movement.quantityBefore) + " to " + to_string(movement.quantityAfter);
+    canvas.put(details + 19, row, look::fit(change, 14));
+    canvas.put(details + 34, row, look::fit(movementWords(movement), 13), Ink::Muted);
+    ++row;
+  }
+  if (row == y) canvas.put(details, row, "Nothing has happened to this part yet.", Ink::Muted);
+}
+
+void App::drawPartNotes(look::PageCanvas& page, int y, const InventoryItem& item) const {
+  const int details = page.text + 11;
+  const auto lines = wrapped(item.notes, 46, page.small ? 5 : 6);
+  if (lines.empty()) page.canvas.put(details, y, "No notes. Press e to write one.", Ink::Muted);
+  for (const auto& line : lines) page.canvas.put(details, y++, line);
+}
+
+optional<look::StoreFace> App::rackOf(const InventoryItem& item) const {
+  const auto& racks = store_.racks();
+  const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
+  if (rack == racks.end() || !isValidRackSlot(item.rackSlot)) return nullopt;
+  look::StoreFace face;
+  face.name = rackTitle(*rack);
+  face.across = storageGridRows(*rack);
+  face.down = storageGridColumns(*rack);
+  for (const auto& other : store_.items()) {
+    if (other.rackId != rack->id) continue;
+    if (const auto slot = look::slotAt(other.rackSlot)) face.slots[*slot] = {};
+  }
+  return face;
+}
+
+// The picture of the rack with the slot of this part, beside its details.
+void App::drawPartPlace(look::PageCanvas& page, int y, const InventoryItem& item) const {
+  auto* self = const_cast<App*>(this);
+  if (const auto rack = rackOf(item)) {
+    look::placePicture(page, y, *rack, look::slotAt(item.rackSlot).value_or(look::SlotAt{}));
+    page.canvas.click(page.text + 60, y, 27, page.small ? 12 : 13, "place", [self, id = item.id] {
+      const auto* part = self->store_.findById(id);
+      if (part == nullptr) return;
+      self->goToPage(1);
+      self->showPlace(*part);
+    });
+  } else if (look::hasPlace(item, store_.racks())) {
+    look::StoreFace face;
+    face.name = look::placeText(item, store_.racks());
+    look::placePicture(page, y, face, {});
+  } else {
+    page.canvas.put(page.text + 67, y, "No slot yet", Ink::Dim);
+  }
+}
+
+vector<look::KeyHint> App::partsKeys(const InventoryItem* chosen) const {
+  using Mode = PageState::Mode;
+  const auto& found = searchResult();
+  const bool searched = !trim(ui_.query).empty();
+  if (ui_.mode == Mode::Deleting) return {{"Enter", "delete it"}, {"Esc", "keep it"}};
+  if (ui_.mode == Mode::Amount) {
+    return {{"Up/Down", "more or less"}, {"Enter", ui_.amountKind == PageState::Amount::Take ? "take" : "set"}, {"Esc", "cancel"}};
+  }
+  if (searched && chosen == nullptr) {
+    if (found.closeTo.empty()) return {{"Enter", "add it"}, {"Esc", "clear"}};
+    return {{"Enter", "add it"}, {"Up/Down", "choose"}, {"Esc", "clear"}};
+  }
+  if (ui_.mode == Mode::Typing) return {{"Enter", searched ? "open it" : "done"}, {"Up/Down", "choose"}, {"Esc", "clear"}};
+  if (ui_.open && chosen != nullptr) {
+    const bool undoable = !ui_.resultCommit.empty() && time(nullptr) <= ui_.resultUntil;
+    return {undoable ? look::KeyHint{"u", "undo"} : look::KeyHint{"t", "take"}, {"Esc", ui_.cameFromRacks ? "back to the rack" : "close"},
+            {"Up/Down", "next part"}, {"/", "search"}, {"Space", "all actions"}};
+  }
+  return {{"/", "search"}, {"Up/Down", "choose"}, {"Enter", "open"}, {"t", "take"}, {"n", "add parts"}, {"Space", "all actions"}};
+}
+
+// `headingAbove` is how many rows of a heading have to stay in view with the part.
+void App::addPartRow(look::PageCanvas& page, look::Flow& flow, size_t index, const PartRowKind& kind, int headingAbove) const {
+  auto* self = const_cast<App*>(this);
+  const auto& item = store_.items()[index];
+  if (kind.open) {
+    flow.cursorInNext(-headingAbove, openPartRows(page.small));
+    flow.add(openPartRows(page.small), [this, &page, &item](int y) { drawOpenPart(page, y, item); });
+    return;
+  }
+  const int rows = kind.roomy ? 2 : 1;
+  if (kind.chosen) flow.cursorInNext(-headingAbove, rows - 1);
+  flow.add(rows, [this, self, &page, &item, index, kind, rows](int y) {
+    const auto row = rowOf(index);
+    const string id = "part." + item.id;
+    if (kind.chosen || page.canvas.hovered(id)) page.canvas.fill(page.left, y, look::kColumnWidth, rows, Ink::Panel);
+    look::partRow(page, y, row, kind.chosen ? look::RowLook::Chosen : kind.faint ? look::RowLook::Faint : look::RowLook::Plain, kind.repeated);
+    if (kind.roomy) {
+      if (kind.chosen) page.canvas.fill(page.left, y + 1, 1, 1, Ink::Accent);
+      page.canvas.put(page.text + 11, y + 1, look::fit(makerAndNumber(row.facts), 56), Ink::Muted);
+    }
+    page.canvas.click(page.left, y, look::kColumnWidth, rows, id, [self, itemId = item.id] { self->selectPart(itemId, true); });
+  });
+}
+
+App::PartRowKind App::partRowKind(size_t index, const InventoryItem* chosen) const {
+  PartRowKind kind;
+  kind.chosen = chosen != nullptr && store_.items()[index].id == chosen->id;
+  kind.open = kind.chosen && ui_.open && ui_.mode != PageState::Mode::Typing;
+  return kind;
+}
+
+// Every part, in groups such as Resistors.
+void App::addAllParts(look::PageCanvas& page, look::Flow& flow, const InventoryItem* chosen) const {
+  const auto& found = searchResult();
+  string group;
+  string valueAbove;
+  for (size_t position = 0; position < found.parts.size(); ++position) {
+    const auto index = found.parts[position];
+    const auto& facts = found.facts[index];
+    const bool first = facts.group != group;
+    auto kind = partRowKind(index, chosen);
+    if (first) {
+      group = facts.group;
+      valueAbove.clear();
+      if (position > 0) flow.gap(1);
+      const auto count = count_if(found.parts.begin(), found.parts.end(), [&](size_t other) { return found.facts[other].group == group; });
+      flow.addHeading(page.small ? 0 : 1, [&page, group, count](int y) { page.heading(y, group, voiceCount(static_cast<int>(count), "part", "parts")); });
+    } else if (kind.open) {
+      flow.gap(1);
+    }
+    kind.repeated = facts.value == valueAbove;
+    addPartRow(page, flow, index, kind, !first ? 0 : page.small ? 1 : 2);
+    if (kind.open) flow.gap(1);
+    valueAbove = kind.open ? string() : facts.value;
+  }
+}
+
+// What the search found, and below it the parts with a value close to that.
+void App::addFoundParts(look::PageCanvas& page, look::Flow& flow, const InventoryItem* chosen) const {
+  const auto& found = searchResult();
+  const bool roomy = !page.small && found.parts.size() <= kRoomyResults;
+  if (found.parts.empty()) {
+    flow.gap(page.small ? 0 : 1);
+    flow.add(3, [&page, words = trim(ui_.query), value = found.value, chosen](int y) {
+      page.canvas.put(page.text, y, look::fit(value.empty() ? "Nothing here is called " + words + "." : "You have no " + value + ".", 80), Ink::Text, true);
+      if (chosen == nullptr) page.buttons(page.text, y + 2, {{"Add it", "Enter", look::ButtonKind::Main}});
+    });
+    flow.gap(1);
+  } else if (!page.small && !partRowKind(found.parts.front(), chosen).open) {
+    flow.gap(1);
+  }
+  for (const auto index : found.parts) {
+    auto kind = partRowKind(index, chosen);
+    kind.roomy = roomy;
+    addPartRow(page, flow, index, kind, 1);
+    if (kind.open) flow.gap(page.small ? 1 : 2);
+    else if (roomy) flow.gap(1);
+  }
+  if (found.closeTo.empty()) return;
+  flow.gap(1);
+  flow.addHeading(page.small ? 0 : 1, [&page](int y) { page.canvas.put(page.text, y, "Close to it", Ink::Muted); });
+  for (const auto index : found.closeTo) {
+    auto kind = partRowKind(index, chosen);
+    kind.faint = true;
+    addPartRow(page, flow, index, kind, 0);
+    if (kind.open) flow.gap(1);
+  }
+}
+
+void App::drawParts(look::PageCanvas& page, look::FrameText& about) const {
   about.text = ui_.query;
   about.hint = "Search a value, a part number or a slot";
-  about.typing = typing;
-  about.note = voiceCount(static_cast<int>(found.parts.size()), "part", "parts");
-  if (ui_.mode == Mode::Deleting) {
-    about.keys = {{"Enter", "delete it"}, {"Esc", "keep it"}};
-  } else if (ui_.mode == Mode::Amount) {
-    about.keys = {{"Up/Down", "more or less"}, {"Enter", ui_.amountKind == PageState::Amount::Take ? "take" : "set"}, {"Esc", "cancel"}};
-  } else if (searched && part == nullptr) {
-    about.keys = {{"Enter", "add it"}, {"Esc", "clear"}};
-    if (!found.closeTo.empty()) about.keys.insert(about.keys.begin() + 1, {"Up/Down", "choose"});
-  } else if (typing) {
-    about.keys = {{"Enter", searched ? "open it" : "done"}, {"Up/Down", "choose"}, {"Esc", "clear"}};
-  } else if (open) {
-    about.keys = {{"t", "take"}, {"Esc", ui_.cameFromRacks ? "back to the rack" : "close"}, {"Up/Down", "next part"},
-                  {"/", "search"}, {"Space", "all actions"}};
-    if (!ui_.resultCommit.empty() && time(nullptr) <= ui_.resultUntil) about.keys[0] = {"u", "undo"};
-  } else {
-    about.keys = {{"/", "search"}, {"Up/Down", "choose"}, {"Enter", "open"}, {"t", "take"}, {"n", "add parts"}, {"Space", "all actions"}};
-  }
+  about.typing = ui_.mode == PageState::Mode::Typing;
+  about.note = voiceCount(static_cast<int>(searchResult().parts.size()), "part", "parts");
+  const auto* chosen = chosenPart();
+  about.keys = partsKeys(chosen);
 
   look::Flow flow;
-  const auto addPart = [&](size_t index, bool faint, bool roomy, bool repeated, int headingAbove) {
-    const auto& item = items[index];
-    const bool chosen = part != nullptr && part->id == item.id;
-    if (chosen && open) {
-      flow.cursorInNext(-headingAbove, openPartRows(page.small));
-      flow.add(openPartRows(page.small), [this, &page, &item](int y) { drawOpenPart(page, y, item); });
-      return;
-    }
-    const int rows = roomy ? 2 : 1;
-    if (chosen) flow.cursorInNext(-headingAbove, rows - 1);
-    flow.add(rows, [this, self, &page, index, faint, roomy, repeated, chosen, rows](int y) {
-      const auto row = rowOf(index);
-      const string id = "part." + store_.items()[index].id;
-      if (chosen || page.canvas.hovered(id)) page.canvas.fill(page.left, y, look::kColumnWidth, rows, Ink::Panel);
-      look::partRow(page, y, row, chosen ? look::RowLook::Chosen : faint ? look::RowLook::Faint : look::RowLook::Plain, repeated);
-      if (roomy) {
-        if (chosen) page.canvas.fill(page.left, y + 1, 1, 1, Ink::Accent);
-        page.canvas.put(page.text + 11, y + 1, look::fit(makerAndNumber(row.facts), 56), Ink::Muted);
-      }
-      page.canvas.click(page.left, y, look::kColumnWidth, rows, id,
-                        [self, itemId = store_.items()[index].id] { self->selectPart(itemId, true); });
-    });
-  };
-  const auto isOpen = [&](size_t index) { return open && items[index].id == part->id; };
-
-  if (!searched) {
-    string group;
-    string valueAbove;
-    for (size_t position = 0; position < found.parts.size(); ++position) {
-      const auto index = found.parts[position];
-      const auto& facts = found.facts[index];
-      const bool first = facts.group != group;
-      if (first) {
-        group = facts.group;
-        valueAbove.clear();
-        if (position > 0) flow.gap(1);
-        const auto count = count_if(found.parts.begin(), found.parts.end(), [&](size_t other) { return found.facts[other].group == group; });
-        flow.addHeading(page.small ? 0 : 1, [&page, group, count](int y) { page.heading(y, group, voiceCount(static_cast<int>(count), "part", "parts")); });
-      }
-      if (!first && isOpen(index)) flow.gap(1);
-      addPart(index, false, false, facts.value == valueAbove, first ? (page.small ? 1 : 2) : 0);
-      if (isOpen(index)) flow.gap(1);
-      valueAbove = isOpen(index) ? string() : facts.value;
-    }
-  } else {
-    const bool roomy = !page.small && found.parts.size() <= kRoomyResults;
-    if (found.parts.empty()) {
-      flow.gap(page.small ? 0 : 1);
-      flow.add(3, [&page, words = trim(ui_.query), value = found.value, chosen = part != nullptr](int y) {
-        page.canvas.put(page.text, y, look::fit(value.empty() ? "Nothing here is called " + words + "." : "You have no " + value + ".", 80), Ink::Text, true);
-        if (!chosen) page.buttons(page.text, y + 2, {{"Add it", "Enter", look::ButtonKind::Main}});
-      });
-      flow.gap(1);
-    } else if (!page.small && !isOpen(found.parts.front())) {
-      flow.gap(1);
-    }
-    for (const auto index : found.parts) {
-      addPart(index, false, roomy, false, 1);
-      if (isOpen(index)) flow.gap(page.small ? 1 : 2);
-      else if (roomy) flow.gap(1);
-    }
-    if (!found.closeTo.empty()) {
-      flow.gap(1);
-      flow.addHeading(page.small ? 0 : 1, [&page](int y) { page.canvas.put(page.text, y, "Close to it", Ink::Muted); });
-      for (const auto index : found.closeTo) {
-        addPart(index, true, false, false, 0);
-        if (isOpen(index)) flow.gap(1);
-      }
-    }
-  }
+  if (trim(ui_.query).empty()) addAllParts(page, flow, chosen);
+  else addFoundParts(page, flow, chosen);
   flow.draw(page, page.top, page.bottom, ui_.partScroll);
 }
 

@@ -63,6 +63,14 @@ string priceText(const VendorCandidate& candidate, uint64_t quantity) {
   return formatMicros(cost->totalMicros) + " " + candidate.offers.front().currency;
 }
 
+void answerHead(look::PageCanvas& page, int y, const VendorCandidate& candidate, uint64_t quantity, bool open) {
+  auto& canvas = page.canvas;
+  canvas.put(page.text, y, look::shortNumber(candidate.manufacturerPartNumber, 23), Ink::Text, true);
+  canvas.put(page.text + 25, y, look::fit(candidate.manufacturer, 14), open ? Ink::Text : Ink::Second);
+  canvas.put(page.text + 41, y, look::fit(pickerDetails(candidate), 32), open ? Ink::Text : Ink::Second);
+  canvas.putRight(page.right, y, priceText(candidate, quantity), Ink::Text, open);
+}
+
 string costText(const BomPurchase& row) {
   if (!row.buyable()) return "Sold out";
   // Mouser's prices are only known until the app closes.
@@ -352,20 +360,35 @@ void App::dropChoice() {
   if (saved) sayDone(name + " needs a new choice", false);
 }
 
+vector<look::KeyHint> App::chooseKeys(const string& store, bool keeps) const {
+  const auto& picker = projects_.picker;
+  if (ui_.mode == PageState::Mode::Buying && ui_.buying.asking == Asking::Words) return {{"Enter", "search"}, {"Esc", "cancel"}};
+  vector<look::KeyHint> keys;
+  if (!picker.entries.empty()) keys = {{"Enter", "choose"}, {"Up/Down", "compare"}, {"l", "see it at " + store}};
+  else if (keeps && !bomPickerFuture_.valid()) keys = {{"Enter", "keep it"}};
+  keys.push_back({"/", "other words"});
+  keys.push_back({"v", "other store"});
+  keys.push_back({"Esc", "back"});
+  return keys;
+}
+
+// The buttons for a line that isn't bought now stand behind `first`.
+void App::drawWaysOut(look::PageCanvas& page, int y, vector<look::Button> first) const {
+  if (!store_.items().empty()) first.push_back({"I have this one", "i"});
+  first.push_back({"Later", "s"});
+  page.buttons(page.text, y, first);
+}
+
 void App::drawChoose(look::PageCanvas& page, look::FrameText& about) const {
-  auto* self = const_cast<App*>(this);
-  auto& canvas = page.canvas;
   const auto& picker = projects_.picker;
   const auto index = bomMatchIndex(picker.lineKey);
   if (index == string::npos) return;
   const auto& line = projects_.analysis.lines[projects_.analysis.matches[index].lineIndex];
-  const auto* project = activeBomProject();
   const auto store = vendorDisplayName(picker.store);
   const bool typing = ui_.mode == PageState::Mode::Buying && ui_.buying.asking == Asking::Words;
-  const bool searching = bomPickerFuture_.valid();
-  const bool connected = storeConnected(picker.store);
-  const auto stored = project->enrichment.find(picker.lineKey);
-  const string kept = stored != project->enrichment.end() && bomEnrichmentChosen(stored->second) ? bomEnrichmentPart(stored->second) : string();
+  const auto& enrichment = activeBomProject()->enrichment;
+  const auto stored = enrichment.find(picker.lineKey);
+  const string kept = stored != enrichment.end() && bomEnrichmentChosen(stored->second) ? bomEnrichmentPart(stored->second) : string();
 
   about.text = typing ? ui_.buying.words : "Choosing " + lineWords(line);
   about.typing = typing;
@@ -373,40 +396,9 @@ void App::drawChoose(look::PageCanvas& page, look::FrameText& about) const {
   about.hint = "Other words for " + store + ", like " + look::fit(picker.query, 30);
   about.searchable = typing;
   about.note = typing ? string() : look::fit("Need " + to_string(picker.quantity) + ", for " + joinedDesignators(line.designators), 40);
-  if (typing) {
-    about.keys = {{"Enter", "search"}, {"Esc", "cancel"}};
-  } else {
-    if (!picker.entries.empty()) about.keys = {{"Enter", "choose"}, {"Up/Down", "compare"}, {"l", "see it at " + store}};
-    else if (!kept.empty() && !searching) about.keys = {{"Enter", "keep it"}};
-    for (const auto& hint : {look::KeyHint{"/", "other words"}, look::KeyHint{"v", "other store"}, look::KeyHint{"Esc", "back"}}) about.keys.push_back(hint);
-  }
-
-  const int footer = page.bottom;
-  const auto waysOut = [&](int x, int y, vector<look::Button> buttons) {
-    if (!store_.items().empty()) buttons.push_back({"I have this one", "i"});
-    buttons.push_back({"Later", "s"});
-    page.buttons(x, y, buttons);
-  };
+  about.keys = chooseKeys(store, !kept.empty());
   if (picker.entries.empty()) {
-    page.opened(page.top, 6, picker.statusWarns && !searching ? Ink::Warn : Ink::Accent);
-    const int y = page.top + 1;
-    if (searching) {
-      const auto done = picker.progress ? picker.progress->done.load() : size_t{0};
-      const auto total = picker.progress ? picker.progress->total.load() : size_t{0};
-      const auto seconds = chrono::duration_cast<chrono::seconds>(chrono::steady_clock::now() - picker.searchStarted).count();
-      canvas.put(page.text, y, "Asking " + store + " for " + look::fit(picker.query, 50), Ink::Text, true);
-      canvas.put(page.text, y + 1, to_string(done) + " of " + to_string(total) + " answers, " + to_string(seconds) + " s", Ink::Muted);
-    } else if (!kept.empty()) {
-      canvas.put(page.text, y, "You chose " + look::fit(kept, 60), Ink::Text, true);
-      canvas.put(page.text, y + 1, "Press / if you want to look for another one.", Ink::Muted);
-    } else {
-      canvas.put(page.text, y, connected ? look::fit(picker.status, 86) : store + " isn't connected yet", Ink::Text, true);
-      canvas.put(page.text, y + 1, connected ? "Try other words with /, or another store with v." : "Connect it once, or press v for another store.", Ink::Muted);
-    }
-    vector<look::Button> first;
-    if (kept.empty() && !connected && !searching) first.push_back({"Connect " + store, "Enter", look::ButtonKind::Main});
-    if (!kept.empty() && !searching) first.push_back({"Keep it", "Enter", look::ButtonKind::Main});
-    waysOut(page.text, y + 3, first);
+    drawNoAnswers(page, store, kept);
     return;
   }
 
@@ -414,66 +406,92 @@ void App::drawChoose(look::PageCanvas& page, look::FrameText& about) const {
   const int lead = page.small ? 0 : 1;
   bool warned = false;
   for (size_t at = 0; at < picker.entries.size(); ++at) {
-    const auto& entry = picker.entries[at];
-    const auto& candidate = entry.candidate;
-    if (!entry.fits && !warned) {
+    if (!picker.entries[at].fits && !warned) {
       warned = true;
       if (at > 0) flow.gap(1);
       flow.addHeading(lead, [&page](int y) {
         page.canvas.put(page.text, y, "These may not fit, so check them before you order", Ink::Warn, true);
       });
     }
-    const auto head = [&page, &candidate, quantity = picker.quantity](int y, bool here) {
-      auto& grid = page.canvas;
-      grid.put(page.text, y, look::shortNumber(candidate.manufacturerPartNumber, 23), Ink::Text, true);
-      grid.put(page.text + 25, y, look::fit(candidate.manufacturer, 14), here ? Ink::Text : Ink::Second);
-      grid.put(page.text + 41, y, look::fit(pickerDetails(candidate), 32), here ? Ink::Text : Ink::Second);
-      grid.putRight(page.right, y, priceText(candidate, quantity), Ink::Text, here);
-    };
     if (at != picker.selection) {
-      const string id = "answer." + to_string(at);
-      flow.add(1 + lead, [&page, head, id, self, at](int y) {
-        if (page.canvas.hovered(id)) page.canvas.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
-        head(y, false);
-        page.canvas.click(page.left, y, look::kColumnWidth, 1, id, [self, at] {
-          self->projects_.picker.selection = at;
-          self->dirty_ = true;
-        });
-      }, true);
+      flow.add(1 + lead, [this, &page, at](int y) { drawClosedAnswer(page, y, at); }, true);
       continue;
     }
-    const bool old = candidateEndOfLife(candidate);
-    const int height = (page.small ? 6 : 9) + (old ? 1 : 0);
+    const int height = (page.small ? 6 : 9) + (candidateEndOfLife(picker.entries[at].candidate) ? 1 : 0);
     if (at > 0) flow.gap(lead);
     flow.cursorInNext(0, height - 1);
-    flow.add(height, [&, head, height, old, lead](int y) {
-      page.opened(y, height);
-      auto& grid = page.canvas;
-      int row = y + lead;
-      head(row, true);
-      row += 1 + lead;
-      const auto fact = [&](const string& name, const string& words, Ink ink) {
-        grid.put(page.text, row, name, Ink::Muted);
-        grid.put(page.text + 25, row, look::fit(words, 60), ink);
-        ++row;
-      };
-      fact("Fits", entry.fits ? "Yes, it has what the board asks for" : "Not sure, so check it first", entry.fits ? Ink::Good : Ink::Warn);
-      if (old) fact("End of life", "The maker has stopped making it", Ink::Warn);
-      fact("In the store", voiceCount(static_cast<int>(min<uint64_t>(vendorCandidateStock(candidate), INT_MAX)), "piece", "pieces"), Ink::Text);
-      const auto cost = vendorCandidateCost(candidate, picker.quantity);
-      if (cost.has_value()) {
-        fact("You order", voiceCount(static_cast<int>(min<uint64_t>(cost->orderQuantity, INT_MAX)), "piece", "pieces") +
-                              (cost->extra > 0 ? ", " + to_string(cost->extra) + " more than you need" : string()), Ink::Text);
-      }
-      waysOut(page.text, y + height - 1 - lead, {{"Choose", "Enter", look::ButtonKind::Main}});
-    });
+    flow.add(height, [this, &page, &entry = picker.entries[at], height](int y) { drawOpenAnswer(page, y, height, entry); });
     flow.gap(lead);
   }
   int scroll = 0;
-  const int below = flow.draw(page, page.top, footer - 2, scroll);
+  const int below = flow.draw(page, page.top, page.bottom - 2, scroll);
   const auto note = bomPickerStoreNote(picker.store);
-  canvas.put(page.text, footer, look::fit(note.empty() ? picker.status : note, 76), note.empty() ? Ink::Muted : Ink::Warn);
-  if (below > 0) canvas.putRight(page.right, footer, to_string(below) + " more", Ink::Dim);
+  page.canvas.put(page.text, page.bottom, look::fit(note.empty() ? picker.status : note, 76), note.empty() ? Ink::Muted : Ink::Warn);
+  if (below > 0) page.canvas.putRight(page.right, page.bottom, to_string(below) + " more", Ink::Dim);
+}
+
+// While the store is asked, when it has nothing, and when the line has its part already (`kept`).
+void App::drawNoAnswers(look::PageCanvas& page, const string& store, const string& kept) const {
+  auto& canvas = page.canvas;
+  const auto& picker = projects_.picker;
+  const bool searching = bomPickerFuture_.valid();
+  const bool connected = storeConnected(picker.store);
+  const int y = page.top + 1;
+  page.opened(page.top, 6, picker.statusWarns && !searching ? Ink::Warn : Ink::Accent);
+  vector<look::Button> first;
+  if (searching) {
+    const auto done = picker.progress ? picker.progress->done.load() : size_t{0};
+    const auto total = picker.progress ? picker.progress->total.load() : size_t{0};
+    const auto seconds = chrono::duration_cast<chrono::seconds>(chrono::steady_clock::now() - picker.searchStarted).count();
+    canvas.put(page.text, y, "Asking " + store + " for " + look::fit(picker.query, 50), Ink::Text, true);
+    canvas.put(page.text, y + 1, to_string(done) + " of " + to_string(total) + " answers, " + to_string(seconds) + " s", Ink::Muted);
+  } else if (!kept.empty()) {
+    canvas.put(page.text, y, "You chose " + look::fit(kept, 60), Ink::Text, true);
+    canvas.put(page.text, y + 1, "Press / if you want to look for another one.", Ink::Muted);
+    first.push_back({"Keep it", "Enter", look::ButtonKind::Main});
+  } else if (connected) {
+    canvas.put(page.text, y, look::fit(picker.status, 86), Ink::Text, true);
+    canvas.put(page.text, y + 1, "Try other words with /, or another store with v.", Ink::Muted);
+  } else {
+    canvas.put(page.text, y, store + " isn't connected yet", Ink::Text, true);
+    canvas.put(page.text, y + 1, "Connect it once, or press v for another store.", Ink::Muted);
+    first.push_back({"Connect " + store, "Enter", look::ButtonKind::Main});
+  }
+  drawWaysOut(page, y + 3, move(first));
+}
+
+void App::drawClosedAnswer(look::PageCanvas& page, int y, size_t index) const {
+  auto* self = const_cast<App*>(this);
+  const auto& picker = projects_.picker;
+  const string id = "answer." + to_string(index);
+  if (page.canvas.hovered(id)) page.canvas.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
+  answerHead(page, y, picker.entries[index].candidate, picker.quantity, false);
+  page.canvas.click(page.left, y, look::kColumnWidth, 1, id, [self, index] {
+    self->projects_.picker.selection = index;
+    self->dirty_ = true;
+  });
+}
+
+void App::drawOpenAnswer(look::PageCanvas& page, int y, int height, const BomPickerEntry& entry) const {
+  const auto quantity = projects_.picker.quantity;
+  const auto& candidate = entry.candidate;
+  const int lead = page.small ? 0 : 1;
+  const auto pieces = [](uint64_t count) { return voiceCount(static_cast<int>(min<uint64_t>(count, INT_MAX)), "piece", "pieces"); };
+  page.opened(y, height);
+  answerHead(page, y + lead, candidate, quantity, true);
+  int row = y + lead + 1 + lead;
+  const auto fact = [&](const string& name, const string& words, Ink ink) {
+    page.canvas.put(page.text, row, name, Ink::Muted);
+    page.canvas.put(page.text + 25, row, look::fit(words, 60), ink);
+    ++row;
+  };
+  fact("Fits", entry.fits ? "Yes, it has what the board asks for" : "Not sure, so check it first", entry.fits ? Ink::Good : Ink::Warn);
+  if (candidateEndOfLife(candidate)) fact("End of life", "The maker has stopped making it", Ink::Warn);
+  fact("In the store", pieces(vendorCandidateStock(candidate)), Ink::Text);
+  if (const auto cost = vendorCandidateCost(candidate, quantity)) {
+    fact("You order", pieces(cost->orderQuantity) + (cost->extra > 0 ? ", " + to_string(cost->extra) + " more than you need" : string()), Ink::Text);
+  }
+  drawWaysOut(page, y + height - 1 - lead, {{"Choose", "Enter", look::ButtonKind::Main}});
 }
 
 void App::drawOwnPart(look::PageCanvas& page, look::FrameText& about) const {

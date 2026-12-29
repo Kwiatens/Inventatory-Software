@@ -919,11 +919,9 @@ id = "typed-amount-ends-with-a-click"
 decision = "A number that is being typed ends when the user clicks another rack"
 loss = "The number is saved for the part in the other rack"
 file = "src/ui/pages/RacksPage.cpp"
-old = '''
-    const bool asked = mode == Mode::Amount || mode == Mode::Deleting;
+old = '''  const bool asked = ui_.mode == PageState::Mode::Amount || ui_.mode == PageState::Mode::Deleting;
 '''
-new = '''
-    const bool asked = mode == Mode::Deleting;
+new = '''  const bool asked = ui_.mode == PageState::Mode::Deleting;
 '''
 run = "app"
 
@@ -932,11 +930,9 @@ id = "rack-question-ends-with-a-click"
 decision = "The question about deleting a rack ends when the user clicks another rack"
 loss = "The page asks about one rack and Enter deletes the other one"
 file = "src/ui/pages/RacksPage.cpp"
-old = '''
-    const bool asked = mode == Mode::Amount || mode == Mode::Deleting;
+old = '''  const bool asked = ui_.mode == PageState::Mode::Amount || ui_.mode == PageState::Mode::Deleting;
 '''
-new = '''
-    const bool asked = mode == Mode::Amount;
+new = '''  const bool asked = ui_.mode == PageState::Mode::Amount;
 '''
 run = "app"
 
@@ -1218,7 +1214,7 @@ run = "app"
 id = "chosen-printer-stays"
 decision = "A second Enter doesn't choose another printer"
 loss = "Labels come out of the wrong printer"
-file = "src/ui/pages/SettingsPage.cpp"
+file = "src/ui/pages/SettingsList.cpp"
 old = "if (first && self->settings_.printerQueue == name) ++self->ui_.settings.button;"
 new = ""
 run = "app"

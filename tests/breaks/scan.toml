@@ -892,14 +892,9 @@ id = "new-wifi-password-replaces-the-old"
 decision = "A new Wi-Fi password replaces the wrong one"
 loss = "The scanner gets both passwords in one and never connects"
 file = "src/ui/pages/ScannerSetupPage.cpp"
-old = '''
-      if (exchange(ui_.lineChosen, false)) wipeSecret(inputBuffer_);
-      appendKeyText(inputBuffer_, key);
+old = '''  if (replaces) wipeSecret(inputBuffer_);
 '''
-new = '''
-      ui_.lineChosen = false;
-      appendKeyText(inputBuffer_, key);
-'''
+new = ""
 run = "app"
 
 [[break]]
@@ -945,12 +940,10 @@ id = "setup-forgets-the-old-failure"
 decision = "After a change the scanner setup does not show the failure from before"
 loss = "The user thinks that the new password is wrong too"
 file = "src/ui/pages/ScannerSetupPage.cpp"
-old = '''
-    bleSetupMessage_.clear();
-    advanceScanStep(ScanSetupStep::WifiName);
+old = '''    bleSetupMessage_.clear();
+    openScanSetupStep(ScanSetupStep::WifiName);
 '''
-new = '''
-    advanceScanStep(ScanSetupStep::WifiName);
+new = '''    openScanSetupStep(ScanSetupStep::WifiName);
 '''
 run = "app"
 
@@ -970,9 +963,9 @@ run = "app"
 id = "store-key-not-read-is-not-connected"
 decision = "A store is not called connected while its key cannot be read"
 loss = "The user looks for the fault at the store and not at the keyring"
-file = "src/ui/pages/SettingsPage.cpp"
-old = "const bool unread = connected && on && keyringRefused_"
-new = "const bool unread = connected && on && !connected && keyringRefused_"
+file = "src/ui/pages/SettingsList.cpp"
+old = "const bool unread = store.connected && on && keyringRefused_"
+new = "const bool unread = store.connected && on && !store.connected && keyringRefused_"
 run = "app"
 
 [[break]]

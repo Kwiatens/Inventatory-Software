@@ -387,104 +387,103 @@ void App::processBleProvisioning() {
 }
 
 void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
-  const auto cancel = [this] {
-    bleProvisioning_.stopDiscovery();
-    // changePage() forgets the Wi-Fi password.
-    if (returnToOnboardingAfterScan_) {
-      returnToOnboardingAfterScan_ = false;
-      finishOnboarding();
-    } else {
-      changePage(Page::Settings);
-      openSettingRow("scanner");
-    }
-  };
-
   if (key.type == KeyType::Escape) {
     const bool asked = question_ == "pair-with-scans";
     question_.clear();
-    if (!asked) cancel();
+    if (!asked) leaveScanSetup();
     dirty_ = true;
     return;
   }
+  if (retryScanSetupSave(key) || typeScanSetupAnswer(key) || handleFindScannerKey(key)) return;
 
-  // R retries saving, as the setup result message promises; only on steps without typed text.
-  if (key.type == KeyType::Character && key.ch == 'R' &&
-      (scanSetupStep_ == ScanSetupStep::Confirm || scanSetupStep_ == ScanSetupStep::Complete) &&
-      (scannerPairingUnsaved_ || scannerConfigSavePending_ || scannerCredentialSavePending_)) {
-    const bool provisioned = scannerPairingUnsaved_;
-    retrySaveState();
-    if (scanSetupStep_ == ScanSetupStep::Confirm && provisioned && !scannerPairingUnsaved_) {
-      // Pairing data is saved and the R1 is already provisioned; finish instead of re-sending.
-      scanSetupStep_ = ScanSetupStep::Complete;
-    }
-    dirty_ = true;
-    return;
-  }
-
-  if (scanSetupStep_ == ScanSetupStep::WifiName || scanSetupStep_ == ScanSetupStep::WifiPassword ||
-      scanSetupStep_ == ScanSetupStep::PairingCode) {
-    if (key.type == KeyType::Character) {
-      if (exchange(ui_.lineChosen, false)) wipeSecret(inputBuffer_);
-      appendKeyText(inputBuffer_, key);
-      dirty_ = true;
-      return;
-    }
-    if (key.type == KeyType::Backspace) {
-      if (exchange(ui_.lineChosen, false)) wipeSecret(inputBuffer_);
-      else if (!inputBuffer_.empty()) eraseLastCharacter(inputBuffer_);
-      dirty_ = true;
-      return;
-    }
-  }
-
-  if (scanSetupStep_ == ScanSetupStep::FindScanner) {
-    const auto devices = bleProvisioning_.devices();
-    if (key.type == KeyType::Up && bleSetupSelection_ > 0) {
-      --bleSetupSelection_;
-      dirty_ = true;
-      return;
-    }
-    if (key.type == KeyType::Down && bleSetupSelection_ + 1 < devices.size()) {
-      ++bleSetupSelection_;
-      dirty_ = true;
-      return;
-    }
-    if (key.type == KeyType::Character && asciiToLower(static_cast<unsigned char>(key.ch)) == 'r') {
-      bleProvisioning_.stopDiscovery();
-      refreshBleSetupDiscovery();
-      return;
-    }
-  }
-
+  const char letter = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
   if (question_ == "pair-with-scans") {
-    const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
-    if (ch == 'y') answerYes([this] { provisionSelectedBleSetupDevice(); });
-    if (ch == 'x') question_.clear();
+    if (letter == 'y') answerYes([this] { provisionSelectedBleSetupDevice(); });
+    if (letter == 'x') question_.clear();
     dirty_ = true;
     return;
   }
-
-  const auto advanceScanStep = [this](ScanSetupStep next) {
-    // Clear the field so the previous step's text (maybe the Wi-Fi password) is not kept.
-    wipeSecret(inputBuffer_);
-    // After a wrong password or code the other answers are still right.
-    if (next == ScanSetupStep::WifiName) inputBuffer_ = bleWifiSsid_;
-    if (next == ScanSetupStep::WifiPassword) inputBuffer_ = bleWifiPassword_;
-    if (next == ScanSetupStep::PairingCode) inputBuffer_ = blePairingCode_;
-    ui_.lineChosen = !inputBuffer_.empty();
-    scanSetupStep_ = next;
-    dirty_ = true;
-  };
-  if (scanSetupStep_ == ScanSetupStep::Confirm && !bleProvisionRunning() && key.type == KeyType::Character && (key.ch == 'e' || key.ch == 'E')) {
+  if (scanSetupStep_ == ScanSetupStep::Confirm && !bleProvisionRunning() && letter == 'e') {
     bleProvisioning_.stopDiscovery();
     bleSetupMessage_.clear();
-    advanceScanStep(ScanSetupStep::WifiName);
+    openScanSetupStep(ScanSetupStep::WifiName);
     return;
   }
-  if (key.type != KeyType::Enter) return;
+  if (key.type == KeyType::Enter) finishScanSetupStep();
+}
+
+void App::leaveScanSetup() {
+  bleProvisioning_.stopDiscovery();
+  // changePage() forgets the Wi-Fi password.
+  if (returnToOnboardingAfterScan_) {
+    returnToOnboardingAfterScan_ = false;
+    finishOnboarding();
+  } else {
+    changePage(Page::Settings);
+    openSettingRow("scanner");
+  }
+}
+
+// R saves again, as the message after a failed save says. Only on steps without a text field, which would need the letter.
+bool App::retryScanSetupSave(const KeyEvent& key) {
+  if (key.type != KeyType::Character || key.ch != 'R') return false;
+  if (scanSetupStep_ != ScanSetupStep::Confirm && scanSetupStep_ != ScanSetupStep::Complete) return false;
+  if (!scannerPairingUnsaved_ && !scannerConfigSavePending_ && !scannerCredentialSavePending_) return false;
+  const bool provisioned = scannerPairingUnsaved_;
+  retrySaveState();
+  // The scanner has its settings already, so they aren't sent again.
+  if (provisioned && !scannerPairingUnsaved_) scanSetupStep_ = ScanSetupStep::Complete;
+  dirty_ = true;
+  return true;
+}
+
+bool App::typeScanSetupAnswer(const KeyEvent& key) {
+  if (scanSetupStep_ != ScanSetupStep::WifiName && scanSetupStep_ != ScanSetupStep::WifiPassword &&
+      scanSetupStep_ != ScanSetupStep::PairingCode) {
+    return false;
+  }
+  if (key.type != KeyType::Character && key.type != KeyType::Backspace) return false;
+  const bool replaces = exchange(ui_.lineChosen, false);
+  if (replaces) wipeSecret(inputBuffer_);
+  if (key.type == KeyType::Character) appendKeyText(inputBuffer_, key);
+  else if (!replaces && !inputBuffer_.empty()) eraseLastCharacter(inputBuffer_);
+  dirty_ = true;
+  return true;
+}
+
+bool App::handleFindScannerKey(const KeyEvent& key) {
+  if (scanSetupStep_ != ScanSetupStep::FindScanner) return false;
+  if (key.type == KeyType::Up && bleSetupSelection_ > 0) {
+    --bleSetupSelection_;
+  } else if (key.type == KeyType::Down && bleSetupSelection_ + 1 < bleProvisioning_.devices().size()) {
+    ++bleSetupSelection_;
+  } else if (key.type == KeyType::Character && (key.ch == 'r' || key.ch == 'R')) {
+    bleProvisioning_.stopDiscovery();
+    refreshBleSetupDiscovery();
+    return true;
+  } else {
+    return false;
+  }
+  dirty_ = true;
+  return true;
+}
+
+void App::openScanSetupStep(ScanSetupStep step) {
+  // Clear the field so the previous step's text (maybe the Wi-Fi password) is not kept.
+  wipeSecret(inputBuffer_);
+  // After a wrong password or code the other answers are still right.
+  if (step == ScanSetupStep::WifiName) inputBuffer_ = bleWifiSsid_;
+  if (step == ScanSetupStep::WifiPassword) inputBuffer_ = bleWifiPassword_;
+  if (step == ScanSetupStep::PairingCode) inputBuffer_ = blePairingCode_;
+  ui_.lineChosen = !inputBuffer_.empty();
+  scanSetupStep_ = step;
+  dirty_ = true;
+}
+
+void App::finishScanSetupStep() {
   switch (scanSetupStep_) {
     case ScanSetupStep::Introduction:
-      advanceScanStep(ScanSetupStep::WifiName);
+      openScanSetupStep(ScanSetupStep::WifiName);
       break;
     case ScanSetupStep::WifiName:
       bleWifiSsid_ = trim(inputBuffer_);
@@ -492,11 +491,11 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
         setMessage("Type the name of your Wi-Fi", 3);
         return;
       }
-      advanceScanStep(ScanSetupStep::WifiPassword);
+      openScanSetupStep(ScanSetupStep::WifiPassword);
       break;
     case ScanSetupStep::WifiPassword:
       bleWifiPassword_ = inputBuffer_;
-      advanceScanStep(ScanSetupStep::PairingCode);
+      openScanSetupStep(ScanSetupStep::PairingCode);
       break;
     case ScanSetupStep::PairingCode:
       blePairingCode_ = trim(inputBuffer_);
@@ -505,7 +504,7 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
         setMessage("The code has six digits", 4);
         return;
       }
-      advanceScanStep(ScanSetupStep::FindScanner);
+      openScanSetupStep(ScanSetupStep::FindScanner);
       refreshBleSetupDiscovery();
       break;
     case ScanSetupStep::FindScanner:
@@ -513,14 +512,14 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
         setMessage("No new scanner is in reach yet. Wait until it shows up", 4);
         return;
       }
-      advanceScanStep(ScanSetupStep::Confirm);
+      openScanSetupStep(ScanSetupStep::Confirm);
       break;
     case ScanSetupStep::Confirm:
       bleProvisioning_.stopDiscovery();
       provisionSelectedBleSetupDevice();
       break;
     case ScanSetupStep::Complete:
-      cancel();
+      leaveScanSetup();
       return;
   }
   dirty_ = true;

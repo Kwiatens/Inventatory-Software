@@ -339,45 +339,45 @@ void App::drawArrivals(look::PageCanvas& page, look::FrameText& about) const {
 }
 
 void App::drawImport(look::PageCanvas& page, look::FrameText& about) const {
-  auto* self = const_cast<App*>(this);
-  auto& canvas = page.canvas;
   about.searchable = false;
   if (ui_.columns.active) {
     drawColumns(page, about);
     return;
   }
   about.text = import_.sourcePath.filename().u8string();
-  if (import_.commitPending) {
-    about.keys = {{"R", "try again"}, {"Esc", "drop it"}};
-    page.opened(page.top, 6, Ink::Warn);
-    canvas.put(page.text, page.top + 1, "The parts aren't saved yet.", Ink::Text, true);
-    canvas.put(page.text, page.top + 2, "The disk didn't take them. They stay here until you close the app.", Ink::Second);
-    page.buttons(page.text, page.top + 4, {{"Try again", "R", look::ButtonKind::Main}, {"Drop them", "Esc"}});
-    return;
-  }
-  if (import_.repeatPrompt) {
-    const bool rest = import_.piecesNotImportedThen > 0;
-    about.keys = {{"a", "add it again"}, {"Esc", "cancel"}};
-    if (rest) about.keys.insert(about.keys.begin(), {"Enter", "add only the rest"});
-    page.opened(page.top, 7, Ink::Warn);
-    canvas.put(page.text, page.top + 1, "You have added this order before.", Ink::Text, true);
-    canvas.put(page.text, page.top + 2, look::fit(import_.earlierImport, 86), Ink::Second);
-    canvas.put(page.text, page.top + 3,
-               rest ? voiceCount(import_.piecesNotImportedThen, "piece was", "pieces were") + " missing then."
-                    : string("If you add it again, all of its pieces are counted twice."),
-               Ink::Second);
-    vector<look::Button> buttons;
-    if (rest) buttons.push_back({"Add only the rest", "Enter", look::ButtonKind::Main});
-    buttons.push_back({"Add it again", "a"});
-    buttons.push_back({"Cancel", "Esc"});
-    page.buttons(page.text, page.top + 5, buttons);
-    return;
-  }
-  if (importSyncRunning_ || import_.syncPrompt) {
-    drawArrivals(page, about);
-    return;
-  }
+  if (import_.commitPending) drawUnsavedImport(page, about);
+  else if (import_.repeatPrompt) drawRepeatedImport(page, about);
+  else if (importSyncRunning_ || import_.syncPrompt) drawArrivals(page, about);
+  else drawImportRows(page, about);
+}
 
+void App::drawUnsavedImport(look::PageCanvas& page, look::FrameText& about) const {
+  auto& canvas = page.canvas;
+  about.keys = {{"R", "try again"}, {"Esc", "drop it"}};
+  page.opened(page.top, 6, Ink::Warn);
+  canvas.put(page.text, page.top + 1, "The parts aren't saved yet.", Ink::Text, true);
+  canvas.put(page.text, page.top + 2, "The disk didn't take them. They stay here until you close the app.", Ink::Second);
+  page.buttons(page.text, page.top + 4, {{"Try again", "R", look::ButtonKind::Main}, {"Drop them", "Esc"}});
+}
+
+void App::drawRepeatedImport(look::PageCanvas& page, look::FrameText& about) const {
+  auto& canvas = page.canvas;
+  about.keys = {{"a", "add it again"}, {"Esc", "cancel"}};
+  vector<look::Button> buttons = {{"Add it again", "a"}, {"Cancel", "Esc"}};
+  string words = "If you add it again, all of its pieces are counted twice.";
+  if (import_.piecesNotImportedThen > 0) {
+    about.keys.insert(about.keys.begin(), {"Enter", "add only the rest"});
+    buttons.insert(buttons.begin(), {"Add only the rest", "Enter", look::ButtonKind::Main});
+    words = voiceCount(import_.piecesNotImportedThen, "piece was", "pieces were") + " missing then.";
+  }
+  page.opened(page.top, 7, Ink::Warn);
+  canvas.put(page.text, page.top + 1, "You have added this order before.", Ink::Text, true);
+  canvas.put(page.text, page.top + 2, look::fit(import_.earlierImport, 86), Ink::Second);
+  canvas.put(page.text, page.top + 3, words, Ink::Second);
+  page.buttons(page.text, page.top + 5, buttons);
+}
+
+void App::drawImportRows(look::PageCanvas& page, look::FrameText& about) const {
   const auto& rows = import_.candidates;
   const auto& places = placesForArrivals();
   const auto cursor = rows.empty() ? 0 : min(import_.selection, rows.size() - 1);
@@ -392,60 +392,76 @@ void App::drawImport(look::PageCanvas& page, look::FrameText& about) const {
   int group = -1;
   for (size_t index = 0; index < rows.size(); ++index) {
     const auto& row = rows[index];
-    int above = 0;
-    if (index == 0 || groupOf(row) != group) {
+    const bool first = groupOf(row) != group;
+    if (first) {
       group = groupOf(row);
       const auto count = count_if(rows.begin(), rows.end(), [&](const CsvImportCandidate& each) { return groupOf(each) == group; });
       if (index > 0) flow.gap(1);
-      above = page.small ? 1 : 2;
       flow.addHeading(page.small ? 0 : 1, [&page, words = kGroups[group], count, group](int y) {
         page.heading(y, words, to_string(count), group == 0 ? Ink::Warn : Ink::Muted);
       });
     }
-    const bool chosen = index == cursor;
-    string words;
-    if (chosen) {
-      const auto facts = look::partFacts(row.item);
-      words = trim((facts.maker == "Unknown" ? string() : facts.maker) + "  " + facts.number);
-      if (row.hasConflict) words = "You have " + to_string(row.existingQuantity) + " of " + row.existingPartName;
-      if (row.backordered > 0) words = to_string(row.backordered) + " more are on backorder and not counted here";
-      if (!row.warnings.empty()) words = row.warnings.front();
+    if (index != cursor) {
+      flow.add(1, [this, &page, &places, index](int y) { drawImportRow(page, y, 1, index, places[index], {}); });
+      continue;
     }
-    const int height = !chosen ? 1 : words.empty() ? 3 : 4;
-    if (chosen && above == 0) flow.gap(1);
-    if (chosen) flow.cursorInNext(-above, height - 1);
-    flow.add(height, [self, &page, &row, &places, index, chosen, height, words](int y) {
-      const auto facts = look::partFacts(row.item);
-      auto& grid = page.canvas;
-      const int first = chosen ? y + 1 : y;
-      if (chosen) page.opened(y, height);
-      const auto ink = chosen ? Ink::Text : Ink::Second;
-      grid.put(page.text, first, look::fit(facts.value, facts.type.empty() ? 24 : 10), Ink::Text, true);
-      grid.put(page.text + 11, first, look::fit(facts.type, 13), ink);
-      grid.put(page.text + 25, first, look::fit(facts.package, 8), ink);
-      grid.put(page.text + 34, first, look::fit(facts.rating, 24), ink);
-      grid.put(page.text + 59, first, look::fitPlace(index < places.size() ? places[index] : string(), 16), ink);
-      grid.putRight(page.right, first, "+ " + to_string(row.item.quantity) + " pcs", Ink::Text, true);
-      if (!words.empty()) grid.put(page.text + 11, first + 1, look::fit(words, 76), groupOf(row) == 0 ? Ink::Warn : Ink::Muted);
-      grid.click(page.left, y, look::kColumnWidth, height, "row." + to_string(index), [self, index] {
-        self->import_.selection = index;
-        self->dirty_ = true;
-      });
+    const auto words = importRowNote(row);
+    const int height = words.empty() ? 3 : 4;
+    if (!first) flow.gap(1);
+    flow.cursorInNext(!first ? 0 : page.small ? -1 : -2, height - 1);
+    flow.add(height, [this, &page, &places, height, index, words](int y) {
+      page.opened(y, height);
+      drawImportRow(page, y, height, index, places[index], words);
     });
-    if (chosen) flow.gap(1);
+    flow.gap(1);
   }
-  const int footer = page.bottom;
-  flow.draw(page, page.top, footer - 2, ui_.importScroll);
+  flow.draw(page, page.top, page.bottom - 2, ui_.importScroll);
+  drawImportFoot(page);
+}
+
+// What the chosen row says below itself. The most important thing wins.
+string App::importRowNote(const CsvImportCandidate& row) const {
+  if (!row.warnings.empty()) return row.warnings.front();
+  if (row.backordered > 0) return to_string(row.backordered) + " more are on backorder and not counted here";
+  if (row.hasConflict) return "You have " + to_string(row.existingQuantity) + " of " + row.existingPartName;
+  const auto facts = look::partFacts(row.item);
+  return trim((facts.maker == "Unknown" ? string() : facts.maker) + "  " + facts.number);
+}
+
+// A row that is higher than one line is the chosen one, with an empty line above it.
+void App::drawImportRow(look::PageCanvas& page, int y, int height, size_t index, const string& place, const string& note) const {
+  auto* self = const_cast<App*>(this);
+  auto& canvas = page.canvas;
+  const auto& row = import_.candidates[index];
+  const auto facts = look::partFacts(row.item);
+  const bool chosen = height > 1;
+  const int line = chosen ? y + 1 : y;
+  const auto ink = chosen ? Ink::Text : Ink::Second;
+  canvas.put(page.text, line, look::fit(facts.value, facts.type.empty() ? 24 : 10), Ink::Text, true);
+  canvas.put(page.text + 11, line, look::fit(facts.type, 13), ink);
+  canvas.put(page.text + 25, line, look::fit(facts.package, 8), ink);
+  canvas.put(page.text + 34, line, look::fit(facts.rating, 24), ink);
+  canvas.put(page.text + 59, line, look::fitPlace(place, 16), ink);
+  canvas.putRight(page.right, line, "+ " + to_string(row.item.quantity) + " pcs", Ink::Text, true);
+  if (!note.empty()) canvas.put(page.text + 11, line + 1, look::fit(note, 76), groupOf(row) == 0 ? Ink::Warn : Ink::Muted);
+  canvas.click(page.left, y, look::kColumnWidth, height, "row." + to_string(index), [self, index] {
+    self->import_.selection = index;
+    self->dirty_ = true;
+  });
+}
+
+void App::drawImportFoot(look::PageCanvas& page) const {
   const auto& unread = import_.unreadRows;
   if (unread.empty()) {
     const auto& racks = ui_.arrivalRacks;
     const auto added = racks.empty() ? string() : racks.size() == 1 ? " " + racks.front() + " will be new." : " " + to_string(racks.size()) + " racks will be new.";
-    canvas.put(page.text, footer, "Nothing changes until you add them." + added, Ink::Muted);
+    page.canvas.put(page.text, page.bottom, "Nothing changes until you add them." + added, Ink::Muted);
   } else {
     const auto words = (unread.size() == 1 ? string() : voiceCount(static_cast<int>(unread.size()), "row", "rows") + " left out. ") + unread.front();
-    canvas.put(page.text, footer, look::fit(words, 70), Ink::Warn);
+    page.canvas.put(page.text, page.bottom, look::fit(words, 70), Ink::Warn);
   }
-  page.buttonsRight(footer, {{rows.size() == 1 ? "Add it" : "Add all " + to_string(rows.size()), "Enter", look::ButtonKind::Main}});
+  const auto count = import_.candidates.size();
+  page.buttonsRight(page.bottom, {{count == 1 ? "Add it" : "Add all " + to_string(count), "Enter", look::ButtonKind::Main}});
 }
 
 }  // namespace inventatory

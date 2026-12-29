@@ -21,8 +21,20 @@ using look::SlotAt;
 namespace {
 
 optional<SlotAt> slotOf(const InventoryItem& item) {
-  if (item.rackId.empty() || !isValidRackSlot(item.rackSlot)) return nullopt;
-  return SlotAt{item.rackSlot[0] - 'A', atoi(item.rackSlot.c_str() + 1) - 1};
+  return item.rackId.empty() ? nullopt : look::slotAt(item.rackSlot);
+}
+
+// Returns how many there are.
+size_t lightFreeSlots(look::StoreFace& store) {
+  for (int across = 0; across < store.across; ++across) {
+    for (int number = 0; number < store.down; ++number) {
+      const SlotAt slot{across, number};
+      if (store.slots.count(slot) != 0) continue;
+      store.slots[slot].value = "Free";
+      store.lit.insert(slot);
+    }
+  }
+  return store.lit.size();
 }
 
 string described(const look::PartFacts& facts) {
@@ -72,159 +84,153 @@ vector<look::StoreFace> App::storeFaces(bool withHits) const {
   return stores;
 }
 
-void App::drawRacks(look::PageCanvas& page, look::FrameText& about) const {
+vector<look::KeyHint> App::racksKeys(bool otherRacks) const {
   using Mode = PageState::Mode;
+  const auto* item = selectedRackItem();
+  if (ui_.mode == Mode::Deleting) return {{"Enter", "delete it"}, {"Esc", "keep it"}};
+  if (ui_.mode == Mode::Moving && store_.findById(ui_.movingId) != nullptr) {
+    const bool free = item == nullptr || item->id == ui_.movingId;
+    return {{"Arrows", "choose"}, {"[ ]", "other rack"}, {"Enter", free ? "move here" : "swap"}, {"e", "type a location"}, {"Esc", "cancel"}};
+  }
+  if (ui_.mode == Mode::Amount) {
+    return {{"Up/Down", "more or less"}, {"Enter", ui_.amountKind == PageState::Amount::Take ? "take" : "set"}, {"Esc", "cancel"}};
+  }
+  if (ui_.mode == Mode::Typing) return {{"Enter", "go to the first"}, {"Esc", "clear"}};
+  vector<look::KeyHint> keys = {{"Arrows", "move"}};
+  if (otherRacks) keys.push_back({"[ ]", "other rack"});
+  if (item != nullptr) {
+    keys.push_back({"Enter", "open"});
+    keys.push_back({"t", "take"});
+  } else {
+    keys.push_back({"Enter", "put a part here"});
+  }
+  keys.push_back({"/", "search"});
+  keys.push_back({"Space", "all actions"});
+  return keys;
+}
+
+// A number or a question was about the slot the cursor was on. Returns whether there was one.
+bool App::leaveSlotQuestion() {
+  const bool asked = ui_.mode == PageState::Mode::Amount || ui_.mode == PageState::Mode::Deleting;
+  if (asked) ui_.mode = PageState::Mode::Browse;
+  dirty_ = true;
+  return asked;
+}
+
+void App::clickRackSlot(const SlotAt& slot, const SlotAt& chosen) {
+  const bool asked = leaveSlotQuestion();
+  // The second click on a slot does what Enter does.
+  if (slot == chosen && !asked) {
+    KeyEvent key;
+    key.type = KeyType::Enter;
+    handlePageKey(key);
+    return;
+  }
+  jumpToRackSlot(slot.first, slot.second);
+}
+
+void App::drawRacks(look::PageCanvas& page, look::FrameText& about) const {
   auto* self = const_cast<App*>(this);
-  auto& canvas = page.canvas;
-  const bool moving = ui_.mode == Mode::Moving;
-  const bool searched = !moving && !trim(ui_.query).empty();
-  auto stores = storeFaces(!moving);
+  const auto* moving = ui_.mode == PageState::Mode::Moving ? store_.findById(ui_.movingId) : nullptr;
+  auto stores = storeFaces(ui_.mode != PageState::Mode::Moving);
   const auto* rack = selectedRack();
   if (stores.empty() || rack == nullptr) {
     about.hint = "Search lights up the slots";
     about.note = "No racks";
     about.keys = {{"n", "add a rack"}, {"Space", "all actions"}};
-    canvas.put(page.text, page.top + 1, "No racks yet.", Ink::Text, true);
-    canvas.put(page.text, page.top + 2, "Add one and every part can have its own slot.", Ink::Muted);
+    page.canvas.put(page.text, page.top + 1, "No racks yet.", Ink::Text, true);
+    page.canvas.put(page.text, page.top + 2, "Add one and every part can have its own slot.", Ink::Muted);
     page.buttons(page.text, page.top + 4, {{"Add a rack", "n", look::ButtonKind::Main}});
     return;
   }
   const auto active = min(rackSelection_, stores.size() - 1);
-  auto& store = stores[active];
   const SlotAt here{rackRow_, rackColumn_};
-  const auto* movingItem = moving ? store_.findById(ui_.movingId) : nullptr;
-  const auto* item = selectedRackItem();
+  about.keys = racksKeys(stores.size() > 1);
 
-  if (movingItem != nullptr) {
-    const auto facts = factsOf(movingItem->id, movingItem->partName);
-    about.text = "Moving " + trim(facts.name() + " " + facts.rating + " " + facts.package);
-    about.searchable = false;
-    about.note = "Choose a slot";
-    about.keys = {{"Arrows", "choose"}, {"[ ]", "other rack"}, {"Enter", item == nullptr || item == movingItem ? "move here" : "swap"}, {"e", "type a location"}, {"Esc", "cancel"}};
-    for (int across = 0; across < store.across; ++across) {
-      for (int number = 0; number < store.down; ++number) {
-        const SlotAt slot{across, number};
-        if (store.slots.count(slot) != 0) continue;
-        store.slots[slot].value = "Free";
-        store.lit.insert(slot);
-      }
-    }
-  } else {
-    about.text = ui_.query;
-    about.hint = "Search lights up the slots";
-    about.typing = ui_.mode == Mode::Typing;
-    size_t places = 0;
-    for (const auto& each : stores) {
-      places += each.lit.size();
-    }
-    about.note = searched ? voiceCount(static_cast<int>(places), "slot", "slots")
-                          : to_string(store.slots.size()) + " of " + to_string(store.across * store.down) + " slots used";
-    if (ui_.mode == Mode::Amount) {
-      about.keys = {{"Up/Down", "more or less"}, {"Enter", ui_.amountKind == PageState::Amount::Take ? "take" : "set"}, {"Esc", "cancel"}};
-    } else if (about.typing) {
-      about.keys = {{"Enter", "go to the first"}, {"Esc", "clear"}};
-    } else {
-      about.keys = {{"Arrows", "move"}};
-      if (stores.size() > 1) about.keys.push_back({"[ ]", "other rack"});
-      if (item != nullptr) {
-        about.keys.push_back({"Enter", "open"});
-        about.keys.push_back({"t", "take"});
-      } else {
-        about.keys.push_back({"Enter", "put a part here"});
-      }
-      about.keys.push_back({"/", "search"});
-      about.keys.push_back({"Space", "all actions"});
-    }
+  size_t litSlots = 0;
+  for (auto& store : stores) {
+    if (!store.lit.empty()) store.extra = to_string(store.lit.size());
+    litSlots += store.lit.size();
   }
-
-  auto overview = stores;
-  if (moving) {
-    for (auto& each : overview) {
-      each.lit.clear();
-      for (auto slot = each.slots.begin(); slot != each.slots.end();) {
-        slot = slot->second.value == "Free" ? each.slots.erase(slot) : next(slot);
-      }
-    }
-  } else if (searched) {
-    for (auto& each : overview) {
-      if (!each.lit.empty()) each.extra = to_string(each.lit.size());
-    }
-  }
-  // A number or a question was about what the cursor was on.
-  const auto leaveQuestion = [self] {
-    auto& mode = self->ui_.mode;
-    const bool asked = mode == Mode::Amount || mode == Mode::Deleting;
-    if (asked) mode = Mode::Browse;
-    self->dirty_ = true;
-    return asked;
-  };
-  look::storeLine(page, page.top, overview, active, [self, leaveQuestion](size_t index) {
-    leaveQuestion();
+  look::storeLine(page, page.top, stores, active, [self](size_t index) {
+    self->leaveSlotQuestion();
     self->selectRackAt(index);
     self->dirty_ = true;
   });
-  const bool anyLit = moving ? !store.lit.empty()
-                             : searched && any_of(stores.begin(), stores.end(), [](const look::StoreFace& each) { return !each.lit.empty(); });
-  look::slotGrid(page, page.top + (page.small ? 1 : 5), store, here, anyLit, [self, here, leaveQuestion](SlotAt slot) {
-    const bool asked = leaveQuestion();
-    // The second click on a slot does what Enter does.
-    if (slot == here && !asked) {
-      KeyEvent key;
-      key.type = KeyType::Enter;
-      self->handlePageKey(key);
-      return;
-    }
-    self->jumpToRackSlot(slot.first, slot.second);
-  });
 
-  const int strip = page.top + (page.small ? 22 : 26);
-  const int first = page.small ? strip : strip + 1;
-  page.opened(strip, page.small ? 2 : 4);
-  if (ui_.mode == Mode::Deleting) {
-    page.opened(strip, page.small ? 2 : 4, Ink::Warn);
-    about.keys = {{"Enter", "delete it"}, {"Esc", "keep it"}};
-    canvas.put(page.text, first, look::fit("Delete " + rackTitle(*rack) + "?", 60), Ink::Text, true);
-    canvas.put(page.text, first + 1, "It is empty.", Ink::Muted);
-    page.buttonsRight(first + 1, {{"Delete it", "Enter", look::ButtonKind::Main}, {"Keep it", "Esc"}});
+  auto& store = stores[active];
+  if (moving != nullptr) {
+    const auto facts = factsOf(moving->id, moving->partName);
+    about.text = "Moving " + trim(facts.name() + " " + facts.rating + " " + facts.package);
+    about.searchable = false;
+    about.note = "Choose a slot";
+    litSlots = lightFreeSlots(store);
+  } else {
+    const bool searched = ui_.mode != PageState::Mode::Moving && !trim(ui_.query).empty();
+    about.text = ui_.query;
+    about.hint = "Search lights up the slots";
+    about.typing = ui_.mode == PageState::Mode::Typing;
+    about.note = searched ? voiceCount(static_cast<int>(litSlots), "slot", "slots")
+                          : to_string(store.slots.size()) + " of " + to_string(store.across * store.down) + " slots used";
+  }
+  look::slotGrid(page, page.top + (page.small ? 1 : 5), store, here, litSlots > 0, [self, here](SlotAt slot) { self->clickRackSlot(slot, here); });
+
+  if (ui_.mode == PageState::Mode::Deleting) {
+    const int y = look::openSlotStrip(page, Ink::Warn);
+    page.canvas.put(page.text, y, look::fit("Delete " + rackTitle(*rack) + "?", 60), Ink::Text, true);
+    page.canvas.put(page.text, y + 1, "It is empty.", Ink::Muted);
+    page.buttonsRight(y + 1, {{"Delete it", "Enter", look::ButtonKind::Main}, {"Keep it", "Esc"}});
     return;
   }
-  canvas.put(page.text, first, look::slotName(here), Ink::Accent, true);
+  const int y = look::openSlotStrip(page);
+  page.canvas.put(page.text, y, look::slotName(here), Ink::Accent, true);
+  if (moving != nullptr) drawMoveHere(page, y, *moving);
+  else drawChosenSlot(page, y);
+}
+
+void App::drawMoveHere(look::PageCanvas& page, int y, const InventoryItem& moving) const {
+  auto& canvas = page.canvas;
   const int words = page.text + 4;
-  if (movingItem != nullptr) {
-    const bool back = item == movingItem;
-    const auto from = look::placeText(*movingItem, store_.racks());
-    if (item == nullptr || back) {
-      canvas.put(words, first, back ? "It is here now" : "Free slot", Ink::Text, true);
-      canvas.put(words, first + 1, back ? string("Choose another slot.")
-                                        : look::hasPlace(*movingItem, store_.racks()) ? look::fit("Moves here from " + from + ".", 60)
-                                                                                     : string("Gets this slot."), Ink::Muted);
-      if (!back) page.buttonsRight(first + 1, {{"Move here", "Enter", look::ButtonKind::Main}});
+  const auto* item = selectedRackItem();
+  const auto from = look::placeText(moving, store_.racks());
+  if (item == &moving) {
+    canvas.put(words, y, "It is here now", Ink::Text, true);
+    canvas.put(words, y + 1, "Choose another slot.", Ink::Muted);
+  } else if (item == nullptr) {
+    const bool placed = look::hasPlace(moving, store_.racks());
+    canvas.put(words, y, "Free slot", Ink::Text, true);
+    canvas.put(words, y + 1, placed ? look::fit("Moves here from " + from + ".", 60) : string("Gets this slot."), Ink::Muted);
+    page.buttonsRight(y + 1, {{"Move here", "Enter", look::ButtonKind::Main}});
+  } else {
+    canvas.put(words, y, look::fit(described(factsOf(item->id, item->partName)), 68), Ink::Text, true);
+    if (slotOf(moving)) {
+      canvas.put(words, y + 1, look::fit("This one goes to " + from + ".", 60), Ink::Muted);
+      page.buttonsRight(y + 1, {{"Swap the two", "Enter", look::ButtonKind::Main}});
     } else {
-      canvas.put(words, first, look::fit(described(factsOf(item->id, item->partName)), 68), Ink::Text, true);
-      if (slotOf(*movingItem)) {
-        canvas.put(words, first + 1, look::fit("This one goes to " + from + ".", 60), Ink::Muted);
-        page.buttonsRight(first + 1, {{"Swap the two", "Enter", look::ButtonKind::Main}});
-      } else {
-        canvas.put(words, first + 1, "This slot is taken. Choose a free one.", Ink::Warn);
-      }
+      canvas.put(words, y + 1, "This slot is taken. Choose a free one.", Ink::Warn);
     }
-    return;
   }
+}
+
+void App::drawChosenSlot(look::PageCanvas& page, int y) const {
+  auto& canvas = page.canvas;
+  const int words = page.text + 4;
+  const auto* item = selectedRackItem();
   if (item == nullptr) {
-    canvas.put(words, first, "Free slot", Ink::Text, true);
-    page.buttonsRight(first + 1, {{"Put a part here", "Enter", look::ButtonKind::Main}});
+    canvas.put(words, y, "Free slot", Ink::Text, true);
+    page.buttonsRight(y + 1, {{"Put a part here", "Enter", look::ButtonKind::Main}});
     return;
   }
   const auto facts = factsOf(item->id, item->partName);
-  canvas.put(words, first, look::fit(described(facts), 70), Ink::Text, true);
-  const auto count = to_string(item->quantity) + " pcs";
-  canvas.putRight(page.right, first, count, item->quantity <= 0 ? Ink::Bad : isLowStock(*item, settings_.lowStockThreshold) ? Ink::Warn : Ink::Text, true);
-  if (ui_.mode == Mode::Amount) {
-    drawAmount(page, words, first + 1, true);
+  canvas.put(words, y, look::fit(described(facts), 70), Ink::Text, true);
+  const auto countInk = item->quantity <= 0 ? Ink::Bad : isLowStock(*item, settings_.lowStockThreshold) ? Ink::Warn : Ink::Text;
+  canvas.putRight(page.right, y, to_string(item->quantity) + " pcs", countInk, true);
+  if (ui_.mode == PageState::Mode::Amount) {
+    drawAmount(page, words, y + 1, true);
     return;
   }
-  canvas.put(words, first + 1, look::fit(trim((facts.maker == "Unknown" ? string() : facts.maker) + "  " + facts.number), 54), Ink::Muted);
-  page.buttonsRight(first + 1, {{"Take", "t", look::ButtonKind::Main}, {"Move", "m"}, {"Print", "p"}});
+  canvas.put(words, y + 1, look::fit(trim((facts.maker == "Unknown" ? string() : facts.maker) + "  " + facts.number), 54), Ink::Muted);
+  page.buttonsRight(y + 1, {{"Take", "t", look::ButtonKind::Main}, {"Move", "m"}, {"Print", "p"}});
 }
 
 void App::handleRacksKey(const KeyEvent& key) {

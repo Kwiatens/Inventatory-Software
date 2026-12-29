@@ -231,54 +231,33 @@ string App::movementWords(const InventoryMovement& movement) const {
   return vendor.empty() ? source : vendor;
 }
 
+vector<look::KeyHint> App::historyKeys(const PageState::Story* opened) const {
+  if (ui_.mode == PageState::Mode::Naming) return {{"Enter", "save it"}, {"Esc", "cancel"}};
+  if (ui_.mode == PageState::Mode::Typing) return {{"Enter", "done"}, {"Up/Down", "choose"}, {"Esc", "clear"}};
+  if (opened == nullptr) return {{"Up/Down", "choose"}, {"Enter", "open"}, {"/", "search"}, {"Space", "all actions"}};
+  if (opened->commitId.empty()) return {{"Up/Down", "choose"}, {"b", "go back to here"}, {"Esc", "close"}, {"Space", "all actions"}};
+  return {{"b", checkpointOf(*opened) != nullptr ? "go back to it" : "take it back"}, {"Esc", "close"}, {"Space", "all actions"}};
+}
+
 void App::drawHistory(look::PageCanvas& page, look::FrameText& about) const {
-  auto* self = const_cast<App*>(this);
   const auto& stories = partStories();
-  const auto& movements = ui_.movements;
-  const auto cursor = storyAt();
-  const bool typing = ui_.mode == PageState::Mode::Typing;
-  const bool naming = ui_.mode == PageState::Mode::Naming;
-  const bool open = ui_.storyOpen && !stories.empty() && !typing && !naming;
   if (ui_.mode == PageState::Mode::TakingBack) {
     drawTakeBack(page, about);
     return;
   }
-
+  const auto cursor = storyAt();
+  const bool typing = ui_.mode == PageState::Mode::Typing;
+  const bool naming = ui_.mode == PageState::Mode::Naming;
+  const bool open = ui_.storyOpen && !stories.empty() && !typing && !naming;
   about.text = naming ? ui_.checkpointName : ui_.historyQuery;
   about.hint = naming ? "Name this checkpoint, like Before the big order" : "Search a part to see its story";
   about.typing = typing || naming;
   about.note = naming ? "new checkpoint" : "newest first";
-  if (naming) about.keys = {{"Enter", "save it"}, {"Esc", "cancel"}};
-  else if (typing) about.keys = {{"Enter", "done"}, {"Up/Down", "choose"}, {"Esc", "clear"}};
-  else if (open && stories[cursor].commitId.empty()) about.keys = {{"Up/Down", "choose"}, {"b", "go back to here"}, {"Esc", "close"}, {"Space", "all actions"}};
-  else if (open) about.keys = {{"b", checkpointOf(stories[cursor]) != nullptr ? "go back to it" : "take it back"}, {"Esc", "close"}, {"Space", "all actions"}};
-  else about.keys = {{"Up/Down", "choose"}, {"Enter", "open"}, {"/", "search"}, {"Space", "all actions"}};
+  about.keys = historyKeys(open ? &stories[cursor] : nullptr);
   if (stories.empty()) {
     page.canvas.put(page.text, page.top + 1, trim(ui_.historyQuery).empty() ? "Nothing has happened yet." : "Nothing found.", Ink::Text, true);
     return;
   }
-
-  const auto storyRow = [this, &page, &movements](int y, const PageState::Story& story, bool chosen) {
-    auto& canvas = page.canvas;
-    canvas.put(page.text, y, clockText(story.when), chosen ? Ink::Text : Ink::Muted);
-    if (checkpointOf(story) != nullptr) {
-      canvas.put(page.text + 11, y, "Checkpoint", Ink::Text, true);
-      canvas.put(page.text + 22, y, look::fit(wordsOfCommit(story.commitId), 65), Ink::Text);
-      return;
-    }
-    if (!story.commitId.empty()) {
-      canvas.put(page.text + 11, y, look::fit(wordsOfCommit(story.commitId), 76), Ink::Text);
-      return;
-    }
-    const auto& newest = movements[story.steps.front()];
-    const auto& oldest = movements[story.steps.back()];
-    const auto facts = factsOf(newest.itemId, newest.itemName);
-    const auto words = trim(trim(facts.type + " " + facts.package) + " " + facts.rating);
-    canvas.put(page.text + 11, y, look::fit(facts.value, words.empty() ? 36 : 10), Ink::Text, true);
-    canvas.put(page.text + 22, y, look::fit(words, 26), chosen ? Ink::Text : Ink::Second);
-    canvas.put(page.text + 49, y, to_string(oldest.quantityBefore) + " to " + to_string(newest.quantityAfter), Ink::Text, true);
-    canvas.putRight(page.right, y, look::fit(story.steps.size() > 1 ? to_string(story.steps.size()) + " changes" : movementWords(newest), 18), Ink::Muted);
-  };
 
   look::Flow flow;
   int day = -1;
@@ -291,78 +270,113 @@ void App::drawHistory(look::PageCanvas& page, look::FrameText& about) const {
       flow.addHeading(page.small ? 0 : 1, [&page, when = story.when](int y) { page.canvas.put(page.text, y, dayText(when), Ink::Text, true); });
     }
     const bool chosen = index == cursor;
-    const int above = newDay ? (page.small ? 1 : 2) : 0;
-    const string id = "story." + to_string(index);
-    if (!chosen || !open) {
-      if (chosen) flow.cursorInNext(-above, 0);
-      flow.add(1, [self, &page, &story, storyRow, chosen, index, id](int y) {
-        if (chosen || page.canvas.hovered(id)) page.canvas.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
-        if (chosen) page.canvas.fill(page.left, y, 1, 1, Ink::Accent);
-        storyRow(y, story, chosen);
-        page.canvas.click(page.left, y, look::kColumnWidth, 1, id, [self, index] {
-          self->chooseStory(index);
-          self->ui_.storyOpen = true;
-          self->dirty_ = true;
-        });
-      });
+    const int headingAbove = !newDay ? 0 : page.small ? 1 : 2;
+    if (chosen && open) {
+      if (!newDay) flow.gap(1);
+      addOpenStory(page, flow, story, headingAbove);
+      if (index + 1 < stories.size() && dayNumber(stories[index + 1].when) == day) flow.gap(1);
       continue;
     }
-    if (!newDay) flow.gap(1);
-    const int lead = page.small ? 0 : 1;
-    if (!story.commitId.empty()) {
-      const int height = lead * 2 + 3;
-      flow.cursorInNext(-above, height - 1);
-      flow.add(height, [&page, &story, storyRow, height, lead, checkpoint = checkpointOf(story) != nullptr](int y) {
-        page.opened(y, height);
-        storyRow(y + lead, story, true);
-        page.buttons(page.text + 11, y + lead + 2, {{checkpoint ? "Go back to it" : "Take it back", "b", look::ButtonKind::Main}});
-      });
-    } else {
-      const auto step = stepAt(story);
-      const int height = static_cast<int>(story.steps.size()) + lead * 2 + 3;
-      const int stepRow = lead + 2 + static_cast<int>(step);
-      flow.cursorInNext(step == 0 ? -above : stepRow, step == story.steps.size() ? height - 1 : stepRow);
-      flow.add(height, [this, self, &page, &story, &movements, storyRow, step, height, lead](int y) {
-        auto& canvas = page.canvas;
-        page.opened(y, height);
-        storyRow(y + lead, story, true);
-        const auto* item = self->store_.findById(movements[story.steps.front()].itemId);
-        for (size_t each = 0; each <= story.steps.size(); ++each) {
-          const bool before = each == story.steps.size();
-          const auto& movement = movements[story.steps[before ? each - 1 : each]];
-          const int count = before ? movement.quantityBefore : movement.quantityAfter;
-          const int row = y + lead + 2 + static_cast<int>(each);
-          const bool on = each == step;
-          const string stepId = "step." + to_string(each);
-          if (on || canvas.hovered(stepId)) canvas.fill(page.text + 10, row, 77, 1, on ? Ink::Selected : Ink::Raised);
-          if (before) {
-            canvas.put(page.text + 22, row, "Before that", on ? Ink::Text : Ink::Muted);
-            canvas.put(page.text + 49, row, to_string(count), Ink::Text, on);
-          } else {
-            canvas.put(page.text + 11, row, clockText(movement.occurredAt), on ? Ink::Text : Ink::Muted);
-            canvas.put(page.text + 22, row, look::fit(movementWords(movement), 26), on ? Ink::Text : Ink::Muted);
-            canvas.put(page.text + 49, row, to_string(movement.quantityBefore) + " to " + to_string(count), Ink::Text, on);
-          }
-          canvas.click(page.text + 10, row, 77, 1, stepId, [self, each] {
-            const auto& shown = self->partStories();
-            if (!shown.empty()) self->chooseStep(shown[self->storyAt()], each);
-            self->dirty_ = true;
-          });
-          if (!on || item == nullptr) continue;
-          if (item->quantity == count) {
-            canvas.putRight(page.right - 1, row, "you have " + to_string(item->quantity) + " now", Ink::Text);
-            continue;
-          }
-          const string words = "b  go back to " + to_string(count);
-          canvas.putRight(page.right - 1, row, words, Ink::Accent, true);
-          const int columns = static_cast<int>(displayWidth(words));
-          canvas.click(page.right - columns, row, columns, 1, "goback", [self] { self->goBackToStep(); });
-        }
-      });
-    }
-    if (index + 1 < stories.size() && dayNumber(stories[index + 1].when) == day) flow.gap(1);
+    if (chosen) flow.cursorInNext(-headingAbove, 0);
+    flow.add(1, [this, &page, &story, chosen, index](int y) { drawClosedStory(page, y, story, index, chosen); });
   }
   flow.draw(page, page.top, page.bottom, ui_.historyScroll);
+}
+
+// The line of a story: when, what, and how many before and after.
+void App::drawStoryLine(look::PageCanvas& page, int y, const PageState::Story& story, bool chosen) const {
+  auto& canvas = page.canvas;
+  canvas.put(page.text, y, clockText(story.when), chosen ? Ink::Text : Ink::Muted);
+  if (checkpointOf(story) != nullptr) {
+    canvas.put(page.text + 11, y, "Checkpoint", Ink::Text, true);
+    canvas.put(page.text + 22, y, look::fit(wordsOfCommit(story.commitId), 65), Ink::Text);
+    return;
+  }
+  if (!story.commitId.empty()) {
+    canvas.put(page.text + 11, y, look::fit(wordsOfCommit(story.commitId), 76), Ink::Text);
+    return;
+  }
+  const auto& newest = ui_.movements[story.steps.front()];
+  const auto& oldest = ui_.movements[story.steps.back()];
+  const auto facts = factsOf(newest.itemId, newest.itemName);
+  const auto words = trim(trim(facts.type + " " + facts.package) + " " + facts.rating);
+  canvas.put(page.text + 11, y, look::fit(facts.value, words.empty() ? 36 : 10), Ink::Text, true);
+  canvas.put(page.text + 22, y, look::fit(words, 26), chosen ? Ink::Text : Ink::Second);
+  canvas.put(page.text + 49, y, to_string(oldest.quantityBefore) + " to " + to_string(newest.quantityAfter), Ink::Text, true);
+  canvas.putRight(page.right, y, look::fit(story.steps.size() > 1 ? to_string(story.steps.size()) + " changes" : movementWords(newest), 18), Ink::Muted);
+}
+
+void App::drawClosedStory(look::PageCanvas& page, int y, const PageState::Story& story, size_t index, bool chosen) const {
+  auto* self = const_cast<App*>(this);
+  const string id = "story." + to_string(index);
+  if (chosen || page.canvas.hovered(id)) page.canvas.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
+  if (chosen) page.canvas.fill(page.left, y, 1, 1, Ink::Accent);
+  drawStoryLine(page, y, story, chosen);
+  page.canvas.click(page.left, y, look::kColumnWidth, 1, id, [self, index] {
+    self->chooseStory(index);
+    self->ui_.storyOpen = true;
+    self->dirty_ = true;
+  });
+}
+
+void App::addOpenStory(look::PageCanvas& page, look::Flow& flow, const PageState::Story& story, int headingAbove) const {
+  const int lead = page.small ? 0 : 1;
+  if (!story.commitId.empty()) {
+    const int height = lead * 2 + 3;
+    flow.cursorInNext(-headingAbove, height - 1);
+    flow.add(height, [this, &page, &story, height, lead](int y) {
+      page.opened(y, height);
+      drawStoryLine(page, y + lead, story, true);
+      const bool checkpoint = checkpointOf(story) != nullptr;
+      page.buttons(page.text + 11, y + lead + 2, {{checkpoint ? "Go back to it" : "Take it back", "b", look::ButtonKind::Main}});
+    });
+    return;
+  }
+  const auto chosen = stepAt(story);
+  const int firstStep = lead + 2;
+  const int chosenRow = firstStep + static_cast<int>(chosen);
+  const int height = static_cast<int>(story.steps.size()) + lead * 2 + 3;
+  flow.cursorInNext(chosen == 0 ? -headingAbove : chosenRow, chosen == story.steps.size() ? height - 1 : chosenRow);
+  flow.add(height, [this, &page, &story, chosen, height, lead, firstStep](int y) {
+    page.opened(y, height);
+    drawStoryLine(page, y + lead, story, true);
+    for (size_t step = 0; step <= story.steps.size(); ++step) drawStoryStep(page, y + firstStep + static_cast<int>(step), story, step, step == chosen);
+  });
+}
+
+// One count of a part. The step after the last change is the count before all of them.
+void App::drawStoryStep(look::PageCanvas& page, int y, const PageState::Story& story, size_t step, bool chosen) const {
+  auto* self = const_cast<App*>(this);
+  auto& canvas = page.canvas;
+  const bool before = step == story.steps.size();
+  const auto& movement = ui_.movements[story.steps[before ? step - 1 : step]];
+  const int count = before ? movement.quantityBefore : movement.quantityAfter;
+  const string id = "step." + to_string(step);
+  if (chosen || canvas.hovered(id)) canvas.fill(page.text + 10, y, 77, 1, chosen ? Ink::Selected : Ink::Raised);
+  if (before) {
+    canvas.put(page.text + 22, y, "Before that", chosen ? Ink::Text : Ink::Muted);
+    canvas.put(page.text + 49, y, to_string(count), Ink::Text, chosen);
+  } else {
+    canvas.put(page.text + 11, y, clockText(movement.occurredAt), chosen ? Ink::Text : Ink::Muted);
+    canvas.put(page.text + 22, y, look::fit(movementWords(movement), 26), chosen ? Ink::Text : Ink::Muted);
+    canvas.put(page.text + 49, y, to_string(movement.quantityBefore) + " to " + to_string(count), Ink::Text, chosen);
+  }
+  canvas.click(page.text + 10, y, 77, 1, id, [self, step] {
+    const auto& shown = self->partStories();
+    if (!shown.empty()) self->chooseStep(shown[self->storyAt()], step);
+    self->dirty_ = true;
+  });
+  if (!chosen) return;
+  const auto* item = store_.findById(movement.itemId);
+  if (item == nullptr) return;
+  if (item->quantity == count) {
+    canvas.putRight(page.right - 1, y, "you have " + to_string(item->quantity) + " now", Ink::Text);
+    return;
+  }
+  const string words = "b  go back to " + to_string(count);
+  const int columns = static_cast<int>(displayWidth(words));
+  canvas.putRight(page.right - 1, y, words, Ink::Accent, true);
+  canvas.click(page.right - columns, y, columns, 1, "goback", [self] { self->goBackToStep(); });
 }
 
 void App::handleHistoryKey(const KeyEvent& key) {
