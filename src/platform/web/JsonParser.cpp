@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-#include "platform/digikey/DigiKeyApiPrivate.h"
+#include "platform/web/Json.h"
+
 #include "core/text/HexText.h"
 #include "core/text/Utf8.h"
+#include "platform/web/Http.h"
 
 #include <algorithm>
 #include <cctype>
@@ -12,7 +14,7 @@
 
 namespace inventatory {
 using namespace std;
-namespace digikey_detail {
+namespace web_api {
 
 class JsonParser {
  public:
@@ -191,7 +193,7 @@ class JsonParser {
     if (oversized != nullptr) *oversized = false;
     const auto append = [&](char value) {
       if (oversized != nullptr && *oversized) return true;
-      if (out.size() >= kMaximumDigiKeyFieldBytes) {
+      if (out.size() >= kMaximumFieldBytes) {
         if (oversized == nullptr) {
           if (error != nullptr) *error = "JSON string exceeds the 4 KiB field limit";
           return false;
@@ -357,7 +359,7 @@ class JsonParser {
       }
       return false;
     }
-    if (pos_ - start > kMaximumDigiKeyFieldBytes) {
+    if (pos_ - start > kMaximumFieldBytes) {
       if (error != nullptr) *error = "JSON number exceeds the 4 KiB field limit";
       return false;
     }
@@ -405,7 +407,7 @@ class JsonParser {
 };
 
 optional<JsonPtr> parseJson(const string& body, string* error) {
-  if (body.size() > kMaximumDigiKeyResponseBytes) {
+  if (body.size() > kMaximumResponseBytes) {
     if (error != nullptr) *error = "DigiKey response exceeds the 4 MiB safety limit";
     return nullopt;
   }
@@ -417,5 +419,5 @@ optional<JsonPtr> parseJson(const string& body, string* error) {
   return root;
 }
 
-}  // namespace digikey_detail
+}  // namespace web_api
 }  // namespace inventatory

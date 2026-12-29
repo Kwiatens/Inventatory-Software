@@ -1,13 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-#include "platform/digikey/DigiKeyApiPrivate.h"
+#include "platform/web/Json.h"
 
-#include <algorithm>
+#include "core/parts/DecimalParse.h"
+#include "core/text/AsciiText.h"
+#include "platform/web/Http.h"
+
+#include <cmath>
+#include <iomanip>
+#include <limits>
+#include <sstream>
 
 namespace inventatory {
 using namespace std;
-namespace digikey_detail {
+namespace web_api {
 
 const JsonValue* asValue(const JsonPtr& value) {
   return value ? value.get() : nullptr;
@@ -30,11 +37,11 @@ const JsonValue::Array* asArray(const JsonPtr& value) {
 string valueText(const JsonPtr& value) {
   if (const auto* json = asValue(value); json != nullptr) {
     if (const auto* text = get_if<string>(&json->data)) {
-      if (text->size() > kMaximumDigiKeyFieldBytes) return {};
+      if (text->size() > kMaximumFieldBytes) return {};
       return trim(*text);
     }
     if (const auto* number = get_if<JsonValue::Number>(&json->data)) {
-      if (number->text.size() > kMaximumDigiKeyFieldBytes) return {};
+      if (number->text.size() > kMaximumFieldBytes) return {};
       return number->text;
     }
     if (const auto* flag = get_if<bool>(&json->data)) {
@@ -78,7 +85,7 @@ optional<string> readStringPath(const JsonPtr& root, initializer_list<const char
   }
   const auto* json = asValue(current);
   const auto* text = json == nullptr ? nullptr : get_if<string>(&json->data);
-  if (text == nullptr || text->empty() || text->size() > kMaximumDigiKeyFieldBytes) return nullopt;
+  if (text == nullptr || text->empty() || text->size() > kMaximumFieldBytes) return nullopt;
   return trim(*text);
 }
 
@@ -94,63 +101,46 @@ optional<string> readFirstMember(const JsonPtr& root, initializer_list<const cha
   return nullopt;
 }
 
-void appendCategoryPathFromNode(const JsonPtr& node, vector<string>& path) {
-  if (node == nullptr || path.size() >= kMaximumCategoryPathEntries) {
-    return;
-  }
-  if (const auto name = readFirstMember(node, {"Name", "CategoryName"}); name.has_value()) {
-    if (path.empty() || path.back() != *name) {
-      path.push_back(*name);
+string escapeJsonString(const string& value) {
+  std::ostringstream out;
+  for (const unsigned char ch : value) {
+    switch (ch) {
+      case '\\': out << "\\\\"; break;
+      case '"': out << "\\\""; break;
+      case '\b': out << "\\b"; break;
+      case '\f': out << "\\f"; break;
+      case '\n': out << "\\n"; break;
+      case '\r': out << "\\r"; break;
+      case '\t': out << "\\t"; break;
+      default:
+        if (ch < 0x20U) out << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<int>(ch) << std::dec;
+        else out << static_cast<char>(ch);
+        break;
     }
   }
-  if (const auto* children = asArray(findMember(node, "Children") == nullptr ? nullptr : *findMember(node, "Children"));
-      children != nullptr) {
-    for (const auto& child : *children) {
-      if (path.size() >= kMaximumCategoryPathEntries) break;
-      appendCategoryPathFromNode(child, path);
-    }
-  }
+  return out.str();
 }
 
-vector<string> extractCategoryPath(const JsonPtr& product) {
-  for (const auto* key : {"Category", "ProductCategory"}) {
-    if (const auto* node = findMember(product, key); node != nullptr) {
-      vector<string> path;
-      appendCategoryPathFromNode(*node, path);
-      if (!path.empty()) {
-        return path;
-      }
-    }
+bool isUnsignedDecimal(const string& value, unsigned long long maximum) {
+  const auto trimmed = trim(value);
+  if (trimmed.empty()) return false;
+  unsigned long long parsed = 0;
+  for (const unsigned char character : trimmed) {
+    if (character < '0' || character > '9') return false;
+    const auto digit = static_cast<unsigned long long>(character - '0');
+    if (parsed > (std::numeric_limits<unsigned long long>::max() - digit) / 10U) return false;
+    parsed = parsed * 10U + digit;
+    if (parsed > maximum) return false;
   }
-
-  if (const auto* taxonomy = asArray(findMember(product, "LimitedTaxonomy") == nullptr
-                                        ? nullptr
-                                        : *findMember(product, "LimitedTaxonomy"));
-      taxonomy != nullptr && !taxonomy->empty()) {
-    vector<string> path;
-    for (const auto& node : *taxonomy) {
-      appendCategoryPathFromNode(node, path);
-    }
-    if (!path.empty()) {
-      return path;
-    }
-  }
-
-  if (const auto* classifications = asArray(findMember(product, "Classifications") == nullptr
-                                               ? nullptr
-                                               : *findMember(product, "Classifications"));
-      classifications != nullptr && !classifications->empty()) {
-    vector<string> path;
-    for (const auto& node : *classifications) {
-      appendCategoryPathFromNode(node, path);
-    }
-    if (!path.empty()) {
-      return path;
-    }
-  }
-
-  return {};
+  return true;
 }
 
-}  // namespace digikey_detail
+bool isFiniteDecimal(const string& value, double maximum) {
+  const auto trimmed = trim(value);
+  if (trimmed.empty()) return false;
+  double parsed = 0.0;
+  return parseClassicDecimal(trimmed, parsed) && std::isfinite(parsed) && parsed >= 0.0 && parsed <= maximum;
+}
+
+}  // namespace web_api
 }  // namespace inventatory

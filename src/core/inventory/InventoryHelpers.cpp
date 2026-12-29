@@ -129,21 +129,6 @@ string InventoryItem::searchableText() const {
   return toLower(out.str());
 }
 
-string trim(const string& value) {
-  const auto begin = find_if_not(value.begin(), value.end(), [](unsigned char ch) {
-    return isspace(ch) != 0;
-  });
-  const auto end = find_if_not(value.rbegin(), value.rend(), [](unsigned char ch) {
-    return isspace(ch) != 0;
-  }).base();
-
-  if (begin >= end) {
-    return {};
-  }
-
-  return string(begin, end);
-}
-
 string nowTimestampString(time_t value) {
   tm tm{};
 #ifdef _WIN32

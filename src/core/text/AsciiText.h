@@ -12,6 +12,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cctype>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +33,13 @@ inline std::string toLower(std::string value) {
 inline std::string toUpper(std::string value) {
   for (auto& ch : value) ch = static_cast<char>(asciiToUpper(static_cast<unsigned char>(ch)));
   return value;
+}
+
+inline std::string trim(const std::string& value) {
+  const auto isSpace = [](unsigned char ch) { return std::isspace(ch) != 0; };
+  const auto begin = std::find_if_not(value.begin(), value.end(), isSpace);
+  const auto end = std::find_if_not(value.rbegin(), value.rend(), isSpace).base();
+  return begin >= end ? std::string() : std::string(begin, end);
 }
 
 constexpr bool isAsciiLetterOrDigit(char ch) noexcept {

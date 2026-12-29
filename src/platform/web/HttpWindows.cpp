@@ -4,7 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 
-#include "platform/digikey/DigiKeyApiPrivate.h"
+#include "platform/web/Http.h"
 #include "platform/system/WindowsText.h"
 #include "core/parts/DecimalParse.h"
 
@@ -33,7 +33,7 @@
 
 namespace inventatory {
 using namespace std;
-namespace digikey_detail {
+namespace web_api {
 
 wstring widen(const string& value) { return utf8ToWide(value); }
 
@@ -49,14 +49,14 @@ string httpErrorMessage(const string& prefix) {
 bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& headers, const string& body,
                      HttpResponse& response, string* error, const std::string& service) {
   response = {};
-  if (url.empty() || url.size() > kMaximumDigiKeyUrlBytes ||
+  if (url.empty() || url.size() > kMaximumUrlBytes ||
       url.size() > static_cast<size_t>(numeric_limits<DWORD>::max()) ||
       url.size() > static_cast<size_t>(numeric_limits<int>::max()) ||
       headers.size() > static_cast<size_t>(numeric_limits<int>::max())) {
     if (error != nullptr) *error = service + " request URL or headers are too large";
     return false;
   }
-  if (body.size() > kMaximumDigiKeyRequestBodyBytes) {
+  if (body.size() > kMaximumRequestBodyBytes) {
     if (error != nullptr) *error = service + " request body is too large";
     return false;
   }
@@ -252,7 +252,7 @@ bool requestHttpOnce(const wstring& method, const wstring& url, const wstring& h
       break;
     }
 
-    if (available > kMaximumDigiKeyResponseBytes || bodyText.size() > kMaximumDigiKeyResponseBytes - available) {
+    if (available > kMaximumResponseBytes || bodyText.size() > kMaximumResponseBytes - available) {
       if (error != nullptr) *error = service + " response exceeds the 4 MiB safety limit";
       WinHttpCloseHandle(request);
       WinHttpCloseHandle(connection);
@@ -292,7 +292,7 @@ bool requestHttp(const wstring& method, const wstring& url, const wstring& heade
                  HttpResponse& response, string* error, const string& service) {
   // Only GET is retried: DigiKey publishes no idempotency contract for its POST endpoints.
   const bool retryableMethod = method == L"GET";
-  for (unsigned attempt = 0; attempt < kMaximumDigiKeyHttpAttempts; ++attempt) {
+  for (unsigned attempt = 0; attempt < kMaximumHttpAttempts; ++attempt) {
     string attemptError;
     // A reached vendor limit is answered here as a local 429; nothing is sent.
     if (!rateLimitAdmit(service, response)) return true;
@@ -302,7 +302,7 @@ bool requestHttp(const wstring& method, const wstring& url, const wstring& heade
     }
     rateLimitNote(service, response);
     if (!retryableMethod || !isRetryableHttpStatus(response.statusCode) ||
-        attempt + 1U >= kMaximumDigiKeyHttpAttempts) {
+        attempt + 1U >= kMaximumHttpAttempts) {
       return true;
     }
 
@@ -312,7 +312,7 @@ bool requestHttp(const wstring& method, const wstring& url, const wstring& heade
   return false;
 }
 
-}  // namespace digikey_detail
+}  // namespace web_api
 }  // namespace inventatory
 
 #endif

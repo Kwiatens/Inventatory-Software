@@ -206,7 +206,6 @@ struct ScanResolution {
   string message;
 };
 
-string trim(const string& value);
 string nowTimestampString(time_t value);
 // "12-26 17:04". A date of another year is "2025-12-26", because there the year says more than the hour.
 string shortTimestampString(time_t value);

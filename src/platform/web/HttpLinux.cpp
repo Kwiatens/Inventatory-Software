@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-#include "platform/digikey/DigiKeyApiPrivate.h"
+#include "platform/web/Http.h"
 #include "core/text/AsciiText.h"
 #include "core/parts/DecimalParse.h"
 #include "core/text/Utf8.h"
@@ -21,7 +21,7 @@
 #include <curl/curl.h>
 
 namespace inventatory {
-namespace digikey_detail {
+namespace web_api {
 namespace {
 
 struct CurlResponse {
@@ -35,7 +35,7 @@ size_t receiveBody(char* data, size_t size, size_t count, void* context) {
   auto* response = static_cast<CurlResponse*>(context);
   if (size != 0 && count > static_cast<size_t>(-1) / size) return 0;
   const auto bytes = size * count;
-  if (bytes > kMaximumDigiKeyResponseBytes || response->body.size() > kMaximumDigiKeyResponseBytes - bytes) {
+  if (bytes > kMaximumResponseBytes || response->body.size() > kMaximumResponseBytes - bytes) {
     response->oversized = true;
     return 0;
   }
@@ -71,7 +71,7 @@ bool retryableStatus(std::uint32_t status) {
 bool requestHttpOnce(const std::string& method, const std::string& url, const std::string& headers,
                      const std::string& body, HttpResponse& response, std::string* error, const std::string& service) {
   response = {};
-  if (url.empty() || url.size() > kMaximumDigiKeyUrlBytes || body.size() > kMaximumDigiKeyRequestBodyBytes) {
+  if (url.empty() || url.size() > kMaximumUrlBytes || body.size() > kMaximumRequestBodyBytes) {
     if (error != nullptr) *error = service + " request exceeds the configured size limit";
     return false;
   }
@@ -183,12 +183,12 @@ bool requestHttp(const wstring& method, const wstring& url, const wstring& heade
     return false;
   }
   const bool retryableMethod = encodedMethod == "GET";
-  for (unsigned attempt = 0; attempt < kMaximumDigiKeyHttpAttempts; ++attempt) {
+  for (unsigned attempt = 0; attempt < kMaximumHttpAttempts; ++attempt) {
     // A reached vendor limit is answered here as a local 429; nothing is sent.
     if (!rateLimitAdmit(service, response)) return true;
     if (!requestHttpOnce(encodedMethod, encodedUrl, encodedHeaders, body, response, error, service)) return false;
     rateLimitNote(service, response);
-    if (!retryableMethod || !retryableStatus(response.statusCode) || attempt + 1U >= kMaximumDigiKeyHttpAttempts) {
+    if (!retryableMethod || !retryableStatus(response.statusCode) || attempt + 1U >= kMaximumHttpAttempts) {
       return true;
     }
     const auto delay = response.retryAfterSeconds > 0 ? response.retryAfterSeconds * 1000U : 250U;
@@ -197,5 +197,5 @@ bool requestHttp(const wstring& method, const wstring& url, const wstring& heade
   return false;
 }
 
-}  // namespace digikey_detail
+}  // namespace web_api
 }  // namespace inventatory

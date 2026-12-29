@@ -14,7 +14,8 @@
 #include "core/inventory/VendorProvider.h"
 #include "core/vendor/VendorOffer.h"
 #include "platform/mouser/MouserDescription.h"
-#include "platform/digikey/DigiKeyApiPrivate.h"
+#include "platform/web/Http.h"
+#include "platform/web/Json.h"
 #include "core/vendor/VendorRateLimits.h"
 #include "platform/security/CredentialStore.h"
 #include "platform/system/Environment.h"
@@ -32,19 +33,19 @@
 
 namespace inventatory {
 using namespace std;
-using digikey_detail::asArray;
-using digikey_detail::asObject;
-using digikey_detail::asValue;
-using digikey_detail::encodeComponent;
-using digikey_detail::escapeJsonString;
-using digikey_detail::findMember;
-using digikey_detail::HttpResponse;
-using digikey_detail::isUnsignedDecimal;
-using digikey_detail::JsonPtr;
-using digikey_detail::JsonValue;
-using digikey_detail::parseJson;
-using digikey_detail::requestHttp;
-using digikey_detail::widen;
+using web_api::asArray;
+using web_api::asObject;
+using web_api::asValue;
+using web_api::encodeComponent;
+using web_api::escapeJsonString;
+using web_api::findMember;
+using web_api::HttpResponse;
+using web_api::isUnsignedDecimal;
+using web_api::JsonPtr;
+using web_api::JsonValue;
+using web_api::parseJson;
+using web_api::requestHttp;
+using web_api::widen;
 
 namespace {
 
