@@ -408,7 +408,7 @@ class JsonParser {
 
 optional<JsonPtr> parseJson(const string& body, string* error) {
   if (body.size() > kMaximumResponseBytes) {
-    if (error != nullptr) *error = "DigiKey response exceeds the 4 MiB safety limit";
+    if (error != nullptr) *error = "JSON exceeds the 4 MiB safety limit";
     return nullopt;
   }
   JsonParser parser(body);

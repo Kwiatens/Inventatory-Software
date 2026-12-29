@@ -83,5 +83,6 @@ void registerTransferTests(TestList& tests);        // transfer/TransferTests.cp
 void registerUiTests(TestList& tests);              // ui/UiTests.cpp
 void registerUpdateTests(TestList& tests);          // update/UpdateTests.cpp
 void registerVendorTests(TestList& tests);          // vendor/VendorTests.cpp
+void registerJsonTests(TestList& tests);            // web/JsonTests.cpp
 
 }  // namespace inventatory_test

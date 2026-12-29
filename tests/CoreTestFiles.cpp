@@ -41,5 +41,6 @@ std::vector<inventatory_test::RegisterTests> inventatory_test::testFiles() {
       registerUiTests,
       registerUpdateTests,
       registerVendorTests,
+      registerJsonTests,
   };
 }

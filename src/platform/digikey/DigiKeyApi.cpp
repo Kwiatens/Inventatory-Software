@@ -1,9 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-
 #include "platform/digikey/DigiKeyApiPrivate.h"
 
 #include "app/settings/AppSettings.h"
@@ -60,16 +57,6 @@ bool DigiKeyConfig::valid() const {
          language.size() <= kMaximumFieldBytes && currency.size() <= kMaximumFieldBytes &&
          isSafeHeaderValue(clientId) && isSafeHeaderValue(accountId) && isSafeHeaderValue(site) &&
          isSafeHeaderValue(language) && isSafeHeaderValue(currency);
-}
-
-bool validateDigiKeyJsonPayload(const string& payload, string* error) {
-  if (error != nullptr) error->clear();
-  string parseError;
-  if (!parseJson(payload, &parseError).has_value()) {
-    if (error != nullptr) *error = move(parseError);
-    return false;
-  }
-  return true;
 }
 
 DigiKeyConfig loadDigiKeyConfig() {

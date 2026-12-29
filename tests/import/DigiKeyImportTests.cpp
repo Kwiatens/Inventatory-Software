@@ -118,116 +118,14 @@ void testDigiKeyOfferParsing() {
   assert(!parseProductDetails("SYN-OBS-1-ND", *root).offers.front().orderable);
 }
 
-// An oversized string must not fail the whole DigiKey document. It is validated but never stored,
-// so readers see it as absent.
-void testDigiKeyOversizedJsonStrings() {
+// A part keeps its other fields when one text is far too long, and that text reads as missing.
+void testDigiKeyOversizedDescription() {
   using namespace digikey_detail;
-  const string oversized(5000, 'm');
-
-  {
-    // An unused marketing string does not stop the normal fields from being read.
-    string error;
-    const string payload = R"({"ManufacturerProductNumber":"ABC-100","Marketing":")" + oversized +
-                           R"(","Description":{"ProductDescription":"Resistor 10k"},"Count":3})";
-    assert(validateDigiKeyJsonPayload(payload, &error));
-    assert(error.empty());
-    const auto root = parseJson(payload, &error);
-    assert(root.has_value());
-    assert(readStringPath(*root, {"ManufacturerProductNumber"}).value_or("") == "ABC-100");
-    assert(readStringPath(*root, {"Description", "ProductDescription"}).value_or("") == "Resistor 10k");
-    assert(readPath(*root, {"Count"}).value_or("") == "3");
-    assert(!readStringPath(*root, {"Marketing"}).has_value());
-    assert(!readPath(*root, {"Marketing"}).has_value());
-  }
-
-  {
-    // An oversized description reads as no value, never as a cut-off prefix.
-    string error;
-    const auto root = parseJson(R"({"Product":{"Description":{"ProductDescription":")" + oversized + R"("}}})", &error);
-    assert(root.has_value());
-    assert(!readPath(*root, {"Product", "Description", "ProductDescription"}).has_value());
-    assert(!readStringPath(*root, {"Product", "Description", "ProductDescription"}).has_value());
-    const auto* product = findMember(*root, "Product");
-    assert(product != nullptr);
-    assert(!readFirstMember(*product, {"ProductDescription"}).has_value());
-    const auto details = parseProductDetails("ABC-100-ND", *root);
-    assert(details.productDescription.empty());
-  }
-
-  {
-    // Oversized entries inside an array are absent values; their neighbours are unaffected.
-    string error;
-    const auto root = parseJson(R"({"items":[")" + oversized + R"(","kept"]})", &error);
-    assert(root.has_value());
-    const auto* items = findMember(*root, "items");
-    assert(items != nullptr);
-    const auto* array = asArray(*items);
-    assert(array != nullptr);
-    assert(array->size() == 2);
-    assert(valueText((*array)[0]).empty());
-    assert(valueText((*array)[1]) == "kept");
-  }
-
-  {
-    // Escapes inside an oversized string are still decoded and validated; valid ones pass.
-    string error;
-    assert(validateDigiKeyJsonPayload(R"({"d":")" + oversized + R"(\né😀"})", &error));
-    assert(error.empty());
-
-    // Malformed content inside an oversized string is refused exactly as it is in a short one.
-    const vector<string> malformed = {
-        R"({"d":")" + oversized + R"(\q"})",       // invalid escape
-        R"({"d":")" + oversized + R"(\u12g4"})",   // bad hex digit
-        R"({"d":")" + oversized + R"(\uD800"})",   // lone high surrogate
-        R"({"d":")" + oversized + R"(\uDC00"})",   // lone low surrogate
-        R"({"d":")" + oversized + R"(\u0000"})",   // NUL escape
-        R"({"d":")" + oversized + "\x01" + R"("})",  // raw control character
-        R"({"d":")" + oversized,                   // unterminated
-    };
-    for (const auto& payload : malformed) {
-      error.clear();
-      assert(!validateDigiKeyJsonPayload(payload, &error));
-      assert(!error.empty());
-    }
-  }
-
-  {
-    // Duplicate keys are still refused when the earlier value is oversized.
-    string error;
-    assert(!validateDigiKeyJsonPayload(R"({"a":")" + oversized + R"(","a":"x"})", &error));
-    assert(error.find("duplicate") != string::npos);
-
-    // Numbers keep their own limit, and an oversized string next to them does not change it.
-    error.clear();
-    assert(!validateDigiKeyJsonPayload("{\"number\":" + string(4097, '1') + ",\"text\":\"" + oversized + "\"}", &error));
-    assert(error.find("number") != string::npos);
-  }
-
-  {
-    // Object keys keep the field limit: only values are allowed to exceed it.
-    string error;
-    assert(!validateDigiKeyJsonPayload("{\"" + oversized + "\":1}", &error));
-    assert(error.find("4 KiB field limit") != string::npos);
-  }
-
-  {
-    // Many oversized values fit the payload limit, which still applies to the whole body.
-    string error;
-    string many = "[";
-    for (int index = 0; index < 200; ++index) {
-      if (index > 0) many += ",";
-      many += "\"" + oversized + "\"";
-    }
-    many += "]";
-    assert(validateDigiKeyJsonPayload(many, &error));
-    assert(error.empty());
-
-    string tooLarge = "{\"d\":\"";
-    tooLarge.append(4U * 1024U * 1024U, 'q');
-    tooLarge += "\"}";
-    assert(!validateDigiKeyJsonPayload(tooLarge, &error));
-    assert(error.find("4 MiB") != string::npos);
-  }
+  string error;
+  const auto root =
+      parseJson(R"({"Product":{"Description":{"ProductDescription":")" + string(5000, 'm') + R"("}}})", &error);
+  assert(root.has_value());
+  assert(parseProductDetails("ABC-100-ND", *root).productDescription.empty());
 }
 
 // Parsing must skip odd display-only values, find the real package among look-alikes, and size
@@ -339,53 +237,6 @@ void testPackageGHardening() {
     oversized = baseline;
     oversized.clientSecret.assign(4097, 'x');
     assert(!oversized.valid());
-  }
-
-  {
-    string error;
-    assert(validateDigiKeyJsonPayload(R"({"ok":true,"value":-0.25e+2,"text":"\\u20ac"})", &error));
-    assert(error.empty());
-
-    const vector<string> malformed = {
-        R"({"bad":"\q"})",
-        R"({"bad":"\u12g4"})",
-        R"({"bad":"\uD800"})",
-        R"({"bad":"\uDC00"})",
-        R"({"a":1,"a":2})",
-        R"({"number":01})",
-        R"({"number":1.})",
-        R"({"number":1e})",
-        R"({"number":-})",
-    };
-    for (const auto& payload : malformed) {
-      error.clear();
-      assert(!validateDigiKeyJsonPayload(payload, &error));
-      assert(!error.empty());
-    }
-
-    // A NUL escape is refused; other escaped control characters are not kept as such.
-    error.clear();
-    assert(!digikey_detail::parseJson(R"({"d":"a\u0000b"})", &error).has_value());
-    assert(error.find("NUL") != string::npos);
-    {
-      string controlError;
-      const auto controls = digikey_detail::parseJson(R"({"d":"a\u001bb\n\u009bc\t"})", &controlError);
-      assert(controls.has_value());
-      assert(digikey_detail::readStringPath(*controls, {"d"}).value_or("") == "a b  c");
-    }
-
-    string deeplyNested = "0";
-    for (size_t index = 0; index < 66; ++index) deeplyNested = "{\"nested\":" + deeplyNested + "}";
-    assert(!validateDigiKeyJsonPayload(deeplyNested, &error));
-    assert(error.find("nesting") != string::npos);
-
-    const string oversizedNumber = "{\"number\":" + string(4097, '1') + "}";
-    assert(!validateDigiKeyJsonPayload(oversizedNumber, &error));
-    assert(error.find("number") != string::npos);
-
-    const string oversizedPayload(4U * 1024U * 1024U + 1U, ' ');
-    assert(!validateDigiKeyJsonPayload(oversizedPayload, &error));
-    assert(error.find("4 MiB") != string::npos);
   }
 
   {
@@ -1010,7 +861,7 @@ void testAQuantityThatIsNotAPlainNumberIsNotGuessed() {
 
 void inventatory_test::registerDigiKeyImportTests(TestList& tests) {
   tests.add("import", "DigiKeyPackageSearchIsBounded", testDigiKeyPackageSearchIsBounded);
-  tests.add("import", "DigiKeyOversizedJsonStrings", testDigiKeyOversizedJsonStrings);
+  tests.add("import", "DigiKeyOversizedDescription", testDigiKeyOversizedDescription);
   tests.add("import", "DigiKeyOfferParsing", testDigiKeyOfferParsing);
   tests.add("import", "DigiKeyParsingRobustness", testDigiKeyParsingRobustness);
   tests.add("import", "PackageGHardening", testPackageGHardening);

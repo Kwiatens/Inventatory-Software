@@ -11,7 +11,6 @@
 #include "import/csv/CsvFormat.h"
 #include "import/csv/CsvReader.h"
 #include "import/digikey/DigiKeyCsvImport.h"
-#include "platform/digikey/DigiKeyApiPrivate.h"
 
 using namespace inventatory;
 using namespace inventatory_test;

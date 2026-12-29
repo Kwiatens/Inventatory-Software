@@ -9,15 +9,10 @@
 #include "platform/web/Json.h"
 
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <initializer_list>
-#include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
-#include <unordered_map>
-#include <variant>
 #include <vector>
 
 namespace inventatory {
