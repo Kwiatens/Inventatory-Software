@@ -12,6 +12,7 @@
 #include "core/bom/BomProjectStore.h"
 #include "core/inventory/Inventory.h"
 #include "core/settings/AppSettings.h"
+#include "platform/system/Environment.h"
 
 #include <cstdlib>
 #include <ctime>
@@ -110,56 +111,87 @@ bool makeSample(const fs::path& folder) {
   fs::create_directories(folder / "data", error);
   if (!error) fs::create_directories(settingsPath(folder).parent_path(), error);
   if (error) return false;
+  const auto database = folder / "data" / "inventory.db";
+  InventoryStore store;
+  store.items() = sampleParts();
+  reconcileRackAssignments(store);
+  const auto project = sampleProject();
+  if (!store.save(database) || !saveBomProjects(database, {project}, {project.id})) return false;
   AppSettings settings;
   settings.dataDirectory = folder / "data";
   settings.completedOnboardingVersion = 1;
   settings.backgroundConsentAsked = true;
   settings.updateChecksEnabled = false;
   settings.deviceServicePort = 18080;  // your own Inventatory may be using 8080
-  InventoryStore store;
-  store.items() = sampleParts();
-  reconcileRackAssignments(store);
-  const auto project = sampleProject();
-  return store.save(folder / "data" / "inventory.db") &&
-         saveBomProjects(folder / "data" / "inventory.db", {project}, {project.id}) &&
-         saveAppSettings(settingsPath(folder), settings);
+  return saveAppSettings(settingsPath(folder), settings);
+}
+
+#ifdef _WIN32
+// The startup entry and the store keys belong to the Windows account, so the sample would change your own.
+bool canBeKeptApart(const fs::path&) {
+  if (!fs::exists(appSettingsPath())) return true;
+  std::cerr << "You already use Inventatory on this Windows account, and the sample would change its settings.\n"
+               "Try it on another account.\n";
+  return false;
 }
 
 int startApp(const fs::path& app, const fs::path& folder) {
-#ifdef _WIN32
   _wputenv_s(L"LOCALAPPDATA", (folder / "config").c_str());
   _wputenv_s(L"USERPROFILE", folder.c_str());
   for (const auto* name : {L"OneDrive", L"OneDriveConsumer", L"OneDriveCommercial"}) _wputenv_s(name, L"");
   const auto quoted = L'"' + app.wstring() + L'"';
   const auto result = _wspawnl(_P_WAIT, app.c_str(), quoted.c_str(), nullptr);
   if (result != -1) return static_cast<int>(result);
-#else
-  // A folder of its own for the lock, so it also starts while your own Inventatory runs, and no keyring.
-  std::error_code ignored;
-  fs::create_directories(folder / "run", ignored);
-  fs::permissions(folder / "run", fs::perms::owner_all, ignored);
-  setenv("HOME", folder.c_str(), 1);
-  setenv("XDG_CONFIG_HOME", (folder / "config").c_str(), 1);
-  setenv("XDG_DATA_HOME", (folder / "share").c_str(), 1);
-  setenv("XDG_RUNTIME_DIR", (folder / "run").c_str(), 1);
-  setenv("DBUS_SESSION_BUS_ADDRESS", ("unix:path=" + (folder / "run" / "none").string()).c_str(), 1);
-  execl(app.c_str(), app.c_str(), static_cast<char*>(nullptr));
-#endif
   std::cerr << "Can't start " << app << '\n';
   return 1;
 }
+#else
+// The app only takes a private folder for its lock. Without one it would use yours and close your own Inventatory.
+bool canBeKeptApart(const fs::path& folder) {
+  std::error_code error;
+  fs::create_directories(folder / "run", error);
+  if (!error) fs::permissions(folder / "run", fs::perms::owner_all, error);
+  if (!error && fs::status(folder / "run", error).permissions() == fs::perms::owner_all) return true;
+  std::cerr << "Can't make a private folder in " << folder << ". Try a folder on another drive.\n";
+  return false;
+}
+
+int startApp(const fs::path& app, const fs::path& folder) {
+  // Wayland looks for its socket in the folder that changes below.
+  const auto display = environmentValue("WAYLAND_DISPLAY").value_or("");
+  const auto runtime = environmentValue("XDG_RUNTIME_DIR").value_or("");
+  if (!display.empty() && !runtime.empty()) setenv("WAYLAND_DISPLAY", (fs::path(runtime) / display).c_str(), 1);
+  setenv("HOME", folder.c_str(), 1);
+  setenv("XDG_CONFIG_HOME", (folder / "config").c_str(), 1);
+  setenv("XDG_DATA_HOME", (folder / "share").c_str(), 1);
+  setenv("XDG_DESKTOP_DIR", (folder / "desktop").c_str(), 1);
+  setenv("XDG_RUNTIME_DIR", (folder / "run").c_str(), 1);
+  setenv("DBUS_SESSION_BUS_ADDRESS", ("unix:path=" + (folder / "run" / "none").string()).c_str(), 1);  // no keyring
+  execl(app.c_str(), app.c_str(), static_cast<char*>(nullptr));
+  std::cerr << "Can't start " << app << '\n';
+  return 1;
+}
+#endif
 
 }  // namespace
 
-int main(int argc, char** argv) {
-  const auto here = fs::absolute(argv[0]).parent_path();
-  const auto folder = argc > 1 ? fs::absolute(argv[1]) : here / "sample";
 #ifdef _WIN32
-  const auto app = here / "inventatory.exe";
+int wmain(int argc, wchar_t** argv) {
+  wchar_t* program = nullptr;
+  _get_wpgmptr(&program);
+  const auto app = fs::path(program).parent_path() / "inventatory.exe";
 #else
-  const auto app = here / "inventatory";
+int main(int argc, char** argv) {
+  const auto app = currentExecutablePath().parent_path() / "inventatory";
 #endif
-  if (!fs::exists(settingsPath(folder)) && !makeSample(folder)) {
+  const auto folder = argc > 1 ? fs::absolute(argv[1]) : app.parent_path() / "sample";
+  const bool isNew = !fs::exists(settingsPath(folder));
+  if (isNew && fs::exists(folder / "data")) {
+    std::cerr << folder << " has data in it, but it isn't a complete sample. Use another folder.\n";
+    return 1;
+  }
+  if (!canBeKeptApart(folder)) return 1;
+  if (isNew && !makeSample(folder)) {
     std::cerr << "Can't write the sample inventory in " << folder << '\n';
     return 1;
   }

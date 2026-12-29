@@ -502,6 +502,7 @@ endif()
 # The app with a sample inventory, for trying a change. It is built only when somebody asks for it.
 add_executable(inventatory_sample EXCLUDE_FROM_ALL tools/sample/SampleInventory.cpp)
 target_link_libraries(inventatory_sample PRIVATE inventatory_machine inventatory_shared)
+add_dependencies(inventatory_sample inventatory)  # it starts the app
 if(NOT WIN32)
   target_sources(inventatory_sample PRIVATE src/platform/scanner/MdnsService.cpp)
 endif()
