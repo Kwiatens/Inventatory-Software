@@ -644,10 +644,8 @@ id = "cred-rollback-own-secret"
 decision = "A failed settings save puts each old secret back in its own place"
 loss = "The TME secret is replaced by the TME token"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''
-restoreCredential(kTmeSecretCredentialName, oldTmeSecret)'''
-new = '''
-restoreCredential(kTmeSecretCredentialName, oldTmeToken)'''
+old = "undo_.push_back([name, before] { putBack(name, before); });"
+new = "undo_.push_back([name, before] { putBack(kTmeTokenCredentialName, before); });"
 run = "app,credentials,settings"
 
 [[break]]
@@ -655,11 +653,8 @@ id = "cred-rollback-mouser"
 decision = "A failed settings save puts the old Mouser key back"
 loss = "The working Mouser key is gone"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''
-    mouserKeyChanged = true;
-'''
-new = '''
-'''
+old = ": changes.writeSecret(kMouserApiKeyCredentialName, stagedMouserKey_);"
+new = ": CredentialStore::write(kMouserApiKeyCredentialName, stagedMouserKey_);"
 run = "app,credentials,settings"
 
 [[break]]

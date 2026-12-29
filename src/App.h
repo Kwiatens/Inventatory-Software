@@ -833,6 +833,14 @@ class App {
   // The setting, by its id on the page, is open right away.
   void openSettings(const std::string& setting = {});
   bool saveSettingsDraft();
+  class SystemChanges;
+  enum class BackgroundChange { Done, NotStarted, NotStartedNotSaved };
+  bool canOpenFolderOfDraft(bool labelsChanged);
+  std::string saveKeysAndStart(SystemChanges& changes, bool backgroundChanged);
+  bool openFolderOfDraft(bool labelsChanged);
+  void useSavedSettings();
+  BackgroundChange applyBackgroundSetting();
+  bool usePrinterSetting(const std::string& printerBefore);
   void stageInventatoryFolder(std::function<void()> staged = {});
   bool testStagedDigiKey();
   bool testStagedTme();

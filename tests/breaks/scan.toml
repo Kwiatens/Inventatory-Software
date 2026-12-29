@@ -476,8 +476,8 @@ id = "scan-folder-switch-warns"
 decision = "Changing the data folder warns about scans not in stock yet"
 loss = "Waiting scans are left behind without a word"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''  if (dataChanged && !outstandingScansText().empty() && !saidYes("switch-with-scans")) return false;'''
-new = '''  if (dataChanged && outstandingScansText().empty() && !saidYes("switch-with-scans")) return false;'''
+old = '  return outstandingScansText().empty() || saidYes("switch-with-scans");'
+new = '  return !outstandingScansText().empty() || saidYes("switch-with-scans");'
 run = "app"
 
 [[break]]

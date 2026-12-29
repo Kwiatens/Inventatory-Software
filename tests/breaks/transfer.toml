@@ -423,12 +423,8 @@ id = "folder-switch-saves-first"
 decision = "Unsaved changes are saved before the data folder changes"
 loss = "The unsaved changes are lost with the switch"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''    stopWorkspaceBoundWork();
-    if (!saveWhatWaits()) {
-'''
-new = '''    stopWorkspaceBoundWork();
-    if (!saveWhatWaits() && persistenceError_.empty()) {
-'''
+old = "    if (!saveWhatWaits()) return fail("
+new = "    if (!saveWhatWaits() && persistenceError_.empty()) return fail("
 run = "app"
 
 [[break]]
@@ -436,11 +432,11 @@ id = "folder-switch-failure-returns"
 decision = "A data folder that cannot be loaded leaves the old folder open"
 loss = "The app stays on a broken folder and locks, and settings point to it"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''      const bool rollbackSaved = saveAppSettings(settingsPath_, oldSettings);
-      undoSystemChanges();
+old = '''    const bool putBack = saveAppSettings(settingsPath_, before);
+    changes.undo();
 '''
-new = '''      const bool rollbackSaved = true;
-      undoSystemChanges();
+new = '''    const bool putBack = true;
+    changes.undo();
 '''
 run = "app"
 
@@ -449,9 +445,8 @@ id = "settings-failure-restores-credential"
 decision = "A failed settings save puts the old credential back"
 loss = "A working supplier key is replaced although the save failed"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''    if (digiKeySecretChanged) restoreCredential(kDigiKeySecretCredentialName, oldDigiKeySecret);
-'''
-new = ''''''
+old = "!changes.writeSecret(kDigiKeySecretCredentialName, stagedDigiKeySecret_)"
+new = "!CredentialStore::write(kDigiKeySecretCredentialName, stagedDigiKeySecret_)"
 run = "app"
 
 [[break]]
@@ -516,12 +511,8 @@ id = "folder-switch-refuses-backup-bundle"
 decision = "The settings do not take a backup folder as the data folder"
 loss = "Working in the backup changes its files, and it can no longer be restored"
 file = "src/app/settings/AppSettingsSave.cpp"
-old = '''
-    if (filesystem::exists(settingsDraft_.dataDirectory / "manifest.tsv", error)) {
-'''
-new = '''
-    if (false) {
-'''
+old = '  if (filesystem::exists(folder / "manifest.tsv", error)) return refuse('
+new = "  if (false) return refuse("
 run = "app"
 
 [[break]]
