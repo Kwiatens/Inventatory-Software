@@ -246,6 +246,8 @@ bool tmeHttpResponseUsable(uint32_t statusCode, const string& body, string* erro
   return setError(error, "TME returned an error (HTTP " + to_string(statusCode) + ")");
 }
 
+namespace {
+
 // Manufacturer name without company suffixes, so "Littelfuse Inc." and "LITTELFUSE" match.
 // Empty for a placeholder such as "Unknown".
 string manufacturerKey(const string& manufacturer) {
@@ -258,6 +260,8 @@ string manufacturerKey(const string& manufacturer) {
   if (words.empty() || words == "unknown ") return {};
   return words;
 }
+
+}  // namespace
 
 bool tmePartNumberMatches(const string& partNumber, const TmeProductDetails& product) {
   const auto wanted = normalizeKey(partNumber);
@@ -457,6 +461,8 @@ bool parseTmeDocumentResponse(const string& body, const string& symbol, TmeProdu
   return true;
 }
 
+namespace {
+
 // The offer from one prices element. TME prices are gross or net as `type` says; gross ones are
 // turned net with the tax rate sent beside them, so they compare with other vendors. Any unreadable
 // level, an unknown type or a gross price without a rate gives no offer at all.
@@ -499,6 +505,8 @@ optional<VendorOffer> readTmeOffer(const JsonPtr& prices, const JsonValue::Array
   offer.orderable = product.orderable;
   return offer;
 }
+
+}  // namespace
 
 bool parseTmeStockAndPriceResponse(const string& body, const string& symbol, TmeProductDetails& product,
                                    string* error) {

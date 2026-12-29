@@ -871,7 +871,7 @@ void testTmeDigiKeyLabelParity() {
     const auto mpn = mismatch.substr(0, tab1);
     const auto check = mismatch.substr(tab1 + 1, tab2 - tab1 - 1);
     bool exempt = false;
-    const auto family = familyOf.at(mpn);
+    const auto& family = familyOf.at(mpn);
     for (size_t index = 0; index < exemptions.size(); ++index) {
       // "family:<name>" exempts a check for a whole DigiKey family; "*" exempts it for all parts.
       const auto& scope = exemptions[index].mpn;

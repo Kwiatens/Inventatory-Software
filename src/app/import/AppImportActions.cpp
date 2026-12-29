@@ -506,7 +506,7 @@ void App::processImportSync() {
     setMessage("Couldn't ask DigiKey: " + batch.unavailableReason, 6,
                UiMessageSeverity::Warning);
   } else {
-    const auto message = import_.syncFailedItemIds.empty() ? "DigiKey filled in " + voiceCount(static_cast<int>(import_.syncedCount), "part", "parts")
+    const auto message = import_.syncFailedItemIds.empty() ? "DigiKey filled in " + voiceCount(import_.syncedCount, "part", "parts")
                          : cancelled                       ? string("Stopped. Press R to ask DigiKey about the rest")
                                                            : string("DigiKey didn't answer for some parts. Press R to ask again");
     setMessage(message, 6, cancelled || !import_.syncFailedItemIds.empty() ? UiMessageSeverity::Warning

@@ -118,7 +118,7 @@ bool App::restoreIntoNewFolder(const filesystem::path& backup, const filesystem:
     setMessage("Nothing was restored: " + error, 8, UiMessageSeverity::Error);
     return false;
   }
-  if (AppSettings restored; loadAppSettings(settingsPath_, restored)) settings_ = restored;
+  if (AppSettings restored; loadAppSettings(settingsPath_, restored)) settings_ = std::move(restored);
   // A folder of this name may have had a scanner once.
   CredentialStore::eraseForWorkspace(folder, app_actions::kInventatoryScanTokenCredential);
   if (!openInventatoryFolder(folder)) return false;

@@ -669,6 +669,8 @@ string mainLabelTolerance(const InventoryItem& item) {
   return clippedLabelText(value, 8);
 }
 
+namespace {
+
 // The package line is at most 12 characters and never clipped: cut to its first word, or left off.
 string wholePackageWord(const string& value) {
   constexpr size_t kPackageLineWidth = 12;
@@ -677,7 +679,7 @@ string wholePackageWord(const string& value) {
   if (cut != string::npos) cleaned = trim(cleaned.substr(0, cut));
   if (cleaned.size() <= kPackageLineWidth) return cleaned;
   const auto space = cleaned.find(' ');
-  if (space != string::npos && space <= kPackageLineWidth) return cleaned.substr(0, space);
+  if (space <= kPackageLineWidth) return cleaned.substr(0, space);
   return {};
 }
 
@@ -729,6 +731,8 @@ string cylinderLine(const string& value) {
   if (diameter.empty()) return {};
   return u8"Ø" + diameter + "mm";
 }
+
+}  // namespace
 
 string shortPackageLine(const InventoryItem& item) {
   // Prefer the supplier package name (SOT-23, SMA) to the case name, which lists aliases.

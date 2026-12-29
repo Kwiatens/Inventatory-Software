@@ -79,7 +79,7 @@ class LocalHttpServer {
   void workerLoop();
   void readerLoop();
   void acceptLoop();
-  bool serveConnection(NativeSocket clientSocket, string requestText);
+  bool serveConnection(NativeSocket clientSocket, const string& requestText);
   bool serveFirmwareRequest(NativeSocket clientSocket, const string& target,
                             const http_server_detail::HttpHeaderMap& headerValues, const string& body);
   string responseText(const string& status, const string& contentType, const string& body) const;

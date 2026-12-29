@@ -563,7 +563,7 @@ void App::answerLine(bool useIt) {
   if (open.empty()) return;
   const auto found = find(open.begin(), open.end(), ui_.lineKey);
   const size_t at = found == open.end() ? 0 : static_cast<size_t>(found - open.begin());
-  const auto key = open[at];
+  const auto& key = open[at];
   const auto index = bomMatchIndex(key);
   if (index == string::npos) return;
   const auto& match = projects_.analysis.matches[index];
@@ -677,7 +677,7 @@ void App::drawRackStop(look::PageCanvas& page, const BomPickPlan& plan, size_t i
     self->dirty_ = true;
   });
   look::slotGrid(page, page.top + (page.small ? 1 : 5), store, here, true, [self, index](SlotAt slot) {
-    self->ui_.collectSlot = slot;
+    self->ui_.collectSlot = std::move(slot);
     self->ui_.collectStop = index;
     self->dirty_ = true;
   });
@@ -827,7 +827,7 @@ void App::handleCollectKey(const KeyEvent& key) {
   auto slot = slotOfStop(stop);
   slot.first = clamp(slot.first + across, 0, max(0, storageGridRows(*rack) - 1));
   slot.second = clamp(slot.second + down, 0, max(0, storageGridColumns(*rack) - 1));
-  ui_.collectSlot = slot;
+  ui_.collectSlot = std::move(slot);
   ui_.collectStop = stop;
 }
 

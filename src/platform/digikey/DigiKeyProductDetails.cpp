@@ -62,11 +62,15 @@ optional<string> extractComponentPackageFromText(const string& text) {
   return nullopt;
 }
 
+namespace {
+
 bool looksLikeInductorText(const string& text) {
   const auto normalized = normalizeKey(text);
   return normalized.find("inductor") != string::npos || normalized.find("fixedind") != string::npos ||
          normalized.find("choke") != string::npos || normalized.find("coil") != string::npos;
 }
+
+}  // namespace
 
 optional<string> extractInductanceFromText(const string& text) {
   if (!looksLikeInductorText(text)) {
@@ -74,6 +78,8 @@ optional<string> extractInductanceFromText(const string& text) {
   }
   return value_text::extractInductance(text);
 }
+
+namespace {
 
 optional<string> extractComponentPackage(const JsonPtr& product) {
   const auto fromParameter = [&](initializer_list<const char*> names) -> optional<string> {
@@ -221,6 +227,8 @@ vector<VendorOffer> extractOffers(const JsonPtr& root, const JsonPtr& product, c
   }
   return offers;
 }
+
+}  // namespace
 
 DigiKeyProductDetails parseProductDetails(const string& lookupKey, const JsonPtr& root) {
   DigiKeyProductDetails details;

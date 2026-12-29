@@ -113,7 +113,7 @@ class RandomWork {
   }
 
   void step() {
-    const auto part = kParts[pick(3)];
+    const auto& part = kParts[pick(3)];
     auto next = model_.now();
     switch (pick(11)) {
       case 0:

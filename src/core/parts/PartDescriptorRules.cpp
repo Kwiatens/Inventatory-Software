@@ -357,6 +357,8 @@ PartDescriptor parentFamily(const LabelContext& context) {
   return {};
 }
 
+namespace {
+
 bool isGenericCategory(const string& category) {
   const auto key = normalizeKey(category);
   for (const auto* generic : {"", "productindex", "products", "components", "electroniccomponents", "misc", "other", "unknown", "uncategorized"}) {
@@ -366,6 +368,8 @@ bool isGenericCategory(const string& category) {
   }
   return false;
 }
+
+}  // namespace
 
 string fallbackCategory(const LabelContext& context) {
   // The last segment is usually the most useful leaf for an unmapped part.

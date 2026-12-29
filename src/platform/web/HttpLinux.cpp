@@ -115,7 +115,7 @@ wstring widen(const string& value) {
 string narrow(const wstring& value) {
   string output;
   for (const wchar_t character : value) {
-    const auto codePoint = static_cast<std::uint32_t>(character);
+    const std::uint32_t codePoint = std::char_traits<wchar_t>::to_int_type(character);
     if (codePoint > 0x10ffffU || (codePoint >= 0xd800U && codePoint <= 0xdfffU)) return {};
     appendUtf8(output, codePoint);
   }

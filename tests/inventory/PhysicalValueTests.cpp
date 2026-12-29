@@ -514,7 +514,7 @@ void testProcessLocaleIsMachineFormatForEveryLanguage() {
     assert(applyProcessLocale());
     ++tested;
     const auto* conventions = localeconv();
-    if (string(conventions->decimal_point) != "." || string(conventions->thousands_sep) != "" || !characterSetIsUtf8() ||
+    if (string(conventions->decimal_point) != "." || !string(conventions->thousands_sep).empty() || !characterSetIsUtf8() ||
         (cUtf8 && std::tolower('I') != 'i') || localeSensitiveOutputs() != baseline) {
       cerr << "Process locale for " << name << " is not machine format: decimal \"" << conventions->decimal_point
            << "\", UTF-8 " << characterSetIsUtf8() << '\n';

@@ -76,7 +76,7 @@ bool finishRollback(RestoreJournal journal, const TransferOps& ops, string& erro
         !ops.rename(journal.staging, kept, error)) {
       return false;
     }
-    keptCopy = kept;
+    keptCopy = std::move(kept);
   }
   journal.state = "rolled_back";
   const auto journalPath = restoreJournalPath(journal.settings);

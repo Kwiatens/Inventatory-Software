@@ -170,12 +170,16 @@ optional<double> parseNumberWithMultiplier(const string& body, NumberNotation no
   return result;
 }
 
+namespace {
+
 // Unit spellings that DigiKey-style descriptions put in their own word.
 bool isStandaloneUnitWord(const string& word) {
   static const unordered_set<string> kUnitWords = {"ohm", "ohms", "hz",  "khz", "mhz", "f",  "uf", "nf",
                                                    "pf",  "mf",   "h",   "uh",  "nh",  "mh"};
   return kUnitWords.count(toLower(word)) != 0;
 }
+
+}  // namespace
 
 // Item value of a kind: from DigiKey parameters, else from the description text.
 optional<double> itemValueFor(const InventoryItem& item, ValueKind kind) {

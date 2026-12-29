@@ -27,7 +27,6 @@
 #include <cerrno>
 #include <sys/syscall.h>
 #include <sys/xattr.h>
-#include <unistd.h>
 
 namespace {
 bool flushFails = false;

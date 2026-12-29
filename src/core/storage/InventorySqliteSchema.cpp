@@ -183,6 +183,7 @@ bool createSchemaIndexes(SqliteConnection& connection, string* error) {
 bool validateDataValues(SqliteConnection& connection, string* error) {
   const auto intMin = to_string(numeric_limits<int>::min());
   const auto intMax = to_string(numeric_limits<int>::max());
+  // NOLINTBEGIN(bugprone-suspicious-missing-comma): every entry is one long statement.
   const string checks[] = {
       "SELECT 1 FROM inventatory_items WHERE typeof(id)<>'text' OR trim(id)='' OR "
       "typeof(quantity)<>'integer' OR quantity < " + intMin + " OR quantity > " + intMax + " OR "
@@ -216,6 +217,7 @@ bool validateDataValues(SqliteConnection& connection, string* error) {
       "typeof(low_stock_count)<>'integer' OR low_stock_count < 0 OR typeof(out_of_stock_count)<>'integer' OR out_of_stock_count < 0 OR "
       "typeof(data_error_count)<>'integer' OR data_error_count < 0 LIMIT 1",
   };
+  // NOLINTEND(bugprone-suspicious-missing-comma)
   for (const auto& check : checks) {
     bool hasRows = false;
     if (!queryHasRows(connection, check, hasRows)) {

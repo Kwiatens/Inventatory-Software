@@ -87,7 +87,7 @@ App::App(bool startInBackground, BackgroundController& backgroundController)
   // A rollback puts the settings file back too. Saving the ones loaded above would undo that.
   AppSettings settingsAfterRecovery;
   if (!restoreRecoveryNotice.empty() && loadAppSettings(settingsPath_, settingsAfterRecovery)) {
-    settings_ = settingsAfterRecovery;
+    settings_ = std::move(settingsAfterRecovery);
   }
   if (!inventoryRecoveryRequired_) lockIfFolderIsGone();
   closeFolderToOthers(appSettingsDirectory());

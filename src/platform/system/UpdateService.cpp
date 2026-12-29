@@ -135,7 +135,8 @@ bool validRepository(const std::string& repository) {
 }
 
 bool parseJsonString(const std::string& text, size_t& position, std::string& output) {
-  if (position >= text.size() || text[position++] != '"') return false;
+  if (position >= text.size() || text[position] != '"') return false;
+  ++position;
   output.clear();
   while (position < text.size()) {
     const unsigned char ch = static_cast<unsigned char>(text[position++]);
@@ -198,7 +199,8 @@ bool jsonRootStringOrNullValuePresent(const std::string& json, const std::string
                                       std::string& value, bool& isNull) {
   size_t position = 0;
   while (position < json.size() && std::isspace(static_cast<unsigned char>(json[position])) != 0) ++position;
-  if (position >= json.size() || json[position++] != '{') return false;
+  if (position >= json.size() || json[position] != '{') return false;
+  ++position;
 
   int depth = 1;
   bool found = false;
@@ -928,7 +930,6 @@ bool launchUpdateInstaller(const std::filesystem::path& installerPath,
   const auto checksums = checksumsPath.u8string();
   const auto marker = markerPath.u8string();
   const auto notes = notesPath.u8string();
-  const auto version = releaseVersion;
   const auto parent = std::to_string(static_cast<unsigned long long>(getpid()));
   const auto child = fork();
   if (child < 0) {
@@ -953,7 +954,7 @@ bool launchUpdateInstaller(const std::filesystem::path& installerPath,
       if (nullDevice > STDERR_FILENO) close(nullDevice);
     }
     execl("/bin/sh", "sh", installer.c_str(), "--update", archive.c_str(), checksums.c_str(), marker.c_str(),
-          notes.c_str(), version.c_str(), parent.c_str(), static_cast<char*>(nullptr));
+          notes.c_str(), releaseVersion.c_str(), parent.c_str(), static_cast<char*>(nullptr));
     const int failure = errno;
     const auto ignored = write(handshake[1], &failure, sizeof(failure));
     (void)ignored;

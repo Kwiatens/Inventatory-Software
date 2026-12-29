@@ -616,7 +616,7 @@ optional<string> App::receiveBomOrder(const string& lineKey, int pieces) {
     return purchase.lineKey == lineKey && purchase.state == BomLineState::Ordered;
   });
   if (project == nullptr || found == projects_.purchases.end()) return nullopt;
-  const auto purchase = *found;
+  const auto& purchase = *found;
   string itemId;
   auto confirmations = project->overrides;
   applyBomReceipt(store_, confirmations, purchase, pieces, &itemId);

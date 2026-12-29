@@ -16,7 +16,7 @@ namespace inventatory {
 using namespace std;
 using namespace label_printer_detail;
 
-InventatoryLabelPlan LabelPrinterService::buildLabelPlan(const InventoryItem& item, string rackLocation) const {
+InventatoryLabelPlan LabelPrinterService::buildLabelPlan(const InventoryItem& item, const string& rackLocation) const {
   InventatoryLabelPlan plan;
   plan.categoryHeader = partContextHeader(item);
   plan.categoryHeaderFull = partContextHeaderFull(item);
@@ -231,8 +231,8 @@ void writeSlot(ostringstream& out, const InventatoryLabelPlan& plan) {
 
 }  // namespace
 
-string LabelPrinterService::buildZpl(const InventoryItem& item, string rackLocation) const {
-  const auto plan = buildLabelPlan(item, move(rackLocation));
+string LabelPrinterService::buildZpl(const InventoryItem& item, const string& rackLocation) const {
+  const auto plan = buildLabelPlan(item, rackLocation);
   ostringstream out;
   writeLabelStart(out);
   out << "\r\n";
@@ -305,8 +305,8 @@ string LabelPrinterService::buildZpl(const InventoryItem& item, string rackLocat
   return out.str();
 }
 
-bool LabelPrinterService::printItemLabel(const InventoryItem& item, string* error, string rackLocation) const {
-  return sendLabel(makeJobName(item), buildZpl(item, move(rackLocation)), error);
+bool LabelPrinterService::printItemLabel(const InventoryItem& item, string* error, const string& rackLocation) const {
+  return sendLabel(makeJobName(item), buildZpl(item, rackLocation), error);
 }
 
 string LabelPrinterService::buildWireLabelZpl(const string& text) const {

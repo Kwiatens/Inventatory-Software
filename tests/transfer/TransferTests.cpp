@@ -564,7 +564,7 @@ void testBackupExportAndRestoreWorkflow() {
   {
     // Restore replaces only managed files; other data-folder entries must survive every outcome:
     // success, refusal, a failed move, and a crash followed by recovery.
-    const auto tempRoot = testTempRoot();
+    const auto& tempRoot = testTempRoot();
     const auto keepTarget = tempRoot / "inventatory-transfer-preserve-target";
     const auto keepSettings = tempRoot / "inventatory-transfer-preserve-settings.conf";
     const auto keepJournal = tempRoot / "inventatory-transfer-preserve-settings.conf.restore-journal";
@@ -999,7 +999,7 @@ void testBackupExportAndRestoreWorkflow() {
 }
 
 void testBackupEmptyWorkspaceAndInvalidSources() {
-  const auto root = testTempRoot();
+  const auto& root = testTempRoot();
   const auto emptySource = root / "inventatory-transfer-empty-source";
   const auto emptyBundle = root / "inventatory-transfer-empty-bundle";
   const auto noSchemaSource = root / "inventatory-transfer-no-schema-source";

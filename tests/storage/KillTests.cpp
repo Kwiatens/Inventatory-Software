@@ -78,7 +78,7 @@ Outcome runVictim(const Work& work, const filesystem::path& folder, chrono::micr
     dup2(pipeEnds[1], kReports);
     close(pipeEnds[0]);
     close(pipeEnds[1]);
-    dup2(open("/dev/null", O_WRONLY), STDOUT_FILENO);
+    if (const int nowhere = open("/dev/null", O_WRONLY); nowhere >= 0) dup2(nowhere, STDOUT_FILENO);
     putenv(const_cast<char*>(variable.c_str()));
     putenv(const_cast<char*>(temporary.c_str()));
     execl(program.c_str(), program.c_str(), "--filter", work.test, static_cast<char*>(nullptr));

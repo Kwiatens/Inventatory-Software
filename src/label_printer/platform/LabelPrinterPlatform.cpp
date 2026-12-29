@@ -170,7 +170,7 @@ bool LabelPrinterService::saveConfig(const filesystem::path& path) const {
   }
 }
 
-void LabelPrinterService::setConfiguredPrinter(string printerName) {
+void LabelPrinterService::setConfiguredPrinter(const string& printerName) {
   configuredPrinter_ = trim(printerName);
   printerChosenSinceLoad_ = true;
 }

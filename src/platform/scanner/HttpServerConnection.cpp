@@ -18,7 +18,7 @@ namespace inventatory {
 using namespace std;
 using namespace http_server_detail;
 
-bool LocalHttpServer::serveConnection(NativeSocket clientSocket, string requestText) {
+bool LocalHttpServer::serveConnection(NativeSocket clientSocket, const string& requestText) {
   const auto headerEnd = requestText.find("\r\n\r\n");
   if (headerEnd == string::npos) {
     return false;

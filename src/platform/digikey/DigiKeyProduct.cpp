@@ -15,6 +15,8 @@ namespace inventatory {
 using namespace std;
 namespace digikey_detail {
 
+namespace {
+
 void appendCategoryPathFromNode(const JsonPtr& node, vector<string>& path) {
   if (node == nullptr || path.size() >= kMaximumCategoryPathEntries) {
     return;
@@ -32,6 +34,8 @@ void appendCategoryPathFromNode(const JsonPtr& node, vector<string>& path) {
     }
   }
 }
+
+}  // namespace
 
 vector<string> extractCategoryPath(const JsonPtr& product) {
   for (const auto* key : {"Category", "ProductCategory"}) {
@@ -171,6 +175,8 @@ optional<string> readParameterValue(const JsonPtr& product, initializer_list<con
   return nullopt;
 }
 
+namespace {
+
 bool tokenAppears(const string& haystack, const string& needle) {
   const auto normalizedHaystack = normalizeKey(haystack);
   const auto normalizedNeedle = normalizeKey(needle);
@@ -267,6 +273,8 @@ optional<string> identifiedProductNumber(const SearchMatch& match, const string&
   if (normalizeKey(match.manufacturerPartNumber) == wanted) return match.productNumber;
   return nullopt;
 }
+
+}  // namespace
 
 optional<SearchMatch> resolveSearchResult(const JsonPtr& root, const string& query) {
   optional<SearchMatch> bestMatch;

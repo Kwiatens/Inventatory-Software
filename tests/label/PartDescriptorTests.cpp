@@ -496,7 +496,8 @@ void testCategoryHeadersAndPartDescriptors() {
       assert(nameField != string::npos);
       const auto nameOrigin = zpl.rfind("^FO", nameField);
       const auto nameY = stoi(zpl.substr(zpl.find(',', nameOrigin) + 1));
-      const auto symbolCenter = symbolY + bytes / bytesPerRow / 2.0;
+      const auto rows = bytes / bytesPerRow;
+      const auto symbolCenter = symbolY + rows / 2.0;
       assert(abs(symbolCenter - (22 + nameY) / 2.0) <= 1.0);
     }
   }

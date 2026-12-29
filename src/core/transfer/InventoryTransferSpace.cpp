@@ -116,7 +116,7 @@ bool inventatoryRestoreSpace(const filesystem::path& backupDirectory, const file
     space.payload = added(space.payload, safety.payload);
     space.required = added(space.required, safety.required);
   } else if (!safety.enough()) {
-    space = safety;
+    space = std::move(safety);
   }
   return true;
 }

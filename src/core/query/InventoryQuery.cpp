@@ -27,10 +27,14 @@ bool isLowStock(const InventoryItem& item, int threshold) {
          item.quantity <= effectiveReorderThreshold(item, threshold);
 }
 
+namespace {
+
 bool matchesQueryWithRack(const InventoryItem& item, const string& query, const string& itemRackLocation,
                           int lowStockThreshold) {
   return evaluateQueryWithRack(item, query, itemRackLocation, lowStockThreshold).matched;
 }
+
+}  // namespace
 
 bool matchesQuery(const InventoryItem& item, const string& query, int lowStockThreshold) {
   return matchesQueryWithRack(item, query, {}, lowStockThreshold);

@@ -850,7 +850,7 @@ decision = "After a rollback at the start the app uses the settings that came ba
 loss = "The settings of the backup stay, although its inventory was not restored"
 file = "src/app.cpp"
 old = '''
-    settings_ = settingsAfterRecovery;
+    settings_ = std::move(settingsAfterRecovery);
 '''
 new = '''
 '''
@@ -1012,7 +1012,7 @@ decision = "When DigiKey has filled in every part, the page says so"
 loss = "The user looks for parts that failed, and there are none"
 file = "src/app/import/AppImportActions.cpp"
 old = '''
-    const auto message = import_.syncFailedItemIds.empty() ? "DigiKey filled in " + voiceCount(static_cast<int>(import_.syncedCount), "part", "parts")
+    const auto message = import_.syncFailedItemIds.empty() ? "DigiKey filled in " + voiceCount(import_.syncedCount, "part", "parts")
 '''
 new = '''
     const auto message = false ? string()

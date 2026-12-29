@@ -16,6 +16,8 @@ namespace inventatory {
 using namespace std;
 namespace web_api {
 
+namespace {
+
 class JsonParser {
  public:
   explicit JsonParser(string_view text) : text_(text) {}
@@ -405,6 +407,8 @@ class JsonParser {
   string_view text_;
   size_t pos_ = 0;
 };
+
+}  // namespace
 
 optional<JsonPtr> parseJson(const string& body, string* error) {
   if (body.size() > kMaximumResponseBytes) {

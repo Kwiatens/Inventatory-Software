@@ -186,7 +186,7 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
     setMessage(inventoryRecoveryDetail_, 7);
     return false;
   }
-  settings_ = restored;
+  settings_ = std::move(restored);
   settings_.dataDirectory = dataPath_;
   settingsDraft_ = settings_;
   activateWorkspaceContext(makeInventatoryDataPaths(dataPath_));

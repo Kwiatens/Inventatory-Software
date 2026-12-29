@@ -74,9 +74,6 @@
 
 namespace inventatory {
 
-std::filesystem::path documentsInventatoryPath();
-std::filesystem::path discoverInventatoryDataPath();
-
 enum class UiMessageSeverity { Info, Success, Warning, Error };
 
 // DisabledUntilPaired is expected, not a failure. With KeyringLocked there may be a pairing, but the app
@@ -764,6 +761,7 @@ class App {
   template <typename Run>
   bool dropOldAnswer(Run& run, const std::string& itemId, const std::string& number);
   static const std::string& askedNumber(const std::string& lookup) { return lookup; }
+  static const std::string& askedNumber(std::string&& lookup) = delete;
   static const std::string& askedNumber(const TmeIdentifier& lookup) { return lookup.value; }
   static const std::string& askedNumber(const MouserRefreshRequest& lookup) { return lookup.partNumber; }
   void writeDigiKeyAnswers();

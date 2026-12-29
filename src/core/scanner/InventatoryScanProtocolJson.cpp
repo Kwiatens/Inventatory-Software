@@ -134,14 +134,14 @@ optional<pair<size_t, size_t>> jsonContainerSpan(const string& body, const strin
   return nullopt;
 }
 
-}  // namespace
-
 // The array's contents, without its brackets.
 optional<string> jsonArrayBody(const string& body, const string& key) {
   const auto span = jsonContainerSpan(body, key, '[', ']');
   if (!span) return nullopt;
   return body.substr(span->first + 1, span->second - span->first - 1);
 }
+
+}  // namespace
 
 // The whole object, braces included.
 optional<string> jsonObjectBody(const string& body, const string& key) {

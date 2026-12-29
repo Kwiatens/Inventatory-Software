@@ -248,6 +248,8 @@ bool validateWorkspaceSettings(const filesystem::path& settingsPath, const files
   return true;
 }
 
+namespace {
+
 bool pathContains(const filesystem::path& ancestor, const filesystem::path& candidate, bool& contains,
                   string& error) {
   error_code ancestorError;
@@ -274,6 +276,8 @@ bool pathContains(const filesystem::path& ancestor, const filesystem::path& cand
   contains = rhs.rfind(lhs, 0) == 0;
   return true;
 }
+
+}  // namespace
 
 bool pathsOverlap(const filesystem::path& first, const filesystem::path& second, bool& overlaps, string& error) {
   bool firstContainsSecond = false;

@@ -177,7 +177,7 @@ bool holdDeviceScansForReview(const filesystem::path& databasePath, DeviceScanHo
                             "result_id='result-' || lower(hex(randomblob(12))), result_code='") +
                      kDeviceScanNeedsReview + "', result_message='" + kHeldScanMessage +
                      "', result_acknowledged=0, completed_at=unixepoch() WHERE state='received'";
-    ok = execSql(connection, sql.c_str());
+    ok = execSql(connection, sql);
   }
   if (!ok || !execSql(connection, "COMMIT")) {
     execSql(connection, "ROLLBACK");

@@ -236,6 +236,8 @@ std::wstring buildDesktopShortcutPath(const std::wstring& desktopDirectory) {
   return desktopDirectory + L"\\Inventatory.lnk";
 }
 
+namespace {
+
 bool installDesktopIcons(std::string& error) {
   const auto iconsRoot = xdgDataHome() / "icons" / "hicolor";
   std::error_code ec;
@@ -294,6 +296,8 @@ filesystem::path userDesktopDirectory() {
   if (filesystem::is_directory(fallback, ec)) return fallback;
   return {};
 }
+
+}  // namespace
 
 bool createDesktopShortcut(std::string& error) {
   if (!installDesktopIcons(error)) return false;

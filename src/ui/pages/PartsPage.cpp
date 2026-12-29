@@ -113,6 +113,8 @@ const PageState::Found& App::searchResult() const {
   return ui_.found;
 }
 
+namespace {
+
 // "22 ohm" is one value and not two words.
 string valuesTogether(const string& query) {
   string joined;
@@ -125,6 +127,8 @@ string valuesTogether(const string& query) {
   }
   return joined;
 }
+
+}  // namespace
 
 PageState::Found App::findParts(const string& typed) const {
   const auto query = typed.find('"') == string::npos ? valuesTogether(typed) : typed;

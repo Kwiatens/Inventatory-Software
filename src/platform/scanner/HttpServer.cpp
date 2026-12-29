@@ -284,6 +284,7 @@ void LocalHttpServer::readerLoop() {
           ReadyClient completed{client.socket, move(client.request)};
           client.socket = kInvalidSocket;
           releasePendingSlot(client.address);
+          const auto socket = completed.socket;
           bool queued = false;
           {
             lock_guard<mutex> lock(clientQueueMutex_);
@@ -295,7 +296,7 @@ void LocalHttpServer::readerLoop() {
           if (queued) {
             clientQueueChanged_.notify_one();
           } else {
-            closeSocket(completed.socket);
+            closeSocket(socket);
           }
         }
       }
@@ -323,7 +324,7 @@ void LocalHttpServer::workerLoop() {
       client = move(clientQueue_.front());
       clientQueue_.pop_front();
     }
-    serveConnection(client.socket, move(client.request));
+    serveConnection(client.socket, client.request);
     closeSocket(client.socket);
   }
 }

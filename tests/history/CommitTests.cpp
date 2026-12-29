@@ -250,7 +250,7 @@ void testInventoryHistoryValidation() {
     assert(next.saveWithCommit(path, store, draft, {}, nullptr, &committed));
     assert(!committed.id.empty());
     commitIds.push_back(committed.id);
-    store = next;
+    store = std::move(next);
   };
   {
     vector<InventoryCommit> initial;

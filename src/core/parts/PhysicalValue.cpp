@@ -83,7 +83,7 @@ size_t scanLeadingNumber(const string& text, double& value) {
   return end;
 }
 
-string trimValue(string value) {
+string trimValue(const string& value) {
   const auto begin = value.find_first_not_of(" \t\r\n");
   if (begin == string::npos) {
     return {};

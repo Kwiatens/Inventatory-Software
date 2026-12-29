@@ -320,8 +320,8 @@ void testDamagedHistoryRowsAreRefused() {
       "UPDATE inventatory_history_rows SET entity_data=replace(entity_data, '\"A2\"', '\"A1\"') WHERE sequence=3",
       "UPDATE inventatory_history_rows SET entity_data=replace(entity_data, '\"A2\"', '\"Z9\"') WHERE sequence=3",
       // A rack that shrinks under the parts it holds.
-      "UPDATE inventatory_history_rows SET entity_data=replace(entity_data, char(9)||'8'||char(9), "
-      "char(9)||'0'||char(9)) WHERE entity_type='rack' AND sequence=6",
+      ("UPDATE inventatory_history_rows SET entity_data=replace(entity_data, char(9)||'8'||char(9), "
+      "char(9)||'0'||char(9)) WHERE entity_type='rack' AND sequence=6"),
   };
   for (const auto* damage : damages) {
     filesystem::copy_file(pristine, workspace.path, filesystem::copy_options::overwrite_existing);

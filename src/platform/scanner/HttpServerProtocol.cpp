@@ -31,11 +31,15 @@ string trimHttp(const string& value) {
   return value.substr(begin, end - begin);
 }
 
+namespace {
+
 bool isHeaderNameCharacter(unsigned char ch) {
   return isalnum(ch) != 0 || ch == '!' || ch == '#' || ch == '$' || ch == '%' || ch == '&' || ch == '\'' ||
          ch == '*' || ch == '+' || ch == '-' || ch == '.' || ch == '^' || ch == '_' || ch == '`' || ch == '|' ||
          ch == '~';
 }
+
+}  // namespace
 
 bool parseHttpHeaders(const string& headers, string& method, string& target, string& version,
                       HttpHeaderMap& values) {

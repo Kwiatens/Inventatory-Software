@@ -43,7 +43,7 @@ bool App::finishRestoreInto(const filesystem::path& folder, string& notice) {
   if (!inventoryRecoveryRequired_) {
     appSettingsSavePending_ = !saveAppSettings(settingsPath_, settings_) || appSettingsSavePending_;
   } else if (loadAppSettings(settingsPath_, settingsOnDisk)) {
-    settings_ = settingsOnDisk;
+    settings_ = std::move(settingsOnDisk);
   }
   if (!finished) setMessage("The last restore into this folder was cut off and can't be finished: " + notice, 8, UiMessageSeverity::Error);
   return finished;
@@ -159,7 +159,7 @@ bool App::openInventatoryFolder(const filesystem::path& selectedPath, bool newIs
     setMessage("The new folder couldn't be saved in the settings, so you are still in the one from before", 5);
     return false;
   }
-  settings_ = candidateSettings;
+  settings_ = std::move(candidateSettings);
   settingsDraft_ = settings_;
   activateWorkspaceContext(activePaths);
   inventatoryScanConfig_ = {};

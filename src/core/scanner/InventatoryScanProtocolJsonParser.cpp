@@ -52,6 +52,8 @@ string jsonEscape(const string& value) {
   return out.str();
 }
 
+namespace {
+
 class JsonSyntaxParser {
  public:
   explicit JsonSyntaxParser(const string& input) : input_(input) {}
@@ -198,6 +200,8 @@ class JsonSyntaxParser {
   const string& input_;
   size_t position_ = 0;
 };
+
+}  // namespace
 
 bool jsonObjectIsComplete(const string& body) {
   if (body.size() > kMaxJsonBodyBytes) return false;
