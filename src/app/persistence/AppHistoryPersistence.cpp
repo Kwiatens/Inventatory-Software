@@ -25,9 +25,7 @@ namespace inventatory {
 using namespace std;
 using namespace app_actions;
 
-void App::refreshInventoryMovements() {
-  inventoryMovements_ = loadInventoryMovements(inventoryPath_);
-}
+void App::refreshInventoryMovements() { inventoryMovements_ = loadInventoryMovements(inventoryPath_); }
 
 void App::refreshInventoryCommits(bool afterOwnSave) {
   vector<InventoryCommit> loaded;
@@ -108,12 +106,14 @@ bool App::saveOldState(InventoryStore state, const InventoryCommitDraft& draft, 
   store_ = move(state);
   aboutOrders = ordersFollow(draft);
   if (saveInventoryState(draft)) return true;
-  if (!inventorySaver_.waiting() || !inventorySaver_.takeBack(move(before), store_, chrono::steady_clock::now())) return false;
+  if (!inventorySaver_.waiting() || !inventorySaver_.takeBack(move(before), store_, chrono::steady_clock::now()))
+    return false;
   bomProjects_ = projectsBefore;
   unsavedBomProjects_ = unsavedBefore;
   const auto why = folderSaveProblem(dataPath_);
-  setMessage("Nothing was changed, because it couldn't be saved" + (why.empty() ? string() : ": " + why) + ". Try again", 8,
-             UiMessageSeverity::Error);
+  setMessage("Nothing was changed, because it couldn't be saved" + (why.empty() ? string() : ": " + why) +
+                 ". Try again",
+             8, UiMessageSeverity::Error);
   persistenceError_ = errorBefore;  // Nothing of this waits, so there is nothing to retry.
   return false;
 }
@@ -153,8 +153,8 @@ string App::ordersFollow(const InventoryCommitDraft& draft) {
   }
   string about = all.opened == 0 ? "" : all.opened == 1 ? ". The order is open again" : ". The orders are open again";
   if (all.noRoom > 0) {
-    about += ". " + to_string(all.noRoom) + (all.noRoom == 1 ? " stays closed, its line has" : " stay closed, their lines have") +
-             " another order";
+    about += ". " + to_string(all.noRoom) +
+             (all.noRoom == 1 ? " stays closed, its line has" : " stay closed, their lines have") + " another order";
   }
   return about;
 }
@@ -180,7 +180,8 @@ bool App::takeBackCommit(const string& commitId, bool everything) {
     return false;
   }
   if (!everything && !prepareInventoryCommitReverse(detail, store_, target, conflict)) {
-    setMessage(conflict.empty() ? "Something that happened later is in the way" : conflict, 6, UiMessageSeverity::Warning);
+    setMessage(conflict.empty() ? "Something that happened later is in the way" : conflict, 6,
+               UiMessageSeverity::Warning);
     return false;
   }
   if (inventoryCommitDiff(store_, target).empty()) {
@@ -194,7 +195,8 @@ bool App::takeBackCommit(const string& commitId, bool everything) {
   draft.corrective = true;
   draft.revertedCommitId = detail.commit.id;
   // commitsInEffect() tells the two apart by the first word.
-  draft.message = (everything ? "Restored snapshot from commit #" : "Reversed changes from commit #") + to_string(detail.commit.sequence);
+  draft.message = (everything ? "Restored snapshot from commit #" : "Reversed changes from commit #") +
+                  to_string(detail.commit.sequence);
   string aboutOrders;
   const bool saved = saveOldState(move(target), draft, aboutOrders);
   syncRackSelection();

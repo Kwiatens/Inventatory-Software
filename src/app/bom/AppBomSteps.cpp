@@ -110,7 +110,8 @@ void App::refreshBomProgress() {
         const auto needed = max<uint64_t>(1, purchase.toBuy);
         auto cost = orderableOffer(offer, needed);
         // Mouser's price is not saved, so after a restart the pieces are known and the price is not.
-        if (purchase.provider == kVendorProviderMouser && offer.breaks.empty() && offer.orderable) cost = offerCost(offer, needed);
+        if (purchase.provider == kVendorProviderMouser && offer.breaks.empty() && offer.orderable)
+          cost = offerCost(offer, needed);
         if (!cost.has_value() || cost->orderQuantity == 0) continue;
         if (!purchase.cost.has_value() || orderBeats(offer, *cost, *purchase.offer, *purchase.cost)) {
           purchase.offer = offer;
@@ -152,7 +153,8 @@ void App::refreshBomProgress() {
     applyBomReceipt(preview, overrides, purchase, quantity, &itemId);
     const auto* existing = store_.findById(itemId);
     const auto* received = preview.findById(itemId);
-    purchase.stockPart = existing != nullptr ? "You have " + to_string(existing->quantity) + " of it, saved as " + existing->partName
+    purchase.stockPart = existing != nullptr
+                             ? "You have " + to_string(existing->quantity) + " of it, saved as " + existing->partName
                          : received != nullptr ? "New in your stock, as " + received->partName
                                                : string();
     purchase.goesTo = received == nullptr ? string() : look::placeText(*received, preview.racks());
@@ -275,12 +277,15 @@ void App::moveBomViewSelection(int delta) {
       selection = 0;
       return;
     }
-    selection = static_cast<size_t>(clamp(static_cast<int>(min(selection, count - 1)) + delta, 0, static_cast<int>(count) - 1));
+    selection = static_cast<size_t>(
+        clamp(static_cast<int>(min(selection, count - 1)) + delta, 0, static_cast<int>(count) - 1));
   };
   switch (projects_.view) {
     case BomView::Overview: clampMove(projects_.overviewSelection, kLastStep + 1); break;
     case BomView::Confirm: {
-      const auto index = projects_.stepPosition < projects_.stepKeys.size() ? bomMatchIndex(projects_.stepKeys[projects_.stepPosition]) : string::npos;
+      const auto index = projects_.stepPosition < projects_.stepKeys.size()
+                             ? bomMatchIndex(projects_.stepKeys[projects_.stepPosition])
+                             : string::npos;
       clampMove(projects_.confirmSelection,
                 index == string::npos ? 0 : projects_.analysis.matches[index].candidates.size());
       break;
@@ -338,7 +343,8 @@ void App::showBomStepLine() {
   projects_.picker.query = bomPickerQuery(line);
   dirty_ = true;
   if (!bomPickerSearchable(projects_.picker.store)) {
-    projects_.picker.status = "You can't search " + vendorDisplayName(projects_.picker.store) + " from here yet. Press v for another store";
+    projects_.picker.status = "You can't search " + vendorDisplayName(projects_.picker.store) +
+                              " from here yet. Press v for another store";
     projects_.picker.statusWarns = true;
     return;
   }
@@ -378,8 +384,8 @@ void App::useBomConfirmCandidate() {
   projects_.suggestions.erase(key);
   refreshBomAnalysis();
   const bool saved = saveBomProject(project->id);
-  setMessage(saved ? name + " is used for " + line : "The answer isn't saved yet. Press R to try again",
-             saved ? 3 : 5, saved ? UiMessageSeverity::Success : UiMessageSeverity::Error);
+  setMessage(saved ? name + " is used for " + line : "The answer isn't saved yet. Press R to try again", saved ? 3 : 5,
+             saved ? UiMessageSeverity::Success : UiMessageSeverity::Error);
   advanceBomStep(true);
 }
 
@@ -441,7 +447,7 @@ void App::saveBomCartFiles() {
   for (const auto& [provider, rows] : byStore) {
     // TME reads one "symbol;quantity" per line. DigiKey's upload asks which column is which, so it gets
     // named columns.
-    string text = provider == kVendorProviderDigiKey ? "Quantity,Part Number,Customer Reference\n"
+    string text = provider == kVendorProviderDigiKey  ? "Quantity,Part Number,Customer Reference\n"
                   : provider == kVendorProviderMouser ? "Mouser Part Number,Quantity\n"
                                                       : string();
     int written = 0;
@@ -487,7 +493,8 @@ void App::saveBomCartFile(vector<BomCartFile> files, size_t next, int leftOut) {
                 [this, files = move(files), next, leftOut](const filesystem::path& path) mutable {
                   string error;
                   if (!writeFileAtomically(path, files[next].text, &error)) {
-                    setMessage("Couldn't write " + path.filename().u8string() + (error.empty() ? string() : ": " + error),
+                    setMessage("Couldn't write " + path.filename().u8string() +
+                                   (error.empty() ? string() : ": " + error),
                                5, UiMessageSeverity::Error);
                     return;
                   }
@@ -511,7 +518,8 @@ void App::openBomOrderPage(bool next) {
   if (rows.empty()) return;
   size_t index = min(projects_.orderSelection, rows.size() - 1);
   if (next) {
-    const auto found = find_if(rows.begin(), rows.end(), [&](const BomPurchase* row) { return projects_.orderOpened.count(row->lineKey) == 0; });
+    const auto found = find_if(rows.begin(), rows.end(),
+                               [&](const BomPurchase* row) { return projects_.orderOpened.count(row->lineKey) == 0; });
     if (found == rows.end()) {
       setMessage("Every page is open. Press f once you have ordered", 3);
       return;
@@ -535,7 +543,8 @@ void App::markBomOrdered(bool confirmed) {
   const auto rows = bomPurchasesIn(BomLineState::Chosen);
   if (project == nullptr || rows.empty()) return;
   // The cart file leaves out what the store cannot sell now, so that was not ordered either.
-  const auto count = static_cast<int>(count_if(rows.begin(), rows.end(), [](const BomPurchase* row) { return row->buyable(); }));
+  const auto count = static_cast<int>(
+      count_if(rows.begin(), rows.end(), [](const BomPurchase* row) { return row->buyable(); }));
   if (count == 0) {
     projects_.orderConfirm = false;
     setMessage("None of the chosen parts can be bought now. Choose them again", 4, UiMessageSeverity::Warning);
@@ -549,15 +558,16 @@ void App::markBomOrdered(bool confirmed) {
   const auto now = time(nullptr);
   for (const auto* row : rows) {
     if (!row->buyable()) continue;
-    project->enrichment[bomOrderKey(row->lineKey)] =
-        encodeBomOrder({row->provider, row->part, row->cost->orderQuantity, now});
+    project->enrichment[bomOrderKey(row->lineKey)] = encodeBomOrder(
+        {row->provider, row->part, row->cost->orderQuantity, now});
   }
   const auto leftOut = static_cast<int>(rows.size()) - count;
   projects_.orderConfirm = false;
   saveBomProject(project->id);
   openBomOverview();
   projects_.overviewSelection = kLastStep;
-  string message = voiceCount(count, "part is", "parts are") + " ordered. Press r when " + string(count == 1 ? "it arrives" : "they arrive");
+  string message = voiceCount(count, "part is", "parts are") + " ordered. Press r when " +
+                   string(count == 1 ? "it arrives" : "they arrive");
   if (leftOut > 0) message += ". " + voiceCount(leftOut, "part", "parts") + " can't be bought now and stayed out";
   setMessage(message, leftOut > 0 ? 6 : 4, leftOut > 0 ? UiMessageSeverity::Warning : UiMessageSeverity::Success);
 }
@@ -567,7 +577,9 @@ string App::applyBomReceipt(InventoryStore& store, map<string, string>& override
   const auto& match = projects_.analysis.matches[purchase.matchIndex];
   const auto& line = projects_.analysis.lines[match.lineIndex];
   const auto sku = purchase.offer.has_value() ? trim(purchase.offer->sku) : string();
-  const auto same = [](const string& lhs, const string& rhs) { return !rhs.empty() && toLower(trim(lhs)) == toLower(rhs); };
+  const auto same = [](const string& lhs, const string& rhs) {
+    return !rhs.empty() && toLower(trim(lhs)) == toLower(rhs);
+  };
   // The stock part the line already uses, else one with the same part number, else a new one.
   InventoryItem* item = match.confirmed ? store.findById(match.chosenItemId()) : nullptr;
   if (item == nullptr) {
@@ -588,7 +600,8 @@ string App::applyBomReceipt(InventoryStore& store, map<string, string>& override
                                ? trim(purchase.offer->manufacturer)
                                : string("Unknown");
     created.category = bomComparisonCategory(line, match, store.items());
-    if (const auto package = packageFromFootprint(line.footprint); !package.empty()) created.parameters = {{"Package", package}};
+    if (const auto package = packageFromFootprint(line.footprint); !package.empty())
+      created.parameters = {{"Package", package}};
     created.sku = sku;
     created.productUrl = purchase.offer.has_value() ? purchase.offer->productUrl : string();
     if (purchase.provider == kVendorProviderDigiKey) created.digikeyPartNumber = sku;
@@ -602,7 +615,8 @@ string App::applyBomReceipt(InventoryStore& store, map<string, string>& override
     store.items().push_back(move(created));
     item = &store.items().back();
   }
-  item->quantity = item->quantity > numeric_limits<int>::max() - quantity ? numeric_limits<int>::max() : item->quantity + quantity;
+  item->quantity = item->quantity > numeric_limits<int>::max() - quantity ? numeric_limits<int>::max()
+                                                                          : item->quantity + quantity;
   item->lastUpdated = time(nullptr);
   reconcileRackAssignment(store, *item);
   overrides[purchase.lineKey] = encodeBomConfirmation({item->id, bomItemFingerprint(*item)});
@@ -646,12 +660,14 @@ optional<string> App::receiveAllBomOrders() {
     applyBomReceipt(store_, confirmations, row, quantity, &itemId);
     closeBomOrder(*project, row.lineKey, confirmations[row.lineKey], store_.revision.id);
     const auto* item = store_.findById(itemId);
-    logActivity("receipt", (item == nullptr ? row.part : item->partName) + " received " + to_string(quantity) + " for " + project->name);
+    logActivity("receipt", (item == nullptr ? row.part : item->partName) + " received " + to_string(quantity) +
+                               " for " + project->name);
     itemIds.push_back(itemId);
   }
   unsavedBomProjects_.insert(project->id);  // saveState() writes it together with the stock
   const bool saved = saveState("stock_receipt", projects_.activeProjectId,
-                               "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " + project->name);
+                               "Received " + voiceCount(static_cast<int>(rows.size()), "part", "parts") + " for " +
+                                   project->name);
   openBomOverview();
   return saved ? optional<string>(whereToPut(itemIds)) : nullopt;
 }
@@ -662,7 +678,8 @@ string App::whereToPut(const vector<string>& itemIds) const {
   for (const auto& id : itemIds) {
     const auto* item = store_.findById(id);
     if (item == nullptr || !look::hasPlace(*item, store_.racks())) continue;
-    places += (places.empty() ? "Put " : ", ") + look::partFacts(*item).name() + " in " + look::placeText(*item, store_.racks());
+    places += (places.empty() ? "Put " : ", ") + look::partFacts(*item).name() + " in " +
+              look::placeText(*item, store_.racks());
   }
   return places;
 }

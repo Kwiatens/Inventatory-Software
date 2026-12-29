@@ -54,7 +54,8 @@ optional<int64_t> parseDecimalMicros(const string& text) {
   const auto fraction = point == string::npos ? string() : text.substr(point + 1);
   if (integer.empty() || integer.size() > kMaximumIntegerDigits) return std::nullopt;
   if (point != string::npos && fraction.empty()) return std::nullopt;
-  if (!std::all_of(integer.begin(), integer.end(), isDigit) || !std::all_of(fraction.begin(), fraction.end(), isDigit)) {
+  if (!std::all_of(integer.begin(), integer.end(), isDigit) ||
+      !std::all_of(fraction.begin(), fraction.end(), isDigit)) {
     return std::nullopt;
   }
   int64_t micros = 0;
@@ -233,7 +234,9 @@ bool normalizePriceBreaks(std::vector<PriceBreak>& breaks) {
   std::stable_sort(breaks.begin(), breaks.end(),
                    [](const PriceBreak& left, const PriceBreak& right) { return left.quantity < right.quantity; });
   breaks.erase(std::unique(breaks.begin(), breaks.end(),
-                           [](const PriceBreak& left, const PriceBreak& right) { return left.quantity == right.quantity; }),
+                           [](const PriceBreak& left, const PriceBreak& right) {
+                             return left.quantity == right.quantity;
+                           }),
                breaks.end());
   return !breaks.empty();
 }

@@ -27,11 +27,10 @@ string withWindowsError(const string& words) {
 }
 
 void readRateLimitHeaders(const WinHttpHandle& request, HttpResponse& response) {
-  for (const auto& [name, lowerName] : {pair{L"Retry-After", "retry-after"},
-                                        pair{L"X-RateLimit-Limit", "x-ratelimit-limit"},
-                                        pair{L"X-RateLimit-Remaining", "x-ratelimit-remaining"},
-                                        pair{L"X-RateLimit-Reset", "x-ratelimit-reset"},
-                                        pair{L"X-BurstLimit-Reset", "x-burstlimit-reset"}}) {
+  for (const auto& [name, lowerName] :
+       {pair{L"Retry-After", "retry-after"}, pair{L"X-RateLimit-Limit", "x-ratelimit-limit"},
+        pair{L"X-RateLimit-Remaining", "x-ratelimit-remaining"}, pair{L"X-RateLimit-Reset", "x-ratelimit-reset"},
+        pair{L"X-BurstLimit-Reset", "x-burstlimit-reset"}}) {
     wchar_t value[64]{};
     DWORD size = sizeof(value);
     if (WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_CUSTOM, name, value, &size, WINHTTP_NO_HEADER_INDEX)) {
@@ -70,7 +69,8 @@ bool sendOnce(const wstring& method, const wstring& url, const wstring& headers,
   };
   const auto unreachable = [&] { return fail(withWindowsError(service + " can't be reached. Are you online?")); };
 
-  if (url.empty() || url.size() > kMaximumUrlBytes || headers.size() > static_cast<size_t>(numeric_limits<int>::max())) {
+  if (url.empty() || url.size() > kMaximumUrlBytes ||
+      headers.size() > static_cast<size_t>(numeric_limits<int>::max())) {
     return fail(service + " request URL or headers are too large");
   }
   if (body.size() > kMaximumRequestBodyBytes) return fail(service + " request body is too large");
@@ -95,8 +95,8 @@ bool sendOnce(const wstring& method, const wstring& url, const wstring& headers,
   if (!WinHttpSetOption(request.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy))) {
     return unreachable();
   }
-  if (!headers.empty() && !WinHttpAddRequestHeaders(request.get(), headers.c_str(), static_cast<DWORD>(-1),
-                                                    WINHTTP_ADDREQ_FLAG_ADD)) {
+  if (!headers.empty() &&
+      !WinHttpAddRequestHeaders(request.get(), headers.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD)) {
     return unreachable();
   }
   const auto bodySize = static_cast<DWORD>(body.size());

@@ -27,7 +27,8 @@ inline std::string csvTextCell(const std::string& value) {
   std::size_t firstText = 0;
   while (firstText < value.size() && static_cast<unsigned char>(value[firstText]) <= 0x20U) ++firstText;
 
-  const bool startsWithControl = !value.empty() && (value.front() == '\t' || value.front() == '\r' || value.front() == '\n');
+  const bool startsWithControl = !value.empty() &&
+                                 (value.front() == '\t' || value.front() == '\r' || value.front() == '\n');
   const bool formulaLike = firstText < value.size() && csv_export_detail::formulaPrefixAt(value, firstText);
   const auto& text = startsWithControl || formulaLike ? std::string("\t") + value : value;
 

@@ -225,7 +225,8 @@ void testUpgradeKeepsEveryCommit() {
   const auto workspace = variedHistory("history-upgrade");
   const auto expected = everyCommit(workspace.path);
   storeAsFullSnapshots(workspace.path);
-  assert(scalar(workspace.path, "SELECT COUNT(*) FROM inventatory_inventory_commit_items") == 4 + 4 + 5 + 4 + 4 + 5 + 5);
+  assert(scalar(workspace.path, "SELECT COUNT(*) FROM inventatory_inventory_commit_items") ==
+         4 + 4 + 5 + 4 + 4 + 5 + 5);
 
   // A backup of the old format passes the check as it is, and the check does not touch it.
   {
@@ -240,8 +241,9 @@ void testUpgradeKeepsEveryCommit() {
   assert(opened.load(workspace.path));
   assert(!inventoryHasChanges(opened, workspace.saved));
   assert(scalar(workspace.path, "PRAGMA user_version") == kInventoryDatabaseSchemaVersion);
-  assert(scalar(workspace.path, "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '%commit_items' OR "
-                                "name LIKE '%commit_racks'") == 0);
+  assert(scalar(workspace.path,
+                "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '%commit_items' OR "
+                "name LIKE '%commit_racks'") == 0);
   assert(sameStates(everyCommit(workspace.path), expected));
 
   // The next change lands on top as usual.
@@ -288,8 +290,9 @@ void testRefusedUpgradeChangesNothing() {
 // An upgrade frees most of an old file. Opening returns that space, also when a first try failed.
 void testOpeningReturnsUnusedSpace() {
   const Workspace workspace("history-unused-space", 3);
-  run(workspace.path, "CREATE TABLE leftover (data BLOB); INSERT INTO leftover VALUES (randomblob(3000000)); "
-                      "DROP TABLE leftover");
+  run(workspace.path,
+      "CREATE TABLE leftover (data BLOB); INSERT INTO leftover VALUES (randomblob(3000000)); "
+      "DROP TABLE leftover");
   assert(filesystem::file_size(workspace.path) > 3000000);
   InventoryStore opened;
   {
@@ -321,7 +324,7 @@ void testDamagedHistoryRowsAreRefused() {
       "UPDATE inventatory_history_rows SET entity_data=replace(entity_data, '\"A2\"', '\"Z9\"') WHERE sequence=3",
       // A rack that shrinks under the parts it holds.
       ("UPDATE inventatory_history_rows SET entity_data=replace(entity_data, char(9)||'8'||char(9), "
-      "char(9)||'0'||char(9)) WHERE entity_type='rack' AND sequence=6"),
+       "char(9)||'0'||char(9)) WHERE entity_type='rack' AND sequence=6"),
   };
   for (const auto* damage : damages) {
     filesystem::copy_file(pristine, workspace.path, filesystem::copy_options::overwrite_existing);

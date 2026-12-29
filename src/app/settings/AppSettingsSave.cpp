@@ -105,15 +105,19 @@ bool App::saveSettingsDraft() {
   }
 
   const AppSettings before = settings_;
-  const auto folderBefore = workspaceContext_ != nullptr ? workspaceContext_->paths : makeInventatoryDataPaths(dataPath_);
+  const auto folderBefore = workspaceContext_ != nullptr ? workspaceContext_->paths
+                                                         : makeInventatoryDataPaths(dataPath_);
   const bool folderChanged = settingsDraft_.dataDirectory != dataPath_;
   const bool portChanged = settingsDraft_.deviceServicePort != before.deviceServicePort;
   const bool backgroundChanged = settingsDraft_.backgroundServiceEnabled != before.backgroundServiceEnabled;
   const bool labelsChanged = settingsDraft_.quickLabelPresets != before.quickLabelPresets;
   if (labelsChanged) {
-    settingsDraft_.quickLabelRevision = before.quickLabelRevision == UINT32_MAX ? 1U : max(1U, before.quickLabelRevision + 1U);
+    settingsDraft_.quickLabelRevision = before.quickLabelRevision == UINT32_MAX
+                                            ? 1U
+                                            : max(1U, before.quickLabelRevision + 1U);
   }
-  const bool startedNew = folderChanged && !filesystem::exists(makeInventatoryDataPaths(settingsDraft_.dataDirectory).inventory, error);
+  const bool startedNew = folderChanged &&
+                          !filesystem::exists(makeInventatoryDataPaths(settingsDraft_.dataDirectory).inventory, error);
   if (folderChanged && !canOpenFolderOfDraft(labelsChanged)) return false;
 
   SystemChanges changes;
@@ -128,7 +132,8 @@ bool App::saveSettingsDraft() {
     mdnsService_.stop();
     server_.stop();
     stopWorkspaceBoundWork();
-    if (!saveWhatWaits()) return fail(persistenceError_.empty() ? "Your last changes couldn't be saved" : persistenceError_, 5);
+    if (!saveWhatWaits())
+      return fail(persistenceError_.empty() ? "Your last changes couldn't be saved" : persistenceError_, 5);
   }
   if (const auto problem = saveKeysAndStart(changes, backgroundChanged); !problem.empty()) return fail(problem, 5);
   if (!saveAppSettings(settingsPath_, settingsDraft_)) return fail("Your settings couldn't be saved", 5);
@@ -140,9 +145,11 @@ bool App::saveSettingsDraft() {
     const bool putBack = saveAppSettings(settingsPath_, before);
     // The draft stays, so the user can retry or pick another folder without typing it again.
     if (folderChanged) {
-      return fail(putBack ? "The quick labels couldn't be saved in that folder"
-                          : "The quick labels couldn't be saved, and neither could the settings from before. Check settings.conf",
-                  7);
+      return fail(
+          putBack
+              ? "The quick labels couldn't be saved in that folder"
+              : "The quick labels couldn't be saved, and neither could the settings from before. Check settings.conf",
+          7);
     }
     return fail(putBack ? "The quick labels couldn't be saved"
                         : "The quick labels couldn't be saved, and neither could the settings from before",
@@ -179,7 +186,8 @@ bool App::saveSettingsDraft() {
     return false;
   }
 
-  const bool linkIsFine = bridgeRestart == DeviceServiceRestart::Restarted || bridgeRestart == DeviceServiceRestart::DisabledUntilPaired;
+  const bool linkIsFine = bridgeRestart == DeviceServiceRestart::Restarted ||
+                          bridgeRestart == DeviceServiceRestart::DisabledUntilPaired;
   if (!restoreNotice.empty()) {
     setMessage(restoreNotice, 8, UiMessageSeverity::Warning);
   } else if (folderChanged && (startedNew || linkIsFine)) {
@@ -204,12 +212,14 @@ bool App::canOpenFolderOfDraft(bool labelsChanged) {
   const auto& folder = settingsDraft_.dataDirectory;
   const auto paths = makeInventatoryDataPaths(folder);
   // Working in a backup changes its files, and then it no longer passes its own checks.
-  if (filesystem::exists(folder / "manifest.tsv", error)) return refuse("That folder is a backup. Use Restore a backup in the settings", 6);
+  if (filesystem::exists(folder / "manifest.tsv", error))
+    return refuse("That folder is a backup. Use Restore a backup in the settings", 6);
   if (filesystem::exists(paths.inventory, error)) {
     SqliteConnection connection;
     string problem;
     InventoryStore store;
-    if (!openDatabaseReadOnly(paths.inventory, connection)) return refuse("The inventory in that folder can't be read", 5);
+    if (!openDatabaseReadOnly(paths.inventory, connection))
+      return refuse("The inventory in that folder can't be read", 5);
     if (!validateInventoryDatabase(connection, &problem)) {
       return refuse("The inventory in that folder is damaged, or this version can't read it", 6);
     }
@@ -235,7 +245,8 @@ bool App::canOpenFolderOfDraft(bool labelsChanged) {
   }
 
   // The answers for an order belong to the inventory that asked for them.
-  if (importSyncRunning_) return refuse("DigiKey is still filling in an order. Wait for it before you open another folder", 5);
+  if (importSyncRunning_)
+    return refuse("DigiKey is still filling in an order. Wait for it before you open another folder", 5);
   // Scans the R1 still holds belong to this inventory, and the ones in the inbox stay behind in it.
   return outstandingScansText().empty() || saidYes("switch-with-scans");
 }
@@ -280,7 +291,8 @@ bool App::openFolderOfDraft(bool labelsChanged) {
   keyringRefused_ = false;  // The other folder has a pairing of its own, so one more question is fine.
   loadState();
   if (inventoryRecoveryRequired_) return false;
-  server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token, inventatoryScanReplayStatePath(dataPath_));
+  server_.setDeviceCredentials(inventatoryScanConfig_.deviceId, inventatoryScanConfig_.token,
+                               inventatoryScanReplayStatePath(dataPath_));
   return true;
 }
 
@@ -313,7 +325,8 @@ void App::useSavedSettings() {
   if (stagedTmeSecretChanged_) hasStoredTmeSecret_ = !stagedTmeSecret_.empty();
   if (stagedMouserKeyChanged_) hasStoredMouserKey_ = !stagedMouserKey_.empty();
   // A key was written, so the keyring is open.
-  if (stagedDigiKeySecretChanged_ || stagedTmeTokenChanged_ || stagedTmeSecretChanged_ || stagedMouserKeyChanged_) keyringRefused_ = false;
+  if (stagedDigiKeySecretChanged_ || stagedTmeTokenChanged_ || stagedTmeSecretChanged_ || stagedMouserKeyChanged_)
+    keyringRefused_ = false;
 }
 
 App::BackgroundChange App::applyBackgroundSetting() {
@@ -321,7 +334,8 @@ App::BackgroundChange App::applyBackgroundSetting() {
     backgroundController_.disableBackgroundMode();
     return BackgroundChange::Done;
   }
-  if (backgroundController_.start(true, false, [this] { backgroundQuitRequested_.store(true); })) return BackgroundChange::Done;
+  if (backgroundController_.start(true, false, [this] { backgroundQuitRequested_.store(true); }))
+    return BackgroundChange::Done;
   // Store the setting as off, so a later launch does not claim a service that never started.
   settings_.backgroundServiceEnabled = false;
   settingsDraft_.backgroundServiceEnabled = false;

@@ -51,9 +51,7 @@ vector<string> splitTokensRespectingQuotes(const string& query) {
 
 }  // namespace
 
-time_t nowEpoch() {
-  return time(nullptr);
-}
+time_t nowEpoch() { return time(nullptr); }
 
 string sanitizeIdPart(const string& value) {
   string output;
@@ -78,12 +76,12 @@ string sanitizeIdPart(const string& value) {
 
 bool InventoryItem::hasMissingMetadata() const {
   // Identified by its DigiKey, TME or Mouser part number, whichever it was enriched from.
-  const bool hasVendorNumber =
-      !digikeyPartNumber.empty() || !tmeProductSymbol(*this).empty() || !mouserPartNumberOf(*this).empty();
+  const bool hasVendorNumber = !digikeyPartNumber.empty() || !tmeProductSymbol(*this).empty() ||
+                               !mouserPartNumberOf(*this).empty();
   // A part with no vendor at all was added by hand: it is complete once it has a name.
   if (!hasVendorRecord(*this)) return trim(partName).empty();
-  return partName.empty() || manufacturer.empty() || category.empty() || !hasVendorNumber ||
-         datasheetUrl.empty() || productUrl.empty();
+  return partName.empty() || manufacturer.empty() || category.empty() || !hasVendorNumber || datasheetUrl.empty() ||
+         productUrl.empty();
 }
 
 bool needsVendorSync(const InventoryItem& item) {
@@ -101,10 +99,10 @@ string InventoryItem::searchableText() const {
   // Without the links: "res" is in every one of them ("/products/result?keywords=").
   ostringstream out;
   out << partName << ' ' << manufacturer << ' ' << category << ' ' << location << ' ' << notes << ' '
-      << digikeyPartNumber << ' ' << sku << ' ' << machineCode << ' '
-      << inventatoryId << ' ' << syncStatus << ' ' << labelOverride << ' ' << vendorMetadata.provider << ' '
-      << vendorMetadata.providerProductNumber << ' ' << vendorMetadata.manufacturerPartNumber << ' '
-      << vendorMetadata.title << ' ' << vendorMetadata.detailedDescription;
+      << digikeyPartNumber << ' ' << sku << ' ' << machineCode << ' ' << inventatoryId << ' ' << syncStatus << ' '
+      << labelOverride << ' ' << vendorMetadata.provider << ' ' << vendorMetadata.providerProductNumber << ' '
+      << vendorMetadata.manufacturerPartNumber << ' ' << vendorMetadata.title << ' '
+      << vendorMetadata.detailedDescription;
 
   // Records kept beside the selected source stay searchable.
   for (const auto& source : vendorSources) {
@@ -183,9 +181,7 @@ vector<string> split(const string& value, char delimiter) {
   return values;
 }
 
-vector<string> tokenizeQuery(const string& query) {
-  return splitTokensRespectingQuotes(trim(query));
-}
+vector<string> tokenizeQuery(const string& query) { return splitTokensRespectingQuotes(trim(query)); }
 
 bool containsInsensitive(string_view haystack, string_view needle) {
   if (needle.empty()) {
@@ -200,8 +196,7 @@ bool containsInsensitive(string_view haystack, string_view needle) {
 }
 
 bool startsWithInsensitive(string_view value, string_view prefix) {
-  return value.size() >= prefix.size() &&
-         toLower(string(value.substr(0, prefix.size()))) == toLower(string(prefix));
+  return value.size() >= prefix.size() && toLower(string(value.substr(0, prefix.size()))) == toLower(string(prefix));
 }
 
 bool endsWith(string_view value, string_view suffix) {

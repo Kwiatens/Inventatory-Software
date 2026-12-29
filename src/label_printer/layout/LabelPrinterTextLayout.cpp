@@ -65,7 +65,8 @@ string shortParameterLabel(const string& label) {
     return "Pwr";
   }
   if ((key.find("reversevoltage") != string::npos ||
-       (key.find("reverse") != string::npos && key.find("voltage") != string::npos && key.find("standoff") == string::npos)) ||
+       (key.find("reverse") != string::npos && key.find("voltage") != string::npos &&
+        key.find("standoff") == string::npos)) ||
       key == "vr") {
     return "Vr";
   }
@@ -146,7 +147,8 @@ string shortParameterLabel(const string& label) {
   if (key.find("accuracy") != string::npos) {
     return "Acc";
   }
-  if (key.find("pins") != string::npos || key.find("numberofpositions") != string::npos || key.find("pincount") != string::npos) {
+  if (key.find("pins") != string::npos || key.find("numberofpositions") != string::npos ||
+      key.find("pincount") != string::npos) {
     return "Pins";
   }
   if (key.find("connector") != string::npos) {

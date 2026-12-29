@@ -51,12 +51,11 @@ bool isSuccessStatus(std::uint32_t statusCode, const char* what, string* error) 
 }  // namespace
 
 bool DigiKeyConfig::valid() const {
-  return !trim(clientId).empty() && !trim(clientSecret).empty() &&
-         clientId.size() <= kMaximumFieldBytes && clientSecret.size() <= kMaximumFieldBytes &&
-         accountId.size() <= kMaximumFieldBytes && site.size() <= kMaximumFieldBytes &&
-         language.size() <= kMaximumFieldBytes && currency.size() <= kMaximumFieldBytes &&
-         isSafeHeaderValue(clientId) && isSafeHeaderValue(accountId) && isSafeHeaderValue(site) &&
-         isSafeHeaderValue(language) && isSafeHeaderValue(currency);
+  return !trim(clientId).empty() && !trim(clientSecret).empty() && clientId.size() <= kMaximumFieldBytes &&
+         clientSecret.size() <= kMaximumFieldBytes && accountId.size() <= kMaximumFieldBytes &&
+         site.size() <= kMaximumFieldBytes && language.size() <= kMaximumFieldBytes &&
+         currency.size() <= kMaximumFieldBytes && isSafeHeaderValue(clientId) && isSafeHeaderValue(accountId) &&
+         isSafeHeaderValue(site) && isSafeHeaderValue(language) && isSafeHeaderValue(currency);
 }
 
 DigiKeyConfig loadDigiKeyConfig() {
@@ -92,9 +91,7 @@ DigiKeyConfig loadDigiKeyConfig() {
 
 DigiKeyApiClient::DigiKeyApiClient(DigiKeyConfig config) : config_(move(config)) {}
 
-bool DigiKeyApiClient::testConnection(string* error) {
-  return ensureAccessToken(error);
-}
+bool DigiKeyApiClient::testConnection(string* error) { return ensureAccessToken(error); }
 
 optional<string> DigiKeyApiClient::requestToken(string* error) {
   if (!config_.valid()) {
@@ -103,11 +100,12 @@ optional<string> DigiKeyApiClient::requestToken(string* error) {
   }
   const wstring url = L"https://api.digikey.com/v1/oauth2/token";
   ostringstream body;
-  body << "client_id=" << encodeFormValue(config_.clientId) << "&client_secret=" << encodeFormValue(config_.clientSecret)
-       << "&grant_type=client_credentials";
+  body << "client_id=" << encodeFormValue(config_.clientId)
+       << "&client_secret=" << encodeFormValue(config_.clientSecret) << "&grant_type=client_credentials";
 
   HttpResponse response;
-  if (!requestHttp(L"POST", url, L"Content-Type: application/x-www-form-urlencoded\r\n", body.str(), response, error, "DigiKey")) {
+  if (!requestHttp(L"POST", url, L"Content-Type: application/x-www-form-urlencoded\r\n", body.str(), response, error,
+                   "DigiKey")) {
     return nullopt;
   }
   if (!isSuccessStatus(response.statusCode, "token request", error)) {
@@ -150,9 +148,8 @@ bool DigiKeyApiClient::ensureAccessToken(string* error) {
 }
 
 // A 401 means the token was revoked before our expiry estimate: drop it and retry once.
-bool DigiKeyApiClient::sendAuthorized(const wstring& method, const wstring& url, const string& body,
-                                      bool jsonBody, std::uint32_t& statusCode, string& responseBody,
-                                      string* error) {
+bool DigiKeyApiClient::sendAuthorized(const wstring& method, const wstring& url, const string& body, bool jsonBody,
+                                      std::uint32_t& statusCode, string& responseBody, string* error) {
   for (int attempt = 0; attempt < 2; ++attempt) {
     if (!ensureAccessToken(error)) {
       return false;
@@ -184,9 +181,8 @@ bool DigiKeyApiClient::sendAuthorized(const wstring& method, const wstring& url,
   return true;
 }
 
-optional<string> DigiKeyApiClient::requestProductDetails(const string& productNumber,
-                                                                    string* error,
-                                                                    const string& manufacturerId) {
+optional<string> DigiKeyApiClient::requestProductDetails(const string& productNumber, string* error,
+                                                         const string& manufacturerId) {
   if (trim(productNumber).empty() || productNumber.size() > kMaximumFieldBytes ||
       manufacturerId.size() > kMaximumFieldBytes) {
     if (error != nullptr) *error = "DigiKey can't look up this part number";
@@ -218,8 +214,8 @@ optional<string> DigiKeyApiClient::requestKeywordSearch(const string& keywords, 
 
   std::uint32_t statusCode = 0;
   string responseBody;
-  if (!sendAuthorized(L"POST", L"https://api.digikey.com/products/v4/search/keyword", body.str(), true,
-                      statusCode, responseBody, error) ||
+  if (!sendAuthorized(L"POST", L"https://api.digikey.com/products/v4/search/keyword", body.str(), true, statusCode,
+                      responseBody, error) ||
       !isSuccessStatus(statusCode, "keyword search", error)) {
     return nullopt;
   }
@@ -227,15 +223,13 @@ optional<string> DigiKeyApiClient::requestKeywordSearch(const string& keywords, 
   return responseBody;
 }
 
-optional<DigiKeyProductDetails> DigiKeyApiClient::fetchProductDetails(const string& productNumber,
-                                                                           string* error) {
+optional<DigiKeyProductDetails> DigiKeyApiClient::fetchProductDetails(const string& productNumber, string* error) {
   DigiKeyLookupOutcome outcome = DigiKeyLookupOutcome::Failed;
   return lookupProductDetails(productNumber, outcome, error);
 }
 
 optional<DigiKeyProductDetails> DigiKeyApiClient::lookupProductDetails(const string& productNumber,
-                                                                            DigiKeyLookupOutcome& outcome,
-                                                                            string* error) {
+                                                                       DigiKeyLookupOutcome& outcome, string* error) {
   outcome = DigiKeyLookupOutcome::Failed;
   if (trim(productNumber).empty() || productNumber.size() > kMaximumFieldBytes) {
     if (error != nullptr) *error = "DigiKey can't look up this part number";
@@ -335,7 +329,7 @@ optional<DigiKeyProductDetails> DigiKeyApiClient::lookupProductDetails(const str
 }
 
 vector<DigiKeyProductDetails> DigiKeyApiClient::searchProducts(const string& keywords, DigiKeyLookupOutcome& outcome,
-                                                                string* error) {
+                                                               string* error) {
   // DigiKey's largest page. The search is fuzzy, so the caller verifies every product by its parameters.
   constexpr int kSearchLimit = 50;
   outcome = DigiKeyLookupOutcome::Failed;

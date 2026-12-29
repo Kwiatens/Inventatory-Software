@@ -108,8 +108,8 @@ int acquireLock(bool backgroundMode) {
     return -1;
   }
   const auto pid = std::to_string(getpid()) + "\n";
-  if (ftruncate(descriptor, 0) != 0 || pwrite(descriptor, pid.data(), pid.size(), 0) != static_cast<ssize_t>(pid.size()) ||
-      fsync(descriptor) != 0) {
+  if (ftruncate(descriptor, 0) != 0 ||
+      pwrite(descriptor, pid.data(), pid.size(), 0) != static_cast<ssize_t>(pid.size()) || fsync(descriptor) != 0) {
     flock(descriptor, LOCK_UN);
     close(descriptor);
     return -1;

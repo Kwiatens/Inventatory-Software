@@ -16,7 +16,7 @@ namespace inventatory {
 using namespace std;
 
 vector<InventoryMovement> inventoryMovementDiff(const InventoryStore& before, const InventoryStore& after,
-                                               const string& source, const string& reference, time_t occurredAt) {
+                                                const string& source, const string& reference, time_t occurredAt) {
   const auto timestamp = occurredAt == 0 ? time(nullptr) : occurredAt;
   const auto movementSource = trim(source).empty() ? string("manual") : trim(source);
   unordered_map<string, const InventoryItem*> beforeById;

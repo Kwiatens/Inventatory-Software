@@ -62,14 +62,14 @@ void answer(GDBusConnection* connection, const gchar*, const gchar*, const gchar
       g_dbus_method_invocation_return_dbus_error(call, "org.freedesktop.DBus.Error.NotSupported", "plain only");
       return;
     }
-    g_dbus_method_invocation_return_value(
-        call, g_variant_new("(vo)", g_variant_new_string(""), "/org/freedesktop/secrets/session/1"));
+    g_dbus_method_invocation_return_value(call, g_variant_new("(vo)", g_variant_new_string(""),
+                                                              "/org/freedesktop/secrets/session/1"));
   } else if (strcmp(method, "SearchItems") == 0) {
     auto* attributes = g_variant_get_child_value(parameters, 0);
     const gchar* wanted = nullptr;
     const bool match = g_variant_lookup(attributes, "key", "&s", &wanted) != FALSE && lockedAttribute == wanted;
-    g_dbus_method_invocation_return_value(
-        call, g_variant_new("(@ao@ao)", objectPaths(nullptr), objectPaths(match ? kEntry : nullptr)));
+    g_dbus_method_invocation_return_value(call, g_variant_new("(@ao@ao)", objectPaths(nullptr),
+                                                              objectPaths(match ? kEntry : nullptr)));
     g_variant_unref(attributes);
   } else if (strcmp(method, "Unlock") == 0) {
     creating = false;
@@ -82,7 +82,8 @@ void answer(GDBusConnection* connection, const gchar*, const gchar*, const gchar
     ++questions;
     // The user presses Cancel: dismissed, and nothing is unlocked.
     g_dbus_connection_emit_signal(connection, nullptr, kQuestion, "org.freedesktop.Secret.Prompt", "Completed",
-                                  g_variant_new("(bv)", TRUE, creating ? g_variant_new_object_path("/") : objectPaths(nullptr)),
+                                  g_variant_new("(bv)", TRUE,
+                                                creating ? g_variant_new_object_path("/") : objectPaths(nullptr)),
                                   nullptr);
   } else {
     g_dbus_method_invocation_return_value(call, nullptr);
@@ -110,11 +111,11 @@ void startLockedKeyring(const string& attribute) {
   thread([&ready, address] {
     auto* context = g_main_context_new();
     g_main_context_push_thread_default(context);
-    auto* connection = g_dbus_connection_new_for_address_sync(
-        address.c_str(),
-        static_cast<GDBusConnectionFlags>(G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
-                                          G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION),
-        nullptr, nullptr, nullptr);
+    auto* connection = g_dbus_connection_new_for_address_sync(address.c_str(),
+                                                              static_cast<GDBusConnectionFlags>(
+                                                                  G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
+                                                                  G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION),
+                                                              nullptr, nullptr, nullptr);
     assert(connection != nullptr);
     auto* node = g_dbus_node_info_new_for_xml(kInterfaces, nullptr);
     assert(node != nullptr);

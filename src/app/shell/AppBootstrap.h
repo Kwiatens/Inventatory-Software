@@ -21,8 +21,7 @@ std::filesystem::path documentsInventatoryPath();
 // The first place that already has an inventory, otherwise the one above.
 std::filesystem::path discoverInventatoryDataPath();
 InventatoryDataPaths makeInventatoryDataPaths(const std::filesystem::path& dataDirectory);
-bool switchInventatoryDataPathsAfterSaving(InventatoryDataPaths& active,
-                                           const std::filesystem::path& nextDataDirectory,
+bool switchInventatoryDataPathsAfterSaving(InventatoryDataPaths& active, const std::filesystem::path& nextDataDirectory,
                                            const std::function<bool()>& saveCurrentState);
 bool onboardingRequired(bool startInBackground, bool settingsLoaded, int completedOnboardingVersion);
 

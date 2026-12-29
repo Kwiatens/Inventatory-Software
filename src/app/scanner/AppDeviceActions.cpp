@@ -29,7 +29,9 @@ void App::refreshDeviceEventRecords() {
 }
 
 string App::outstandingScansText() const {
-  const auto waiting = static_cast<int>(loadPendingDeviceSyncEvents(inventoryPath_, 2 * kInventatoryScanQueueLimit).size()) + deviceQueueDepth_;
+  const auto waiting = static_cast<int>(
+                           loadPendingDeviceSyncEvents(inventoryPath_, 2 * kInventatoryScanQueueLimit).size()) +
+                       deviceQueueDepth_;
   if (waiting == 0) return {};
   return voiceCount(waiting, "scan is", "scans are") + " not in your stock yet. Let the scanner finish sending first";
 }
@@ -114,8 +116,7 @@ void App::processDeviceSyncEvents() {
                                   context->generation);
   scannerStepFinished(step.outcome, hint);
   switch (step.outcome) {
-    case ScannerEventOutcome::NothingPending:
-      return;
+    case ScannerEventOutcome::NothingPending: return;
     case ScannerEventOutcome::WaitingForSave:
       inventorySaver_.holdScans();
       setMessage("Scans are waiting until your last change is saved. Press R to try again", 4,
@@ -125,12 +126,10 @@ void App::processDeviceSyncEvents() {
       setMessage("A scan doesn't say which scanner it came from, so it isn't counted yet", 5);
       return;
     case ScannerEventOutcome::CommitFailed:
-      setMessage("A scan couldn't be saved yet. Inventatory tries again by itself", 5,
-                 UiMessageSeverity::Warning);
+      setMessage("A scan couldn't be saved yet. Inventatory tries again by itself", 5, UiMessageSeverity::Warning);
       dirty_ = true;
       return;
-    case ScannerEventOutcome::Committed:
-      break;
+    case ScannerEventOutcome::Committed: break;
   }
   const auto& result = step.result;
   auto& followUp = step.followUp;
@@ -141,8 +140,7 @@ void App::processDeviceSyncEvents() {
   if (!followUp.digiKeyProductNumber.empty()) {
     scanDigiKeyEnrichmentQueue_.emplace_back(affectedItemId, followUp.digiKeyProductNumber);
   }
-  const bool tmeLookupQueued =
-      !followUp.tmeSymbol.empty() && enqueueTmeScanLookup(affectedItemId, followUp.tmeSymbol);
+  const bool tmeLookupQueued = !followUp.tmeSymbol.empty() && enqueueTmeScanLookup(affectedItemId, followUp.tmeSymbol);
   // A created part prints after its lookup settles, so the label has the merged details.
   const bool mouserLookupQueued = !followUp.mouserPartNumber.empty() &&
                                   enqueueMouserScanLookup(affectedItemId, followUp.mouserPartNumber,
@@ -159,9 +157,9 @@ void App::processDeviceSyncEvents() {
   if (result.status == "failed") {
     logActivity("device error", result.message);
   } else {
-    logActivity(created ? "scan receive" : "stock receive",
-                result.itemName + " changed by " + to_string(result.appliedDelta) + " to " +
-                    to_string(result.quantity));
+    logActivity(created ? "scan receive" : "stock receive", result.itemName + " changed by " +
+                                                                to_string(result.appliedDelta) + " to " +
+                                                                to_string(result.quantity));
   }
   saveActivitiesChecked();
   refreshDeviceEventRecords();

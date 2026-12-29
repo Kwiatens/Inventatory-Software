@@ -22,8 +22,8 @@ using namespace std;
 namespace {
 
 // A searched product for the BOM matcher tests: one cut-tape offer at `unitPrice` EUR.
-VendorCandidate syntheticCandidate(const string& mpn, const string& maker, vector<Parameter> parameters,
-                                   uint64_t stock, double unitPrice) {
+VendorCandidate syntheticCandidate(const string& mpn, const string& maker, vector<Parameter> parameters, uint64_t stock,
+                                   double unitPrice) {
   VendorCandidate candidate;
   candidate.manufacturer = maker;
   candidate.manufacturerPartNumber = mpn;
@@ -119,7 +119,10 @@ void testVendorQuantity() {
   assert(fabs(*parseVendorQuantity("280 mOhms", "Ohm") - 0.28) < 1e-12);
   assert(parseVendorQuantity("0 Ohms", "Ohm") == 0.0);
   assert(parseVendorQuantity("1 MOhms", "Ohm") == 1e6);
-  assert(fabs(*parseVendorQuantity("100 \xC2\xB5" "F", "F") - 1e-4) < 1e-15);
+  assert(fabs(*parseVendorQuantity("100 \xC2\xB5"
+                                   "F",
+                                   "F") -
+              1e-4) < 1e-15);
   assert(fabs(*parseVendorQuantity("10000 pF", "F") - 1e-8) < 1e-18);
   assert(fabs(*parseVendorQuantity("32.768 kHz", "Hz") - 32768) < 1e-9);
   assert(parseVendorQuantity("500 mA", "A") == 0.5);
@@ -137,23 +140,28 @@ void testVeryLongTextsMatchNothing() {
   assert(spec.partNumbers.empty());
 
   const auto candidate = [](const string& package, const string& tolerance) {
-    return syntheticCandidate("PART-1", "Synthetic", {{"Resistance", "10 kOhms"}, {"Package / Case", package},
-                                                      {"Tolerance", tolerance}}, 5000, 0.01);
+    return syntheticCandidate("PART-1", "Synthetic",
+                              {{"Resistance", "10 kOhms"}, {"Package / Case", package}, {"Tolerance", tolerance}}, 5000,
+                              0.01);
   };
   const auto chip = syntheticBomLine("PART-1", "SOIC-8_3.9x4.9mm");
   assert(!bomPickerFits(chip, candidate("14-SOIC", "")));
   assert(bomPickerFits(chip, candidate("14-SOIC" + filler, "")));  // nothing to judge it by
   const auto ranking = rankBomPickerCandidates(syntheticBomLine("10K", "R_0603_1608Metric"), 10,
-                                               {candidate("0603 (1608 Metric)", "1%" + filler), candidate("0603 (1608 Metric)", "5%")});
+                                               {candidate("0603 (1608 Metric)", "1%" + filler),
+                                                candidate("0603 (1608 Metric)", "5%")});
   assert(ranking.entries.size() == 2);
   assert(vendorParameter(ranking.entries.front().candidate, "Tolerance") == "5%");
 }
 
 void testBomPickerFitsByValue() {
   const auto resistor = [](const string& mpn, const string& value, const string& package, double price,
-                           const string& tolerance = "\xC2\xB1" "1%") {
-    return syntheticCandidate(mpn, "Synthetic", {{"Resistance", value}, {"Package / Case", package}, {"Tolerance", tolerance}},
-                              5000, price);
+                           const string& tolerance =
+                               "\xC2\xB1"
+                               "1%") {
+    return syntheticCandidate(mpn, "Synthetic",
+                              {{"Resistance", value}, {"Package / Case", package}, {"Tolerance", tolerance}}, 5000,
+                              price);
   };
   // A vendor's fuzzy search answers 19.1K with 619k and 6.19k; only the parameters decide.
   const auto line = syntheticBomLine("19.1k", "R_0603_1608Metric");
@@ -165,7 +173,9 @@ void testBomPickerFitsByValue() {
 
   // 1% beats 5% when both are in stock; then the cheaper order.
   const auto ranking = rankBomPickerCandidates(syntheticBomLine("10K", "R_0603_1608Metric"), 10,
-                                               {resistor("R-10K-5", "10 kOhms", "0603 (1608 Metric)", 0.01, "\xC2\xB1" "5%"),
+                                               {resistor("R-10K-5", "10 kOhms", "0603 (1608 Metric)", 0.01,
+                                                         "\xC2\xB1"
+                                                         "5%"),
                                                 resistor("R-10K-1B", "10 kOhms", "0603 (1608 Metric)", 0.05),
                                                 resistor("R-10K-1A", "10 kOhms", "0603 (1608 Metric)", 0.02)});
   assert(ranking.entries.size() == 3);
@@ -174,8 +184,13 @@ void testBomPickerFitsByValue() {
 
   // A radial can: the SMD body never fits, and one rated below 16 V comes after one that is not.
   const auto can = [](const string& mpn, const string& package, const string& voltage, double price) {
-    return syntheticCandidate(mpn, "Synthetic", {{"Capacitance", "100 \xC2\xB5" "F"}, {"Package / Case", package},
-                                                 {"Size / Dimension", "0.197\" Dia (5.00mm)"}, {"Voltage - Rated", voltage}},
+    return syntheticCandidate(mpn, "Synthetic",
+                              {{"Capacitance",
+                                "100 \xC2\xB5"
+                                "F"},
+                               {"Package / Case", package},
+                               {"Size / Dimension", "0.197\" Dia (5.00mm)"},
+                               {"Voltage - Rated", voltage}},
                               900, price);
   };
   const auto cans = rankBomPickerCandidates(syntheticBomLine("100uF", "CP_Radial_D5.0mm_P2.50mm"), 2,
@@ -208,15 +223,17 @@ void testBomPickerFitsByPartNumber() {
   assert(!bomPickerFits(syntheticBomLine("AP63203WU", "TSOT-23-6"), part("LM1117", "TI", "TSOT-23-6", 10, 0.50)));
 
   // The picker lists fitting parts first.
-  const vector<VendorCandidate> products = {
-              part("74HC595PW", "Nexperia", "16-TSSOP (0.173\", 4.40mm Width)", 9000, 0.10),
-              part("74HC595D", "Nexperia", "16-SOIC (0.154\", 3.90mm Width)", 9000, 0.25)};
+  const vector<VendorCandidate> products = {part("74HC595PW", "Nexperia", "16-TSSOP (0.173\", 4.40mm Width)", 9000,
+                                                 0.10),
+                                            part("74HC595D", "Nexperia", "16-SOIC (0.154\", 3.90mm Width)", 9000,
+                                                 0.25)};
   const auto picker = rankBomPickerCandidates(syntheticBomLine("74HC595", "SOIC-16_3.9x9.9mm_P1.27mm"), 1, products);
   assert(picker.entries.size() == 2);
   assert(picker.entries[0].fits);
   assert(picker.entries[0].candidate.manufacturerPartNumber == "74HC595D");
   assert(!picker.entries[1].fits);
-  assert(bomPickerQuery(syntheticBomLine("Conn_01x04", "PinHeader_1x04_P2.54mm_Vertical")) == "CONN HEADER VERT 4POS 2.54MM");
+  assert(bomPickerQuery(syntheticBomLine("Conn_01x04", "PinHeader_1x04_P2.54mm_Vertical")) ==
+         "CONN HEADER VERT 4POS 2.54MM");
   assert(bomPickerQuery(syntheticBomLine("LED", "LED_0603_1608Metric")) == "LED 0603");
 }
 
@@ -229,22 +246,23 @@ void testBomPickerTypedWords() {
   assert(bomPickerReading(cap, "0,33 uF 0603 (1608 Metric)") == "330nF");
   assert(!bomPickerTypedValue(cap, "0603 (1608 Metric)").has_value());
   // A non-breaking space looks like a space on screen and separates the words the same way.
-  assert(bomPickerReading(cap, "0,33\xC2\xA0"
-                               "uF 0603") == "330nF");
+  assert(bomPickerReading(cap,
+                          "0,33\xC2\xA0"
+                          "uF 0603") == "330nF");
 
   // The typed words narrow each query where they are not already there, so the typed metric size joins the
   // second query. The plain value query keeps its place as the fallback.
   const auto plain = bomPickerQueries(cap, "0,33 uF 0603 (1608 Metric)");
   assert(plain == vector<string>({"0.33 \xC2\xB5"
                                   "F 0603 (1608 Metric)",
-                                  "CAP CER 0.33UF 0603 (1608 Metric)",
-                                  "CAP CER 0.33UF 0603"}));
+                                  "CAP CER 0.33UF 0603 (1608 Metric)", "CAP CER 0.33UF 0603"}));
 
   // Words the user adds narrow every query. The plain value queries still follow as the fallback.
   const auto narrow = bomPickerQueries(cap, "0,33uF X7R 16V");
   assert(narrow.size() == 4);
-  assert(narrow[0] == "0.33 \xC2\xB5"
-                      "F 0603 (1608 Metric) X7R 16V");
+  assert(narrow[0] ==
+         "0.33 \xC2\xB5"
+         "F 0603 (1608 Metric) X7R 16V");
   assert(narrow[2] == plain[0]);
   assert(narrow[3] == "CAP CER 0.33UF 0603");
 }
@@ -269,8 +287,9 @@ void testBomPickerCommaDecimalLocale() {
 
   const auto cap = syntheticBomLine("330nF", "C_0603_1608Metric");
   assert(bomPickerReading(cap, "0,33 uF 0603 (1608 Metric)") == "330nF");
-  assert(bomPickerQueries(cap, "0,33 uF 0603 (1608 Metric)").front() == "0.33 \xC2\xB5"
-                                                                     "F 0603 (1608 Metric)");
+  assert(bomPickerQueries(cap, "0,33 uF 0603 (1608 Metric)").front() ==
+         "0.33 \xC2\xB5"
+         "F 0603 (1608 Metric)");
   const auto crystal = syntheticBomLine("8MHz", "Crystal_SMD_3225-4Pin_3.2x2.5mm");
   assert(bomPartSpec(crystal).crystalSize == "3.20mm x 2.50mm");
   setlocale(LC_ALL, previous.c_str());
@@ -301,7 +320,8 @@ void testBomPickerSearchWords() {
   // The picker lists only what can be bought now, fitting parts first. A part out of stock is left out and
   // counted, even when it fits (a 400 euro batch that is unavailable is not a choice).
   const auto listed = [](const char* mpn, const char* resistance, uint64_t stock, double price) {
-    return syntheticCandidate(mpn, "Vendor", {{"Resistance", resistance}, {"Package / Case", "0603 (1608 Metric)"}}, stock, price);
+    return syntheticCandidate(mpn, "Vendor", {{"Resistance", resistance}, {"Package / Case", "0603 (1608 Metric)"}},
+                              stock, price);
   };
   const vector<VendorCandidate> products = {
       listed("UNAVAILABLE-280", "280 Ohms", 0, 400.0),
@@ -463,8 +483,13 @@ void testTmeCandidateNotSold() {
 // "100uF 16V" on the board: a 10 V part of the right size and value still does not fit.
 void testACapacitorForALowerVoltageDoesNotFit() {
   const auto rated = [](const string& voltage) {
-    return syntheticCandidate("CAP", "Synthetic", {{"Capacitance", "10 \xC2\xB5" "F"}, {"Package / Case", "0805 (2012 Metric)"},
-                                                   {"Voltage - Rated", voltage}}, 900, 0.10);
+    return syntheticCandidate("CAP", "Synthetic",
+                              {{"Capacitance",
+                                "10 \xC2\xB5"
+                                "F"},
+                               {"Package / Case", "0805 (2012 Metric)"},
+                               {"Voltage - Rated", voltage}},
+                              900, 0.10);
   };
   const auto line = syntheticBomLine("10uF 16V", "C_0805_2012Metric");
   assert(bomPickerFits(line, rated("16 V")));

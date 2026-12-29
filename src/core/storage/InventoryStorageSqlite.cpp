@@ -13,15 +13,15 @@ namespace inventatory {
 
 using namespace std;
 
-bool ensureInventatoryTableSchema(SqliteConnection& connection) {
-  return ensureInventoryDatabaseSchema(connection);
-}
+bool ensureInventatoryTableSchema(SqliteConnection& connection) { return ensureInventoryDatabaseSchema(connection); }
 
 bool loadRacks(SqliteConnection& connection, vector<InventatoryRack>& racks) {
   SqliteStatement statement;
-  if (sqliteApi().prepare_v2(connection.db,
-      "SELECT id, code, component_type, rows_count, columns_count, created_at FROM inventatory_racks ORDER BY created_at, code",
-      -1, &statement.stmt, nullptr) != SQLITE_OK) return false;
+  if (sqliteApi().prepare_v2(
+          connection.db,
+          "SELECT id, code, component_type, rows_count, columns_count, created_at FROM inventatory_racks ORDER BY created_at, code",
+          -1, &statement.stmt, nullptr) != SQLITE_OK)
+    return false;
   int stepResult = SQLITE_OK;
   while ((stepResult = sqliteApi().step(statement.stmt)) == SQLITE_ROW) {
     InventatoryRack rack;
@@ -38,8 +38,7 @@ bool loadRacks(SqliteConnection& connection, vector<InventatoryRack>& racks) {
   return stepResult == SQLITE_DONE;
 }
 
-bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<InventoryItem>& items,
-                                   const string& itemId) {
+bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<InventoryItem>& items, const string& itemId) {
   SqliteStatement statement;
   const char* sql = R"SQL(
     SELECT id, part_name, manufacturer, category, quantity, reorder_threshold, location,
@@ -191,14 +190,12 @@ static bool removeChangedRows(SqliteConnection& connection, const char* deleteSq
 }
 
 bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<InventoryItem>& items,
-                           const vector<InventatoryRack>& racks, const DeviceEventCommit* deviceEvent,
-                           const vector<InventoryMovement>* movements,
-                           const InventoryCommitDraft* commitDraft,
-                           InventoryCommit* committed, bool ensureInitialHistory,
-                           const vector<InventoryItem>* initialItems,
-                           const vector<InventatoryRack>* initialRacks,
-                           const InventoryStore* expected, InventoryWriteFailure* failure,
-                           const BomProjectChanges* projects) {
+                                  const vector<InventatoryRack>& racks, const DeviceEventCommit* deviceEvent,
+                                  const vector<InventoryMovement>* movements, const InventoryCommitDraft* commitDraft,
+                                  InventoryCommit* committed, bool ensureInitialHistory,
+                                  const vector<InventoryItem>* initialItems,
+                                  const vector<InventatoryRack>* initialRacks, const InventoryStore* expected,
+                                  InventoryWriteFailure* failure, const BomProjectChanges* projects) {
   if (!expected && !ensureInventatoryTableSchema(connection)) {
     return false;
   }
@@ -218,9 +215,9 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
     // current rows in case another writer bypassed history. No schema creation on this path.
     InventoryRevision head;
     if (!readInventoryRevision(connection, head) || head.id != expected->revision.id ||
-        !ensureInventatoryTableSchema(connection) ||
-        head.sequence != expected->revision.sequence || !loadRacks(connection, disk.racks()) ||
-        !loadItemsFromInventatoryTable(connection, disk.items()) || inventoryHasChanges(*expected, disk)) {
+        !ensureInventatoryTableSchema(connection) || head.sequence != expected->revision.sequence ||
+        !loadRacks(connection, disk.racks()) || !loadItemsFromInventatoryTable(connection, disk.items()) ||
+        inventoryHasChanges(*expected, disk)) {
       if (failure) *failure = InventoryWriteFailure::Conflict;
       execSql(connection, "ROLLBACK");
       return false;
@@ -231,14 +228,15 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
   vector<const InventoryItem*> changedItems;
   vector<const InventatoryRack*> changedRacks;
   if (expected) {
-    if (!removeChangedRows(connection, "DELETE FROM inventatory_items WHERE id=?", disk.items(), items,
-                           sameItemFields, changedItems) ||
-        !removeChangedRows(connection, "DELETE FROM inventatory_racks WHERE id=?", disk.racks(), racks,
-                           sameRackRecord, changedRacks)) {
+    if (!removeChangedRows(connection, "DELETE FROM inventatory_items WHERE id=?", disk.items(), items, sameItemFields,
+                           changedItems) ||
+        !removeChangedRows(connection, "DELETE FROM inventatory_racks WHERE id=?", disk.racks(), racks, sameRackRecord,
+                           changedRacks)) {
       return rollback();
     }
   } else {
-    if (!execSql(connection, "DELETE FROM inventatory_items") || !execSql(connection, "DELETE FROM inventatory_racks")) {
+    if (!execSql(connection, "DELETE FROM inventatory_items") ||
+        !execSql(connection, "DELETE FROM inventatory_racks")) {
       return rollback();
     }
     for (const auto& item : items) changedItems.push_back(&item);
@@ -246,7 +244,8 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
   }
   {
     SqliteStatement rackStatement;
-    const char* rackSql = "INSERT INTO inventatory_racks (id, code, component_type, rows_count, columns_count, created_at) VALUES (?, ?, ?, ?, ?, ?)";
+    const char* rackSql =
+        "INSERT INTO inventatory_racks (id, code, component_type, rows_count, columns_count, created_at) VALUES (?, ?, ?, ?, ?, ?)";
     if (sqliteApi().prepare_v2(connection.db, rackSql, -1, &rackStatement.stmt, nullptr) != SQLITE_OK) {
       return rollback();
     }
@@ -286,45 +285,71 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
   for (const auto* changedItem : changedItems) {
     const auto& item = *changedItem;
     sqliteApi().bind_text(statement.stmt, 1, item.id.c_str(), static_cast<int>(item.id.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 2, item.partName.c_str(), static_cast<int>(item.partName.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 3, item.manufacturer.c_str(), static_cast<int>(item.manufacturer.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 4, item.category.c_str(), static_cast<int>(item.category.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 2, item.partName.c_str(), static_cast<int>(item.partName.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 3, item.manufacturer.c_str(), static_cast<int>(item.manufacturer.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 4, item.category.c_str(), static_cast<int>(item.category.size()),
+                          SQLITE_TRANSIENT);
     sqliteApi().bind_int(statement.stmt, 5, item.quantity);
     sqliteApi().bind_int(statement.stmt, 6, item.reorderThreshold);
-    sqliteApi().bind_text(statement.stmt, 7, item.location.c_str(), static_cast<int>(item.location.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 7, item.location.c_str(), static_cast<int>(item.location.size()),
+                          SQLITE_TRANSIENT);
     const auto tags = serializeTagsForStorage(item.tags);
     sqliteApi().bind_text(statement.stmt, 8, tags.c_str(), static_cast<int>(tags.size()), SQLITE_TRANSIENT);
     const auto parameters = serializeParametersForStorage(item.parameters);
     sqliteApi().bind_text(statement.stmt, 9, parameters.c_str(), static_cast<int>(parameters.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 10, item.notes.c_str(), static_cast<int>(item.notes.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 11, item.digikeyPartNumber.c_str(), static_cast<int>(item.digikeyPartNumber.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 12, item.datasheetUrl.c_str(), static_cast<int>(item.datasheetUrl.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 13, item.productUrl.c_str(), static_cast<int>(item.productUrl.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 14, item.syncStatus.c_str(), static_cast<int>(item.syncStatus.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 10, item.notes.c_str(), static_cast<int>(item.notes.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 11, item.digikeyPartNumber.c_str(),
+                          static_cast<int>(item.digikeyPartNumber.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 12, item.datasheetUrl.c_str(), static_cast<int>(item.datasheetUrl.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 13, item.productUrl.c_str(), static_cast<int>(item.productUrl.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 14, item.syncStatus.c_str(), static_cast<int>(item.syncStatus.size()),
+                          SQLITE_TRANSIENT);
     sqliteApi().bind_text(statement.stmt, 15, item.sku.c_str(), static_cast<int>(item.sku.size()), SQLITE_TRANSIENT);
     sqliteApi().bind_int64(statement.stmt, 16, static_cast<sqlite3_int64>(item.lastUpdated));
-    sqliteApi().bind_text(statement.stmt, 17, item.inventatoryId.c_str(), static_cast<int>(item.inventatoryId.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 17, item.inventatoryId.c_str(), static_cast<int>(item.inventatoryId.size()),
+                          SQLITE_TRANSIENT);
     sqliteApi().bind_int64(statement.stmt, 18, static_cast<sqlite3_int64>(item.createdAt));
-    sqliteApi().bind_text(statement.stmt, 19, item.machineCode.c_str(), static_cast<int>(item.machineCode.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 20, item.rackId.c_str(), static_cast<int>(item.rackId.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 21, item.rackSlot.c_str(), static_cast<int>(item.rackSlot.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 19, item.machineCode.c_str(), static_cast<int>(item.machineCode.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 20, item.rackId.c_str(), static_cast<int>(item.rackId.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 21, item.rackSlot.c_str(), static_cast<int>(item.rackSlot.size()),
+                          SQLITE_TRANSIENT);
     const auto assignment = rackAssignmentModeName(item.rackAssignment);
-    sqliteApi().bind_text(statement.stmt, 22, assignment.c_str(), static_cast<int>(assignment.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 23, item.labelOverride.c_str(), static_cast<int>(item.labelOverride.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 24, item.vendorMetadata.provider.c_str(), static_cast<int>(item.vendorMetadata.provider.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 25, item.vendorMetadata.providerProductNumber.c_str(), static_cast<int>(item.vendorMetadata.providerProductNumber.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 26, item.vendorMetadata.manufacturerPartNumber.c_str(), static_cast<int>(item.vendorMetadata.manufacturerPartNumber.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 27, item.vendorMetadata.categoryId.c_str(), static_cast<int>(item.vendorMetadata.categoryId.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 22, assignment.c_str(), static_cast<int>(assignment.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 23, item.labelOverride.c_str(), static_cast<int>(item.labelOverride.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 24, item.vendorMetadata.provider.c_str(),
+                          static_cast<int>(item.vendorMetadata.provider.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 25, item.vendorMetadata.providerProductNumber.c_str(),
+                          static_cast<int>(item.vendorMetadata.providerProductNumber.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 26, item.vendorMetadata.manufacturerPartNumber.c_str(),
+                          static_cast<int>(item.vendorMetadata.manufacturerPartNumber.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 27, item.vendorMetadata.categoryId.c_str(),
+                          static_cast<int>(item.vendorMetadata.categoryId.size()), SQLITE_TRANSIENT);
     const auto vendorCategoryPath = serializeTagsForStorage(item.vendorMetadata.categoryPath);
-    sqliteApi().bind_text(statement.stmt, 28, vendorCategoryPath.c_str(), static_cast<int>(vendorCategoryPath.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 29, item.vendorMetadata.title.c_str(), static_cast<int>(item.vendorMetadata.title.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 30, item.vendorMetadata.detailedDescription.c_str(), static_cast<int>(item.vendorMetadata.detailedDescription.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 28, vendorCategoryPath.c_str(), static_cast<int>(vendorCategoryPath.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 29, item.vendorMetadata.title.c_str(),
+                          static_cast<int>(item.vendorMetadata.title.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 30, item.vendorMetadata.detailedDescription.c_str(),
+                          static_cast<int>(item.vendorMetadata.detailedDescription.size()), SQLITE_TRANSIENT);
     const auto vendorParameters = serializeParametersForStorage(item.vendorMetadata.parameters);
-    sqliteApi().bind_text(statement.stmt, 31, vendorParameters.c_str(), static_cast<int>(vendorParameters.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 32, item.vendorMetadata.productUrl.c_str(), static_cast<int>(item.vendorMetadata.productUrl.size()), SQLITE_TRANSIENT);
-    sqliteApi().bind_text(statement.stmt, 33, item.vendorMetadata.locale.c_str(), static_cast<int>(item.vendorMetadata.locale.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 31, vendorParameters.c_str(), static_cast<int>(vendorParameters.size()),
+                          SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 32, item.vendorMetadata.productUrl.c_str(),
+                          static_cast<int>(item.vendorMetadata.productUrl.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 33, item.vendorMetadata.locale.c_str(),
+                          static_cast<int>(item.vendorMetadata.locale.size()), SQLITE_TRANSIENT);
     const auto vendorSources = serializeVendorSourcesForStorage(item.vendorSources);
-    sqliteApi().bind_text(statement.stmt, 34, vendorSources.c_str(), static_cast<int>(vendorSources.size()), SQLITE_TRANSIENT);
+    sqliteApi().bind_text(statement.stmt, 34, vendorSources.c_str(), static_cast<int>(vendorSources.size()),
+                          SQLITE_TRANSIENT);
 
     if (sqliteApi().step(statement.stmt) != SQLITE_DONE) {
       return rollback();

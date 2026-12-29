@@ -309,16 +309,17 @@ void testInventoryHistoryValidation() {
   // A snapshot that lost a row no longer matches its recorded counts.
   tampered("DELETE FROM inventatory_history_rows WHERE sequence=3 AND entity_id='hv-item-1'", false);
   // An orphaned snapshot row.
-  tampered("INSERT INTO inventatory_history_rows SELECT entity_type, entity_id, 6, entity_data "
-           "FROM inventatory_history_rows WHERE sequence=1",
-           false);
+  tampered(
+      "INSERT INTO inventatory_history_rows SELECT entity_type, entity_id, 6, entity_data "
+      "FROM inventatory_history_rows WHERE sequence=1",
+      false);
   // Corrective flags must agree with the reverted commit, which must exist.
   tampered("UPDATE inventatory_inventory_commits SET reverted_commit_id='missing-commit' WHERE commit_id=" +
                commitIdAt(3),
            false);
   tampered("UPDATE inventatory_inventory_commits SET corrective=0 WHERE commit_id=" + commitIdAt(3), false);
-  tampered("UPDATE inventatory_inventory_commits SET reverted_commit_id=" + commitIdAt(0) + " WHERE commit_id=" +
-               commitIdAt(2),
+  tampered("UPDATE inventatory_inventory_commits SET reverted_commit_id=" + commitIdAt(0) +
+               " WHERE commit_id=" + commitIdAt(2),
            false);
   // Counts that claim a commit changed nothing although its snapshot differs from its parent.
   tampered("UPDATE inventatory_inventory_commits SET changed_item_count = 0 WHERE commit_id=" + commitIdAt(1), false);
@@ -396,8 +397,8 @@ void testLatestUndoableInventoryCommit() {
   assert(latestUndoableInventoryCommit(afterSecondUndo) == nullptr);
 
   // A change made after an undo is undone next; the undone history stays skipped.
-  const vector<InventoryCommit> newChange = {commit("c6", "c5", 6), commit("c5", "c4", 5, "c2"),
-                                             commit("c4", "c3", 4, "c3"), commit("c3", "c2", 3),
+  const vector<InventoryCommit> newChange = {commit("c6", "c5", 6),        commit("c5", "c4", 5, "c2"),
+                                             commit("c4", "c3", 4, "c3"),  commit("c3", "c2", 3),
                                              commit("c2", "c1", 2, {}, 4), initial};
   target = latestUndoableInventoryCommit(newChange);
   assert(target != nullptr);
@@ -545,9 +546,8 @@ void testInventoryCommitDiffSeparatesAmbiguousValues() {
                                  [](const InventoryFieldChange& change) { return change.field == "tags"; });
   assert(tagChange != changes.end());
   assert(tagChange->after == "smd,production");
-  const auto parameterChange = find_if(changes.begin(), changes.end(), [](const InventoryFieldChange& change) {
-    return change.field == "parameters";
-  });
+  const auto parameterChange = find_if(changes.begin(), changes.end(),
+                                       [](const InventoryFieldChange& change) { return change.field == "parameters"; });
   assert(parameterChange != changes.end());
   assert(parameterChange->after == "Resistance=10k");
 }
@@ -555,8 +555,8 @@ void testInventoryCommitDiffSeparatesAmbiguousValues() {
 void testDefaultInventoryCommitMessage() {
   const string dot = " \xC2\xB7 ";  // the middle dot the history list shows
   const pair<const char*, const char*> sources[] = {
-      {"import", "Imported inventory"},         {"stocktake", "Completed stocktake"},
-      {"bom_build", "Built project inventory"}, {"scanner", "Recorded scanner event"},
+      {"import", "Imported inventory"},          {"stocktake", "Completed stocktake"},
+      {"bom_build", "Built project inventory"},  {"scanner", "Recorded scanner event"},
       {"digikey", "Applied DigiKey enrichment"}, {"tme", "Applied TME enrichment"},
       {"mouser", "Applied Mouser enrichment"},   {"undo", "Undid inventory commit"},
       {"revert", "Corrected inventory history"}, {"checkpoint", "Inventory checkpoint"},
@@ -565,8 +565,10 @@ void testDefaultInventoryCommitMessage() {
   for (const auto& [source, operation] : sources) {
     assert(defaultInventoryCommitMessage(source, "", 2, 3) == string(operation) + dot + "2 parts, 3 racks");
   }
-  assert(defaultInventoryCommitMessage("scanner", "r1-7", 1, 0) == "Recorded scanner event [r1-7]" + dot + "1 part, 0 racks");
-  assert(defaultInventoryCommitMessage("import", "bom.csv", 0, 1) == "Imported inventory [bom.csv]" + dot + "0 parts, 1 rack");
+  assert(defaultInventoryCommitMessage("scanner", "r1-7", 1, 0) ==
+         "Recorded scanner event [r1-7]" + dot + "1 part, 0 racks");
+  assert(defaultInventoryCommitMessage("import", "bom.csv", 0, 1) ==
+         "Imported inventory [bom.csv]" + dot + "0 parts, 1 rack");
   assert(defaultInventoryCommitMessage("checkpoint", "", 0, 0) == "Inventory checkpoint" + dot + "0 parts, 0 racks");
 
   // A save without a message gets this text, with counts against the caller's baseline. The stored
@@ -598,7 +600,8 @@ void testCommitTextNamesTheChange() {
   auto led = mergeTestItem("led", "Red LED", 5);
   InventoryStore before;
   before.items() = {resistor, led};
-  const auto text = [&](const vector<InventoryItem>& items, const string& source = "manual", const string& reference = "") {
+  const auto text = [&](const vector<InventoryItem>& items, const string& source = "manual",
+                        const string& reference = "") {
     InventoryStore after;
     after.items() = items;
     return inventoryCommitText(source, reference, inventoryCommitDiff(before, after));
@@ -667,14 +670,18 @@ void testEarlierImportOfTheSameOrder() {
   // Undone, or from after the snapshot that was restored.
   assert(earlierImports({commit(3, "undo", "", "c2"), commit(2, "import", order)}, order).empty());
   assert(earlierImports({commit(3, "revert", "", "c2", "Reversed changes from commit #2"), commit(2, "import", order)},
-                       order).empty());
+                        order)
+             .empty());
   const vector<InventoryCommit> restored = {commit(4, "revert", "", "c2", "Restored snapshot from commit #2"),
                                             commit(3, "import", order), commit(2, "import", other)};
   assert(earlierImports(restored, order).empty());
   assert(earlierImports(restored, other).front()->id == "c2");
   // The import was undone, and the restore goes back to before that.
   assert(earlierImports({commit(4, "revert", "", "c2", "Restored snapshot from commit #2"), commit(3, "undo", "", "c2"),
-                        commit(2, "import", order)}, order).front()->id == "c2");
+                         commit(2, "import", order)},
+                        order)
+             .front()
+             ->id == "c2");
   // The undo of the restore brings the import back.
   auto undoneRestore = restored;
   undoneRestore.insert(undoneRestore.begin(), commit(5, "undo", "", "c4"));

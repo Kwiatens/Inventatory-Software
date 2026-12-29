@@ -33,22 +33,18 @@ struct UpdateCheckResult {
 };
 
 using UpdateDownloadProgress =
-    std::function<bool(const std::string& assetName, std::uint64_t downloadedBytes,
-                       std::uint64_t totalBytes)>;
+    std::function<bool(const std::string& assetName, std::uint64_t downloadedBytes, std::uint64_t totalBytes)>;
 
 bool isUpdateCheckDue(bool enabled, std::int64_t lastCheckUnixSeconds, std::int64_t nowUnixSeconds);
 bool isVersionNewer(const std::string& candidate, const std::string& installed);
 double updateEtaSeconds(std::uint64_t downloadedBytes, std::uint64_t totalBytes, double bytesPerSecond);
 UpdateCheckResult parseReleaseMetadata(const std::string& json, const std::string& installedVersion,
                                        const std::string& repository, bool requireUpdateAssets = true);
-std::string buildReleaseAssetUrl(const std::string& repository, const std::string& tag,
-                                 const std::string& assetName);
-bool parseSha256Checksum(const std::string& checksums, const std::string& assetName,
-                         std::string& expectedHash);
+std::string buildReleaseAssetUrl(const std::string& repository, const std::string& tag, const std::string& assetName);
+bool parseSha256Checksum(const std::string& checksums, const std::string& assetName, std::string& expectedHash);
 bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& destination,
                           const UpdateDownloadProgress& progress, std::string& error);
-bool verifyReleaseFileSha256(const std::filesystem::path& path, const std::string& expectedHash,
-                             std::string& error);
+bool verifyReleaseFileSha256(const std::filesystem::path& path, const std::string& expectedHash, std::string& error);
 // The archive and the installer against the checksums of their release. The installer runs with the rights
 // of the user, so a changed one is as bad as a changed archive.
 bool verifyReleaseFiles(const std::filesystem::path& checksumsFile, const std::filesystem::path& archive,
@@ -63,12 +59,9 @@ std::size_t removeStaleUpdateDownloadDirectories(const std::filesystem::path& pa
 // Whether the folder holding `executable` can be written, so an update can replace it. Always true
 // on Windows, whose installer reports its own failures; true when the path is unknown.
 bool isInstallDirectoryWritable(const std::filesystem::path& executable);
-bool launchUpdateInstaller(const std::filesystem::path& installerPath,
-                           const std::filesystem::path& archivePath,
-                           const std::filesystem::path& checksumsPath,
-                           const std::filesystem::path& markerPath,
-                           const std::filesystem::path& notesPath,
-                           const std::string& releaseVersion,
+bool launchUpdateInstaller(const std::filesystem::path& installerPath, const std::filesystem::path& archivePath,
+                           const std::filesystem::path& checksumsPath, const std::filesystem::path& markerPath,
+                           const std::filesystem::path& notesPath, const std::string& releaseVersion,
                            std::string& error);
 // Linux: replaces the process with a waiter that lets the detached installer run, then execs the
 // executable in the same terminal once the marker leaves pending. Returns only if that fails.

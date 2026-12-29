@@ -27,9 +27,8 @@ enum class QuantityMerge {
 // `current` the live one. Unchanged fields take the live value and changed fields win.
 // A field changed on both sides is reported in `notices`, with the user's value kept.
 // `id` comes from `edited`.
-InventoryItem mergeEditedItem(const InventoryItem& base, const InventoryItem& edited,
-                              const InventoryItem& current, QuantityMerge quantity,
-                              std::vector<std::string>* notices = nullptr);
+InventoryItem mergeEditedItem(const InventoryItem& base, const InventoryItem& edited, const InventoryItem& current,
+                              QuantityMerge quantity, std::vector<std::string>* notices = nullptr);
 
 // Call after merging an item into `store`. Clears a placement that names a missing rack or a slot
 // another part took meanwhile, since keeping it would fail every save. Item becomes automatic

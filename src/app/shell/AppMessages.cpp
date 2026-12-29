@@ -16,9 +16,7 @@ namespace inventatory {
 
 using namespace std;
 
-void App::setMessage(string text, int seconds) {
-  setMessage(move(text), seconds, UiMessageSeverity::Info);
-}
+void App::setMessage(string text, int seconds) { setMessage(move(text), seconds, UiMessageSeverity::Info); }
 
 void App::setMessage(string text, int seconds, UiMessageSeverity severity) {
   message_ = move(text);
@@ -27,9 +25,7 @@ void App::setMessage(string text, int seconds, UiMessageSeverity severity) {
   dirty_ = true;
 }
 
-bool App::messageVisible() const {
-  return !message_.empty() && time(nullptr) <= messageUntil_;
-}
+bool App::messageVisible() const { return !message_.empty() && time(nullptr) <= messageUntil_; }
 
 void App::clearMessageIfExpired() {
   if (!messageVisible() && !message_.empty()) {

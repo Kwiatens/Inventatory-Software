@@ -60,12 +60,14 @@ bool readManifest(const std::filesystem::path& backupDirectory, vector<BackupEnt
 
 bool validateEntries(const std::filesystem::path& directory, const vector<BackupEntry>& entries, string& error);
 bool validateWorkspaceData(const std::filesystem::path& directory, string& error);
-bool validateWorkspaceSettings(const std::filesystem::path& settingsPath,
-                               const std::filesystem::path& dataDirectory, string& error);
+bool validateWorkspaceSettings(const std::filesystem::path& settingsPath, const std::filesystem::path& dataDirectory,
+                               string& error);
 bool equivalentPath(const std::filesystem::path& first, const std::filesystem::path& second);
 bool isLinkedOrReparseArtifact(const std::filesystem::path& path, std::error_code& error);
-bool pathsOverlap(const std::filesystem::path& first, const std::filesystem::path& second, bool& overlaps, string& error);
-bool ownedRestoreSibling(const std::filesystem::path& artifact, const std::filesystem::path& base, const string& marker);
+bool pathsOverlap(const std::filesystem::path& first, const std::filesystem::path& second, bool& overlaps,
+                  string& error);
+bool ownedRestoreSibling(const std::filesystem::path& artifact, const std::filesystem::path& base,
+                         const string& marker);
 bool inspectOwnedArtifact(const std::filesystem::path& artifact, const std::filesystem::path& base,
                           const string& marker, bool expectedDirectory, bool required, bool& exists, string& error);
 bool validateJournalOwnership(const RestoreJournal& journal, const std::filesystem::path& destination,
@@ -94,16 +96,15 @@ bool cleanupCommittedRestore(const RestoreJournal& journal, const TransferOps& o
 bool saveRestoreSettings(const std::filesystem::path& path, const AppSettings& settings, const TransferOps& ops,
                          string& error);
 std::filesystem::path uniqueSibling(const std::filesystem::path& base, const string& suffix, size_t attempt);
-bool chooseUnusedSibling(const std::filesystem::path& base, const string& suffix,
-                         std::filesystem::path& result, string& error);
-bool createUniqueDirectory(const std::filesystem::path& base, const string& suffix,
-                           std::filesystem::path& result, string& error);
-bool atomicWriteText(const std::filesystem::path& target, const string& text,
-                     const TransferOps& ops, string& error);
+bool chooseUnusedSibling(const std::filesystem::path& base, const string& suffix, std::filesystem::path& result,
+                         string& error);
+bool createUniqueDirectory(const std::filesystem::path& base, const string& suffix, std::filesystem::path& result,
+                           string& error);
+bool atomicWriteText(const std::filesystem::path& target, const string& text, const TransferOps& ops, string& error);
 bool hexDecode(const string& value, string& result);
 std::filesystem::path restoreJournalPath(const std::filesystem::path& settings);
-bool writeRestoreJournal(const std::filesystem::path& path, const RestoreJournal& journal,
-                         const TransferOps& ops, string& error);
+bool writeRestoreJournal(const std::filesystem::path& path, const RestoreJournal& journal, const TransferOps& ops,
+                         string& error);
 bool readRestoreJournal(const std::filesystem::path& path, RestoreJournal& journal, string& error);
 
 }  // namespace inventory_transfer_detail

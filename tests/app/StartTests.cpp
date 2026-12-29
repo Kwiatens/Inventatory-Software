@@ -49,10 +49,10 @@ void testWorkspaceGenerationAndQuickLabelCache() {
 }
 
 void testOnboardingRequired() {
-assert(onboardingRequired(false, false, 0));
-assert(onboardingRequired(false, true, 0));
-assert(!onboardingRequired(false, true, 1));
-assert(!onboardingRequired(true, false, 0));
+  assert(onboardingRequired(false, false, 0));
+  assert(onboardingRequired(false, true, 0));
+  assert(!onboardingRequired(false, true, 1));
+  assert(!onboardingRequired(true, false, 0));
 }
 
 void testStartShowsTheInventory() {

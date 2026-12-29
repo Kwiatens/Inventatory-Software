@@ -72,8 +72,8 @@ bool isNonOrderableDesignator(const string& designator, const string& footprint)
   }
 
   const auto compact = normalizeKey(footprint);
-  static const initializer_list<const char*> kFootprints = {"testpoint", "mountinghole", "fiducial", "logo",
-                                                            "netie", "solderjumper"};
+  static const initializer_list<const char*> kFootprints = {"testpoint", "mountinghole", "fiducial",
+                                                            "logo",      "netie",        "solderjumper"};
   return any_of(kFootprints.begin(), kFootprints.end(),
                 [&](const char* needle) { return compact.find(needle) != string::npos; });
 }
@@ -127,9 +127,8 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
       continue;
     }
 
-    const bool excluded = all_of(line.designators.begin(), line.designators.end(), [&](const string& ref) {
-      return isNonOrderableDesignator(ref, line.footprint);
-    });
+    const bool excluded = all_of(line.designators.begin(), line.designators.end(),
+                                 [&](const string& ref) { return isNonOrderableDesignator(ref, line.footprint); });
     if (excluded) {
       const auto& label = line.designation.empty() ? join(line.designators, ',') : line.designation;
       bom.notBought.push_back("Row " + to_string(sourceRow) + ": " + label + " is nothing you buy");

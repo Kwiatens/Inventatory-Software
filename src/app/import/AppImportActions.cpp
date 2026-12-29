@@ -34,8 +34,12 @@ using namespace app_actions;
 void App::beginCsvImport() {
   filesystem::path selectedPath;
   const auto result = openCsvFileDialog(selectedPath);
-  choosePath(result, selectedPath, {PathKind::OpenFile, "CSV file", "Nothing was added",
-                                    [this](const filesystem::path& path) { beginCsvImportFile(path); }, {}});
+  choosePath(result, selectedPath,
+             {PathKind::OpenFile,
+              "CSV file",
+              "Nothing was added",
+              [this](const filesystem::path& path) { beginCsvImportFile(path); },
+              {}});
 }
 
 bool App::importDroppedText(const string& text) {
@@ -50,7 +54,8 @@ bool App::importDroppedText(const string& text) {
 bool App::finishBeforeImport() {
   if ((page_ != Page::Import || formOpen()) && pagesAreBusy()) return true;
   if (import_.commitPending) {
-    setMessage("The last order isn't saved yet. Press R to try again, or Esc to drop it", 6, UiMessageSeverity::Warning);
+    setMessage("The last order isn't saved yet. Press R to try again, or Esc to drop it", 6,
+               UiMessageSeverity::Warning);
     return true;
   }
   if (importSyncRunning_) {
@@ -58,7 +63,8 @@ bool App::finishBeforeImport() {
     return true;
   }
   if (import_.stageActive && import_.changes > 0) {
-    setMessage("Finish this order first, you have changed " + voiceCount(import_.changes, "row", "rows") + " in it", 6, UiMessageSeverity::Warning);
+    setMessage("Finish this order first, you have changed " + voiceCount(import_.changes, "row", "rows") + " in it", 6,
+               UiMessageSeverity::Warning);
     return true;
   }
   return false;
@@ -80,7 +86,9 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
     return;
   }
   if (format == CsvFormat::BomMissingValue) {
-    setMessage("This file has no column with values. Export it again with Value (KiCad), Name (EasyEDA) or Comment (Altium)", 8);
+    setMessage(
+        "This file has no column with values. Export it again with Value (KiCad), Name (EasyEDA) or Comment (Altium)",
+        8);
     return;
   }
 
@@ -102,12 +110,15 @@ void App::startImportReview(const CsvImportResult& result, const filesystem::pat
   import_.candidates = result.candidates;
   if (const auto earlier = earlierImports(inventoryCommits_, import_.reference); !earlier.empty()) {
     const auto pieces = [](const vector<CsvImportCandidate>& rows) {
-      return accumulate(rows.begin(), rows.end(), 0, [](int sum, const CsvImportCandidate& row) { return sum + row.item.quantity; });
+      return accumulate(rows.begin(), rows.end(), 0,
+                        [](int sum, const CsvImportCandidate& row) { return sum + row.item.quantity; });
     };
     import_.repeatPrompt = true;
-    import_.earlierImport = importFileName(earlier.front()->reference) + ", " + nowTimestampString(earlier.front()->timestamp);
+    import_.earlierImport = importFileName(earlier.front()->reference) + ", " +
+                            nowTimestampString(earlier.front()->timestamp);
     // Another order can have the same file name, so only the fingerprint says that the rest belongs to this one.
-    if (all_of(earlier.begin(), earlier.end(), [](const InventoryCommit* commit) { return !importFingerprint(commit->reference).empty(); })) {
+    if (all_of(earlier.begin(), earlier.end(),
+               [](const InventoryCommit* commit) { return !importFingerprint(commit->reference).empty(); })) {
       import_.notImportedThen = rowsWithoutPieces(import_.candidates, earlier);
     }
     import_.piecesNotImportedThen = pieces(import_.notImportedThen);
@@ -154,7 +165,7 @@ vector<CsvImportCandidate> App::rowsWithoutPieces(vector<CsvImportCandidate> row
       if (pieces > 0) arrived.push_back({key(item.digikeyPartNumber), key(item.sku), pieces});
     }
   }
-  const auto take = [&](string Arrived::*number, string InventoryItem::*rowNumber) {
+  const auto take = [&](string Arrived::* number, string InventoryItem::* rowNumber) {
     for (auto& row : rows) {
       const auto wanted = key(row.item.*rowNumber);
       if (wanted.empty()) continue;
@@ -172,7 +183,8 @@ vector<CsvImportCandidate> App::rowsWithoutPieces(vector<CsvImportCandidate> row
   take(&Arrived::manufacturer, &InventoryItem::sku);
   // A number that was typed in during the review. Its row would look as if nothing had arrived.
   if (any_of(arrived.begin(), arrived.end(), [](const Arrived& part) { return !part.hasRow; })) return {};
-  rows.erase(remove_if(rows.begin(), rows.end(), [](const CsvImportCandidate& row) { return row.item.quantity <= 0; }), rows.end());
+  rows.erase(remove_if(rows.begin(), rows.end(), [](const CsvImportCandidate& row) { return row.item.quantity <= 0; }),
+             rows.end());
   return rows;
 }
 
@@ -201,8 +213,9 @@ bool App::cancelImportSession() {
 void App::requestImportDiscard() {
   const bool ask = import_.stageActive && import_.changes > 0;
   if (!confirm_guard::confirmed(time(nullptr), import_.discardArmedUntil, 6, ask)) {
-    setMessage("You have changed " + voiceCount(import_.changes, "row", "rows") + ". Press Esc again to leave without adding anything", 6,
-               UiMessageSeverity::Warning);
+    setMessage("You have changed " + voiceCount(import_.changes, "row", "rows") +
+                   ". Press Esc again to leave without adding anything",
+               6, UiMessageSeverity::Warning);
     return;
   }
   leaveCancelledImport();
@@ -476,11 +489,12 @@ void App::processImportSync() {
     return;
   }
   const bool cancelled = importSyncCancelRequested_;
-  import_.syncCompleted = min(import_.syncTotal, batch.results.size() + batch.failedItemIds.size() +
-                                                   import_.syncFailedItemIds.size());
+  import_.syncCompleted = min(import_.syncTotal,
+                              batch.results.size() + batch.failedItemIds.size() + import_.syncFailedItemIds.size());
   if (cancelled) {
     for (const auto& result : batch.results) import_.syncFailedItemIds.push_back(result.first);
-    import_.syncFailedItemIds.insert(import_.syncFailedItemIds.end(), batch.failedItemIds.begin(), batch.failedItemIds.end());
+    import_.syncFailedItemIds.insert(import_.syncFailedItemIds.end(), batch.failedItemIds.begin(),
+                                     batch.failedItemIds.end());
     import_.syncFailedCount += static_cast<int>(batch.results.size() + batch.failedItemIds.size());
   } else {
     for (const auto& result : batch.results) {
@@ -493,7 +507,8 @@ void App::processImportSync() {
         ++import_.syncFailedCount;
       }
     }
-    import_.syncFailedItemIds.insert(import_.syncFailedItemIds.end(), batch.failedItemIds.begin(), batch.failedItemIds.end());
+    import_.syncFailedItemIds.insert(import_.syncFailedItemIds.end(), batch.failedItemIds.begin(),
+                                     batch.failedItemIds.end());
     import_.syncFailedCount += static_cast<int>(batch.failedItemIds.size());
   }
 
@@ -503,14 +518,15 @@ void App::processImportSync() {
   if (!cancelled && !batch.results.empty() && !saveState("digikey", "import sync", "DigiKey enrichment batch")) {
     setMessage("The details from DigiKey aren't saved yet. Press R to try again", 6, UiMessageSeverity::Error);
   } else if (!batch.unavailableReason.empty()) {
-    setMessage("Couldn't ask DigiKey: " + batch.unavailableReason, 6,
-               UiMessageSeverity::Warning);
+    setMessage("Couldn't ask DigiKey: " + batch.unavailableReason, 6, UiMessageSeverity::Warning);
   } else {
-    const auto message = import_.syncFailedItemIds.empty() ? "DigiKey filled in " + voiceCount(import_.syncedCount, "part", "parts")
-                         : cancelled                       ? string("Stopped. Press R to ask DigiKey about the rest")
-                                                           : string("DigiKey didn't answer for some parts. Press R to ask again");
-    setMessage(message, 6, cancelled || !import_.syncFailedItemIds.empty() ? UiMessageSeverity::Warning
-                                                                           : UiMessageSeverity::Success);
+    const auto message = import_.syncFailedItemIds.empty()
+                             ? "DigiKey filled in " + voiceCount(import_.syncedCount, "part", "parts")
+                         : cancelled ? string("Stopped. Press R to ask DigiKey about the rest")
+                                     : string("DigiKey didn't answer for some parts. Press R to ask again");
+    setMessage(message, 6,
+               cancelled || !import_.syncFailedItemIds.empty() ? UiMessageSeverity::Warning
+                                                               : UiMessageSeverity::Success);
   }
   import_.syncPrompt = true;
   dirty_ = true;
@@ -550,7 +566,8 @@ string App::importCompletionMessage() const {
   if (import_.mergedCount == 0) {
     text += voiceCount(taken, "new part", "new parts");
   } else {
-    text += voiceCount(taken, "part", "parts") + ", " + (import_.createdCount == 0 ? string("none") : to_string(import_.createdCount)) + " of them new";
+    text += voiceCount(taken, "part", "parts") + ", " +
+            (import_.createdCount == 0 ? string("none") : to_string(import_.createdCount)) + " of them new";
   }
   // What is missing from the bag comes first, the end of the line can be cut.
   if (!import_.onBackorder.empty()) text += ". " + backorderText();

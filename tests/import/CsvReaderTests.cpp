@@ -91,7 +91,9 @@ void testCsvEncodingValidation() {
     // 0xB5 is the micro sign, 0xD83D 0xDE00 a surrogate pair (U+1F600).
     const auto bytes = utf16("Ref;Value\r\nR1;10", littleEndian, {0x00B5U, 'F', 0xD83DU, 0xDE00U});
     assert(decodeCsvBytes(bytes, utf8, encodingError));
-    assert(utf8 == "Ref;Value\r\nR1;10\xC2\xB5" "F\xF0\x9F\x98\x80");
+    assert(utf8 ==
+           "Ref;Value\r\nR1;10\xC2\xB5"
+           "F\xF0\x9F\x98\x80");
   }
   // Truncated, lone-surrogate and UTF-32 input is refused with a message that says what to do.
   assert(!decodeCsvBytes(utf16("abc", true, {}) + "x", utf8, encodingError));
@@ -107,9 +109,15 @@ void testCsvEncodingValidation() {
     assert(utf8.empty());
   }
   // Windows-1250 (0xB5 micro, 0xB3 l-stroke), overlong or truncated UTF-8, and NULs without a BOM.
-  for (const string& bad : {string("Description\n10\xB5" "F\n"), string("Ilo\xB3\xE6\n"), string("a\xC0\x80" "b"),
-                           string("a\xE2\x82"), string("a\xED\xA0\x80" "b"), string("a\xF5\x80\x80\x80"),
-                           string("R\0e\0f\0", 6)}) {
+  for (const string& bad : {string("Description\n10\xB5"
+                                   "F\n"),
+                            string("Ilo\xB3\xE6\n"),
+                            string("a\xC0\x80"
+                                   "b"),
+                            string("a\xE2\x82"),
+                            string("a\xED\xA0\x80"
+                                   "b"),
+                            string("a\xF5\x80\x80\x80"), string("R\0e\0f\0", 6)}) {
     utf8 = "unchanged";
     assert(!decodeCsvBytes(bad, utf8, encodingError));
     assert(!encodingError.empty());
@@ -135,8 +143,11 @@ void testCsvEncodingValidation() {
     ofstream output(path, ios::binary | ios::trunc);
     output.write(bytes.data(), static_cast<streamsize>(bytes.size()));
   };
-  const string digiKeyHeader = "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n";
-  writeBytes(encodingRoot / "cp1250.csv", digiKeyHeader + "1,100-1-ND,MPN-1,Acme,CAP CER 10\xB5" "F,2\n");
+  const string digiKeyHeader =
+      "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n";
+  writeBytes(encodingRoot / "cp1250.csv", digiKeyHeader +
+                                              "1,100-1-ND,MPN-1,Acme,CAP CER 10\xB5"
+                                              "F,2\n");
   string text;
   string error;
   assert(!readCsvFile(encodingRoot / "cp1250.csv", text, error));
@@ -162,9 +173,8 @@ void testCsvEncodingValidation() {
 
 void testCsvFormatDetection() {
   assert(detectCsvFormat(kicadBom) == CsvFormat::KicadBom);
-  assert(detectCsvFormat(
-             "Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
-             "1276-1000-1-ND,CL10B104KB8NNNC,Samsung,CAP CER 100NF 50V X7R 0603,25\n") ==
+  assert(detectCsvFormat("Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
+                         "1276-1000-1-ND,CL10B104KB8NNNC,Samsung,CAP CER 100NF 50V X7R 0603,25\n") ==
          CsvFormat::DigiKeyOrder);
   assert(detectCsvFormat("alpha,beta\n1,2\n") == CsvFormat::Unknown);
   assert(detectCsvFormat("") == CsvFormat::Unknown);

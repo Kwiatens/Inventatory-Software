@@ -68,8 +68,8 @@ std::wstring quoteWindowsArgument(const std::wstring& value) {
 #endif
 
 bool allowedReleaseAsset(const std::string& assetName) {
-  return assetName == kUpdateArchiveAsset || assetName == kUpdateChecksumsAsset ||
-         assetName == kUpdateInstallerAsset || assetName == kScanFirmwareAsset;
+  return assetName == kUpdateArchiveAsset || assetName == kUpdateChecksumsAsset || assetName == kUpdateInstallerAsset ||
+         assetName == kScanFirmwareAsset;
 }
 
 std::string trimVersionPrefix(std::string value) {
@@ -109,9 +109,9 @@ std::vector<int> versionParts(const std::string& value) {
   std::istringstream input(normalized);
   std::string part;
   while (std::getline(input, part, '.')) {
-    if (part.empty() || parts.size() == 4U || !std::all_of(part.begin(), part.end(), [](unsigned char ch) {
-          return std::isdigit(ch) != 0;
-        })) return {};
+    if (part.empty() || parts.size() == 4U ||
+        !std::all_of(part.begin(), part.end(), [](unsigned char ch) { return std::isdigit(ch) != 0; }))
+      return {};
     int parsed = 0;
     const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), parsed);
     if (error != std::errc{} || end != part.data() + part.size() || parsed < 0) return {};
@@ -128,7 +128,8 @@ bool validReleaseTag(const std::string& tag) {
 bool validRepository(const std::string& repository) {
   const auto slash = repository.find('/');
   if (slash == std::string::npos || slash == 0 || slash + 1 >= repository.size() ||
-      repository.find('/', slash + 1) != std::string::npos) return false;
+      repository.find('/', slash + 1) != std::string::npos)
+    return false;
   return std::all_of(repository.begin(), repository.end(), [](unsigned char ch) {
     return std::isalnum(ch) != 0 || ch == '/' || ch == '-' || ch == '_' || ch == '.';
   });
@@ -142,7 +143,10 @@ bool parseJsonString(const std::string& text, size_t& position, std::string& out
     const unsigned char ch = static_cast<unsigned char>(text[position++]);
     if (ch == '"') return true;
     if (ch < 0x20U) return false;
-    if (ch != '\\') { output.push_back(static_cast<char>(ch)); continue; }
+    if (ch != '\\') {
+      output.push_back(static_cast<char>(ch));
+      continue;
+    }
     if (position >= text.size()) return false;
     switch (text[position++]) {
       case '"': output.push_back('"'); break;
@@ -191,12 +195,13 @@ bool jsonKeyCandidate(const std::string& json, size_t search, const std::string&
     return false;
   }
   valuePosition = search + marker.size();
-  while (valuePosition < json.size() && std::isspace(static_cast<unsigned char>(json[valuePosition])) != 0) ++valuePosition;
+  while (valuePosition < json.size() && std::isspace(static_cast<unsigned char>(json[valuePosition])) != 0)
+    ++valuePosition;
   return valuePosition < json.size() && json[valuePosition] == ':';
 }
 
-bool jsonRootStringOrNullValuePresent(const std::string& json, const std::string& key,
-                                      std::string& value, bool& isNull) {
+bool jsonRootStringOrNullValuePresent(const std::string& json, const std::string& key, std::string& value,
+                                      bool& isNull) {
   size_t position = 0;
   while (position < json.size() && std::isspace(static_cast<unsigned char>(json[position])) != 0) ++position;
   if (position >= json.size() || json[position] != '{') return false;
@@ -213,16 +218,14 @@ bool jsonRootStringOrNullValuePresent(const std::string& json, const std::string
       if (!parseJsonString(json, afterKey, candidateKey)) return false;
       if (depth == 1) {
         size_t valuePosition = afterKey;
-        while (valuePosition < json.size() &&
-               std::isspace(static_cast<unsigned char>(json[valuePosition])) != 0) {
+        while (valuePosition < json.size() && std::isspace(static_cast<unsigned char>(json[valuePosition])) != 0) {
           ++valuePosition;
         }
         if (valuePosition < json.size() && json[valuePosition] == ':' && candidateKey == key) {
           if (found) return false;
           found = true;
           ++valuePosition;
-          while (valuePosition < json.size() &&
-                 std::isspace(static_cast<unsigned char>(json[valuePosition])) != 0) {
+          while (valuePosition < json.size() && std::isspace(static_cast<unsigned char>(json[valuePosition])) != 0) {
             ++valuePosition;
           }
           if (valuePosition < json.size() && json[valuePosition] == '"') {
@@ -309,8 +312,7 @@ std::string fetchLatestReleaseJson(const std::string& repository) {
   const auto session = openWinHttpSession(kUserAgent);
   if (session == nullptr) return {};
   WinHttpSetTimeouts(session.get(), 5000, 5000, 5000, 8000);
-  const WinHttpHandle connection(
-      WinHttpConnect(session.get(), L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
+  const WinHttpHandle connection(WinHttpConnect(session.get(), L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
   if (connection == nullptr) return {};
   const std::wstring repositoryWide(repository.begin(), repository.end());
   // The `latest` endpoint skips prereleases; the beta updater needs them, so list releases instead.
@@ -441,13 +443,11 @@ bool isVersionNewer(const std::string& candidate, const std::string& installed) 
   while (std::getline(candidateInput, candidateIdentifier, '.') &&
          std::getline(installedInput, installedIdentifier, '.')) {
     const bool candidateNumeric = !candidateIdentifier.empty() &&
-                                  std::all_of(candidateIdentifier.begin(), candidateIdentifier.end(), [](unsigned char ch) {
-                                    return std::isdigit(ch) != 0;
-                                  });
+                                  std::all_of(candidateIdentifier.begin(), candidateIdentifier.end(),
+                                              [](unsigned char ch) { return std::isdigit(ch) != 0; });
     const bool installedNumeric = !installedIdentifier.empty() &&
-                                  std::all_of(installedIdentifier.begin(), installedIdentifier.end(), [](unsigned char ch) {
-                                    return std::isdigit(ch) != 0;
-                                  });
+                                  std::all_of(installedIdentifier.begin(), installedIdentifier.end(),
+                                              [](unsigned char ch) { return std::isdigit(ch) != 0; });
     if (candidateNumeric && installedNumeric) {
       const auto candidateFirstDigit = candidateIdentifier.find_first_not_of('0');
       const auto installedFirstDigit = installedIdentifier.find_first_not_of('0');
@@ -543,16 +543,14 @@ UpdateCheckResult parseReleaseMetadata(const std::string& json, const std::strin
   return {true, isVersionNewer(latestVersion, installedVersion), latestVersion, releaseUrl, releaseNotes};
 }
 
-std::string buildReleaseAssetUrl(const std::string& repository, const std::string& tag,
-                                 const std::string& assetName) {
+std::string buildReleaseAssetUrl(const std::string& repository, const std::string& tag, const std::string& assetName) {
   if (!validRepository(repository) || !validReleaseTag(tag) || !allowedReleaseAsset(assetName)) {
     return {};
   }
   return "https://github.com/" + repository + "/releases/download/" + tag + "/" + assetName;
 }
 
-bool parseSha256Checksum(const std::string& checksums, const std::string& assetName,
-                         std::string& expectedHash) {
+bool parseSha256Checksum(const std::string& checksums, const std::string& assetName, std::string& expectedHash) {
   expectedHash.clear();
   if (!allowedReleaseAsset(assetName) || checksums.size() > kMaximumReleaseMetadataBytes) return false;
   std::istringstream input(checksums);
@@ -742,7 +740,8 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
     return false;
   }
   std::error_code filesystemError;
-  if (!destination.parent_path().empty()) std::filesystem::create_directories(destination.parent_path(), filesystemError);
+  if (!destination.parent_path().empty())
+    std::filesystem::create_directories(destination.parent_path(), filesystemError);
   if (filesystemError) {
     error = "The folder for the download couldn't be made";
     return false;
@@ -756,16 +755,17 @@ bool downloadReleaseAsset(const std::string& url, const std::filesystem::path& d
   download.file.close();
   if (received) {
     if (!download.file) error = "The download couldn't be saved";
-    else if (download.total != 0 && download.received != download.total) error = "The download stopped halfway. Try again";
-    else if (progress && !progress(download.name, download.received, download.total)) error = "The download was stopped";
+    else if (download.total != 0 && download.received != download.total)
+      error = "The download stopped halfway. Try again";
+    else if (progress && !progress(download.name, download.received, download.total))
+      error = "The download was stopped";
     else return true;
   }
   std::filesystem::remove(destination, filesystemError);
   return false;
 }
 
-bool verifyReleaseFileSha256(const std::filesystem::path& path, const std::string& expectedHash,
-                             std::string& error) {
+bool verifyReleaseFileSha256(const std::filesystem::path& path, const std::string& expectedHash, std::string& error) {
   if (!isSha256Text(expectedHash)) {
     error = "The update on GitHub isn't complete. Try again later";
     return false;
@@ -805,8 +805,10 @@ std::filesystem::path createUpdateDownloadDirectory(const std::filesystem::path&
   const auto base = parent.empty() ? std::filesystem::temp_directory_path(filesystemError) : parent;
   if (filesystemError || base.empty()) return {};
 #ifdef _WIN32
-  const auto name = "Inventatory-update-" + std::to_string(static_cast<unsigned long long>(GetCurrentProcessId())) + "-" +
-                    std::to_string(static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count()));
+  const auto name = "Inventatory-update-" + std::to_string(static_cast<unsigned long long>(GetCurrentProcessId())) +
+                    "-" +
+                    std::to_string(
+                        static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count()));
   const auto directory = base / name;
   // create_directory reports false for a folder that already exists, which is never reused.
   if (!std::filesystem::create_directory(directory, filesystemError) || filesystemError) return {};
@@ -821,8 +823,7 @@ std::filesystem::path createUpdateDownloadDirectory(const std::filesystem::path&
 #endif
 }
 
-std::size_t removeStaleUpdateDownloadDirectories(const std::filesystem::path& parent,
-                                                 std::chrono::seconds minimumAge) {
+std::size_t removeStaleUpdateDownloadDirectories(const std::filesystem::path& parent, std::chrono::seconds minimumAge) {
   constexpr char kPrefix[] = "Inventatory-update-";
   std::error_code filesystemError;
   const auto base = parent.empty() ? std::filesystem::temp_directory_path(filesystemError) : parent;
@@ -865,12 +866,9 @@ bool isInstallDirectoryWritable(const std::filesystem::path& executable) {
 #endif
 }
 
-bool launchUpdateInstaller(const std::filesystem::path& installerPath,
-                           const std::filesystem::path& archivePath,
-                           const std::filesystem::path& checksumsPath,
-                           const std::filesystem::path& markerPath,
-                           const std::filesystem::path& notesPath,
-                           const std::string& releaseVersion,
+bool launchUpdateInstaller(const std::filesystem::path& installerPath, const std::filesystem::path& archivePath,
+                           const std::filesystem::path& checksumsPath, const std::filesystem::path& markerPath,
+                           const std::filesystem::path& notesPath, const std::string& releaseVersion,
                            std::string& error) {
   std::error_code filesystemError;
   if (!std::filesystem::is_regular_file(installerPath, filesystemError) ||
@@ -882,20 +880,27 @@ bool launchUpdateInstaller(const std::filesystem::path& installerPath,
 #ifdef _WIN32
   wchar_t systemDirectory[MAX_PATH]{};
   const UINT length = GetSystemDirectoryW(systemDirectory, MAX_PATH);
-  if (length == 0 || length >= MAX_PATH) { error = "Windows needs PowerShell to install the update, and it wasn't found"; return false; }
-  const std::filesystem::path powershell = std::filesystem::path(systemDirectory) / "WindowsPowerShell" /
-                                           "v1.0" / "powershell.exe";
+  if (length == 0 || length >= MAX_PATH) {
+    error = "Windows needs PowerShell to install the update, and it wasn't found";
+    return false;
+  }
+  const std::filesystem::path powershell = std::filesystem::path(systemDirectory) / "WindowsPowerShell" / "v1.0" /
+                                           "powershell.exe";
   const auto repository = utf8ToWide(Inventatory_RELEASE_REPOSITORY);
   const auto version = utf8ToWide(releaseVersion);
-  if (repository.empty() || version.empty()) { error = "The update on GitHub isn't complete. Try again later"; return false; }
+  if (repository.empty() || version.empty()) {
+    error = "The update on GitHub isn't complete. Try again later";
+    return false;
+  }
   std::wstring command = quoteWindowsArgument(powershell.wstring()) +
-                         L" -NoLogo -NoProfile -ExecutionPolicy Bypass -File " + quoteWindowsArgument(installerPath.wstring()) +
-                         L" -Repository " + quoteWindowsArgument(repository) + L" -UpdateMode -ArchivePath " +
+                         L" -NoLogo -NoProfile -ExecutionPolicy Bypass -File " +
+                         quoteWindowsArgument(installerPath.wstring()) + L" -Repository " +
+                         quoteWindowsArgument(repository) + L" -UpdateMode -ArchivePath " +
                          quoteWindowsArgument(archivePath.wstring()) + L" -ChecksumsPath " +
                          quoteWindowsArgument(checksumsPath.wstring()) + L" -CompletionPath " +
-                         quoteWindowsArgument(markerPath.wstring()) + L" -NotesPath " + quoteWindowsArgument(notesPath.wstring()) +
-                         L" -ReleaseVersion " + quoteWindowsArgument(version) + L" -ParentProcessId " +
-                         std::to_wstring(GetCurrentProcessId());
+                         quoteWindowsArgument(markerPath.wstring()) + L" -NotesPath " +
+                         quoteWindowsArgument(notesPath.wstring()) + L" -ReleaseVersion " +
+                         quoteWindowsArgument(version) + L" -ParentProcessId " + std::to_wstring(GetCurrentProcessId());
   std::vector<wchar_t> mutableCommand(command.begin(), command.end());
   mutableCommand.push_back(L'\0');
   STARTUPINFOW startup{};
@@ -911,9 +916,8 @@ bool launchUpdateInstaller(const std::filesystem::path& installerPath,
   return true;
 #else
   if (releaseVersion.empty() || releaseVersion.size() > 128U ||
-      std::any_of(releaseVersion.begin(), releaseVersion.end(), [](unsigned char ch) {
-        return !(std::isalnum(ch) || ch == '.' || ch == '-' || ch == '+');
-      })) {
+      std::any_of(releaseVersion.begin(), releaseVersion.end(),
+                  [](unsigned char ch) { return !(std::isalnum(ch) || ch == '.' || ch == '-' || ch == '+'); })) {
     error = "The update on GitHub isn't complete. Try again later";
     return false;
   }
@@ -1005,7 +1009,9 @@ void relaunchAfterUpdate(const std::filesystem::path& markerPath) {
 #endif
 }
 
-UpdateCheckResult checkLatestRelease(const std::string& installedVersion) { return latestRelease(kReleaseRepository, installedVersion); }
+UpdateCheckResult checkLatestRelease(const std::string& installedVersion) {
+  return latestRelease(kReleaseRepository, installedVersion);
+}
 UpdateCheckResult checkLatestScanFirmwareRelease(const std::string& installedVersion) {
   if (!validRepository(kScanFirmwareRepository)) return {true, false, {}, {}, {}};
   return latestRelease(kScanFirmwareRepository, installedVersion);

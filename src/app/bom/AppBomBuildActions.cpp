@@ -150,7 +150,9 @@ void App::finishBomBuild(bool subtractFromStock) {
     InventoryCommitDraft draft;
     draft.source = "bom_build";
     draft.reference = projects_.activeProjectId;
-    if (project != nullptr) draft.message = (complete ? "Built " : "Partly built ") + project->name + ": " + voiceCount(parts, "part", "parts");
+    if (project != nullptr)
+      draft.message = (complete ? "Built " : "Partly built ") + project->name + ": " +
+                      voiceCount(parts, "part", "parts");
     if (project != nullptr && complete && pieces > 0) {
       draft.builtProjectId = project->id;
       draft.builtAt = now;
@@ -173,11 +175,13 @@ void App::finishBomBuild(bool subtractFromStock) {
 
   // Always close, saved or not: an open walkthrough could deduct the same pieces again.
   const auto shortLines = plan.shortMatches.size();
-  const auto unconfirmedLines = count_if(plan.unconfirmedMatches.begin(), plan.unconfirmedMatches.end(), [&](size_t index) {
-    const auto& match = projects_.analysis.matches[index];
-    const auto key = bomLineKey(projects_.analysis.lines[match.lineIndex]);
-    return project == nullptr || bomLineState(match, key, project->enrichment) == BomLineState::ToConfirm;
-  });
+  const auto unconfirmedLines = count_if(plan.unconfirmedMatches.begin(), plan.unconfirmedMatches.end(),
+                                         [&](size_t index) {
+                                           const auto& match = projects_.analysis.matches[index];
+                                           const auto key = bomLineKey(projects_.analysis.lines[match.lineIndex]);
+                                           return project == nullptr || bomLineState(match, key, project->enrichment) ==
+                                                                            BomLineState::ToConfirm;
+                                         });
   projects_.deductPrompt = false;
   projects_.buildStep = 0;
   projects_.commits.clear();
@@ -201,7 +205,8 @@ void App::finishBomBuild(bool subtractFromStock) {
     message = voiceCount(static_cast<int>(shortLines), "line is", "lines are") + " still on the shopping list.";
   }
   if (unconfirmedLines > 0) {
-    message += (message.empty() ? "" : " ") + voiceCount(static_cast<int>(unconfirmedLines), "line still needs", "lines still need") +
+    message += (message.empty() ? "" : " ") +
+               voiceCount(static_cast<int>(unconfirmedLines), "line still needs", "lines still need") +
                " a choice, so nothing was taken for " + (unconfirmedLines == 1 ? "it." : "them.");
   }
   message_.clear();
@@ -212,11 +217,11 @@ void App::exportBomShortages() {
   if (!projects_.analysisValid || activeBomProject() == nullptr) return;
 
   filesystem::path target = dataPath_ / "Inventatory-BOM-shortages.csv";
-  const string filter = string("CSV files (*.csv)") + '\0' + "*.csv" + '\0' +
-                        "All files (*.*)" + '\0' + "*.*" + '\0';
+  const string filter = string("CSV files (*.csv)") + '\0' + "*.csv" + '\0' + "All files (*.*)" + '\0' + "*.*" + '\0';
   const auto result = saveFileDialog(target, "Save the missing parts", filter, "csv");
-  choosePath(result, target, {PathKind::SaveFile, "Save the missing parts as", "Nothing was saved",
-                              [this](const filesystem::path& path) { writeBomShortages(path); }, "csv"});
+  choosePath(result, target,
+             {PathKind::SaveFile, "Save the missing parts as", "Nothing was saved",
+              [this](const filesystem::path& path) { writeBomShortages(path); }, "csv"});
 }
 
 bool App::writeBomShortages(const filesystem::path& target) {
@@ -230,8 +235,8 @@ bool App::writeBomShortages(const filesystem::path& target) {
   const auto exported = buildBomShortageCsv(projects_.analysis, project->enrichment, finder);
   string writeError;
   if (!writeFileAtomically(target, exported.text, &writeError)) {
-    setMessage("Couldn't write " + target.filename().u8string() + (writeError.empty() ? string() : ": " + writeError), 5,
-               UiMessageSeverity::Error);
+    setMessage("Couldn't write " + target.filename().u8string() + (writeError.empty() ? string() : ": " + writeError),
+               5, UiMessageSeverity::Error);
     return false;
   }
 
@@ -240,7 +245,9 @@ bool App::writeBomShortages(const filesystem::path& target) {
     priced = ", " + to_string(exported.pricedRows) + " priced, about " + formatPriceMicros(exported.totalMicros) + " " +
              exported.purchaseCurrency;
   }
-  setMessage("Saved " + voiceCount(static_cast<int>(exported.rows), "missing part", "missing parts") + " in " + target.filename().u8string() + priced, 6);
+  setMessage("Saved " + voiceCount(static_cast<int>(exported.rows), "missing part", "missing parts") + " in " +
+                 target.filename().u8string() + priced,
+             6);
   return true;
 }
 

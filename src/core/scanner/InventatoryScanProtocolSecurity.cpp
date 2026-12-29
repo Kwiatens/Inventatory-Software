@@ -53,16 +53,17 @@ bool hmacSha256(const unsigned char* key, size_t keySize, const string& input, a
   if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG) != 0 ||
       BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectSize), sizeof(objectSize),
                         &ignored, 0) != 0 ||
-      BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashSize), sizeof(hashSize),
-                        &ignored, 0) != 0 || hashSize != output.size()) {
+      BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashSize), sizeof(hashSize), &ignored,
+                        0) != 0 ||
+      hashSize != output.size()) {
     if (algorithm != nullptr) BCryptCloseAlgorithmProvider(algorithm, 0);
     return false;
   }
   vector<unsigned char> object(objectSize);
   if (BCryptCreateHash(algorithm, &hash, object.data(), objectSize, const_cast<PUCHAR>(key),
                        static_cast<ULONG>(keySize), 0) != 0 ||
-      BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(input.data())),
-                     static_cast<ULONG>(input.size()), 0) != 0 ||
+      BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(input.data())), static_cast<ULONG>(input.size()),
+                     0) != 0 ||
       BCryptFinishHash(hash, output.data(), static_cast<ULONG>(output.size()), 0) != 0) {
     if (hash != nullptr) BCryptDestroyHash(hash);
     BCryptCloseAlgorithmProvider(algorithm, 0);
@@ -82,7 +83,8 @@ bool hmacSha256(const unsigned char* key, size_t keySize, const string& input, a
                              OSSL_PARAM_construct_end()};
   size_t outputLength = 0;
   const bool success = EVP_MAC_init(context, key, keySize, parameters) == 1 &&
-                       EVP_MAC_update(context, reinterpret_cast<const unsigned char*>(input.data()), input.size()) == 1 &&
+                       EVP_MAC_update(context, reinterpret_cast<const unsigned char*>(input.data()), input.size()) ==
+                           1 &&
                        EVP_MAC_final(context, output.data(), &outputLength, output.size()) == 1 &&
                        outputLength == output.size();
   EVP_MAC_CTX_free(context);

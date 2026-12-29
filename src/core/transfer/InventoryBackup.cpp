@@ -192,7 +192,8 @@ int inventatoryBackupParts(const filesystem::path& backupDirectory) {
   SqliteConnection connection;
   SqliteStatement statement;
   if (!openDatabaseReadOnly(backupDirectory / "inventory.db", connection) ||
-      sqliteApi().prepare_v2(connection.db, "SELECT COUNT(*) FROM inventatory_items", -1, &statement.stmt, nullptr) != SQLITE_OK ||
+      sqliteApi().prepare_v2(connection.db, "SELECT COUNT(*) FROM inventatory_items", -1, &statement.stmt, nullptr) !=
+          SQLITE_OK ||
       sqliteApi().step(statement.stmt) != SQLITE_ROW) {
     return -1;
   }
@@ -201,15 +202,15 @@ int inventatoryBackupParts(const filesystem::path& backupDirectory) {
 
 bool validateInventatoryBackup(const filesystem::path& backupDirectory, string& error) {
   try {
-  error.clear();
-  error_code filesystemError;
-  if (isLinkedOrReparseArtifact(backupDirectory, filesystemError) || filesystemError ||
-      !filesystem::is_directory(backupDirectory, filesystemError) || filesystemError) {
-    error = "that folder doesn't exist";
-    return false;
-  }
-  vector<BackupEntry> entries;
-  return readManifest(backupDirectory, entries, error) && validateEntries(backupDirectory, entries, error);
+    error.clear();
+    error_code filesystemError;
+    if (isLinkedOrReparseArtifact(backupDirectory, filesystemError) || filesystemError ||
+        !filesystem::is_directory(backupDirectory, filesystemError) || filesystemError) {
+      error = "that folder doesn't exist";
+      return false;
+    }
+    vector<BackupEntry> entries;
+    return readManifest(backupDirectory, entries, error) && validateEntries(backupDirectory, entries, error);
   } catch (const filesystem::filesystem_error& exception) {
     error = string("it can't be read: ") + exception.what();
     return false;

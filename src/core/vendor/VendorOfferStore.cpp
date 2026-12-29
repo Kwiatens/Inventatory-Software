@@ -134,7 +134,8 @@ bool saveVendorOffers(const filesystem::path& databasePath, const string& provid
           product_url, currency, stock, minimum_order, order_multiple, packaging, reeling_fee_micros, lifecycle,
           orderable, fetched_at)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
-      )SQL", -1, &offerInsert.stmt, nullptr) != SQLITE_OK ||
+      )SQL",
+                             -1, &offerInsert.stmt, nullptr) != SQLITE_OK ||
       sqliteApi().prepare_v2(connection.db,
                              "INSERT INTO vendor_offer_breaks (provider, lookup_key, position, quantity, unit_micros) "
                              "VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -158,7 +159,8 @@ bool saveVendorOffers(const filesystem::path& databasePath, const string& provid
         bindText(statement, 7, offer.productUrl) && bindText(statement, 8, offer.currency) &&
         bindOptional(statement, 9, offer.stock.has_value(), static_cast<sqlite3_int64>(offer.stock.value_or(0))) &&
         bindInt64(statement, 10, static_cast<sqlite3_int64>(offer.minimumOrder)) &&
-        bindInt64(statement, 11, static_cast<sqlite3_int64>(offer.multiple)) && bindText(statement, 12, offer.packaging) &&
+        bindInt64(statement, 11, static_cast<sqlite3_int64>(offer.multiple)) &&
+        bindText(statement, 12, offer.packaging) &&
         bindOptional(statement, 13, offer.reelingFeeMicros.has_value(), offer.reelingFeeMicros.value_or(0)) &&
         bindText(statement, 14, offer.lifecycle) && bindInt64(statement, 15, offer.orderable ? 1 : 0) &&
         bindInt64(statement, 16, static_cast<sqlite3_int64>(offer.fetchedAt));
@@ -220,7 +222,8 @@ bool loadVendorOffers(const filesystem::path& databasePath, const string& provid
         SELECT position, sku, manufacturer, manufacturer_part_number, product_url, currency, stock, minimum_order,
           order_multiple, packaging, reeling_fee_micros, lifecycle, orderable, fetched_at
         FROM vendor_offers WHERE provider = ?1 AND lookup_key = ?2 ORDER BY position
-      )SQL", -1, &statement.stmt, nullptr) != SQLITE_OK ||
+      )SQL",
+                             -1, &statement.stmt, nullptr) != SQLITE_OK ||
       !bindText(statement.stmt, 1, provider) || !bindText(statement.stmt, 2, lookupKey)) {
     setError(error, "The saved prices can't be read");
     return false;

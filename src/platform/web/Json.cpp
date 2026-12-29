@@ -16,9 +16,7 @@ namespace inventatory {
 using namespace std;
 namespace web_api {
 
-const JsonValue* asValue(const JsonPtr& value) {
-  return value ? value.get() : nullptr;
-}
+const JsonValue* asValue(const JsonPtr& value) { return value ? value.get() : nullptr; }
 
 const JsonValue::Object* asObject(const JsonPtr& value) {
   if (const auto* json = asValue(value); json != nullptr) {
@@ -113,7 +111,8 @@ string escapeJsonString(const string& value) {
       case '\r': out << "\\r"; break;
       case '\t': out << "\\t"; break;
       default:
-        if (ch < 0x20U) out << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<int>(ch) << std::dec;
+        if (ch < 0x20U)
+          out << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<int>(ch) << std::dec;
         else out << static_cast<char>(ch);
         break;
     }

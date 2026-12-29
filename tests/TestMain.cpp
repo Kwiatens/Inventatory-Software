@@ -157,8 +157,8 @@ int main(int argc, char** argv) {
     std::cout << "[ RUN  ] " << labels[index] << std::endl;
     const auto began = std::chrono::steady_clock::now();
     selected[index]->run();
-    const auto elapsed =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                                                               began);
     std::cout << "[  OK  ] " << labels[index] << " (" << elapsed.count() << " ms)" << std::endl;
   }
   currentTestLabel().store("(finished)");

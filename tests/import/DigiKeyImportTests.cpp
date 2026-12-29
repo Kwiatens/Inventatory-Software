@@ -52,7 +52,8 @@ void testDigiKeyOfferParsing() {
            extra + "]}}";
   };
   string error;
-  auto root = parseJson(document(R"j({"SearchLocaleUsed":{"Site":"DE","Language":"en","Currency":"EUR"},)j", ""), &error);
+  auto root = parseJson(document(R"j({"SearchLocaleUsed":{"Site":"DE","Language":"en","Currency":"EUR"},)j", ""),
+                        &error);
   assert(root.has_value());
   const auto details = parseProductDetails("SYN-0100-1-ND", *root);
   // Marketplace and unreadable variations are left out.
@@ -98,7 +99,8 @@ void testDigiKeyOfferParsing() {
   // part is refused, whatever its end-of-life flag says.
   const auto obsoleteText = [](const string& status, const string& discontinued) {
     return string(R"j({"SearchLocaleUsed":{"Currency":"EUR"},"Product":{"ManufacturerProductNumber":"SYN-OBS-0001",)j"
-                  R"j("ProductStatus":{"Id":0,"Status":")j") + status + R"j("},"Discontinued":)j" + discontinued +
+                  R"j("ProductStatus":{"Id":0,"Status":")j") +
+           status + R"j("},"Discontinued":)j" + discontinued +
            R"j(,"EndOfLife":true,"ProductVariations":[{"DigiKeyProductNumber":"SYN-OBS-1-ND",)j"
            R"j("PackageType":{"Id":2,"Name":"Cut Tape (CT)"},"StandardPricing":[{"BreakQuantity":1,"UnitPrice":0.83}],)j"
            R"j("MarketPlace":false,"QuantityAvailableforPackageType":29860,"MinimumOrderQuantity":1,"StandardPackage":1}]}})j";
@@ -122,8 +124,8 @@ void testDigiKeyOfferParsing() {
 void testDigiKeyOversizedDescription() {
   using namespace digikey_detail;
   string error;
-  const auto root =
-      parseJson(R"({"Product":{"Description":{"ProductDescription":")" + string(5000, 'm') + R"("}}})", &error);
+  const auto root = parseJson(R"({"Product":{"Description":{"ProductDescription":")" + string(5000, 'm') + R"("}}})",
+                              &error);
   assert(root.has_value());
   assert(parseProductDetails("ABC-100-ND", *root).productDescription.empty());
 }
@@ -153,7 +155,8 @@ void testDigiKeyParsingRobustness() {
     const auto dashed = parse(R"json({"Product":{"Parameters":[
         {"ParameterText":"-","ValueText":"misleading"},
         {"ParameterText":"Supplier Device Package","ValueText":"SOT-23-3"}]}})json");
-    const auto package = readParameterValue(*findMember(dashed, "Product"), {"Package / Case", "Supplier Device Package"});
+    const auto package = readParameterValue(*findMember(dashed, "Product"),
+                                            {"Package / Case", "Supplier Device Package"});
     assert(package.has_value());
     assert(*package == "SOT-23-3");
 
@@ -166,8 +169,8 @@ void testDigiKeyParsingRobustness() {
     assert(*exact == "exact");
 
     // The predicate skips a rejected value and keeps looking.
-    const auto skipped = readParameterValue(
-        *findMember(product, "Product"), {"Package"}, [](const string& value) { return value.find("Reel") == string::npos; });
+    const auto skipped = readParameterValue(*findMember(product, "Product"), {"Package"},
+                                            [](const string& value) { return value.find("Reel") == string::npos; });
     assert(skipped.has_value());
     assert(*skipped == "0603 (1608 Metric)");
   }
@@ -330,8 +333,8 @@ void testPackageGHardening() {
     assert(any_of(designatorResult.warnings.begin(), designatorResult.warnings.end(),
                   [](const string& warning) { return warning.find("too many references") != string::npos; }));
 
-    const auto oversizedQuantity = parseKicadBomText(
-        "Designator,Designation,Quantity\nR1,10k,2147483648\n", "overflow");
+    const auto oversizedQuantity = parseKicadBomText("Designator,Designation,Quantity\nR1,10k,2147483648\n",
+                                                     "overflow");
     assert(!oversizedQuantity.ok);
     assert(!oversizedQuantity.warnings.empty());
 
@@ -602,9 +605,14 @@ void testDigiKeyCsvPolishHeaders() {
 // The order counts the pieces on backorder too, and they are not in the bag.
 void testBackorderedPiecesAreNotInTheBag() {
   const auto order = [](const string& resistors, const string& knobs) {
-    return parseDigiKeyCsvText("Indeks,Nr kat. DigiKey,Nr producenta,Opis,Ilość,Niezrealizowana pozycja zamówienia\n"
-                               "1,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,100," + resistors + "\n"
-                               "2,1528-1001-ND,KNOB-RED,KNOB RED PLASTIC,2," + knobs + "\n", {});
+    return parseDigiKeyCsvText(
+        "Indeks,Nr kat. DigiKey,Nr producenta,Opis,Ilość,Niezrealizowana pozycja zamówienia\n"
+        "1,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,100," +
+            resistors +
+            "\n"
+            "2,1528-1001-ND,KNOB-RED,KNOB RED PLASTIC,2," +
+            knobs + "\n",
+        {});
   };
   const auto part = order("40", "2");
   assert(part.ok);
@@ -636,7 +644,9 @@ void testBackorderedPiecesAreNotInTheBag() {
 
 void testAnotherOrderHasAnotherFingerprint() {
   const auto fingerprint = [](const string& lines) {
-    return parseDigiKeyCsvText("DigiKey Part #,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price\n" + lines, {}).fingerprint;
+    return parseDigiKeyCsvText(
+               "DigiKey Part #,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price\n" + lines, {})
+        .fingerprint;
   };
   const string resistor = "311-10.0KHRCT-ND,RC0603FR-0710KL,YAGEO,RES 10K,100,0.01\n";
   const string knob = "1528-1001-ND,KNOB-RED,Adafruit,KNOB RED PLASTIC,2,1.00\n";
@@ -674,8 +684,9 @@ void testDigiKeyCsvOrderDownload() {
   const string bom = "Reference,Quantity,DigiKey Part Number,Manufacturer Part Number,Description" + row;
   assert(detectCsvFormat(bom) != CsvFormat::DigiKeyOrder);
   assert(!parseDigiKeyCsvText(bom, {}).ok);
-  const string makerBom = "Reference,Quantity,DigiKey Part Number,Manufacturer Part Number,Description,Manufacturer"
-                          "\nR1,2,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,YAGEO\n";
+  const string makerBom =
+      "Reference,Quantity,DigiKey Part Number,Manufacturer Part Number,Description,Manufacturer"
+      "\nR1,2,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,YAGEO\n";
   assert(detectCsvFormat(makerBom) != CsvFormat::DigiKeyOrder);
   assert(!parseDigiKeyCsvText(makerBom, {}).ok);
   // The same list as OrCAD, Eagle and Polish tools name the column.
@@ -685,8 +696,9 @@ void testDigiKeyCsvOrderDownload() {
     assert(!parseDigiKeyCsvText(other, {}).ok);
   }
   // A Polish order without the maker's column is still an order, by its backorder column.
-  const string polish = "Indeks,Nr kat. DigiKey,Nr producenta,Opis,Ilość,Niezrealizowana pozycja zamówienia"
-                        "\n1,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,10,0\n";
+  const string polish =
+      "Indeks,Nr kat. DigiKey,Nr producenta,Opis,Ilość,Niezrealizowana pozycja zamówienia"
+      "\n1,311-10.0KHRCT-ND,RC0603FR-0710KL,RES 10K,10,0\n";
   assert(detectCsvFormat(polish) == CsvFormat::DigiKeyOrder);
   assert(parseDigiKeyCsvText(polish, {}).ok);
   const string list = "Line,Quantity,DigiKey Part Number,Manufacturer Part Number,Description" + row;
@@ -695,8 +707,10 @@ void testDigiKeyCsvOrderDownload() {
 
   // A row that cannot be read is still counted, and a file that has the column still needs it filled in.
   assert(parseDigiKeyCsvText(csv + "4,,,LOOSE PART,,1,0,,\n", {}).warnings.size() == 1);
-  const auto unnamed = parseDigiKeyCsvText("Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
-                                           "1-ND,A1,Acme,RES,1\n2-ND,A2,,RES,1\n", {});
+  const auto unnamed = parseDigiKeyCsvText(
+      "Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
+      "1-ND,A1,Acme,RES,1\n2-ND,A2,,RES,1\n",
+      {});
   assert(unnamed.candidates.size() == 1);
   assert(unnamed.warnings.size() == 1);
 }
@@ -807,15 +821,17 @@ void testDigiKeyPackageSearchIsBounded() {
 }
 
 void testDigiKeyCsvMissingManufacturerPartNumber() {
-  const string csv = "Digi-Key Part Number,Manufacturer,Description,Quantity\n"
-                     "123-ND,Acme,Missing manufacturer part,3\n";
+  const string csv =
+      "Digi-Key Part Number,Manufacturer,Description,Quantity\n"
+      "123-ND,Acme,Missing manufacturer part,3\n";
   const auto result = parseDigiKeyCsvText(csv, {});
   assert(!result.ok);
 }
 
 void testDigiKeyCsvOverflowingQuantity() {
-  const string csv = "Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
-                     "123-ND,ABC-123,Acme,Overflow quantity,2147483648\n";
+  const string csv =
+      "Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
+      "123-ND,ABC-123,Acme,Overflow quantity,2147483648\n";
   const auto result = parseDigiKeyCsvText(csv, {});
   assert(!result.ok);
 }
@@ -848,7 +864,9 @@ void testAQuantityThatIsNotAPlainNumberIsNotGuessed() {
     const auto result = parseDigiKeyCsvText(
         "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
         "1,GOOD-ND,GOOD-1,Acme,Good part,3\n"
-        "2,ODD-ND,ODD-1,Acme,Odd part,\"" + quantity + "\"\n", {});
+        "2,ODD-ND,ODD-1,Acme,Odd part,\"" +
+            quantity + "\"\n",
+        {});
     assert(result.ok);
     assert(result.candidates.size() == 1);
     assert(result.candidates.front().item.quantity == 3);

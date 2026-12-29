@@ -79,8 +79,7 @@ class DigiKeyApiClient {
 
   bool testConnection(string* error = nullptr);
 
-  optional<DigiKeyProductDetails> fetchProductDetails(const string& productNumber,
-                                                           string* error = nullptr);
+  optional<DigiKeyProductDetails> fetchProductDetails(const string& productNumber, string* error = nullptr);
 
   // Like fetchProductDetails, but tells "nothing matched" from "the request failed".
   optional<DigiKeyProductDetails> lookupProductDetails(const string& productNumber, DigiKeyLookupOutcome& outcome,
@@ -96,8 +95,7 @@ class DigiKeyApiClient {
   bool sendAuthorized(const std::wstring& method, const std::wstring& url, const string& body, bool jsonBody,
                       std::uint32_t& statusCode, string& responseBody, string* error);
   optional<string> requestToken(string* error);
-  optional<string> requestProductDetails(const string& productNumber, string* error,
-                                                   const string& manufacturerId = "");
+  optional<string> requestProductDetails(const string& productNumber, string* error, const string& manufacturerId = "");
   optional<string> requestKeywordSearch(const string& keywords, string* error, int limit = 10);
 
   DigiKeyConfig config_;

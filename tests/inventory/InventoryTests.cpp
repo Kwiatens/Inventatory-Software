@@ -431,7 +431,8 @@ void testInventoryMerge() {
     request.requestId = "e2e-sync";
     request.deviceId = "device-a";
     request.events = {{"e2e-event-1", "inventory.receive", persisted.items()[0].machineCode, 4, ""},
-                      {"e2e-event-2", "inventory.receive", digiKeyBagCode("445-15749-1-ND", "MLZ2012M3R3HT000"), 2, ""}};
+                      {"e2e-event-2", "inventory.receive", digiKeyBagCode("445-15749-1-ND", "MLZ2012M3R3HT000"), 2,
+                       ""}};
     DeviceSyncResponse response;
     string error;
     assert(acceptDeviceSyncEvents(path, request, response, error));
@@ -746,8 +747,8 @@ void testSupplierRefreshRun() {
   assert(!run.takeResult());
 
   // stop() waits for a running lookup, then clears the whole run.
-  assert(run.startNext(
-      [](FakeClient&, const string&, FakeResult&) { this_thread::sleep_for(chrono::milliseconds(20)); }));
+  assert(
+      run.startNext([](FakeClient&, const string&, FakeResult&) { this_thread::sleep_for(chrono::milliseconds(20)); }));
   run.total = 4;
   run.completed = 1;
   run.succeeded = 1;
@@ -808,8 +809,8 @@ void testAMouserBagIsNotAddedToAPartFromAnotherStore() {
   fromDigiKey.vendorMetadata.manufacturerPartNumber = "RC0603FR-0710KL";
   store.items() = {fromDigiKey};
   const string rs(1, '\x1e'), gs(1, '\x1d'), eot(1, '\x04');
-  const auto bag = "[)>" + rs + "06" + gs + "K1" + gs + "14K1" + gs + "PRC0603FR-0710KL" + gs + "Q3" + gs + "11K1" + gs +
-                   "4LTW" + gs + "1VYageo" + rs + eot;
+  const auto bag = "[)>" + rs + "06" + gs + "K1" + gs + "14K1" + gs + "PRC0603FR-0710KL" + gs + "Q3" + gs + "11K1" +
+                   gs + "4LTW" + gs + "1VYageo" + rs + eot;
   const auto found = resolveScanCode(store, bag);
   assert(found.created);
   assert(found.itemId != "digikey");
@@ -826,7 +827,9 @@ void inventatory_test::registerInventoryTests(TestList& tests) {
   tests.add("inventory", "VendorDisplayNames", testVendorDisplayNames);
   tests.add("inventory", "SupplierRefreshRun", testSupplierRefreshRun);
   tests.add("inventory", "TextKeysAndHex", testTextKeysAndHex);
-  tests.add("inventory", "AScannedLinkMatchesOnlyThePartWithExactlyThatLink", testAScannedLinkMatchesOnlyThePartWithExactlyThatLink);
+  tests.add("inventory", "AScannedLinkMatchesOnlyThePartWithExactlyThatLink",
+            testAScannedLinkMatchesOnlyThePartWithExactlyThatLink);
   tests.add("inventory", "ANewCodeIsNeverOneThatIsOnALabel", testANewCodeIsNeverOneThatIsOnALabel);
-  tests.add("inventory", "AMouserBagIsNotAddedToAPartFromAnotherStore", testAMouserBagIsNotAddedToAPartFromAnotherStore);
+  tests.add("inventory", "AMouserBagIsNotAddedToAPartFromAnotherStore",
+            testAMouserBagIsNotAddedToAPartFromAnotherStore);
 }

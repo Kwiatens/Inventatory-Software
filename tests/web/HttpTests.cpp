@@ -140,13 +140,13 @@ string refusal(const wstring& url, const string& body = {}) {
   return error;
 }
 
-void testKeysOnlyTravelOverHttps() {
-  assert(refusal(L"http://127.0.0.1:1/") == "A shop requests require HTTPS");
-}
+void testKeysOnlyTravelOverHttps() { assert(refusal(L"http://127.0.0.1:1/") == "A shop requests require HTTPS"); }
 
 void testARequestThatIsTooBigIsNotSent() {
   // Anything that is sent fails here with "can't be reached".
-  const auto isSent = [](const wstring& url, const string& body) { return refusal(url, body).find("reached") != string::npos; };
+  const auto isSent = [](const wstring& url, const string& body) {
+    return refusal(url, body).find("reached") != string::npos;
+  };
   const wstring address = L"https://127.0.0.1:1/";
   assert(!isSent(L"", {}));
   assert(!isSent(address + wstring(kMaximumUrlBytes, L'a'), {}));

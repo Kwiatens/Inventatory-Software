@@ -67,9 +67,7 @@ string makeRackJobName(const InventatoryRack& rack) {
   return code.empty() ? "Inventatory Rack" : "Inventatory Rack " + code;
 }
 
-string partContextHeader(const InventoryItem& item) {
-  return partShortDescription(item);
-}
+string partContextHeader(const InventoryItem& item) { return partShortDescription(item); }
 
 // Whether a short name cuts a word of the full name short: "Conv." for "Converter", "Cap" for
 // "Capacitor", "Temp" for "Temperature". Acronyms are names of their own and are kept: "LED",
@@ -198,8 +196,9 @@ string containerLabelZpl(const InventatoryRack& rack) {
   auto name = twoLineName(text, maxWidth, {72, 64, 56, 48, 42, 36, 32, 28, 24, 20, 18, 16, 14});
   if (oneLine.text == text && oneLine.size >= name.size) name = {{oneLine.text}, oneLine.size};
   if (name.size == 0) name = {{oneLine.text}, oneLine.size};
-  const auto type = trim(rack.componentType).empty() ? FittedLabelText{}
-                                                     : fitFont0Text(rackDisplayCategory(rack.componentType), maxWidth, {kTypeSize, 18, 14});
+  const auto type = trim(rack.componentType).empty()
+                        ? FittedLabelText{}
+                        : fitFont0Text(rackDisplayCategory(rack.componentType), maxWidth, {kTypeSize, 18, 14});
 
   ostringstream out;
   writeLabelStart(out);
@@ -260,7 +259,8 @@ string LabelPrinterService::buildRackLabelZpl(const InventatoryRack& rack, Symbo
   const auto& symbol = rackSymbolFor(rack.componentType, standard);
   const auto symbolTop = std::clamp(static_cast<int>((kHeaderHeight + firstTop - symbol.height) / 2.0 + 0.5),
                                     kHeaderHeight + kSymbolClearance,
-                                    std::max(kHeaderHeight + kSymbolClearance, firstTop - kSymbolClearance - symbol.height));
+                                    std::max(kHeaderHeight + kSymbolClearance,
+                                             firstTop - kSymbolClearance - symbol.height));
   writeGraphic(out, kRightCenterX - symbol.width / 2, symbolTop, symbol);
   out << "\r\n";
 

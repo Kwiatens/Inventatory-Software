@@ -34,7 +34,9 @@ constexpr size_t kOrderFile = 1;
 constexpr size_t kByHand = 2;
 constexpr size_t kConnectStore = 3;
 
-bool sameNumber(const string& lhs, const string& rhs) { return !lhs.empty() && toLower(trim(lhs)) == toLower(trim(rhs)); }
+bool sameNumber(const string& lhs, const string& rhs) {
+  return !lhs.empty() && toLower(trim(lhs)) == toLower(trim(rhs));
+}
 
 }  // namespace
 
@@ -102,7 +104,8 @@ void App::drawAdd(look::PageCanvas& page, look::FrameText& about) const {
     canvas.put(page.text + 11, y + 2, look::fit(facts.maker + "  " + facts.number, 60), Ink::Muted);
     canvas.put(page.text + 11, y + 4,
                look::fit("You already have this one: " + voiceCount(known->quantity, "piece", "pieces") + " in " +
-                             look::placeText(*known, store_.racks()), 74));
+                             look::placeText(*known, store_.racks()),
+                         74));
     int at = canvas.put(page.text + 11, y + 8, "Add", Ink::Text, true) + 1;
     page.field(at, y + 8, 9, ui_.addAmount, amount);
     at += 11;
@@ -110,7 +113,8 @@ void App::drawAdd(look::PageCanvas& page, look::FrameText& about) const {
     if (more > 0 && known->quantity <= numeric_limits<int>::max() - more) {
       at = canvas.put(at, y + 8, to_string(known->quantity) + " to ", Ink::Muted);
       at = canvas.put(at, y + 8, to_string(known->quantity + more), Ink::Accent, true);
-      page.buttons(at + 3, y + 8, {{amount ? "Add " + ui_.addAmount : string("Say how many"), "Enter", look::ButtonKind::Main}});
+      page.buttons(at + 3, y + 8,
+                   {{amount ? "Add " + ui_.addAmount : string("Say how many"), "Enter", look::ButtonKind::Main}});
     } else {
       canvas.put(at, y + 8, "Type how many", Ink::Warn);
     }
@@ -118,7 +122,10 @@ void App::drawAdd(look::PageCanvas& page, look::FrameText& about) const {
   } else if (!typed.empty()) {
     const bool isValue = look::typedValue(typed).has_value();
     canvas.put(page.text, y + 1, look::fit("You don't have " + typed + " yet.", 80), Ink::Text, true);
-    canvas.put(page.text, y + 2, isValue ? "Fill in the rest by hand." : "Add it by hand. Your stores can fill in the rest if you connected one.", Ink::Muted);
+    canvas.put(page.text, y + 2,
+               isValue ? "Fill in the rest by hand."
+                       : "Add it by hand. Your stores can fill in the rest if you connected one.",
+               Ink::Muted);
     page.buttons(page.text, y + 4, {{"Add it", "Enter", look::ButtonKind::Main}});
     y += 8;
   } else if (empty) {

@@ -157,8 +157,8 @@ string signedSyncRequest(const string& token, const string& deviceId, uint64_t c
   request << "X-Inventatory-Protocol: " << kInventatoryScanTransportProtocolVersion << "\r\n";
   request << "X-Inventatory-Device: " << deviceId << "\r\n";
   request << "X-Inventatory-Counter: " << counter << "\r\n";
-  request << "X-Inventatory-Mac: "
-          << deviceRequestMac(token, "POST", "/api/v1/device/sync", deviceId, counter, body) << "\r\n\r\n";
+  request << "X-Inventatory-Mac: " << deviceRequestMac(token, "POST", "/api/v1/device/sync", deviceId, counter, body)
+          << "\r\n\r\n";
   request << body;
   return request.str();
 }
@@ -221,8 +221,10 @@ void testScannerHttpNegativeCases() {
   const string syncPath = "/api/v1/device/sync";
 
   // Routing: only POST on the sync path is served; everything else is a 404.
-  expectRejected("GET " + syncPath + " HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n", "HTTP/1.1 404 Not Found");
-  expectRejected("PUT " + syncPath + " HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n", "HTTP/1.1 404 Not Found");
+  expectRejected("GET " + syncPath + " HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n",
+                 "HTTP/1.1 404 Not Found");
+  expectRejected("PUT " + syncPath + " HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n",
+                 "HTTP/1.1 404 Not Found");
   expectRejected("POST /api/v1/device/unknown HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n",
                  "HTTP/1.1 404 Not Found");
   expectRejected("GET /index.html HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n", "HTTP/1.1 404 Not Found");
@@ -260,7 +262,8 @@ void testScannerHttpNegativeCases() {
                  "HTTP/1.1 401 Unauthorized");
   expectRejected(withHeader(base, "X-Inventatory-Mac", deviceRequestMac(token, "GET", syncPath, deviceId, 70, body)),
                  "HTTP/1.1 401 Unauthorized");
-  expectRejected(withHeader(base, "X-Inventatory-Mac", deviceRequestMac(token, "POST", syncPath, deviceId, 70, body + " ")),
+  expectRejected(withHeader(base, "X-Inventatory-Mac",
+                            deviceRequestMac(token, "POST", syncPath, deviceId, 70, body + " ")),
                  "HTTP/1.1 401 Unauthorized");
   expectRejected(withHeader(base, "X-Inventatory-Mac", deviceRequestMac(token, "POST", syncPath, deviceId, 71, body)),
                  "HTTP/1.1 401 Unauthorized");
@@ -363,8 +366,7 @@ void testScannerServerSurvivesSignals() {
   assert(send(client, request.data(), half, 0) == static_cast<ssize_t>(half));
   const int roundsBefore = signalRounds.load();
   assert(waitFor([&] { return signalRounds.load() > roundsBefore + 100; }));  // They hit the reader meanwhile.
-  assert(send(client, request.data() + half, request.size() - half, 0) ==
-         static_cast<ssize_t>(request.size() - half));
+  assert(send(client, request.data() + half, request.size() - half, 0) == static_cast<ssize_t>(request.size() - half));
   timeval timeout{};
   timeout.tv_sec = 3;
   setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
@@ -418,12 +420,16 @@ void testScannerCredentialResolution() {
         {CredentialReadStatus::NotFound, nullopt, false, "", WorkspaceScannerCredentialStatus::NotPaired, false},
         {CredentialReadStatus::NotFound, nullopt, false, "  ", WorkspaceScannerCredentialStatus::NotPaired, false},
         {CredentialReadStatus::NotFound, nullopt, true, "", WorkspaceScannerCredentialStatus::RequiresPairing, false},
-        {CredentialReadStatus::NotFound, nullopt, false, "r1", WorkspaceScannerCredentialStatus::RequiresPairing, false},
+        {CredentialReadStatus::NotFound, nullopt, false, "r1", WorkspaceScannerCredentialStatus::RequiresPairing,
+         false},
         // An unreadable store never yields a fresh credential, which would replace the real token.
         // It is reported as unavailable, with or without a pairing.
-        {CredentialReadStatus::Unavailable, nullopt, false, "", WorkspaceScannerCredentialStatus::RequiresPairing, true},
-        {CredentialReadStatus::Unavailable, nullopt, true, "r1", WorkspaceScannerCredentialStatus::RequiresPairing, true},
-        {CredentialReadStatus::Unavailable, validLower, false, "", WorkspaceScannerCredentialStatus::RequiresPairing, true},
+        {CredentialReadStatus::Unavailable, nullopt, false, "", WorkspaceScannerCredentialStatus::RequiresPairing,
+         true},
+        {CredentialReadStatus::Unavailable, nullopt, true, "r1", WorkspaceScannerCredentialStatus::RequiresPairing,
+         true},
+        {CredentialReadStatus::Unavailable, validLower, false, "", WorkspaceScannerCredentialStatus::RequiresPairing,
+         true},
     };
     for (const auto& row : table) {
       InventatoryScanConfig rowConfig;
@@ -684,7 +690,8 @@ FailedSaveScanFixture makeFailedSaveScanFixture(const string& name) {
   fixture.request.protocolVersion = 1;
   fixture.request.requestId = name + "-sync";
   fixture.request.deviceId = "device-a";
-  fixture.request.events = {{name + "-event", "inventory.adjust", fixture.saved.findById("part-b")->machineCode, 1, ""}};
+  fixture.request.events = {
+      {name + "-event", "inventory.adjust", fixture.saved.findById("part-b")->machineCode, 1, ""}};
   DeviceSyncResponse response;
   string error;
   assert(acceptDeviceSyncEvents(fixture.path, fixture.request, response, error));
@@ -1133,8 +1140,8 @@ void testInventoryFullDiskRetry() {
   // Limit only the next connection to its current page count. This triggers a real
   // SQLITE_FULL on growth without consuming space outside the test database.
   const auto original = sqliteApi().exec;
-  sqliteApi().exec = [](sqlite3* db, const char* sql, int (*callback)(void*, int, char**, char**),
-                        void* argument, char** error) {
+  sqliteApi().exec = [](sqlite3* db, const char* sql, int (*callback)(void*, int, char**, char**), void* argument,
+                        char** error) {
     if (string(sql) == "BEGIN IMMEDIATE TRANSACTION") {
       assert(sqlite3_exec(db, "PRAGMA max_page_count=1", nullptr, nullptr, nullptr) == SQLITE_OK);
     }
@@ -2021,7 +2028,9 @@ void testSameNamePartsGetADetail() {
       part("alone", "Crystal", "Abracon", "ABS07"),
   };
   const auto detail = [&](const string& id) {
-    return sameNameDetail(*find_if(items.begin(), items.end(), [&](const InventoryItem& item) { return item.id == id; }), items, {});
+    return sameNameDetail(*find_if(items.begin(), items.end(),
+                                   [&](const InventoryItem& item) { return item.id == id; }),
+                          items, {});
   };
   assert(detail("yageo") == "CC0603KRX7R7BB104");
   assert(detail("kemet") == "C0603C104K4RACTU");
@@ -2135,8 +2144,7 @@ void testScanConfigSaveAndLoad() {
                           "/api/v1/device/sync", "r1-test", 42, R"({"protocolVersion":1})") ==
          "ae44ba492ad3904c9cc811175493d3be47f86b46c8f91389471716142986a018");
   assert(deviceResponseMac("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", 42, 200,
-                           R"({"ok":true})") ==
-         "8ecd193c2722b403a2424662a00f80010bbeef54076bbefb9c9f68c95976113f");
+                           R"({"ok":true})") == "8ecd193c2722b403a2424662a00f80010bbeef54076bbefb9c9f68c95976113f");
 }
 
 void testHttpWorkspaceIsolationAndPortSelection() {
@@ -2162,8 +2170,7 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   const auto replayB = inventatoryScanReplayStatePath(workspaceB);
   const string workspaceBToken = "222202030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
   atomic<int> isolatedSyncCalls{0};
-  auto isolatedOnSync = [&isolatedSyncCalls](const DeviceSyncRequest& request, DeviceSyncResponse& response,
-                                             string&) {
+  auto isolatedOnSync = [&isolatedSyncCalls](const DeviceSyncRequest& request, DeviceSyncResponse& response, string&) {
     ++isolatedSyncCalls;
     response.requestId = request.requestId;
     return true;
@@ -2171,8 +2178,8 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   LocalHttpServer workspaceServerA;
   workspaceServerA.setDeviceCredentials(deviceId, token, replayA);
   assert(workspaceServerA.start(freeScannerTestPort(), isolatedOnSync));
-  const auto workspaceAResponse = sendLocalHttpRequest(
-      workspaceServerA.port(), signedSyncRequest(token, deviceId, 7, body));
+  const auto workspaceAResponse = sendLocalHttpRequest(workspaceServerA.port(),
+                                                       signedSyncRequest(token, deviceId, 7, body));
   assert(workspaceAResponse.rfind("HTTP/1.1 200 OK", 0) == 0);
   workspaceServerA.stop();
   assert(filesystem::exists(replayA));
@@ -2180,11 +2187,11 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   LocalHttpServer workspaceServerB;
   workspaceServerB.setDeviceCredentials(deviceId, workspaceBToken, replayB);
   assert(workspaceServerB.start(freeScannerTestPort(), isolatedOnSync));
-  const auto oldWorkspaceRequest = sendLocalHttpRequest(
-      workspaceServerB.port(), signedSyncRequest(token, deviceId, 8, body));
+  const auto oldWorkspaceRequest = sendLocalHttpRequest(workspaceServerB.port(),
+                                                        signedSyncRequest(token, deviceId, 8, body));
   assert(oldWorkspaceRequest.rfind("HTTP/1.1 401 Unauthorized", 0) == 0);
-  const auto workspaceBResponse = sendLocalHttpRequest(
-      workspaceServerB.port(), signedSyncRequest(workspaceBToken, deviceId, 1, body));
+  const auto workspaceBResponse = sendLocalHttpRequest(workspaceServerB.port(),
+                                                       signedSyncRequest(workspaceBToken, deviceId, 1, body));
   assert(workspaceBResponse.rfind("HTTP/1.1 200 OK", 0) == 0);
   workspaceServerB.stop();
   assert(filesystem::exists(replayB));
@@ -2271,7 +2278,8 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   server.setDeviceCredentials(deviceId, rotatedToken, replayState);
   const auto oldTokenAfterRotation = sendLocalHttpRequest(server.port(), signedSyncRequest(token, deviceId, 44, body));
   assert(oldTokenAfterRotation.rfind("HTTP/1.1 401 Unauthorized", 0) == 0);
-  const auto newTokenAfterRotation = sendLocalHttpRequest(server.port(), signedSyncRequest(rotatedToken, deviceId, 44, body));
+  const auto newTokenAfterRotation = sendLocalHttpRequest(server.port(),
+                                                          signedSyncRequest(rotatedToken, deviceId, 44, body));
   assert(newTokenAfterRotation.rfind("HTTP/1.1 200 OK", 0) == 0);
   assert(syncCalls == 4);
   server.stop();
@@ -2279,7 +2287,8 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   LocalHttpServer restarted;
   restarted.setDeviceCredentials(deviceId, rotatedToken, replayState);
   assert(restarted.start(freeScannerTestPort(), onSync));
-  const auto persistedReplay = sendLocalHttpRequest(restarted.port(), signedSyncRequest(rotatedToken, deviceId, 44, body));
+  const auto persistedReplay = sendLocalHttpRequest(restarted.port(),
+                                                    signedSyncRequest(rotatedToken, deviceId, 44, body));
   assert(persistedReplay.rfind("HTTP/1.1 409 Conflict", 0) == 0);
   assert(syncCalls == 4);
   restarted.stop();
@@ -2296,7 +2305,8 @@ void testHttpWorkspaceIsolationAndPortSelection() {
         sockaddr_in local{};
         socklen_t localSize = sizeof(local);
         if (getsockname(descriptor, reinterpret_cast<sockaddr*>(&local), &localSize) != 0 ||
-            local.sin_family != AF_INET || ntohs(local.sin_port) != port) continue;
+            local.sin_family != AF_INET || ntohs(local.sin_port) != port)
+          continue;
         ++found;
         const int flags = fcntl(descriptor, F_GETFD);
         if (flags < 0 || (flags & FD_CLOEXEC) == 0) allCloexec = false;
@@ -2382,8 +2392,7 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   auto concurrentOnSync = [&](const DeviceSyncRequest& request, DeviceSyncResponse& response, string&) {
     ++concurrentSyncCalls;
     if (!duplicateRequestStarted.exchange(true)) {
-      duplicateResponse = sendLocalHttpRequest(
-          concurrentPort, signedSyncRequest(token, deviceId, 100, body), 1000);
+      duplicateResponse = sendLocalHttpRequest(concurrentPort, signedSyncRequest(token, deviceId, 100, body), 1000);
     }
     response.requestId = request.requestId;
     return true;
@@ -2392,8 +2401,8 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   concurrentServer.setDeviceCredentials(deviceId, token, concurrentReplayState);
   assert(concurrentServer.start(freeScannerTestPort(), concurrentOnSync));
   concurrentPort = concurrentServer.port();
-  const auto concurrentAccepted =
-      sendLocalHttpRequest(concurrentServer.port(), signedSyncRequest(token, deviceId, 100, body));
+  const auto concurrentAccepted = sendLocalHttpRequest(concurrentServer.port(),
+                                                       signedSyncRequest(token, deviceId, 100, body));
   assert(concurrentAccepted.rfind("HTTP/1.1 200 OK", 0) == 0);
   assert(duplicateResponse.rfind("HTTP/1.1 409 Conflict", 0) == 0);
   assert(concurrentSyncCalls == 1);
@@ -2414,7 +2423,8 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   rotationServer.setDeviceCredentials(deviceId, token, rotationReplayState);
   assert(rotationServer.start(freeScannerTestPort(), rotationOnSync));
   const auto rotationRequest = signedSyncRequest(token, deviceId, 200, body);
-  thread rotationRequestThread([&] { rotationResponse = sendLocalHttpRequest(rotationServer.port(), rotationRequest); });
+  thread rotationRequestThread(
+      [&] { rotationResponse = sendLocalHttpRequest(rotationServer.port(), rotationRequest); });
   assert(waitFor([&] { return rotationCallbackEntered.load(); }));
   thread credentialRotationThread([&] {
     rotationServer.setDeviceCredentials(deviceId, rotatedToken, rotationReplayState);
@@ -2430,8 +2440,7 @@ void testHttpWorkspaceIsolationAndPortSelection() {
 
   const auto retryReplayState = stateDirectory / "retry-replay.state";
   atomic<int> retrySyncCalls{0};
-  auto retryOnSync = [&retrySyncCalls](const DeviceSyncRequest& request, DeviceSyncResponse& response,
-                                       string& error) {
+  auto retryOnSync = [&retrySyncCalls](const DeviceSyncRequest& request, DeviceSyncResponse& response, string& error) {
     if (++retrySyncCalls == 1) {
       error.assign(9000, 'E');
       return false;
@@ -2442,13 +2451,11 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   LocalHttpServer retryServer;
   retryServer.setDeviceCredentials(deviceId, token, retryReplayState);
   assert(retryServer.start(freeScannerTestPort(), retryOnSync));
-  const auto failedSync =
-      sendLocalHttpRequest(retryServer.port(), signedSyncRequest(token, deviceId, 101, body));
+  const auto failedSync = sendLocalHttpRequest(retryServer.port(), signedSyncRequest(token, deviceId, 101, body));
   assert(failedSync.rfind("HTTP/1.1 503 Service Unavailable", 0) == 0);
   assert(failedSync.size() < 5000);
   assert(failedSync.find(string(257, 'E')) == string::npos);
-  const auto retriedSync =
-      sendLocalHttpRequest(retryServer.port(), signedSyncRequest(token, deviceId, 101, body));
+  const auto retriedSync = sendLocalHttpRequest(retryServer.port(), signedSyncRequest(token, deviceId, 101, body));
   assert(retriedSync.rfind("HTTP/1.1 200 OK", 0) == 0);
   assert(retrySyncCalls == 2);
   retryServer.stop();
@@ -2463,12 +2470,12 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   LocalHttpServer overflowServer;
   overflowServer.setDeviceCredentials(deviceId, token, overflowReplayState);
   assert(overflowServer.start(freeScannerTestPort(), overflowOnSync));
-  const auto oversizedResponse =
-      sendLocalHttpRequest(overflowServer.port(), signedSyncRequest(token, deviceId, 300, body));
+  const auto oversizedResponse = sendLocalHttpRequest(overflowServer.port(),
+                                                      signedSyncRequest(token, deviceId, 300, body));
   assert(oversizedResponse.rfind("HTTP/1.1 500 Internal Server Error", 0) == 0);
   assert(oversizedResponse.find("Device sync response exceeds the scanner limit") != string::npos);
-  const auto oversizedResponseReplay =
-      sendLocalHttpRequest(overflowServer.port(), signedSyncRequest(token, deviceId, 300, body));
+  const auto oversizedResponseReplay = sendLocalHttpRequest(overflowServer.port(),
+                                                            signedSyncRequest(token, deviceId, 300, body));
   assert(oversizedResponseReplay.rfind("HTTP/1.1 409 Conflict", 0) == 0);
   assert(overflowSyncCalls == 1);
   overflowServer.stop();
@@ -2480,8 +2487,8 @@ void testHttpWorkspaceIsolationAndPortSelection() {
     parentFile << "not a directory";
   }
   atomic<int> replayFailureSyncCalls{0};
-  auto replayFailureOnSync = [&replayFailureSyncCalls](const DeviceSyncRequest& request,
-                                                       DeviceSyncResponse& response, string&) {
+  auto replayFailureOnSync = [&replayFailureSyncCalls](const DeviceSyncRequest& request, DeviceSyncResponse& response,
+                                                       string&) {
     ++replayFailureSyncCalls;
     response.requestId = request.requestId;
     return true;
@@ -2489,12 +2496,12 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   LocalHttpServer replayFailureServer;
   replayFailureServer.setDeviceCredentials(deviceId, token, replayFailureParent / "replay.state");
   assert(replayFailureServer.start(freeScannerTestPort(), replayFailureOnSync));
-  const auto markerFailure = sendLocalHttpRequest(
-      replayFailureServer.port(), signedSyncRequest(token, deviceId, 201, body));
+  const auto markerFailure = sendLocalHttpRequest(replayFailureServer.port(),
+                                                  signedSyncRequest(token, deviceId, 201, body));
   assert(markerFailure.rfind("HTTP/1.1 409 Conflict", 0) == 0);
   assert(replayFailureSyncCalls == 1);
-  const auto markerFailureReplay = sendLocalHttpRequest(
-      replayFailureServer.port(), signedSyncRequest(token, deviceId, 201, body));
+  const auto markerFailureReplay = sendLocalHttpRequest(replayFailureServer.port(),
+                                                        signedSyncRequest(token, deviceId, 201, body));
   assert(markerFailureReplay.rfind("HTTP/1.1 409 Conflict", 0) == 0);
   assert(replayFailureSyncCalls == 1);
   replayFailureServer.stop();
@@ -2502,14 +2509,13 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   const auto corruptReplayState = stateDirectory / "corrupt-replay.state";
   {
     ofstream corrupt(corruptReplayState, ios::trunc);
-    corrupt << "fingerprint=" << deviceTransportStateFingerprint(rotatedToken) << '\n'
-            << "counter=not-a-counter\n";
+    corrupt << "fingerprint=" << deviceTransportStateFingerprint(rotatedToken) << '\n' << "counter=not-a-counter\n";
   }
   LocalHttpServer corruptStateServer;
   corruptStateServer.setDeviceCredentials(deviceId, rotatedToken, corruptReplayState);
   assert(corruptStateServer.start(freeScannerTestPort(), onSync));
-  const auto rejectedWithCorruptState =
-      sendLocalHttpRequest(corruptStateServer.port(), signedSyncRequest(rotatedToken, deviceId, 1, body));
+  const auto rejectedWithCorruptState = sendLocalHttpRequest(corruptStateServer.port(),
+                                                             signedSyncRequest(rotatedToken, deviceId, 1, body));
   assert(rejectedWithCorruptState.rfind("HTTP/1.1 409 Conflict", 0) == 0);
   assert(syncCalls == 4);
   corruptStateServer.stop();
@@ -2523,8 +2529,9 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   LocalHttpServer malformedFingerprintServer;
   malformedFingerprintServer.setDeviceCredentials(deviceId, rotatedToken, malformedFingerprintState);
   assert(malformedFingerprintServer.start(freeScannerTestPort(), onSync));
-  const auto rejectedWithMalformedFingerprint = sendLocalHttpRequest(
-      malformedFingerprintServer.port(), signedSyncRequest(rotatedToken, deviceId, 1, body));
+  const auto rejectedWithMalformedFingerprint = sendLocalHttpRequest(malformedFingerprintServer.port(),
+                                                                     signedSyncRequest(rotatedToken, deviceId, 1,
+                                                                                       body));
   assert(rejectedWithMalformedFingerprint.rfind("HTTP/1.1 409 Conflict", 0) == 0);
   assert(syncCalls == 4);
   malformedFingerprintServer.stop();
@@ -2539,19 +2546,18 @@ void testHttpWorkspaceIsolationAndPortSelection() {
   LocalHttpServer foreignStateServer;
   foreignStateServer.setDeviceCredentials(deviceId, rotatedToken, foreignReplayState);
   assert(foreignStateServer.start(freeScannerTestPort(), onSync));
-  const auto acceptedWithForeignState =
-      sendLocalHttpRequest(foreignStateServer.port(), signedSyncRequest(rotatedToken, deviceId, 1, body));
+  const auto acceptedWithForeignState = sendLocalHttpRequest(foreignStateServer.port(),
+                                                             signedSyncRequest(rotatedToken, deviceId, 1, body));
   assert(acceptedWithForeignState.rfind("HTTP/1.1 200 OK", 0) == 0);
   assert(syncCalls == 5);
   {
     ifstream rewritten(foreignReplayState);
     stringstream rewrittenText;
     rewrittenText << rewritten.rdbuf();
-    assert(rewrittenText.str() ==
-           "fingerprint=" + deviceTransportStateFingerprint(rotatedToken) + "\ncounter=1\n");
+    assert(rewrittenText.str() == "fingerprint=" + deviceTransportStateFingerprint(rotatedToken) + "\ncounter=1\n");
   }
-  const auto replayedAfterForeignState =
-      sendLocalHttpRequest(foreignStateServer.port(), signedSyncRequest(rotatedToken, deviceId, 1, body));
+  const auto replayedAfterForeignState = sendLocalHttpRequest(foreignStateServer.port(),
+                                                              signedSyncRequest(rotatedToken, deviceId, 1, body));
   assert(replayedAfterForeignState.rfind("HTTP/1.1 409 Conflict", 0) == 0);
   assert(syncCalls == 5);
   foreignStateServer.stop();
@@ -2659,18 +2665,25 @@ void testDeviceSyncRequestParsing() {
   // One decoder serves event fields and acks, so an identifier decodes the same in both places.
   const auto syncWith = [](const string& eventId, const string& code, const string& ack) {
     return R"({"protocolVersion":1,"requestId":"sync-json","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":1,"events":[{"eventId":")" +
-           eventId + R"(","type":"inventory.adjust","code":")" + code +
-           R"(","value":1}],"resultAcks":[")" + ack + R"("]})";
+           eventId + R"(","type":"inventory.adjust","code":")" + code + R"(","value":1}],"resultAcks":[")" + ack +
+           R"("]})";
   };
-  assert(parseDeviceSyncRequestJson(syncWith(R"(a\nb\tc\b\f\"\\\/)", R"(µF)", R"(a\nb\tc\b\f\"\\\/)"),
-                                    request, error));
+  assert(parseDeviceSyncRequestJson(syncWith(R"(a\nb\tc\b\f\"\\\/)", R"(µF)", R"(a\nb\tc\b\f\"\\\/)"), request, error));
   assert(request.events.front().eventId == "a\nb\tc\b\f\"\\/");
   assert(request.resultAcks.front() == request.events.front().eventId);
-  assert(request.events.front().code == "\xC2\xB5" "F");
+  assert(request.events.front().code ==
+         "\xC2\xB5"
+         "F");
   assert(parseDeviceSyncRequestJson(syncWith("e1", R"(€😀)", "e1-result"), request, error));
   assert(request.events.front().code == "\xE2\x82\xAC\xF0\x9F\x98\x80");
-  assert(parseDeviceSyncRequestJson(syncWith("e1", "\xC2\xB5" "F", "e1-result"), request, error));
-  assert(request.events.front().code == "\xC2\xB5" "F");
+  assert(parseDeviceSyncRequestJson(syncWith("e1",
+                                             "\xC2\xB5"
+                                             "F",
+                                             "e1-result"),
+                                    request, error));
+  assert(request.events.front().code ==
+         "\xC2\xB5"
+         "F");
   assert(parseDeviceSyncRequestJson(syncWith(R"(idé)", "0002", R"(idé)"), request, error));
   assert(request.events.front().eventId == "id\xC3\xA9");
   assert(request.resultAcks.front() == "id\xC3\xA9");
@@ -2707,17 +2720,21 @@ void testDeviceSyncRequestParsing() {
   assert(deviceSyncResponseJson(quickLabelResponse).find("part\\u0001") != string::npos);
   // The scanner refuses malformed UTF-8, so each bad byte goes out as U+FFFD and valid text stays.
   quickLabelResponse.lookupResult = {"lookup-utf8", "found",
-                                     string("10\xC2\xB5" "F ") + "\xC3" "A \xC0\xAF \xED\xA0\x80 \xF4\x90\x80\x80 \xE2\x82"};
+                                     string("10\xC2\xB5"
+                                            "F ") +
+                                         "\xC3"
+                                         "A \xC0\xAF \xED\xA0\x80 \xF4\x90\x80\x80 \xE2\x82"};
   assert(deviceSyncResponseJson(quickLabelResponse)
-             .find("10\xC2\xB5" "F \xEF\xBF\xBD" "A \xEF\xBF\xBD\xEF\xBF\xBD \xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD "
+             .find("10\xC2\xB5"
+                   "F \xEF\xBF\xBD"
+                   "A \xEF\xBF\xBD\xEF\xBF\xBD \xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD "
                    "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD \xEF\xBF\xBD\xEF\xBF\xBD\"") != string::npos);
 
   DeviceSyncResponse realisticResponse;
   realisticResponse.requestId = "Inventatory-SCANNER-R1-sync-42";
   realisticResponse.acceptedEventIds = {"Inventatory-SCANNER-R1-41"};
-  realisticResponse.results.push_back({"Inventatory-SCANNER-R1-41-result", "Inventatory-SCANNER-R1-41", "",
-                                       "completed", false, "10k resistor", -3, -3, 17, "R2-B4", "0002",
-                                       "Quantity updated"});
+  realisticResponse.results.push_back({"Inventatory-SCANNER-R1-41-result", "Inventatory-SCANNER-R1-41", "", "completed",
+                                       false, "10k resistor", -3, -3, 17, "R2-B4", "0002", "Quantity updated"});
   realisticResponse.hasLookupResult = true;
   realisticResponse.lookupResult = {"lookup-9", "found", "10k resistor"};
   realisticResponse.hasQuickLabels = true;
@@ -2731,8 +2748,8 @@ void testDeviceSyncRequestParsing() {
   maximumResponse.acceptedEventIds = {string(96, 'A'), string(96, 'B'), string(96, 'C'), string(96, 'D')};
   for (int index = 0; index < 4; ++index) {
     maximumResponse.results.push_back({string(96, static_cast<char>('0' + index)), string(96, 'E'), "",
-                                       "completed_with_warning", false, string(4096, 'N'), -1, -1, 1,
-                                       string(4096, 'L'), string(128, 'C'), string(4096, 'M')});
+                                       "completed_with_warning", false, string(4096, 'N'), -1, -1, 1, string(4096, 'L'),
+                                       string(128, 'C'), string(4096, 'M')});
   }
   maximumResponse.hasLookupResult = true;
   maximumResponse.lookupResult = {string(96, 'U'), "found", string(4096, 'I')};
@@ -2758,16 +2775,14 @@ void testDeviceSyncRequestParsing() {
   DeviceSyncResponse exactBoundaryResponse;
   exactBoundaryResponse.requestId = "R";
   const auto exactBoundaryBase = deviceSyncResponseJson(exactBoundaryResponse);
-  exactBoundaryResponse.requestId.append(
-      kInventatoryScanResponseBodyLimit - exactBoundaryBase.size(), 'X');
+  exactBoundaryResponse.requestId.append(kInventatoryScanResponseBodyLimit - exactBoundaryBase.size(), 'X');
   const auto exactBoundaryJson = deviceSyncResponseJson(exactBoundaryResponse);
   assert(exactBoundaryJson.size() == kInventatoryScanResponseBodyLimit);
   exactBoundaryResponse.requestId.push_back('X');
   assert(deviceSyncResponseJson(exactBoundaryResponse).size() == kInventatoryScanResponseBodyLimit + 1U);
   cout << "Scan R1 response sizes: realistic=" << realisticResponseJson.size()
-       << " maximum=" << maximumResponseJson.size() << " escaped-maximum="
-       << escapedMaximumResponseJson.size() << " exact=" << exactBoundaryJson.size() << " limit="
-       << kInventatoryScanResponseBodyLimit << '\n';
+       << " maximum=" << maximumResponseJson.size() << " escaped-maximum=" << escapedMaximumResponseJson.size()
+       << " exact=" << exactBoundaryJson.size() << " limit=" << kInventatoryScanResponseBodyLimit << '\n';
 
   // The baseline accepts only protocol v1 envelopes.
   assert(!parseDeviceSyncRequestJson(
@@ -2786,7 +2801,8 @@ void testDeviceSyncRequestParsing() {
   assert(!parseDeviceSyncRequestJson(
       R"({"protocolVersion":1,"requestId":"sync-missing-comma","deviceId":"r1-a","firmwareVersion":"0.1.0" "mode":"ready","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[]})",
       request, error));
-  string deeplyNested = R"({"protocolVersion":1,"requestId":"sync-deep","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[],"extra":)";
+  string deeplyNested =
+      R"({"protocolVersion":1,"requestId":"sync-deep","deviceId":"r1-a","firmwareVersion":"0.1.0","mode":"ready","rssi":-48,"queueDepth":0,"events":[],"resultAcks":[],"extra":)";
   deeplyNested.append(33, '[');
   deeplyNested += "0";
   deeplyNested.append(33, ']');
@@ -2812,8 +2828,9 @@ void testDeviceSyncRequestParsing() {
   assert(!parseDeviceSyncRequestJson(
       syncEnvelope + R"({"eventId":"e3","type":"inventory.adjust","code":"ABC123","code":"ambiguous","value":1}]})",
       request, error));
-  assert(!parseDeviceSyncRequestJson(
-      syncEnvelope + R"({"eventId":"e4","type":"inventory.adjust","code":"ABC123","value":1}])", request, error));
+  assert(!parseDeviceSyncRequestJson(syncEnvelope +
+                                         R"({"eventId":"e4","type":"inventory.adjust","code":"ABC123","value":1}])",
+                                     request, error));
 
   const auto databasePath = testTempRoot() / "inventatory-device-sync-v1-test.db";
   filesystem::remove(databasePath);
@@ -2869,8 +2886,7 @@ void testDeviceSyncRequestParsing() {
   assert(pending.front().deviceId == "r1-a");
 
   auto candidate = store;
-  DeviceQuantityRequest quantityRequest{"r1-a", pending.front().eventId, pending.front().code,
-                                        pending.front().value};
+  DeviceQuantityRequest quantityRequest{"r1-a", pending.front().eventId, pending.front().code, pending.front().value};
   const auto quantity = applyDeviceQuantity(candidate, quantityRequest);
   assert(quantity.ok);
   DeviceSyncResult result;
@@ -3176,8 +3192,9 @@ void testScanFirmwareRequestJson() {
   assert(!parseScanFirmwareChunkJson(R"({"imageSha256":"00","offset":-1,"length":1})", chunk, error));
 
   ScanFirmwareStatusReport report;
-  assert(parseScanFirmwareStatusJson(
-      R"({"imageSha256":"00","state":"failed","error":"OTA-01","reason":"bad_signature"})", report, error));
+  assert(
+      parseScanFirmwareStatusJson(R"({"imageSha256":"00","state":"failed","error":"OTA-01","reason":"bad_signature"})",
+                                  report, error));
   assert(report.state == "failed");
   assert(report.error == "OTA-01");
   assert(report.reason == "bad_signature");
@@ -3204,9 +3221,8 @@ void testScanFirmwareRoutesAuthenticated() {
   LocalHttpServer server;
   server.setFirmwareCourier(&courier);
   server.setDeviceCredentials(deviceId, token, stateDirectory / "replay.state");
-  assert(server.start(freeScannerTestPort(), [](const DeviceSyncRequest&, DeviceSyncResponse&, string&) {
-    return false;
-  }));
+  assert(server.start(freeScannerTestPort(),
+                      [](const DeviceSyncRequest&, DeviceSyncResponse&, string&) { return false; }));
   const auto port = server.port();
 
   const auto signedRequest = [&](uint64_t counter, const string& route, const string& body) {
@@ -3226,9 +3242,9 @@ void testScanFirmwareRoutesAuthenticated() {
       R"({"product":"Inventatory-Scanner-R1","hardware":"waveshare-esp32s3-nano","version":"0.1.0","securityCounter":1,"keyIds":["90672e78dd33152a"]})";
 
   // Unsigned: refused before the courier is asked.
-  const auto unsignedOffer = sendLocalHttpRequest(
-      port, "POST /api/v1/device/firmware/offer HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
-                to_string(offerBody.size()) + "\r\n\r\n" + offerBody);
+  const auto unsignedOffer =
+      sendLocalHttpRequest(port, "POST /api/v1/device/firmware/offer HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " +
+                                     to_string(offerBody.size()) + "\r\n\r\n" + offerBody);
   assert(unsignedOffer.rfind("HTTP/1.1 401 Unauthorized", 0) == 0);
 
   // Signed offer: the package header comes back with a MAC over its body.
@@ -3252,8 +3268,9 @@ void testScanFirmwareRoutesAuthenticated() {
 
   // A chunk outside the image is refused with bad_range, and its counter is still spent.
   const string badRange = R"({"imageSha256":")" + parsed.imageSha256 + R"(","offset":103,"length":18})";
-  assert(sendLocalHttpRequest(port, signedRequest(3, "chunk", badRange))
-             .rfind("HTTP/1.1 416 Range Not Satisfiable", 0) == 0);
+  assert(
+      sendLocalHttpRequest(port, signedRequest(3, "chunk", badRange)).rfind("HTTP/1.1 416 Range Not Satisfiable", 0) ==
+      0);
 
   // Status reports are recorded, and the answer is an empty object.
   const string statusBody = R"({"imageSha256":")" + parsed.imageSha256 +
@@ -3301,11 +3318,12 @@ void testAnotherScannerWithTheSameCodeIsRefused() {
   atomic<int> calls{0};
   LocalHttpServer server;
   server.setDeviceCredentials("r1-paired", token, testTempRoot() / "another-scanner.state");
-  assert(server.start(freeScannerTestPort(), [&](const DeviceSyncRequest& request, DeviceSyncResponse& response, string&) {
-    ++calls;
-    response.requestId = request.requestId;
-    return true;
-  }));
+  assert(
+      server.start(freeScannerTestPort(), [&](const DeviceSyncRequest& request, DeviceSyncResponse& response, string&) {
+        ++calls;
+        response.requestId = request.requestId;
+        return true;
+      }));
   const auto refused = sendLocalHttpRequest(server.port(), signedSyncRequest(token, "r1-other", 1, body("r1-other")));
   assert(refused.rfind("HTTP/1.1 400 Bad Request", 0) == 0);
   assert(calls == 0);

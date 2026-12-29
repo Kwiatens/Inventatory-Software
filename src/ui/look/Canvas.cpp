@@ -61,7 +61,8 @@ constexpr array<InkValue, 31> kInks = {{
 ftxui::Color color(Ink ink, bool light) {
   const auto& value = kInks[static_cast<size_t>(ink)];
   const auto rgb = light ? value.light : value.dark;
-  return ftxui::Color::RGB(static_cast<uint8_t>(rgb >> 16U), static_cast<uint8_t>(rgb >> 8U), static_cast<uint8_t>(rgb));
+  return ftxui::Color::RGB(static_cast<uint8_t>(rgb >> 16U), static_cast<uint8_t>(rgb >> 8U),
+                           static_cast<uint8_t>(rgb));
 }
 
 }  // namespace
@@ -94,7 +95,9 @@ class CanvasNode : public ftxui::Node {
 };
 
 Canvas::Canvas(int width, int height)
-    : width_(max(width, 1)), height_(max(height, 1)), bottom_(height_ - 1),
+    : width_(max(width, 1)),
+      height_(max(height, 1)),
+      bottom_(height_ - 1),
       cells_(static_cast<size_t>(width_) * static_cast<size_t>(height_)) {}
 
 void Canvas::clipRows(int top, int bottom) {

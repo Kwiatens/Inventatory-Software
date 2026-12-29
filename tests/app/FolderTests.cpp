@@ -371,8 +371,9 @@ void testAnotherInventoryForgetsTheOpenProject() {
   AppFolder folder("switch-project");
   folder.save({stockPart("res", "Resistor 10k", 20, "RES-10K")});
   Project older;
-  older.saved.bomText = "\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";\n"
-                        "1;\"R1\";\"R_0603_1608Metric\";1;\"10K\";;;\n";
+  older.saved.bomText =
+      "\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";\n"
+      "1;\"R1\";\"R_0603_1608Metric\";1;\"10K\";;;\n";
   older.confirm(folder, "10K", "res");
   older.save(folder);
   const auto other = folder.root() / "other";
@@ -753,7 +754,8 @@ void testARestoreThatCannotBeTakenBackLocksTheApp() {
       const DiskFaults faults(DiskFaults::Kind::Broken, operation);
       faults.alsoWhenItFails([] {
         // The copy of the old settings is what the app would put back.
-        const auto copy = findFolder(appSettingsPath().parent_path(), appSettingsPath().filename().string() + ".restore-old");
+        const auto copy = findFolder(appSettingsPath().parent_path(),
+                                     appSettingsPath().filename().string() + ".restore-old");
         if (copy.empty()) return;
         filesystem::remove(copy);
         filesystem::create_directory(copy);
@@ -912,11 +914,13 @@ void inventatory_test::registerAppFolderTests(TestList& tests) {
   tests.add("app", "ARestoreNamesTheWaitingCounts", testARestoreNamesTheWaitingCounts);
   tests.add("app", "RestoreBringsBackTheBackup", testRestoreBringsBackTheBackup);
   tests.add("app", "ATakenBackRestoreLeavesNoSettingsBehind", testATakenBackRestoreLeavesNoSettingsBehind);
-  tests.add("app", "AnUnfinishedRestoreIsFinishedWhenItsFolderOpens", testAnUnfinishedRestoreIsFinishedWhenItsFolderOpens);
+  tests.add("app", "AnUnfinishedRestoreIsFinishedWhenItsFolderOpens",
+            testAnUnfinishedRestoreIsFinishedWhenItsFolderOpens);
   tests.add("app", "AFolderThatStaysClosedChangesNoSettings", testAFolderThatStaysClosedChangesNoSettings);
   tests.add("app", "ALockedAppOpensAFolderWithAnUnfinishedRestore", testALockedAppOpensAFolderWithAnUnfinishedRestore);
   tests.add("app", "ARestoreEndsThePairingOfTheScanner", testARestoreEndsThePairingOfTheScanner);
-  tests.add("app", "SettingsSavedAfterARestoreKeepTheRestoredLabels", testSettingsSavedAfterARestoreKeepTheRestoredLabels);
+  tests.add("app", "SettingsSavedAfterARestoreKeepTheRestoredLabels",
+            testSettingsSavedAfterARestoreKeepTheRestoredLabels);
   tests.add("app", "ChangingTheFolderOpensTheOtherInventory", testChangingTheFolderOpensTheOtherInventory);
   tests.add("app", "AnUnsavedChangeStopsAFolderChange", testAnUnsavedChangeStopsAFolderChange);
   tests.add("app", "AWaitingScanWarnsBeforeAFolderChange", testAWaitingScanWarnsBeforeAFolderChange);

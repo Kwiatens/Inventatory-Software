@@ -86,7 +86,7 @@ bool LocalHttpServer::serveConnection(NativeSocket clientSocket, const string& r
       // Error text can come from the callback, so bound it.
       const auto boundedError = error.size() > 256U ? error.substr(0, 256U) : error;
       const auto response = authenticatedResponseText(status, *counter, expectedToken,
-                                                       statusResultJson(false, boundedError));
+                                                      statusResultJson(false, boundedError));
       sendAll(clientSocket, response);
       return false;
     };

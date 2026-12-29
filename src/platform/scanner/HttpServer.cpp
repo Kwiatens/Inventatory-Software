@@ -44,9 +44,7 @@ struct PendingClient {
 
 }  // namespace
 
-LocalHttpServer::~LocalHttpServer() {
-  stop();
-}
+LocalHttpServer::~LocalHttpServer() { stop(); }
 
 void LocalHttpServer::setDeviceCredentials(string deviceId, string token, path replayStatePath) {
   // Rotation takes the credential lock, then only tries the callback lock: waiting could deadlock
@@ -262,8 +260,7 @@ void LocalHttpServer::readerLoop() {
                 if (!parseHttpHeaders(client.request.substr(0, headerEnd), method, target, version, headers) ||
                     !parseContentLength(headers, bodySize)) {
                   ready = true;
-                } else if (bodySize > kMaxHttpBodyBytes ||
-                           headers.find("transfer-encoding") != headers.end()) {
+                } else if (bodySize > kMaxHttpBodyBytes || headers.find("transfer-encoding") != headers.end()) {
                   ready = true;
                 } else {
                   client.expectedSize = headerEnd + 4 + bodySize;
@@ -340,8 +337,8 @@ string LocalHttpServer::responseText(const string& status, const string& content
   return out.str();
 }
 
-string LocalHttpServer::authenticatedResponseText(int status, uint64_t counter, const string& token,
-                                                  const string& body, const string& contentType) const {
+string LocalHttpServer::authenticatedResponseText(int status, uint64_t counter, const string& token, const string& body,
+                                                  const string& contentType) const {
   ostringstream out;
   out << "HTTP/1.1 " << httpStatusText(status) << "\r\n";
   out << "Content-Type: " << contentType << "\r\n";

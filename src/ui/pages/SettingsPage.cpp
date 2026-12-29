@@ -96,42 +96,59 @@ optional<SettingQuestion> App::settingQuestion() const {
   const auto starts = [&](const char* words) { return action.rfind(words, 0) == 0; };
   if (settingsDraft_.dataDirectory != settings_.dataDirectory) {
     const bool empty = folderTrouble(settingsDraft_.dataDirectory) != FolderTrouble::None;
-    return SettingQuestion{empty ? "There is no inventory in this folder. Start a new, empty one there?" : "Open the inventory in this folder?",
-                        action == "switch-with-scans" ? outstandingScansText()
-                        : !waitingCountsText().empty() ? waitingCountsText() + "."
-                                                       : look::fit(fromHome(settingsDraft_.dataDirectory), 80), [self] {
-                          if (self->saveSettingsDraft() || self->question_ == "switch-with-scans") return;
-                          self->dropSettingDraft();
-                        }};
+    return SettingQuestion{empty ? "There is no inventory in this folder. Start a new, empty one there?"
+                                 : "Open the inventory in this folder?",
+                           action == "switch-with-scans"  ? outstandingScansText()
+                           : !waitingCountsText().empty() ? waitingCountsText() + "."
+                                                          : look::fit(fromHome(settingsDraft_.dataDirectory), 80),
+                           [self] {
+                             if (self->saveSettingsDraft() || self->question_ == "switch-with-scans") return;
+                             self->dropSettingDraft();
+                           }};
   }
   if (action == "restore-backup") {
     const auto parts = inventatoryBackupParts(pendingRestoreBackupPath_);
     const auto scans = outstandingScansText();
     const auto counts = waitingCountsText();
     return SettingQuestion{"Replace everything you have with this backup?",
-                        !scans.empty() ? scans : (parts < 0 ? string() : "It has " + voiceCount(parts, "part", "parts") + ". ") + "You have " +
-                                                     voiceCount(static_cast<int>(store_.items().size()), "part", "parts") + " now." +
-                                                     (counts.empty() ? string() : " " + counts + "."),
-                        [self] { self->restoreData(); }};
+                           !scans.empty()
+                               ? scans
+                               : (parts < 0 ? string() : "It has " + voiceCount(parts, "part", "parts") + ". ") +
+                                     "You have " +
+                                     voiceCount(static_cast<int>(store_.items().size()), "part", "parts") + " now." +
+                                     (counts.empty() ? string() : " " + counts + "."),
+                           [self] { self->restoreData(); }};
   }
-  if (action == "large-backup") return SettingQuestion{"This backup is big. Save it anyway?", "It needs about " + formatBytes(pendingLargeBackupBytes_) + " and can take a while.", [self] { self->backupData(); }};
+  if (action == "large-backup")
+    return SettingQuestion{"This backup is big. Save it anyway?",
+                           "It needs about " + formatBytes(pendingLargeBackupBytes_) + " and can take a while.",
+                           [self] { self->backupData(); }};
   if (action == "regenerate-token") {
-    return SettingQuestion{"Make a new token?", "The scanner stops working with this computer until you pair it again.", [self] { self->regenerateInventatoryScanToken(); }};
+    return SettingQuestion{"Make a new token?", "The scanner stops working with this computer until you pair it again.",
+                           [self] { self->regenerateInventatoryScanToken(); }};
   }
   if (action == "clear-device") {
     const auto scans = outstandingScansText();
-    return SettingQuestion{"Forget this scanner?", scans.empty() ? "You can pair it again later." : scans, [self] { self->clearInventatoryScanPairing(); }};
+    return SettingQuestion{"Forget this scanner?", scans.empty() ? "You can pair it again later." : scans,
+                           [self] { self->clearInventatoryScanPairing(); }};
   }
   if (starts("discard-device-events:")) {
-    return SettingQuestion{"Drop the scans that couldn't be saved?", "They never get into your stock, and you can't undo it.", [self] { self->discardFailedDeviceEvents(); }};
+    return SettingQuestion{"Drop the scans that couldn't be saved?",
+                           "They never get into your stock, and you can't undo it.",
+                           [self] { self->discardFailedDeviceEvents(); }};
   }
   if (starts("drop-held-scans:")) {
     const auto which = action.substr(16);
     const bool all = which.empty() || which.back() == ',';
-    return SettingQuestion{all ? "Drop all older scans?" : "Drop this scan?", "Your stock stays as it is, and you can't undo it.", [self, id = all ? string() : which] { self->dropHeldScans(id); }};
+    return SettingQuestion{all ? "Drop all older scans?" : "Drop this scan?",
+                           "Your stock stays as it is, and you can't undo it.",
+                           [self, id = all ? string() : which] { self->dropHeldScans(id); }};
   }
   if (starts("reveal-key-")) {
-    return SettingQuestion{"Show the keys on the screen?", "Everybody who sees your screen can read them.", [self, vendor = static_cast<VendorSetupVendor>(atoi(action.c_str() + 11))] { self->requestVendorKeyReveal(vendor); }};
+    return SettingQuestion{"Show the keys on the screen?", "Everybody who sees your screen can read them.",
+                           [self, vendor = static_cast<VendorSetupVendor>(atoi(action.c_str() + 11))] {
+                             self->requestVendorKeyReveal(vendor);
+                           }};
   }
   return nullopt;
 }
@@ -171,19 +188,17 @@ void App::handleSettingsKey(const KeyEvent& key) {
     editSetting(setting, key);
     return;
   }
-  if (state.open && !setting.buttons.empty() && handleOpenSettingKey(setting, static_cast<size_t>(at - all.begin()), key)) return;
+  if (state.open && !setting.buttons.empty() &&
+      handleOpenSettingKey(setting, static_cast<size_t>(at - all.begin()), key))
+    return;
   switch (key.type) {
     case KeyType::Left:
     case KeyType::Right:
       if (setting.change) setting.change(key.type == KeyType::Right ? 1 : -1);
       break;
     case KeyType::Up:
-    case KeyType::Down:
-      moveSetting(key.type == KeyType::Down ? 1 : -1);
-      break;
-    case KeyType::Enter:
-      enterSetting(setting);
-      break;
+    case KeyType::Down: moveSetting(key.type == KeyType::Down ? 1 : -1); break;
+    case KeyType::Enter: enterSetting(setting); break;
     case KeyType::Escape:
       if (!state.query.empty()) state.query.clear();
       else goToPage(0);
@@ -196,13 +211,13 @@ void App::handleSettingsKey(const KeyEvent& key) {
       }
       if ((key.ch == 'p' || key.ch == 'P') && !setting.print.empty()) printWireLabel(string(setting.print));
       break;
-    default:
-      break;
+    default: break;
   }
 }
 
 void App::answerSettingQuestion(const SettingQuestion& question, const KeyEvent& key) {
-  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)))
+                                                 : '\0';
   if (ch == 'y') {
     answerYes(question.yes);
   } else if (ch == 'x' || key.type == KeyType::Escape) {
@@ -262,8 +277,7 @@ bool App::handleOpenSettingKey(const SettingRow& setting, size_t row, const KeyE
       state.open = false;
       hideVendorKeys();
       return true;
-    default:
-      return false;
+    default: return false;
   }
 }
 
@@ -314,7 +328,9 @@ vector<look::KeyHint> App::settingKeys(const SettingRow& chosen, bool open) cons
   if (state.typing) return {{"Up/Down", "choose"}, {"Enter", "done"}, {"Esc", "all settings"}};
   if (state.editing) return {{"Enter", chosen.id == "wire" ? "print" : "save"}, {"Esc", "cancel"}};
   if (open) return {{"Left/Right", "choose"}, {"Enter", "do it"}, {"Esc", "close"}};
-  vector<look::KeyHint> keys = {{"Up/Down", "choose"}, {"Enter", chosen.buttons.empty() || chosen.change ? "change" : "open"}, {"/", "search"}};
+  vector<look::KeyHint> keys = {{"Up/Down", "choose"},
+                                {"Enter", chosen.buttons.empty() || chosen.change ? "change" : "open"},
+                                {"/", "search"}};
   if (!chosen.print.empty()) {
     keys.push_back({"p", "print it"});
     keys.push_back({"Left/Right", "move it"});
@@ -334,7 +350,9 @@ void App::drawSettingLine(look::PageCanvas& page, int y, const SettingRow& setti
     const int width = setting.text.find_first_not_of("0123456789") == string::npos && !setting.text.empty() ? 10 : 30;
     const int from = names + 32;
     page.editField(from, y, width, state.edit, true);
-    canvas.put(from + width + 1, y, look::fit(state.problem.empty() ? setting.hint : state.problem, page.right - from - width), state.problem.empty() ? Ink::Muted : Ink::Warn);
+    canvas.put(from + width + 1, y,
+               look::fit(state.problem.empty() ? setting.hint : state.problem, page.right - from - width),
+               state.problem.empty() ? Ink::Muted : Ink::Warn);
   } else {
     const int room = page.right - names - min(ftxui::string_width(setting.name), 44) - 2;
     canvas.putRight(page.right, y, look::fit(setting.value, max(8, room)), setting.ink);
@@ -420,14 +438,18 @@ void App::drawSettings(look::PageCanvas& page, look::FrameText& about) const {
       continue;
     }
     if (here) flow.cursorInNext(0, 0);
-    flow.add(1, [this, self, &page, &setting, first, here](int y) {
-      auto& grid = page.canvas;
-      const string id = "setting." + setting.id;
-      if (here || grid.hovered(id)) grid.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
-      if (here) grid.fill(page.left, y, 1, 1, Ink::Accent);
-      drawSettingLine(page, y, setting, first, here);
-      grid.click(page.left, y, look::kColumnWidth, 1, id, [self, id = setting.id, here] { self->clickSetting(id, here); });
-    }, true);
+    flow.add(
+        1,
+        [this, self, &page, &setting, first, here](int y) {
+          auto& grid = page.canvas;
+          const string id = "setting." + setting.id;
+          if (here || grid.hovered(id)) grid.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
+          if (here) grid.fill(page.left, y, 1, 1, Ink::Accent);
+          drawSettingLine(page, y, setting, first, here);
+          grid.click(page.left, y, look::kColumnWidth, 1, id,
+                     [self, id = setting.id, here] { self->clickSetting(id, here); });
+        },
+        true);
   }
   const int below = flow.draw(page, page.top, page.bottom - 1, state.scroll);
   if (below > 0) canvas.put(page.text, page.bottom, to_string(below) + " more", Ink::Dim);

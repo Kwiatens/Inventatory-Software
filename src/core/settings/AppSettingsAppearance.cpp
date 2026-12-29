@@ -105,13 +105,13 @@ bool upgradeLegacyAppearanceDefaults(AppearanceSettings& appearance) {
   };
   // Earlier shipped Slate values. A color still at one of them moves to the last Slate value.
   static const Upgrade kUpgrades[] = {
-      {AppearanceColorRole::WarningText, 0xD8B56B}, {AppearanceColorRole::DangerText, 0xE08C83},
-      {AppearanceColorRole::WarningBg, 0x3A3327},   {AppearanceColorRole::DangerBg, 0x3E2A29},
-      {AppearanceColorRole::DangerFlashBg, 0x70403B},
-      {AppearanceColorRole::PrimaryText, 0xF1EEE5}, {AppearanceColorRole::SecondaryText, 0xCAD0CA},
-      {AppearanceColorRole::Success, 0xA5C9A5},     {AppearanceColorRole::WarningText, 0xE5A77C},
-      {AppearanceColorRole::DangerText, 0xE4707C},  {AppearanceColorRole::WarningBg, 0x3B2F28},
-      {AppearanceColorRole::DangerBg, 0x43262B},    {AppearanceColorRole::DangerFlashBg, 0x74404B},
+      {AppearanceColorRole::WarningText, 0xD8B56B},   {AppearanceColorRole::DangerText, 0xE08C83},
+      {AppearanceColorRole::WarningBg, 0x3A3327},     {AppearanceColorRole::DangerBg, 0x3E2A29},
+      {AppearanceColorRole::DangerFlashBg, 0x70403B}, {AppearanceColorRole::PrimaryText, 0xF1EEE5},
+      {AppearanceColorRole::SecondaryText, 0xCAD0CA}, {AppearanceColorRole::Success, 0xA5C9A5},
+      {AppearanceColorRole::WarningText, 0xE5A77C},   {AppearanceColorRole::DangerText, 0xE4707C},
+      {AppearanceColorRole::WarningBg, 0x3B2F28},     {AppearanceColorRole::DangerBg, 0x43262B},
+      {AppearanceColorRole::DangerFlashBg, 0x74404B},
   };
   bool changed = false;
   for (const auto& upgrade : kUpgrades) {

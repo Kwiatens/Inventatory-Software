@@ -19,9 +19,7 @@ using inventatory::label_printer_detail::labelTileValue;
 // Two printers. It remembers the last job and accepts jobs only for the configured printer.
 class MockPrinterBackend final : public inventatory::PrinterBackend {
  public:
-  std::vector<inventatory::PrinterQueueInfo> enumeratePrinters() const override {
-    return printers_;
-  }
+  std::vector<inventatory::PrinterQueueInfo> enumeratePrinters() const override { return printers_; }
 
   inventatory::PrinterCheckResult probePrinter(const std::string& printerName) const override {
     if (printerName == configuredName_) {
@@ -30,7 +28,8 @@ class MockPrinterBackend final : public inventatory::PrinterBackend {
     return {false, "Queue not found"};
   }
 
-  bool sendRawJob(const std::string& printerName, const std::string& jobName, const std::string& zpl, std::string* error) const override {
+  bool sendRawJob(const std::string& printerName, const std::string& jobName, const std::string& zpl,
+                  std::string* error) const override {
     lastPrinterName_ = printerName;
     lastJobName_ = jobName;
     lastZpl_ = zpl;

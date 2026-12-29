@@ -178,7 +178,8 @@ DeviceServiceRestart App::reportScannerServiceOff() {
   }
   // Most people have no scanner, so there is nothing to tell them.
   if (inventatoryScanConfig_.setupComplete) {
-    setMessage("The scanner can't connect until its token is saved. Press R to try again", 6, UiMessageSeverity::Warning);
+    setMessage("The scanner can't connect until its token is saved. Press R to try again", 6,
+               UiMessageSeverity::Warning);
   }
   return DeviceServiceRestart::DisabledUntilPaired;
 }

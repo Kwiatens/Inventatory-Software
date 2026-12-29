@@ -105,10 +105,14 @@ const PageState::Found& App::searchResult() const {
     // being typed about it.
     auto& found = ui_.found;
     const auto& items = store_.items();
-    const auto opened = find_if(items.begin(), items.end(), [&](const InventoryItem& item) { return item.id == ui_.partId; });
+    const auto opened = find_if(items.begin(), items.end(),
+                                [&](const InventoryItem& item) { return item.id == ui_.partId; });
     const auto index = static_cast<size_t>(opened - items.begin());
-    const auto listed = [&](const vector<size_t>& parts) { return find(parts.begin(), parts.end(), index) != parts.end(); };
-    if (opened != items.end() && !listed(found.parts) && !listed(found.closeTo)) found.parts.insert(found.parts.begin(), index);
+    const auto listed = [&](const vector<size_t>& parts) {
+      return find(parts.begin(), parts.end(), index) != parts.end();
+    };
+    if (opened != items.end() && !listed(found.parts) && !listed(found.closeTo))
+      found.parts.insert(found.parts.begin(), index);
   }
   return ui_.found;
 }
@@ -156,16 +160,19 @@ PageState::Found App::findParts(const string& typed) const {
   }
 
   const auto matches = rankedFilterItems(items, query, store_.racks(), settings_.lowStockThreshold);
-  const bool byValue = any_of(matches.begin(), matches.end(), [](const InventorySearchMatch& match) { return match.hasPhysicalComparison; });
+  const bool byValue = any_of(matches.begin(), matches.end(),
+                              [](const InventorySearchMatch& match) { return match.hasPhysicalComparison; });
   const auto value = look::typedValue(query);
-  const bool ofAPassivePart = value.has_value() && (value->type == PhysicalValueType::Capacitance || value->type == PhysicalValueType::Resistance ||
+  const bool ofAPassivePart = value.has_value() && (value->type == PhysicalValueType::Capacitance ||
+                                                    value->type == PhysicalValueType::Resistance ||
                                                     value->type == PhysicalValueType::Inductance);
   const bool valueOnly = byValue || ofAPassivePart;
   for (const auto& match : matches) {
     const auto& facts = found.facts[match.itemIndex];
     // A transistor with a leakage current of 100 nA is no answer to "100n", and "100 ppm" is none to "100p".
     const bool named = containsInsensitive(facts.number + " " + items[match.itemIndex].partName, query);
-    if (match.hasPhysicalComparison ? match.band == PhysicalValueMatchBand::Exact : !valueOnly || named) found.parts.push_back(match.itemIndex);
+    if (match.hasPhysicalComparison ? match.band == PhysicalValueMatchBand::Exact : !valueOnly || named)
+      found.parts.push_back(match.itemIndex);
   }
   sort(found.parts.begin(), found.parts.end(), [&](size_t lhs, size_t rhs) {
     if (!byValue) return bySize(lhs, rhs);
@@ -173,7 +180,8 @@ PageState::Found App::findParts(const string& typed) const {
     return items[lhs].id < items[rhs].id;
   });
 
-  const auto wanted = look::typedValue(query, found.parts.empty() ? PhysicalValueType::Unknown : found.facts[found.parts.front()].kind);
+  const auto wanted = look::typedValue(query, found.parts.empty() ? PhysicalValueType::Unknown
+                                                                  : found.facts[found.parts.front()].kind);
   if (!wanted.has_value()) return found;
   found.value = look::typedValueText(query, *wanted);
   const auto distance = [&](size_t index) { return abs(log10(found.facts[index].size / wanted->value)); };
@@ -247,7 +255,8 @@ string App::projectsUsing(const InventoryItem& item) const {
 
 void App::selectPart(const string& itemId, bool opened) {
   const auto order = partOrder();
-  const bool listed = any_of(order.begin(), order.end(), [&](size_t index) { return store_.items()[index].id == itemId; });
+  const bool listed = any_of(order.begin(), order.end(),
+                             [&](size_t index) { return store_.items()[index].id == itemId; });
   if (!listed) ui_.query.clear();
   if (!ui_.open || !opened) ui_.tab = 0;
   ui_.partId = itemId;
@@ -284,14 +293,19 @@ void App::drawOpenPart(look::PageCanvas& page, int y, const InventoryItem& item)
   const int buttonRow = page.small ? y + 12 : y + 15;
   if (deleting) {
     // A small window has the rack picture beside the buttons, so the question starts further left.
-    const int at = canvas.put(page.small ? page.text : details, buttonRow, item.quantity == 0 ? string("Delete this part?")
-                                                                     : "Delete it and its " + voiceCount(item.quantity, "piece", "pieces") + "?", Ink::Text, true) + 2;
+    const int at = canvas.put(page.small ? page.text : details, buttonRow,
+                              item.quantity == 0
+                                  ? string("Delete this part?")
+                                  : "Delete it and its " + voiceCount(item.quantity, "piece", "pieces") + "?",
+                              Ink::Text, true) +
+                   2;
     page.buttons(at, buttonRow, {{"Delete", "Enter", look::ButtonKind::Main}, {"Keep it", "Esc"}});
   } else if (ui_.mode == PageState::Mode::Amount) {
     drawAmount(page, details, buttonRow, false);
   } else {
-    page.buttons(details, buttonRow,
-                 {{"Take", "t", look::ButtonKind::Main}, {"Set count", "a"}, {"Move", "m"}, {"Print", "p"}, {"Edit", "e"}});
+    page.buttons(
+        details, buttonRow,
+        {{"Take", "t", look::ButtonKind::Main}, {"Set count", "a"}, {"Move", "m"}, {"Print", "p"}, {"Edit", "e"}});
   }
 }
 
@@ -363,8 +377,10 @@ void App::drawPartOffers(look::PageCanvas& page, int y, const InventoryItem& ite
     };
     const auto store = vendorDisplayName(item.vendorMetadata.provider);
     // Mouser's prices may not be saved, so after a restart there is only the way to them.
-    if (!store.empty() && !item.productUrl.empty()) wayToPrices("offer.page", "No prices yet. See them at ", store, item.productUrl);
-    else if (!partNumber.empty()) wayToPrices("offer.search", "No prices yet. Look for it at ", "DigiKey", digiKeySearchUrl(partNumber));
+    if (!store.empty() && !item.productUrl.empty())
+      wayToPrices("offer.page", "No prices yet. See them at ", store, item.productUrl);
+    else if (!partNumber.empty())
+      wayToPrices("offer.search", "No prices yet. Look for it at ", "DigiKey", digiKeySearchUrl(partNumber));
     else canvas.put(details, y, "No shop prices for this part yet.", Ink::Muted);
     return;
   }
@@ -374,7 +390,8 @@ void App::drawPartOffers(look::PageCanvas& page, int y, const InventoryItem& ite
   for (const auto& offer : offers) {
     if (drawn >= kOffers) break;
     const auto store = vendorDisplayName(offer.provider);
-    const auto price = offer.breaks.empty() ? string() : formatPriceMicros(offer.breaks.front().unitMicros) + " " + offer.currency;
+    const auto price = offer.breaks.empty() ? string()
+                                            : formatPriceMicros(offer.breaks.front().unitMicros) + " " + offer.currency;
     const auto smallest = max(offer.minimumOrder, offer.breaks.empty() ? uint64_t{1} : offer.breaks.front().quantity);
     // The same part on a cut tape and on a small reel costs the same.
     if (!shown.insert(store + price + to_string(smallest)).second) continue;
@@ -384,7 +401,11 @@ void App::drawPartOffers(look::PageCanvas& page, int y, const InventoryItem& ite
     canvas.put(values, row, look::fit(price, 12));
     canvas.put(values + 13, row, look::fit("from " + to_string(smallest), 11), Ink::Muted);
     const bool gone = !offer.orderable || (offer.stock.has_value() && *offer.stock == 0);
-    canvas.put(values + 25, row, gone ? "sold out" : offer.stock.has_value() ? "in stock" : "", gone ? Ink::Warn : Ink::Muted);
+    canvas.put(values + 25, row,
+               gone                      ? "sold out"
+               : offer.stock.has_value() ? "in stock"
+                                         : "",
+               gone ? Ink::Warn : Ink::Muted);
     if (!offer.productUrl.empty()) {
       canvas.click(details, row, 46, 1, id, [self, url = offer.productUrl] { self->openCurrentUrl(url, "shop"); });
     }
@@ -418,7 +439,8 @@ void App::drawPartNotes(look::PageCanvas& page, int y, const InventoryItem& item
 
 optional<look::StoreFace> App::rackOf(const InventoryItem& item) const {
   const auto& racks = store_.racks();
-  const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
+  const auto rack = find_if(racks.begin(), racks.end(),
+                            [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
   if (rack == racks.end() || !isValidRackSlot(item.rackSlot)) return nullopt;
   look::StoreFace face;
   face.name = rackTitle(*rack);
@@ -457,23 +479,31 @@ vector<look::KeyHint> App::partsKeys(const InventoryItem* chosen) const {
   const bool searched = !trim(ui_.query).empty();
   if (ui_.mode == Mode::Deleting) return {{"Enter", "delete it"}, {"Esc", "keep it"}};
   if (ui_.mode == Mode::Amount) {
-    return {{"Up/Down", "more or less"}, {"Enter", ui_.amountKind == PageState::Amount::Take ? "take" : "set"}, {"Esc", "cancel"}};
+    return {{"Up/Down", "more or less"},
+            {"Enter", ui_.amountKind == PageState::Amount::Take ? "take" : "set"},
+            {"Esc", "cancel"}};
   }
   if (searched && chosen == nullptr) {
     if (found.closeTo.empty()) return {{"Enter", "add it"}, {"Esc", "clear"}};
     return {{"Enter", "add it"}, {"Up/Down", "choose"}, {"Esc", "clear"}};
   }
-  if (ui_.mode == Mode::Typing) return {{"Enter", searched ? "open it" : "done"}, {"Up/Down", "choose"}, {"Esc", "clear"}};
+  if (ui_.mode == Mode::Typing)
+    return {{"Enter", searched ? "open it" : "done"}, {"Up/Down", "choose"}, {"Esc", "clear"}};
   if (ui_.open && chosen != nullptr) {
     const bool undoable = !ui_.resultCommit.empty() && time(nullptr) <= ui_.resultUntil;
-    return {undoable ? look::KeyHint{"u", "undo"} : look::KeyHint{"t", "take"}, {"Esc", ui_.cameFromRacks ? "back to the rack" : "close"},
-            {"Up/Down", "next part"}, {"/", "search"}, {"Space", "all actions"}};
+    return {undoable ? look::KeyHint{"u", "undo"} : look::KeyHint{"t", "take"},
+            {"Esc", ui_.cameFromRacks ? "back to the rack" : "close"},
+            {"Up/Down", "next part"},
+            {"/", "search"},
+            {"Space", "all actions"}};
   }
-  return {{"/", "search"}, {"Up/Down", "choose"}, {"Enter", "open"}, {"t", "take"}, {"n", "add parts"}, {"Space", "all actions"}};
+  return {{"/", "search"}, {"Up/Down", "choose"}, {"Enter", "open"},
+          {"t", "take"},   {"n", "add parts"},    {"Space", "all actions"}};
 }
 
 // `headingAbove` is how many rows of a heading have to stay in view with the part.
-void App::addPartRow(look::PageCanvas& page, look::Flow& flow, size_t index, const PartRowKind& kind, int headingAbove) const {
+void App::addPartRow(look::PageCanvas& page, look::Flow& flow, size_t index, const PartRowKind& kind,
+                     int headingAbove) const {
   auto* self = const_cast<App*>(this);
   const auto& item = store_.items()[index];
   if (kind.open) {
@@ -487,12 +517,17 @@ void App::addPartRow(look::PageCanvas& page, look::Flow& flow, size_t index, con
     const auto row = rowOf(index);
     const string id = "part." + item.id;
     if (kind.chosen || page.canvas.hovered(id)) page.canvas.fill(page.left, y, look::kColumnWidth, rows, Ink::Panel);
-    look::partRow(page, y, row, kind.chosen ? look::RowLook::Chosen : kind.faint ? look::RowLook::Faint : look::RowLook::Plain, kind.repeated);
+    look::partRow(page, y, row,
+                  kind.chosen  ? look::RowLook::Chosen
+                  : kind.faint ? look::RowLook::Faint
+                               : look::RowLook::Plain,
+                  kind.repeated);
     if (kind.roomy) {
       if (kind.chosen) page.canvas.fill(page.left, y + 1, 1, 1, Ink::Accent);
       page.canvas.put(page.text + 11, y + 1, look::fit(makerAndNumber(row.facts), 56), Ink::Muted);
     }
-    page.canvas.click(page.left, y, look::kColumnWidth, rows, id, [self, itemId = item.id] { self->selectPart(itemId, true); });
+    page.canvas.click(page.left, y, look::kColumnWidth, rows, id,
+                      [self, itemId = item.id] { self->selectPart(itemId, true); });
   });
 }
 
@@ -517,8 +552,11 @@ void App::addAllParts(look::PageCanvas& page, look::Flow& flow, const InventoryI
       group = facts.group;
       valueAbove.clear();
       if (position > 0) flow.gap(1);
-      const auto count = count_if(found.parts.begin(), found.parts.end(), [&](size_t other) { return found.facts[other].group == group; });
-      flow.addHeading(page.small ? 0 : 1, [&page, group, count](int y) { page.heading(y, group, voiceCount(static_cast<int>(count), "part", "parts")); });
+      const auto count = count_if(found.parts.begin(), found.parts.end(),
+                                  [&](size_t other) { return found.facts[other].group == group; });
+      flow.addHeading(page.small ? 0 : 1, [&page, group, count](int y) {
+        page.heading(y, group, voiceCount(static_cast<int>(count), "part", "parts"));
+      });
     } else if (kind.open) {
       flow.gap(1);
     }
@@ -536,7 +574,10 @@ void App::addFoundParts(look::PageCanvas& page, look::Flow& flow, const Inventor
   if (found.parts.empty()) {
     flow.gap(page.small ? 0 : 1);
     flow.add(3, [&page, words = trim(ui_.query), value = found.value, chosen](int y) {
-      page.canvas.put(page.text, y, look::fit(value.empty() ? "Nothing here is called " + words + "." : "You have no " + value + ".", 80), Ink::Text, true);
+      page.canvas.put(page.text, y,
+                      look::fit(value.empty() ? "Nothing here is called " + words + "." : "You have no " + value + ".",
+                                80),
+                      Ink::Text, true);
       if (chosen == nullptr) page.buttons(page.text, y + 2, {{"Add it", "Enter", look::ButtonKind::Main}});
     });
     flow.gap(1);
@@ -610,8 +651,7 @@ void App::handlePartsKey(const KeyEvent& key) {
     case KeyType::Tab:
       if (ui_.open) ui_.tab = (ui_.tab + (key.type == KeyType::Left ? 3 : 1)) % 4;
       return;
-    default:
-      break;
+    default: break;
   }
   if (key.type == KeyType::Character && (key.ch == 'n' || key.ch == 'N')) {
     beginAdd();
@@ -632,11 +672,16 @@ bool App::handlePartKey(const KeyEvent& key) {
   }
   if (key.type != KeyType::Character) return false;
   switch (key.ch) {
-    case 't': case 'T': beginAmount(PageState::Amount::Take); return true;
-    case 'a': case 'A': beginAmount(PageState::Amount::Count); return true;
-    case 'm': case 'M': beginMove(page_ == Page::Stock); return true;
-    case 'p': case 'P': printLabelForItem(*item, "Printed label for ", true); return true;
-    case 'e': case 'E': {
+    case 't':
+    case 'T': beginAmount(PageState::Amount::Take); return true;
+    case 'a':
+    case 'A': beginAmount(PageState::Amount::Count); return true;
+    case 'm':
+    case 'M': beginMove(page_ == Page::Stock); return true;
+    case 'p':
+    case 'P': printLabelForItem(*item, "Printed label for ", true); return true;
+    case 'e':
+    case 'E': {
       const bool fromRacks = page_ == Page::Racks;
       beginEditPart(*item);
       workingCopy_.fromRacks = fromRacks;
@@ -672,7 +717,8 @@ int App::amountResult(bool& valid) const {
   // The user has counted what was there. What a scan has added or taken since then is not in that number.
   const long long result = ui_.amountKind == PageState::Amount::Take ? item->quantity - typed
                                                                      : typed + item->quantity - ui_.amountFrom;
-  valid = result >= 0 && result <= numeric_limits<int>::max() && (ui_.amountKind == PageState::Amount::Count || typed > 0);
+  valid = result >= 0 && result <= numeric_limits<int>::max() &&
+          (ui_.amountKind == PageState::Amount::Count || typed > 0);
   return valid ? static_cast<int>(result) : 0;
 }
 
@@ -697,7 +743,8 @@ void App::drawAmount(look::PageCanvas& page, int x, int y, bool buttonRight) con
   } else {
     at = canvas.put(at, y, "same as before", Ink::Muted);
   }
-  const vector<look::Button> done{{take ? "Take " + ui_.amountText : "Set to " + to_string(result), "Enter", look::ButtonKind::Main}};
+  const vector<look::Button> done{
+      {take ? "Take " + ui_.amountText : "Set to " + to_string(result), "Enter", look::ButtonKind::Main}};
   if (buttonRight) page.buttonsRight(y, done);
   else page.buttons(at + 3, y, done);
 }
@@ -740,7 +787,8 @@ void App::handleAmountKey(const KeyEvent& key) {
       saveCountOf(item->id, result, words + ", " + to_string(result) + " left", words);
     } else {
       const auto from = to_string(item->quantity);
-      saveCountOf(item->id, result, name + ": " + from + " to " + to_string(result), "Set " + name + " from " + from + " to " + to_string(result));
+      saveCountOf(item->id, result, name + ": " + from + " to " + to_string(result),
+                  "Set " + name + " from " + from + " to " + to_string(result));
     }
   }
 }

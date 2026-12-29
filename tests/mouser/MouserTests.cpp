@@ -106,7 +106,8 @@ void testMouserResponseParsing() {
 // keeps the shapes the synthetic fixtures above only assume: a null LifecycleStatus, repeated Packaging attributes,
 // a localized price text with its own currency sign, and an object-valued weight.
 void testMouserLiveResponseShape() {
-  const string body = R"MOUSER({"Errors":[],"SearchResults":{"NumberOfResult":1,"Parts":[{"Availability":"3100087 In Stock","DataSheetUrl":"https://www.mouser.com/catalog/specsheets/YAGEO_PYu_RC_Group_51_RoHS_L_12.pdf","Description":"Thick Film Resistors - SMD General Purpose Chip Resistor 0603, 10kOhms, 1%, 1/10W","FactoryStock":"0","Category":"Thick Film Resistors - SMD","LeadTime":"98 Days","LifecycleStatus":null,"Manufacturer":"YAGEO","ManufacturerPartNumber":"RC0603FR-0710KL","Min":"1","Mult":"1","MouserPartNumber":"603-RC0603FR-0710KL","ProductAttributes":[{"AttributeName":"Packaging","AttributeValue":"Reel"},{"AttributeName":"Packaging","AttributeValue":"Cut Tape"},{"AttributeName":"Packaging","AttributeValue":"MouseReel","AttributeCost":"A MouseReel fee will be added and calculated in your basket."},{"AttributeName":"Standard Pack Qty","AttributeValue":"5000"}],"PriceBreaks":[{"Quantity":1,"Price":"0,378 zł","Currency":"PLN"},{"Quantity":10,"Price":"0,053 zł","Currency":"PLN"},{"Quantity":5000,"Price":"0,013 zł","Currency":"PLN"}],"ProductDetailUrl":"https://www.mouser.pl/en/ProductDetail/YAGEO/RC0603FR-0710KL?qs=grNVn54RoB%252B3GtjbJj3wJQ%3D%3D","Reeling":true,"UnitWeightKg":{"UnitWeight":2e-06},"AvailabilityInStock":"3100087","AvailabilityOnOrder":[{"Quantity":5699106,"Date":"2026-11-25T00:00:00"}],"SurchargeMessages":null}]}})MOUSER";
+  const string body =
+      R"MOUSER({"Errors":[],"SearchResults":{"NumberOfResult":1,"Parts":[{"Availability":"3100087 In Stock","DataSheetUrl":"https://www.mouser.com/catalog/specsheets/YAGEO_PYu_RC_Group_51_RoHS_L_12.pdf","Description":"Thick Film Resistors - SMD General Purpose Chip Resistor 0603, 10kOhms, 1%, 1/10W","FactoryStock":"0","Category":"Thick Film Resistors - SMD","LeadTime":"98 Days","LifecycleStatus":null,"Manufacturer":"YAGEO","ManufacturerPartNumber":"RC0603FR-0710KL","Min":"1","Mult":"1","MouserPartNumber":"603-RC0603FR-0710KL","ProductAttributes":[{"AttributeName":"Packaging","AttributeValue":"Reel"},{"AttributeName":"Packaging","AttributeValue":"Cut Tape"},{"AttributeName":"Packaging","AttributeValue":"MouseReel","AttributeCost":"A MouseReel fee will be added and calculated in your basket."},{"AttributeName":"Standard Pack Qty","AttributeValue":"5000"}],"PriceBreaks":[{"Quantity":1,"Price":"0,378 zł","Currency":"PLN"},{"Quantity":10,"Price":"0,053 zł","Currency":"PLN"},{"Quantity":5000,"Price":"0,013 zł","Currency":"PLN"}],"ProductDetailUrl":"https://www.mouser.pl/en/ProductDetail/YAGEO/RC0603FR-0710KL?qs=grNVn54RoB%252B3GtjbJj3wJQ%3D%3D","Reeling":true,"UnitWeightKg":{"UnitWeight":2e-06},"AvailabilityInStock":"3100087","AvailabilityOnOrder":[{"Quantity":5699106,"Date":"2026-11-25T00:00:00"}],"SurchargeMessages":null}]}})MOUSER";
   vector<MouserProductDetails> products;
   string error;
   assert(parseMouserSearchResponse(body, products, &error));
@@ -128,7 +129,8 @@ void testMouserLiveResponseShape() {
 
 // Mouser gives this Würth bead packaging attributes only; the impedance and frequency come from the description.
 void testMouserFerriteParametersFromDescription() {
-  const string body = R"MOUSER({"Errors":[],"SearchResults":{"Parts":[{"Description":"Ferrite Beads WE-MPSB Ferrite 100MHz 100Ohm AECQ2","Category":"Ferrite Beads","Manufacturer":"Wurth Elektronik","ManufacturerPartNumber":"74279226101","MouserPartNumber":"710-74279226101","ProductAttributes":[{"AttributeName":"Packaging","AttributeValue":"Reel"},{"AttributeName":"Standard Pack Qty","AttributeValue":"2500"}]},{"Description":"Ferrite Beads 600 Ohms @ 100 MHz 0603","Category":"Ferrite Beads","ManufacturerPartNumber":"BLM18AG601SN1D","MouserPartNumber":"81-BLM18AG601SN1D"},{"Description":"Fixed Inductors 100MHz 100Ohm","Category":"Fixed Inductors","ManufacturerPartNumber":"X1","MouserPartNumber":"1-X1"}]}})MOUSER";
+  const string body =
+      R"MOUSER({"Errors":[],"SearchResults":{"Parts":[{"Description":"Ferrite Beads WE-MPSB Ferrite 100MHz 100Ohm AECQ2","Category":"Ferrite Beads","Manufacturer":"Wurth Elektronik","ManufacturerPartNumber":"74279226101","MouserPartNumber":"710-74279226101","ProductAttributes":[{"AttributeName":"Packaging","AttributeValue":"Reel"},{"AttributeName":"Standard Pack Qty","AttributeValue":"2500"}]},{"Description":"Ferrite Beads 600 Ohms @ 100 MHz 0603","Category":"Ferrite Beads","ManufacturerPartNumber":"BLM18AG601SN1D","MouserPartNumber":"81-BLM18AG601SN1D"},{"Description":"Fixed Inductors 100MHz 100Ohm","Category":"Fixed Inductors","ManufacturerPartNumber":"X1","MouserPartNumber":"1-X1"}]}})MOUSER";
   vector<MouserProductDetails> products;
   string error;
   assert(parseMouserSearchResponse(body, products, &error));
@@ -181,15 +183,20 @@ string mouserDescribed(const string& category, const string& description, const 
 void testMouserDescriptionParameters() {
   const string resistors = "Thick Film Resistors - SMD";
   assert(mouserDescribed(resistors, "Thick Film Resistors - SMD 10K   OHM   1%", "Resistance") == "10 kOhms");
-  assert(mouserDescribed(resistors, "Thick Film Resistors - SMD 10K   OHM   1%", "Tolerance") == "\xC2\xB1" "1%");
+  assert(mouserDescribed(resistors, "Thick Film Resistors - SMD 10K   OHM   1%", "Tolerance") ==
+         "\xC2\xB1"
+         "1%");
   assert(mouserDescribed(resistors, "Thick Film Resistors - SMD 10K   OHM   1%", "Package / Case").empty());
-  assert(mouserDescribed(resistors, "General Purpose Chip Resistor 0603, 10kOhms, 1%, 1/10W", "Package / Case") == "0603");
-  assert(mouserDescribed(resistors, "General Purpose Chip Resistor 0603, 10kOhms, 1%, 1/10W", "Resistance") == "10 kOhms");
+  assert(mouserDescribed(resistors, "General Purpose Chip Resistor 0603, 10kOhms, 1%, 1/10W", "Package / Case") ==
+         "0603");
+  assert(mouserDescribed(resistors, "General Purpose Chip Resistor 0603, 10kOhms, 1%, 1/10W", "Resistance") ==
+         "10 kOhms");
   assert(mouserDescribed(resistors, "Thin Film Resistors - SMD MCT 0603-25 0.1% PW 10K", "Resistance") == "10 kOhms");
   assert(mouserDescribed(resistors, "Thin Film Resistors - SMD MCT 0603-25 0.1% PW 10K", "Package / Case") == "0603");
   assert(mouserDescribed(resistors, "Resistor 4R7 5% 0805", "Resistance") == "4.7 Ohms");
   assert(mouserDescribed(resistors, "Resistor 4K7 5% 0805", "Resistance") == "4.7 kOhms");
-  assert(mouserDescribed("Current Sense Resistors - SMD", "Current Sense Resistors 5 mOhm 1% 2512", "Resistance") == "5 mOhms");
+  assert(mouserDescribed("Current Sense Resistors - SMD", "Current Sense Resistors 5 mOhm 1% 2512", "Resistance") ==
+         "5 mOhms");
   assert(mouserDescribed(resistors, "Resistor 1M OHM 1% 0402", "Resistance") == "1 MOhms");
   // Two different values: the text is about something else too, so nothing is read.
   assert(mouserDescribed(resistors, "Resistor 10K OHM 1% 22K", "Resistance").empty());
@@ -212,27 +219,37 @@ void testMouserDescriptionParameters() {
   assert(mouserDescribed(ceramics, "MLCC - SMD/SMT 50V 0.1uF X7R 0603 10%", "Temperature Coefficient") == "X7R");
   assert(mouserDescribed(ceramics, "MLCC - SMD/SMT 50V 0.1uF X7R 0603 10%", "Package / Case") == "0603");
   assert(mouserDescribed(ceramics, "MLCC - SMD/SMT .1UF 50V 5% 0603", "Capacitance") == "100 nF");
-  assert(mouserDescribed(ceramics, "MLCC - SMD/SMT 10uF 6.3V X5R 0805", "Capacitance") == "10 \xC2\xB5" "F");
+  assert(mouserDescribed(ceramics, "MLCC - SMD/SMT 10uF 6.3V X5R 0805", "Capacitance") ==
+         "10 \xC2\xB5"
+         "F");
   assert(mouserDescribed(ceramics, "MLCC - SMD/SMT 10uF 6.3V X5R 0805", "Voltage - Rated") == "6.3V");
   assert(mouserDescribed(ceramics, "MLCC - SMD/SMT 22pF 50V C0G 0402", "Capacitance") == "22 pF");
   assert(mouserDescribed(ceramics, "MLCC - SMD/SMT 22pF 50V NP0 0402", "Temperature Coefficient") == "NP0");
   assert(mouserDescribed(ceramics, "MLCC - SMD/SMT 22pF 50V 100V 0402", "Voltage - Rated").empty());
   // Electrolytics are not read: their descriptions do not name the can.
-  assert(mouserDescriptionParameters("Aluminum Electrolytic Capacitors - Radial Leaded", "Aluminum Electrolytic 100uF 25V").empty());
+  assert(
+      mouserDescriptionParameters("Aluminum Electrolytic Capacitors - Radial Leaded", "Aluminum Electrolytic 100uF 25V")
+          .empty());
 
-  assert(mouserDescribed("Power Inductors - SMD", "Power Inductors - SMD 10uH 20% SMD 1210 AEC-Q200", "Inductance") == "10 \xC2\xB5" "H");
-  assert(mouserDescribed("Power Inductors - SMD", "Power Inductors - SMD 10uH 20% SMD 1210 AEC-Q200", "Package / Case") == "1210");
+  assert(mouserDescribed("Power Inductors - SMD", "Power Inductors - SMD 10uH 20% SMD 1210 AEC-Q200", "Inductance") ==
+         "10 \xC2\xB5"
+         "H");
+  assert(mouserDescribed("Power Inductors - SMD", "Power Inductors - SMD 10uH 20% SMD 1210 AEC-Q200",
+                         "Package / Case") == "1210");
   assert(mouserDescribed("RF Inductors - SMD", "RF Inductors - SMD 100nH 5%", "Inductance") == "100 nH");
   // A bead is read by its own rule, not as an inductor.
   assert(mouserDescriptionParameters("Ferrite Beads", "Ferrite Beads 10uH").empty());
 
-  assert(mouserDescribed("Single Colour LEDs", "Single Colour LEDs RED 630nm LED 0603 Surface Mount", "Color") == "Red");
-  assert(mouserDescribed("Single Colour LEDs", "Single Colour LEDs RED 630nm LED 0603 Surface Mount", "Package / Case") == "0603");
+  assert(mouserDescribed("Single Colour LEDs", "Single Colour LEDs RED 630nm LED 0603 Surface Mount", "Color") ==
+         "Red");
+  assert(mouserDescribed("Single Colour LEDs", "Single Colour LEDs RED 630nm LED 0603 Surface Mount",
+                         "Package / Case") == "0603");
   assert(mouserDescribed("Single Colour LEDs", "LEDs RED/GREEN 0603", "Color").empty());
   assert(mouserDescriptionParameters("LED Drivers", "LED Drivers RED 0603").empty());
 
   assert(mouserDescribed("Crystals", "Crystals Xtal 3215 2-SMD 0.032768MHz Tol  20ppm", "Frequency") == "32.768 kHz");
-  assert(mouserDescribed("Crystals", "Crystals Xtal 3215 2-SMD 0.032768MHz Tol  20ppm", "Size / Dimension") == "3.20mm x 1.50mm");
+  assert(mouserDescribed("Crystals", "Crystals Xtal 3215 2-SMD 0.032768MHz Tol  20ppm", "Size / Dimension") ==
+         "3.20mm x 1.50mm");
   assert(mouserDescribed("Crystals", "Crystals 8 MHz 18pF HC-49", "Frequency") == "8 MHz");
   assert(mouserDescribed("Crystals", "Crystals 8 MHz 18pF HC-49", "Package / Case") == "HC-49");
   assert(mouserDescriptionParameters("Crystal Oscillators", "Oscillators 8 MHz").empty());
@@ -243,7 +260,8 @@ void testMouserDescriptionParameters() {
 }
 
 vector<MouserProductDetails> readMouserFixture(const string& name) {
-  const auto path = filesystem::path(Inventatory_TEST_SOURCE_DIR) / "tests" / "fixtures" / ("mouser-live-" + name + ".json");
+  const auto path = filesystem::path(Inventatory_TEST_SOURCE_DIR) / "tests" / "fixtures" /
+                    ("mouser-live-" + name + ".json");
   ifstream input(path, ios::binary);
   assert(input.good());
   const string body((istreambuf_iterator<char>(input)), istreambuf_iterator<char>());
@@ -293,14 +311,16 @@ void testMouserPickerOnLiveAnswers() {
     ++capacitorsFitting;
     const auto text = toUpper(candidate.description);
     assert(text.find("0603") != string::npos);
-    assert(text.find("100KPF") != string::npos || text.find("0.1UF") != string::npos || text.find(".1UF") != string::npos ||
-           text.find("100NF") != string::npos || text.find("0.10UF") != string::npos);
+    assert(text.find("100KPF") != string::npos || text.find("0.1UF") != string::npos ||
+           text.find(".1UF") != string::npos || text.find("100NF") != string::npos ||
+           text.find("0.10UF") != string::npos);
   }
   assert(capacitorsFitting > 0);
 
   // Headers carry no description-readable value: nothing is verified, so no part is called Best.
   const auto headers = mouserCandidates("header-2x5");
-  for (const auto& candidate : headers) assert(!bomPickerFits(syntheticBomLine("Conn_02x05", "PinHeader_2x05_P2.54mm_Vertical"), candidate));
+  for (const auto& candidate : headers)
+    assert(!bomPickerFits(syntheticBomLine("Conn_02x05", "PinHeader_2x05_P2.54mm_Vertical"), candidate));
 
   // A part number the line names fits by its number, whatever the text says.
   const auto inductors = mouserCandidates("inductor-10uh");
@@ -341,8 +361,10 @@ void testMouserPickerOnLiveAnswers() {
 
 // Mouser answers "InvalidCharacters" (HTTP 400) to a search with µ in it, and DigiKey's wording of a value has one.
 void testMouserSearchWords() {
-  assert(mouserSearchWords("10 \xC2\xB5" "F 0805 (2012 Metric)") == "10 uF 0805 (2012 Metric)");
-  assert(mouserSearchWords("4.7 \xCE\xBC" "H 1210") == "4.7 uH 1210");
+  assert(mouserSearchWords("10 \xC2\xB5"
+                           "F 0805 (2012 Metric)") == "10 uF 0805 (2012 Metric)");
+  assert(mouserSearchWords("4.7 \xCE\xBC"
+                           "H 1210") == "4.7 uH 1210");
   assert(mouserSearchWords("100 \xCE\xA9 0603") == "100 ohm 0603");
   assert(mouserSearchWords("  plain 0603  ") == "plain 0603");
   // A character with no ASCII form is dropped, and the gap it leaves is closed.
@@ -476,8 +498,8 @@ void testMouserOfferParsing() {
 void testMouserEmptyPartsIsSuccess() {
   vector<MouserProductDetails> products(1);
   string error = "unchanged";
-  assert(parseMouserSearchResponse(R"({"Errors":[],"SearchResults":{"NumberOfResult":0,"Parts":[]}})", products,
-                                   &error));
+  assert(
+      parseMouserSearchResponse(R"({"Errors":[],"SearchResults":{"NumberOfResult":0,"Parts":[]}})", products, &error));
   assert(products.empty());
   assert(error == "unchanged");
   // Absent lists are absent data, not an error.
@@ -511,8 +533,8 @@ void testMouserErrorsListFails() {
                                         R"( is not valid."}]})",
                                     products, &error));
   assert(error == "Mouser rejected the API key");
-  assert(!parseMouserSearchResponse(R"({"Errors":[{"Message":"Maximum calls per minute exceeded"}]})", products,
-                                    &error));
+  assert(
+      !parseMouserSearchResponse(R"({"Errors":[{"Message":"Maximum calls per minute exceeded"}]})", products, &error));
   assert(error == "Mouser request limit reached. Try again later");
   // The request's keyword field is not the key.
   assert(!parseMouserSearchResponse(R"({"Errors":[{"Message":"Keyword is required"}]})", products, &error));
@@ -622,8 +644,7 @@ void testMouserCandidateChoice() {
 
 void testMouserKeyRedaction() {
   const string key = kSyntheticMouserKey;
-  assert(redactMouserKey("start " + key + " middle " + key + key + " end", key) ==
-         "start [key] middle [key][key] end");
+  assert(redactMouserKey("start " + key + " middle " + key + key + " end", key) == "start [key] middle [key][key] end");
   assert(redactMouserKey("no secret here", key) == "no secret here");
   assert(redactMouserKey("Mouser request failed (HTTP 500)", key) == "Mouser request failed (HTTP 500)");
   // An empty key redacts nothing, and a key that reads like the marker still ends.
@@ -670,7 +691,8 @@ void testMouserPartNames() {
   const auto name = [](const string& category, const string& description) {
     return mouserPartName(category, "NUMBER-1", mouserDescriptionParameters(category, description));
   };
-  assert(name("Thick Film Resistors - SMD", "Thick Film Resistors - SMD 10K   OHM   1% 0603") == "Resistor 10 kOhms 1% 0603");
+  assert(name("Thick Film Resistors - SMD", "Thick Film Resistors - SMD 10K   OHM   1% 0603") ==
+         "Resistor 10 kOhms 1% 0603");
   const auto capacitor = name("Multilayer Ceramic Capacitors MLCC - SMD/SMT",
                               "Multilayer Ceramic Capacitors MLCC - SMD/SMT 50V 0.1uF X7R 0603 10%");
   assert(capacitor.rfind("Capacitor ", 0) == 0);
@@ -937,11 +959,11 @@ void testMouserCommitIsRecorded() {
 void testMouserLimitReachedWording() {
   vector<MouserProductDetails> products;
   string error;
-  assert(!parseMouserSearchResponse(R"({"Errors":[{"Message":"Maximum calls per minute exceeded"}]})", products,
-                                    &error));
+  assert(
+      !parseMouserSearchResponse(R"({"Errors":[{"Message":"Maximum calls per minute exceeded"}]})", products, &error));
   assert(mouserLimitReached(error));
-  assert(!parseMouserSearchResponse(R"({"Errors":[{"Code":"TooManyRequests","Message":"Daily quota used"}]})",
-                                    products, &error));
+  assert(!parseMouserSearchResponse(R"({"Errors":[{"Code":"TooManyRequests","Message":"Daily quota used"}]})", products,
+                                    &error));
   assert(mouserLimitReached(error));
 
   assert(!parseMouserSearchResponse(R"({"Errors":[{"Message":"The API key is not valid."}]})", products, &error));
@@ -1018,8 +1040,8 @@ void testMouserKeyRejectedWording() {
   assert(mouserKeyRejected("Mouser rejected the API key (HTTP 403)"));
 
   // The limit, other Errors entries, an unreadable body and failed requests are not a rejected key.
-  assert(!parseMouserSearchResponse(R"({"Errors":[{"Message":"Maximum calls per minute exceeded"}]})", products,
-                                    &error));
+  assert(
+      !parseMouserSearchResponse(R"({"Errors":[{"Message":"Maximum calls per minute exceeded"}]})", products, &error));
   assert(!mouserKeyRejected(error));
   assert(!parseMouserSearchResponse(R"({"Errors":[{"Message":"Synthetic failure"}]})", products, &error));
   assert(!mouserKeyRejected(error));
@@ -1080,8 +1102,8 @@ void testMouserKeyAcceptedChecksTheAnswer() {
   }
   assert(!mouserKeyAccepted(204, "", &error));
   // A 2xx answer with an Errors entry is not a pass; a key entry reads as a rejected key.
-  assert(!mouserKeyAccepted(200, R"({"Errors":[{"Message":"Synthetic failure"}],"SearchResults":{"Parts":[]}})",
-                            &error));
+  assert(
+      !mouserKeyAccepted(200, R"({"Errors":[{"Message":"Synthetic failure"}],"SearchResults":{"Parts":[]}})", &error));
   assert(error == "Mouser: Synthetic failure");
   assert(!mouserKeyAccepted(200, R"({"Errors":[{"Message":"The API key is not valid."}]})", &error));
   assert(mouserKeyRejected(error));

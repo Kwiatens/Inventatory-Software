@@ -87,7 +87,8 @@ struct Model {
     }
     // An order that was received, taken back and received again is two deliveries. One of them is enough.
     const auto held = [&](const string& order) {
-      return any_of(deliveriesNow.begin(), deliveriesNow.end(), [&](size_t delivery) { return deliveries[delivery] == order; });
+      return any_of(deliveriesNow.begin(), deliveriesNow.end(),
+                    [&](size_t delivery) { return deliveries[delivery] == order; });
     };
     for (const auto delivery : old) {
       if (deliveriesNow.count(delivery) == 0 && !ordered && !held(deliveries[delivery])) ordered = deliveries[delivery];
@@ -268,7 +269,9 @@ class RandomWork {
   size_t takenBack() const {
     vector<InventoryCommit> commits;
     assert(loadInventoryCommits(folder_.database(), commits));
-    const auto found = find_if(commits.begin(), commits.end(), [&](const InventoryCommit& each) { return each.id == commits.front().revertedCommitId; });
+    const auto found = find_if(commits.begin(), commits.end(), [&](const InventoryCommit& each) {
+      return each.id == commits.front().revertedCommitId;
+    });
     assert(found != commits.end());
     return static_cast<size_t>(commits.end() - found) - 1;
   }

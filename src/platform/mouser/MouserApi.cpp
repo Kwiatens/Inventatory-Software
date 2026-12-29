@@ -455,8 +455,7 @@ bool postKeywordSearch(const string& apiKey, const string& keyword, bool inStock
                     R"(","records":)" + to_string(kSearchRecords) + R"(,"startingRecord":0)" +
                     (inStockOnly ? R"(,"searchOptions":"InStock")" : string()) + "}}";
   string transportError;
-  if (!requestHttp(L"POST", widen(url), widen(kMouserRequestHeaders), body, response, &transportError,
-                   "Mouser")) {
+  if (!requestHttp(L"POST", widen(url), widen(kMouserRequestHeaders), body, response, &transportError, "Mouser")) {
     return setError(error, unreachableMessage());
   }
   return true;
@@ -466,9 +465,8 @@ bool postKeywordSearch(const string& apiKey, const string& keyword, bool inStock
 
 bool MouserConfig::valid() const {
   if (apiKey.empty() || apiKey.size() > kMaximumMouserApiKeyBytes) return false;
-  return none_of(apiKey.begin(), apiKey.end(), [](unsigned char character) {
-    return character <= 0x20U || character == 0x7fU;
-  });
+  return none_of(apiKey.begin(), apiKey.end(),
+                 [](unsigned char character) { return character <= 0x20U || character == 0x7fU; });
 }
 
 bool mouserKeyFromEnvironment() {

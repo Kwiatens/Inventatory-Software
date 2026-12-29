@@ -169,7 +169,8 @@ string App::partFieldValue(const InventoryItem& item, const FieldOption& option)
   return {};
 }
 
-bool App::setPartField(InventoryItem& item, const FieldOption& option, const string& value, string& error, string& notice) const {
+bool App::setPartField(InventoryItem& item, const FieldOption& option, const string& value, string& error,
+                       string& notice) const {
   const auto trimmed = trim(value);
   switch (option.field) {
     case EditField::PartName: item.partName = trimmed; break;
@@ -261,7 +262,8 @@ void App::beginNewPartInRack() {
     const auto where = itemAtRackSlot(store_, rack->id, slot) == nullptr ? rack->code + " " + slot : rack->code;
     StorageChoice choice;
     string error;
-    if (resolveStorageInput(store_, workingCopy_.item, where, choice, error)) applyStorageChoice(workingCopy_.item, choice);
+    if (resolveStorageInput(store_, workingCopy_.item, where, choice, error))
+      applyStorageChoice(workingCopy_.item, choice);
   }
   workingCopy_.fromRacks = true;
   beginPartForm();
@@ -363,7 +365,8 @@ void App::saveWorkingCopy() {
     setMessage("Changes saved", 2, UiMessageSeverity::Success);
   } else {
     setMessage("Changes saved. " + mergeNotices.front() +
-                   (mergeNotices.size() > 1 ? " (+" + to_string(mergeNotices.size() - 1) + " more in History)" : string()),
+                   (mergeNotices.size() > 1 ? " (+" + to_string(mergeNotices.size() - 1) + " more in History)"
+                                            : string()),
                6, UiMessageSeverity::Warning);
   }
 }

@@ -107,8 +107,8 @@ bool App::writeUpdateMarker(const string& state, const string& version, const st
   const auto safeState = sanitizeMarkerValue(state, 32U);
   const auto safeVersion = sanitizeMarkerValue(version, 128U);
   const auto safeError = sanitizeMarkerValue(error, 512U);
-  const string contents = "schema_version=1\nstate=" + safeState + "\nversion=" + safeVersion +
-                          "\nerror=" + safeError + "\n";
+  const string contents = "schema_version=1\nstate=" + safeState + "\nversion=" + safeVersion + "\nerror=" + safeError +
+                          "\n";
   string writeError;
   if (!writeFileAtomically(updateMarkerPath_, contents, &writeError)) {
     updateError_ = "The update couldn't be prepared" + (writeError.empty() ? string() : ": " + writeError);
@@ -132,8 +132,9 @@ void App::beginSoftwareUpdate() {
   }
   // Installing it closes the app, and counts are only kept until then.
   if (const auto counts = static_cast<int>(ui_.counting.counts.size()); counts > 0) {
-    setMessage("You have " + voiceCount(counts, "count", "counts") + " that " + (counts == 1 ? "isn't" : "aren't") + " saved. Press Space to save or drop " +
-                   (counts == 1 ? "it" : "them") + " first", 7, UiMessageSeverity::Warning);
+    setMessage("You have " + voiceCount(counts, "count", "counts") + " that " + (counts == 1 ? "isn't" : "aren't") +
+                   " saved. Press Space to save or drop " + (counts == 1 ? "it" : "them") + " first",
+               7, UiMessageSeverity::Warning);
     return;
   }
 #ifndef _WIN32
@@ -377,7 +378,8 @@ bool App::prepareUpdateHandoff() {
   if (!saveWhatWaits()) {
     if (serviceWasRunning) restartDeviceService();
     updateStep_ = UpdateWizardStep::Failed;
-    updateError_ = persistenceError_.empty() ? "Your last changes couldn't be saved, so nothing was updated" : persistenceError_;
+    updateError_ = persistenceError_.empty() ? "Your last changes couldn't be saved, so nothing was updated"
+                                             : persistenceError_;
     discardUpdateDownload();
     return false;
   }
@@ -391,9 +393,8 @@ bool App::prepareUpdateHandoff() {
     return false;
   }
   string launchError;
-  if (!launchUpdateInstaller(updatePackage_->installerPath, updatePackage_->archivePath,
-                             updatePackage_->checksumsPath, updateMarkerPath_, updateNotesPath_,
-                             updatePackage_->release.latestVersion, launchError)) {
+  if (!launchUpdateInstaller(updatePackage_->installerPath, updatePackage_->archivePath, updatePackage_->checksumsPath,
+                             updateMarkerPath_, updateNotesPath_, updatePackage_->release.latestVersion, launchError)) {
     writeUpdateMarker("failed", updatePackage_->release.latestVersion, launchError);
     if (serviceWasRunning) restartDeviceService();
     updateStep_ = UpdateWizardStep::Failed;
@@ -467,7 +468,8 @@ void App::dismissUpdateResult() {
 }
 
 void App::handleUpdateKey(const KeyEvent& key) {
-  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)))
+                                                 : '\0';
   if (updateStep_ == UpdateWizardStep::Downloading || updateStep_ == UpdateWizardStep::Preparing) {
     if (key.type == KeyType::Escape || ch == 'c') cancelSoftwareUpdate();
     return;
@@ -476,7 +478,8 @@ void App::handleUpdateKey(const KeyEvent& key) {
   if (updateStep_ == UpdateWizardStep::Complete) {
     if (key.type == KeyType::Escape || key.type == KeyType::Enter) dismissUpdateResult();
     else if (key.type == KeyType::Up) updateNotesScroll_ = updateNotesScroll_ > 0 ? updateNotesScroll_ - 1U : 0U;
-    else if ((key.type == KeyType::Down || key.type == KeyType::PageDown) && updateNotesScroll_ < updateNotesEnd_) ++updateNotesScroll_;
+    else if ((key.type == KeyType::Down || key.type == KeyType::PageDown) && updateNotesScroll_ < updateNotesEnd_)
+      ++updateNotesScroll_;
     dirty_ = true;
     return;
   }
@@ -492,7 +495,8 @@ void App::handleUpdateKey(const KeyEvent& key) {
     if (key.type == KeyType::Enter) beginUpdateDownload();
     else if (key.type == KeyType::Escape || ch == 'c') cancelSoftwareUpdate();
     else if (key.type == KeyType::Up) updateNotesScroll_ = updateNotesScroll_ > 0 ? updateNotesScroll_ - 1U : 0U;
-    else if ((key.type == KeyType::Down || key.type == KeyType::PageDown) && updateNotesScroll_ < updateNotesEnd_) ++updateNotesScroll_;
+    else if ((key.type == KeyType::Down || key.type == KeyType::PageDown) && updateNotesScroll_ < updateNotesEnd_)
+      ++updateNotesScroll_;
     dirty_ = true;
   }
 }

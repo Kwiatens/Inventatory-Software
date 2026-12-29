@@ -63,8 +63,8 @@ bool scanFirmwareSignatureValid(const string& publicKey, const string& signedDat
   if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_ECDSA_P256_ALGORITHM, nullptr, 0) != 0) return false;
   BCRYPT_KEY_HANDLE key = nullptr;
   bool valid = false;
-  if (BCryptImportKeyPair(algorithm, nullptr, BCRYPT_ECCPUBLIC_BLOB, &key,
-                          reinterpret_cast<PUCHAR>(blob.data()), static_cast<ULONG>(blob.size()), 0) == 0) {
+  if (BCryptImportKeyPair(algorithm, nullptr, BCRYPT_ECCPUBLIC_BLOB, &key, reinterpret_cast<PUCHAR>(blob.data()),
+                          static_cast<ULONG>(blob.size()), 0) == 0) {
     // BCrypt takes the raw r || s signature, the same layout the firmware signs.
     valid = BCryptVerifySignature(key, nullptr, reinterpret_cast<PUCHAR>(const_cast<char*>(digest.data())),
                                   static_cast<ULONG>(digest.size()),

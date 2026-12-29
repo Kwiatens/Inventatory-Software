@@ -24,16 +24,20 @@ void App::finishOnboarding() {
   const bool saved = saveAppSettings(settingsPath_, settings_);
 #ifndef _WIN32  // The installer makes the shortcuts there, and the user may have said no to them.
   string shortcutError;
-  if (!createDesktopShortcut(shortcutError)) setMessage("Inventatory isn't in your list of apps: " + shortcutError, 7, UiMessageSeverity::Warning);
+  if (!createDesktopShortcut(shortcutError))
+    setMessage("Inventatory isn't in your list of apps: " + shortcutError, 7, UiMessageSeverity::Warning);
 #endif
   changePage(Page::Stock);
-  if (!saved) setMessage("Your answers couldn't be saved, so Inventatory asks again next time", 7, UiMessageSeverity::Warning);
+  if (!saved)
+    setMessage("Your answers couldn't be saved, so Inventatory asks again next time", 7, UiMessageSeverity::Warning);
 }
 
 void App::handleOnboardingKey(const KeyEvent& key) {
   char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
   if (ch == 'x') ch = 'n';
-  if (onboardingStep_ == OnboardingStep::Currency && key.type == KeyType::Enter && sharedVendorCurrency(settings_).empty()) ch = 'e';
+  if (onboardingStep_ == OnboardingStep::Currency && key.type == KeyType::Enter &&
+      sharedVendorCurrency(settings_).empty())
+    ch = 'e';
   if (key.type == KeyType::Escape) {
     finishOnboarding();
     return;

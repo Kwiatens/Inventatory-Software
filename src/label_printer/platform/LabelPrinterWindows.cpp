@@ -37,7 +37,8 @@ string windowsErrorText(unsigned long code) {
 
   LPWSTR buffer = nullptr;
   const DWORD flags = FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS;
-  const DWORD length = FormatMessageW(flags, nullptr, static_cast<DWORD>(code), 0, reinterpret_cast<LPWSTR>(&buffer), 0, nullptr);
+  const DWORD length = FormatMessageW(flags, nullptr, static_cast<DWORD>(code), 0, reinterpret_cast<LPWSTR>(&buffer), 0,
+                                      nullptr);
   if (length == 0 || buffer == nullptr) {
     return "Windows error " + to_string(code);
   }
@@ -124,7 +125,8 @@ HANDLE openInstalledPrinter(const wstring& name) {
   DWORD count = 0;
   EnumPrintersW(flags, nullptr, 4, nullptr, 0, &bytesNeeded, &count);
   vector<BYTE> buffer(bytesNeeded);
-  if (bytesNeeded == 0 || !EnumPrintersW(flags, nullptr, 4, buffer.data(), bytesNeeded, &bytesNeeded, &count)) count = 0;
+  if (bytesNeeded == 0 || !EnumPrintersW(flags, nullptr, 4, buffer.data(), bytesNeeded, &bytesNeeded, &count))
+    count = 0;
   const auto* entries = reinterpret_cast<const PRINTER_INFO_4W*>(buffer.data());
   const bool installed = any_of(entries, entries + count, [&](const PRINTER_INFO_4W& entry) {
     return entry.pPrinterName != nullptr &&
@@ -162,9 +164,9 @@ class WindowsPrinterBackend final : public PrinterBackend {
     for (DWORD index = 0; index < count; ++index) {
       const auto& entry = entries[index];
       printers.push_back(makePrinterInfo(entry.pPrinterName ? entry.pPrinterName : L"",
-                                        entry.pDriverName ? entry.pDriverName : L"",
-                                        entry.pPortName ? entry.pPortName : L"", entry.Status,
-                                        (entry.Attributes & PRINTER_ATTRIBUTE_DEFAULT) != 0));
+                                         entry.pDriverName ? entry.pDriverName : L"",
+                                         entry.pPortName ? entry.pPortName : L"", entry.Status,
+                                         (entry.Attributes & PRINTER_ATTRIBUTE_DEFAULT) != 0));
     }
 
     sort(printers.begin(), printers.end(), [](const PrinterQueueInfo& lhs, const PrinterQueueInfo& rhs) {

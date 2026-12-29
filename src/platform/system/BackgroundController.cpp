@@ -44,9 +44,8 @@ bool addTrayIcon(HWND window) {
   icon.uID = kTrayIconId;
   icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
   icon.uCallbackMessage = kTrayMessage;
-  icon.hIcon = static_cast<HICON>(LoadImageW(
-      GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
-      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
+  icon.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                             GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
   if (icon.hIcon == nullptr) icon.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
   if (icon.hIcon == nullptr) icon.hIcon = LoadIconW(nullptr, MAKEINTRESOURCEW(32512));  // IDI_APPLICATION
   wcscpy_s(icon.szTip, L"Inventatory Scanner R1 service");
@@ -152,9 +151,7 @@ LRESULT CALLBACK controllerWindowProc(HWND window, UINT message, WPARAM wParam, 
         return 0;
       }
       break;
-    case WM_DESTROY:
-      PostQuitMessage(0);
-      return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;
   }
   return DefWindowProcW(window, message, wParam, lParam);
 }
@@ -203,13 +200,9 @@ BackgroundStopResult BackgroundController::stopInteractiveInstance(int gracefulT
   return stopInstance(steps, gracefulTimeoutMs, forcedTimeoutMs, onWaiting);
 }
 
-bool BackgroundController::backgroundServiceRunning() const {
-  return mutexExists(kBackgroundMutexName);
-}
+bool BackgroundController::backgroundServiceRunning() const { return mutexExists(kBackgroundMutexName); }
 
-bool BackgroundController::interactiveInstanceRunning() const {
-  return mutexExists(kInteractiveMutexName);
-}
+bool BackgroundController::interactiveInstanceRunning() const { return mutexExists(kInteractiveMutexName); }
 
 bool BackgroundController::requestBackgroundServiceQuit() const {
   const HWND window = FindWindowW(kWindowClass, kWindowTitle);
@@ -254,8 +247,8 @@ bool BackgroundController::forceStopBackgroundService() const {
   return terminated;
 }
 
-BackgroundStopResult BackgroundController::stopBackgroundService(
-    int gracefulTimeoutMs, int forcedTimeoutMs, const std::function<void(int)>& onWaiting) const {
+BackgroundStopResult BackgroundController::stopBackgroundService(int gracefulTimeoutMs, int forcedTimeoutMs,
+                                                                 const std::function<void(int)>& onWaiting) const {
   const InstanceStopSteps steps{[this] { return backgroundServiceRunning(); },
                                 [this] { return requestBackgroundServiceQuit(); },
                                 [this] { return forceStopBackgroundService(); }};
@@ -306,7 +299,7 @@ bool BackgroundController::start(bool enabled, bool hideInitially, Callback onQu
   {
     std::unique_lock<std::mutex> lock(trayReadyMutex_);
     if (!trayReadyChanged_.wait_for(lock, hideInitially ? std::chrono::seconds(10) : std::chrono::seconds(2),
-                                  [this] { return trayReady_; })) {
+                                    [this] { return trayReady_; })) {
       enabled_.store(false);
       trayStartupCancelled_.store(true);
       lock.unlock();
@@ -349,9 +342,7 @@ void BackgroundController::stop() {
   onOpen_ = {};
 }
 
-bool BackgroundController::enabled() const {
-  return enabled_.load();
-}
+bool BackgroundController::enabled() const { return enabled_.load(); }
 
 void BackgroundController::hideConsole(bool notifyUser) {
   if (!enabled()) return;
@@ -372,9 +363,7 @@ void BackgroundController::hideConsole(bool notifyUser) {
   }
 }
 
-void BackgroundController::showConsole() {
-  restoreConsole();
-}
+void BackgroundController::showConsole() { restoreConsole(); }
 
 void BackgroundController::requestQuitFromTray() {
   Callback callback;

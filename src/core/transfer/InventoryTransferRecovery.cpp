@@ -154,8 +154,7 @@ bool rollbackRestore(const RestoreJournal& journal, const TransferOps& ops, stri
     }
     // Return unmanaged entries from staging before it is discarded below.
     if (stagingExists &&
-        !moveUnmanagedEntries(journal.staging, journal.oldData, WorkspaceEntrySource::RestoredCopy, ops,
-                              stepError)) {
+        !moveUnmanagedEntries(journal.staging, journal.oldData, WorkspaceEntrySource::RestoredCopy, ops, stepError)) {
       error = "some files couldn't be put back: " + stepError;
       return false;
     }
@@ -243,8 +242,7 @@ bool cleanupCommittedRestore(const RestoreJournal& journal, const TransferOps& o
   }
   // Move leftover unmanaged entries back first; a name clash keeps the old data in place.
   if (oldDataExists &&
-      !moveUnmanagedEntries(journal.oldData, journal.destination, WorkspaceEntrySource::OldWorkspace, ops,
-                            stepError)) {
+      !moveUnmanagedEntries(journal.oldData, journal.destination, WorkspaceEntrySource::OldWorkspace, ops, stepError)) {
     error = "Your backup is restored, but some of your other files couldn't be moved back: " + stepError;
     return false;
   }
@@ -298,88 +296,88 @@ bool inventatoryRestoreWaits(const filesystem::path& dataDirectory, const filesy
 bool recoverInventatoryRestore(const filesystem::path& dataDirectory, const filesystem::path& appSettingsPath,
                                string& error) {
   try {
-  error.clear();
-  const auto destinationDirectory = folderBehindLinks(dataDirectory);
-  bool overlap = false;
-  if (!pathsOverlap(destinationDirectory, appSettingsPath, overlap, error)) return false;
-  if (overlap) {
-    error = "the settings of Inventatory are inside your inventory folder";
-    return false;
-  }
-  const auto journalPath = restoreJournalPath(appSettingsPath);
-  error_code filesystemError;
-  if (!filesystem::exists(journalPath, filesystemError)) {
-    if (filesystemError) error = "the note about the last restore can't be read: " + filesystemError.message();
-    return !filesystemError;
-  }
-  if (filesystemError) {
-    error = "the note about the last restore can't be read: " + filesystemError.message();
-    return false;
-  }
-  RestoreJournal journal;
-  if (!readRestoreJournal(journalPath, journal, error)) return false;
-  // The user opened another folder meanwhile. The restore waits until its own folder is opened again.
-  if (!equivalentPath(journal.destination, destinationDirectory) &&
-      equivalentPath(journal.settings, appSettingsPath) &&
-      filesystem::exists(destinationDirectory / "inventory.db", filesystemError)) {
-    return true;
-  }
-  if (!validateJournalOwnership(journal, destinationDirectory, appSettingsPath, error)) return false;
-  bool oldDataExists = false;
-  if (!inspectOwnedArtifact(journal.oldData, journal.destination, ".restore-old-data", true, false, oldDataExists,
-                            error)) {
-    return false;
-  }
-  if (!journal.destinationExisted && oldDataExists) {
-    error = "Unexpected protected old-data artifact is present";
-    return false;
-  }
-  bool settingsBackupExists = false;
-  if (!inspectOwnedArtifact(journal.settingsBackup, journal.settings, ".restore-old", false, false,
-                            settingsBackupExists, error)) {
-    return false;
-  }
-  if (!journal.settingsExisted && settingsBackupExists) {
-    error = "Unexpected settings backup is present";
-    return false;
-  }
-  const TransferOps ops;
-  if (journal.state == "prepared") {
-    if (oldDataExists) {
-      error = "Unexpected protected old-data artifact is present in prepared restore";
+    error.clear();
+    const auto destinationDirectory = folderBehindLinks(dataDirectory);
+    bool overlap = false;
+    if (!pathsOverlap(destinationDirectory, appSettingsPath, overlap, error)) return false;
+    if (overlap) {
+      error = "the settings of Inventatory are inside your inventory folder";
       return false;
     }
-    if (!ops.removeAll(journal.staging, error) || !ops.removeAll(journal.settingsBackup, error) ||
-        !ops.removeAll(journalPath, error)) {
-      return openWithLeftovers(error);
+    const auto journalPath = restoreJournalPath(appSettingsPath);
+    error_code filesystemError;
+    if (!filesystem::exists(journalPath, filesystemError)) {
+      if (filesystemError) error = "the note about the last restore can't be read: " + filesystemError.message();
+      return !filesystemError;
     }
-    return true;
-  }
-  if (journal.state == "protecting" && filesystem::exists(journal.destination) &&
-      !filesystem::exists(journal.oldData)) {
-    if (!ops.removeAll(journal.staging, error) || !ops.removeAll(journal.settingsBackup, error) ||
-        !ops.removeAll(journalPath, error)) {
-      return openWithLeftovers(error);
-    }
-    return true;
-  }
-  if (journal.state == "rolled_back") {
-    if (!finishRollback(journal, ops, error)) return openWithLeftovers(error);
-    error = "Interrupted restore was rolled back";
-    return true;
-  }
-  if ((journal.state == "settings_activated" || journal.state == "cleanup_pending") &&
-      !oldDataIsBack(journal, oldDataExists)) {
-    if (journal.state == "settings_activated" && journal.settingsExisted && !settingsBackupExists) {
-      error = kRestoreLeftovers;
+    if (filesystemError) {
+      error = "the note about the last restore can't be read: " + filesystemError.message();
       return false;
     }
-    takeBackInterruptedSave(journal.destination);
-    string validationError;
-    // The settings may name another folder by now: the user can come back to this one later.
-    AppSettings settings;
-    if (filesystem::exists(journal.destination) && validateWorkspaceData(journal.destination, validationError) &&
-        loadAppSettings(journal.settings, settings)) {
+    RestoreJournal journal;
+    if (!readRestoreJournal(journalPath, journal, error)) return false;
+    // The user opened another folder meanwhile. The restore waits until its own folder is opened again.
+    if (!equivalentPath(journal.destination, destinationDirectory) &&
+        equivalentPath(journal.settings, appSettingsPath) &&
+        filesystem::exists(destinationDirectory / "inventory.db", filesystemError)) {
+      return true;
+    }
+    if (!validateJournalOwnership(journal, destinationDirectory, appSettingsPath, error)) return false;
+    bool oldDataExists = false;
+    if (!inspectOwnedArtifact(journal.oldData, journal.destination, ".restore-old-data", true, false, oldDataExists,
+                              error)) {
+      return false;
+    }
+    if (!journal.destinationExisted && oldDataExists) {
+      error = "Unexpected protected old-data artifact is present";
+      return false;
+    }
+    bool settingsBackupExists = false;
+    if (!inspectOwnedArtifact(journal.settingsBackup, journal.settings, ".restore-old", false, false,
+                              settingsBackupExists, error)) {
+      return false;
+    }
+    if (!journal.settingsExisted && settingsBackupExists) {
+      error = "Unexpected settings backup is present";
+      return false;
+    }
+    const TransferOps ops;
+    if (journal.state == "prepared") {
+      if (oldDataExists) {
+        error = "Unexpected protected old-data artifact is present in prepared restore";
+        return false;
+      }
+      if (!ops.removeAll(journal.staging, error) || !ops.removeAll(journal.settingsBackup, error) ||
+          !ops.removeAll(journalPath, error)) {
+        return openWithLeftovers(error);
+      }
+      return true;
+    }
+    if (journal.state == "protecting" && filesystem::exists(journal.destination) &&
+        !filesystem::exists(journal.oldData)) {
+      if (!ops.removeAll(journal.staging, error) || !ops.removeAll(journal.settingsBackup, error) ||
+          !ops.removeAll(journalPath, error)) {
+        return openWithLeftovers(error);
+      }
+      return true;
+    }
+    if (journal.state == "rolled_back") {
+      if (!finishRollback(journal, ops, error)) return openWithLeftovers(error);
+      error = "Interrupted restore was rolled back";
+      return true;
+    }
+    if ((journal.state == "settings_activated" || journal.state == "cleanup_pending") &&
+        !oldDataIsBack(journal, oldDataExists)) {
+      if (journal.state == "settings_activated" && journal.settingsExisted && !settingsBackupExists) {
+        error = kRestoreLeftovers;
+        return false;
+      }
+      takeBackInterruptedSave(journal.destination);
+      string validationError;
+      // The settings may name another folder by now: the user can come back to this one later.
+      AppSettings settings;
+      if (filesystem::exists(journal.destination) && validateWorkspaceData(journal.destination, validationError) &&
+          loadAppSettings(journal.settings, settings)) {
         string cleanupError;
         if (journal.state == "settings_activated" && journal.destinationExisted && !oldDataExists) {
           error = kRestoreLeftovers;
@@ -405,48 +403,49 @@ bool recoverInventatoryRestore(const filesystem::path& dataDirectory, const file
         // The restored data is good. What could not be deleted yet is no reason to lock the user out.
         cleanupCommittedRestore(journal, ops, error);
         return true;
-    } else if (validationError.empty()) {
-      validationError = "the restored inventory can't be read";
-    }
-    const bool restoredExists = holdsDatabase(journal.destination);
-    const auto restored = restoredExists ? lookAtDatabase(journal.destination) : DatabaseState::Damaged;
-    error = validationError;
-    if (restored == DatabaseState::Unknown) return false;
-    if (journal.state == "cleanup_pending") {
-      // From here on the old data may be half deleted, and the user may have worked in the restored data.
-      if (restored == DatabaseState::Good) return true;
-      const auto old = holdsDatabase(journal.oldData) ? lookAtDatabase(journal.oldData) : DatabaseState::Damaged;
-      if (old == DatabaseState::Unknown) return false;
-      if (old == DatabaseState::Damaged) {
-        // Without a database the app would start empty, as if there had never been an inventory.
-        if (!restoredExists) return false;
-        // Nothing to go back to. The app finds the damage itself when it loads the database. The restore ends
-        // here, or no backup could be restored any more. What is left of both folders stays.
-        string leftoverError;
-        if (!ops.removeAll(journal.settingsBackup, leftoverError) || !ops.removeAll(journalPath, leftoverError)) {
-          error += ". " + leftoverError;
-        }
-        return true;
+      } else if (validationError.empty()) {
+        validationError = "the restored inventory can't be read";
       }
-    }
-    // Activated data without valid settings is not committed: roll back, keep the error.
-    string rollbackError;
-    if (rollbackRestore(journal, ops, rollbackError)) {
-      error = rollbackError.empty() ? validationError : rollbackError;
+      const bool restoredExists = holdsDatabase(journal.destination);
+      const auto restored = restoredExists ? lookAtDatabase(journal.destination) : DatabaseState::Damaged;
+      error = validationError;
+      if (restored == DatabaseState::Unknown) return false;
+      if (journal.state == "cleanup_pending") {
+        // From here on the old data may be half deleted, and the user may have worked in the restored data.
+        if (restored == DatabaseState::Good) return true;
+        const auto old = holdsDatabase(journal.oldData) ? lookAtDatabase(journal.oldData) : DatabaseState::Damaged;
+        if (old == DatabaseState::Unknown) return false;
+        if (old == DatabaseState::Damaged) {
+          // Without a database the app would start empty, as if there had never been an inventory.
+          if (!restoredExists) return false;
+          // Nothing to go back to. The app finds the damage itself when it loads the database. The restore ends
+          // here, or no backup could be restored any more. What is left of both folders stays.
+          string leftoverError;
+          if (!ops.removeAll(journal.settingsBackup, leftoverError) || !ops.removeAll(journalPath, leftoverError)) {
+            error += ". " + leftoverError;
+          }
+          return true;
+        }
+      }
+      // Activated data without valid settings is not committed: roll back, keep the error.
+      string rollbackError;
+      if (rollbackRestore(journal, ops, rollbackError)) {
+        error = rollbackError.empty() ? validationError : rollbackError;
+        return false;
+      }
+      error = validationError + "; going back failed: " + rollbackError;
       return false;
     }
-    error = validationError + "; going back failed: " + rollbackError;
-    return false;
-  }
 
-  const string interruptedState = journal.state;
-  string rollbackError;
-  if (rollbackRestore(journal, ops, rollbackError)) {
-    error = rollbackError.empty() ? "Interrupted restore in state " + interruptedState + " was rolled back" : rollbackError;
-    return true;
-  }
-  error = "going back failed at the step " + interruptedState + ": " + rollbackError;
-  return false;
+    const string interruptedState = journal.state;
+    string rollbackError;
+    if (rollbackRestore(journal, ops, rollbackError)) {
+      error = rollbackError.empty() ? "Interrupted restore in state " + interruptedState + " was rolled back"
+                                    : rollbackError;
+      return true;
+    }
+    error = "going back failed at the step " + interruptedState + ": " + rollbackError;
+    return false;
   } catch (const filesystem::filesystem_error& exception) {
     error = string("Restore recovery filesystem error: ") + exception.what();
     return false;

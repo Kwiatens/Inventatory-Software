@@ -53,8 +53,7 @@ void App::beginVendorLookup() {
   const auto tmeConfig = settings_.tmeEnabled ? loadTmeConfig() : TmeConfig{};
   const auto mouserConfig = settings_.mouserEnabled ? loadMouserConfig() : MouserConfig{};
   if (!digiKeyConfig.valid() && !tmeConfig.valid() && !mouserConfig.valid()) {
-    setMessage("No store is connected yet. Add DigiKey, TME or Mouser in the settings", 5,
-               UiMessageSeverity::Warning);
+    setMessage("No store is connected yet. Add DigiKey, TME or Mouser in the settings", 5, UiMessageSeverity::Warning);
     return;
   }
   const auto context = currentWorkspaceContext();
@@ -62,7 +61,8 @@ void App::beginVendorLookup() {
     setMessage("Your inventory is just being opened. Try again in a moment", 5);
     return;
   }
-  const auto manufacturer = trim(workingCopy_.item.manufacturer) == "Unknown" ? string() : trim(workingCopy_.item.manufacturer);
+  const auto manufacturer = trim(workingCopy_.item.manufacturer) == "Unknown" ? string()
+                                                                              : trim(workingCopy_.item.manufacturer);
 
   vendorLookupFuture_ = async(launch::async, [query, manufacturer, digiKeyConfig, tmeConfig, mouserConfig,
                                               generation = context->generation, itemId = workingCopy_.item.id] {
@@ -175,7 +175,8 @@ void App::processVendorLookup() {
   }
 
   if (batch.query != storeQuery()) {
-    setMessage("The stores answered about " + batch.query + ", but you have changed the number since then", 8, UiMessageSeverity::Warning);
+    setMessage("The stores answered about " + batch.query + ", but you have changed the number since then", 8,
+               UiMessageSeverity::Warning);
     dirty_ = true;
     return;
   }
@@ -186,7 +187,8 @@ void App::processVendorLookup() {
   vendorCandidateIndex_ = 0;
   if (vendorCandidates_.empty()) {
     vendorLookupNotes_.clear();
-    string message = batch.notes.empty() ? "No store has " + batch.query + ". Type in the details yourself" : "Nothing found for " + batch.query;
+    string message = batch.notes.empty() ? "No store has " + batch.query + ". Type in the details yourself"
+                                         : "Nothing found for " + batch.query;
     for (const auto& note : batch.notes) message += ". " + note;
     setMessage(message, 6, UiMessageSeverity::Warning);
     dirty_ = true;
@@ -194,7 +196,8 @@ void App::processVendorLookup() {
   }
   const auto& form = ui_.form;
   const bool waiting = form.active < form.fields.size() && form.fields[form.active].button && !form.asking;
-  const auto found = to_string(vendorCandidates_.size()) + (vendorCandidates_.size() == 1 ? " store has " : " stores have ") + batch.query;
+  const auto found = to_string(vendorCandidates_.size()) +
+                     (vendorCandidates_.size() == 1 ? " store has " : " stores have ") + batch.query;
   if (waiting) {
     ui_.form.answers = true;
     setMessage(found + ". Choose the one you bought it from", 6);

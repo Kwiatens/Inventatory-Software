@@ -17,7 +17,8 @@ decision = "A save stops when another program changed the stored stock"
 loss = "The other program's counts are silently written over"
 file = "src/core/storage/InventoryStorageSqlite.cpp"
 old = '''
-!loadItemsFromInventatoryTable(connection, disk.items()) || inventoryHasChanges(*expected, disk)) {'''
+!loadItemsFromInventatoryTable(connection, disk.items()) ||
+        inventoryHasChanges(*expected, disk)) {'''
 new = '''
 !loadItemsFromInventatoryTable(connection, disk.items())) {'''
 run = "scanner,storage,history"
@@ -41,10 +42,12 @@ decision = "A save that did not reach the database is not reported as done"
 loss = "The user thinks stock is saved and loses it on quit"
 file = "src/app/persistence/InventorySaver.cpp"
 old = '''
-                                              &created, &step.failure, projects);
+ &created,
+                                              &step.failure, projects);
 '''
 new = '''
-                                              &created, &step.failure, projects);
+ &created,
+                                              &step.failure, projects);
     step.inventorySaved = true;
 '''
 run = "scanner"
@@ -262,7 +265,7 @@ file = "src/core/storage/InventorySqliteSchema.cpp"
 old = '''
       !readInventory(connection, upgraded, error)) {'''
 new = '''
-      false) {'''
+ false) {'''
 run = "history,storage"
 
 [[break]]
@@ -309,7 +312,7 @@ old = '''
          equal(vendorSources1.begin(), vendorSources1.end(), vendorSources2.begin(), vendorSources2.end(),
                sameVendorRecord);'''
 new = '''
-         true;'''
+ true;'''
 run = "storage,history,inventory"
 
 [[break]]
@@ -520,11 +523,11 @@ decision = "A count the user did not edit keeps the live value"
 loss = "Stock scanned meanwhile is lost"
 file = "src/core/inventory/InventoryMerge.cpp"
 old = '''
-    merged.quantity = current.quantity;
-'''
+ed.quantity = current.quantity;
+  } els'''
 new = '''
-    merged.quantity = edited.quantity;
-'''
+ed.quantity = edited.quantity;
+  } els'''
 run = "inventory,import"
 
 [[break]]
@@ -533,9 +536,11 @@ decision = "An imported amount is added to the live count"
 loss = "Stock changed during the import is lost"
 file = "src/core/inventory/InventoryMerge.cpp"
 old = '''
-    const long long combined = static_cast<long long>(current.quantity) + delta;'''
+t long long combined = static_cast<long long>(current.quantity) + delta;
+    cons'''
 new = '''
-    const long long combined = static_cast<long long>(edited.quantity);'''
+t long long combined = static_cast<long long>(edited.quantity);
+    cons'''
 run = "inventory,import"
 
 [[break]]
@@ -544,9 +549,11 @@ decision = "A part is removed by a merge only if it did not change meanwhile"
 loss = "A part with newly added stock is deleted"
 file = "src/core/inventory/InventoryMerge.cpp"
 old = '''
-      if (sameItemRecord(*liveItem, baseItem)) {'''
+      if (sameItemRecord(*liveItem, baseItem)) {
+        removedIds'''
 new = '''
-      if (true) {'''
+      if (true) {
+        removedIds'''
 run = "inventory,import"
 
 [[break]]
@@ -566,7 +573,8 @@ file = "src/core/storage/InventoryStorage.cpp"
 old = '''
   return !url.empty() && withoutTrailingSlashes(toLower(url)) == withoutTrailingSlashes(loweredNeedle);'''
 new = '''
-  return !url.empty() && withoutTrailingSlashes(toLower(url)).find(withoutTrailingSlashes(loweredNeedle)) != string::npos;'''
+  return !url.empty() &&
+         withoutTrailingSlashes(toLower(url)).find(withoutTrailingSlashes(loweredNeedle)) != string::npos;'''
 run = "inventory,scanner"
 
 [[break]]
@@ -1136,7 +1144,8 @@ decision = "A checkpoint that was saved together with a change is in the history
 loss = "The point to go back to can not be found"
 file = "src/ui/pages/HistoryPage.cpp"
 old = '''
-    const bool counted = !commit.checkpoint && any_of(movements.begin(), movements.end(), [&](const InventoryMovement& movement) {
+    const bool counted = !commit.checkpoint &&
+                         any_of(movements.begin(), movements.end(), [&](const InventoryMovement& movement) {
 '''
 new = '''
     const bool counted = any_of(movements.begin(), movements.end(), [&](const InventoryMovement& movement) {
@@ -1240,7 +1249,7 @@ old = '''
          version > kInventoryDatabaseSchemaVersion;
 '''
 new = '''
-         false;
+ false;
 '''
 run = "app"
 

@@ -21,7 +21,9 @@ std::int64_t headerNumber(const string& value) {
   std::size_t begin = 0;
   std::size_t end = value.size();
   while (begin < end && (value[begin] == ' ' || value[begin] == '\t')) ++begin;
-  while (end > begin && (value[end - 1] == ' ' || value[end - 1] == '\t' || value[end - 1] == '\r' || value[end - 1] == '\n')) --end;
+  while (end > begin &&
+         (value[end - 1] == ' ' || value[end - 1] == '\t' || value[end - 1] == '\r' || value[end - 1] == '\n'))
+    --end;
   if (begin == end || end - begin > 15) return -1;
   std::int64_t number = 0;
   for (auto i = begin; i < end; ++i) {
@@ -91,13 +93,13 @@ bool sendWithRetry(const string& service, bool isGet, const std::function<bool(H
 string encodeComponent(const string& value, bool formEncoding) {
   std::ostringstream out;
   for (const unsigned char ch : value) {
-    const bool asciiAlphaNumeric = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
-                                   (ch >= '0' && ch <= '9');
+    const bool asciiAlphaNumeric = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
     if (asciiAlphaNumeric || ch == '-' || ch == '_' || ch == '.' || ch == '~') out << static_cast<char>(ch);
     else if (ch == ' ' && formEncoding) out << '+';
     else if (ch == ' ' && !formEncoding) out << "%20";
-    else out << '%' << std::uppercase << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(ch)
-             << std::nouppercase << std::dec;
+    else
+      out << '%' << std::uppercase << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(ch)
+          << std::nouppercase << std::dec;
   }
   return out.str();
 }
@@ -107,7 +109,8 @@ string encodePathSegment(const string& value) { return encodeComponent(value, fa
 
 bool isSafeHeaderValue(const string& value) {
   if (value.size() > kMaximumFieldBytes) return false;
-  for (const unsigned char character : value) if (character < 0x20U || character > 0x7eU) return false;
+  for (const unsigned char character : value)
+    if (character < 0x20U || character > 0x7eU) return false;
   return true;
 }
 

@@ -28,7 +28,16 @@ vector<InventoryItem> makeSampleInventory() {
       "https://www.digikey.com/en/products/detail/yageo/RC0603FR-0710KL/729604",
       "synced",
       "RC0603FR-0710KL",
-      1710000000, "", 0, "", "", "", RackAssignmentMode::Automatic, "", {}, {},
+      1710000000,
+      "",
+      0,
+      "",
+      "",
+      "",
+      RackAssignmentMode::Automatic,
+      "",
+      {},
+      {},
   });
 
   items.push_back({
@@ -47,7 +56,16 @@ vector<InventoryItem> makeSampleInventory() {
       "https://www.digikey.com/en/products/detail/espressif-systems/ESP32-S3/15240400",
       "synced",
       "ESP32-S3-WROOM-1",
-      1710000100, "", 0, "", "", "", RackAssignmentMode::Automatic, "", {}, {},
+      1710000100,
+      "",
+      0,
+      "",
+      "",
+      "",
+      RackAssignmentMode::Automatic,
+      "",
+      {},
+      {},
   });
 
   ensureInventoryIdentifiers(items);

@@ -108,28 +108,70 @@ struct CategorySpec {
 
 const vector<CategorySpec>& categorySpecs() {
   static const vector<CategorySpec> specs = {
-      {"Resistors", "Resistor", 34, {"10", "47", "100", "220", "1k", "4.7k", "10k", "47k", "100k", "1M"}, "Resistance",
+      {"Resistors",
+       "Resistor",
+       34,
+       {"10", "47", "100", "220", "1k", "4.7k", "10k", "47k", "100k", "1M"},
+       "Resistance",
        {"0402 (1005 Metric)", "0603 (1608 Metric)", "0805 (2012 Metric)", "1206 (3216 Metric)"}},
-      {"Capacitors", "Capacitor", 30, {"10pF", "100pF", "1nF", "10nF", "100nF", "1µF", "4.7µF", "10µF", "22µF"},
-       "Capacitance", {"0402 (1005 Metric)", "0603 (1608 Metric)", "0805 (2012 Metric)", "1206 (3216 Metric)"}},
-      {"Inductors", "Inductor", 5, {"1µH", "2.2µH", "4.7µH", "10µH", "22µH"}, "Inductance",
+      {"Capacitors",
+       "Capacitor",
+       30,
+       {"10pF", "100pF", "1nF", "10nF", "100nF", "1µF", "4.7µF", "10µF", "22µF"},
+       "Capacitance",
+       {"0402 (1005 Metric)", "0603 (1608 Metric)", "0805 (2012 Metric)", "1206 (3216 Metric)"}},
+      {"Inductors",
+       "Inductor",
+       5,
+       {"1µH", "2.2µH", "4.7µH", "10µH", "22µH"},
+       "Inductance",
        {"0805 (2012 Metric)", "1210 (3225 Metric)"}},
-      {"Diodes", "Diode Schottky", 6, {"20V 1A", "40V 1A", "60V 2A", "100V 1A"}, "Voltage - DC Reverse",
+      {"Diodes",
+       "Diode Schottky",
+       6,
+       {"20V 1A", "40V 1A", "60V 2A", "100V 1A"},
+       "Voltage - DC Reverse",
        {"SOD-123", "SOD-323", "SMA"}},
-      {"Transistors", "MOSFET N-Channel", 6, {"20V 3A", "30V 5A", "60V 0.3A", "100V 10A"}, "Drain to Source Voltage",
+      {"Transistors",
+       "MOSFET N-Channel",
+       6,
+       {"20V 3A", "30V 5A", "60V 0.3A", "100V 10A"},
+       "Drain to Source Voltage",
        {"SOT-23-3", "SOT-223", "TO-252"}},
-      {"Integrated Circuits", "Integrated Circuits Microcontroller", 10, {"32-bit", "8-bit", "LDO 3.3V", "Op Amp"},
-       "Core Size", {"SOIC-8", "TSSOP-20", "QFN-32", "LQFP-48"}},
-      {"Connectors", "Connector Header", 6, {"2 pos", "4 pos", "6 pos", "10 pos"}, "Number of Positions",
+      {"Integrated Circuits",
+       "Integrated Circuits Microcontroller",
+       10,
+       {"32-bit", "8-bit", "LDO 3.3V", "Op Amp"},
+       "Core Size",
+       {"SOIC-8", "TSSOP-20", "QFN-32", "LQFP-48"}},
+      {"Connectors",
+       "Connector Header",
+       6,
+       {"2 pos", "4 pos", "6 pos", "10 pos"},
+       "Number of Positions",
        {"Through Hole", "Surface Mount"}},
-      {"Indicators", "LED Indicator", 3, {"Red", "Green", "Blue", "White"}, "Color", {"0603 (1608 Metric)", "0805 (2012 Metric)"}},
+      {"Indicators",
+       "LED Indicator",
+       3,
+       {"Red", "Green", "Blue", "White"},
+       "Color",
+       {"0603 (1608 Metric)", "0805 (2012 Metric)"}},
   };
   return specs;
 }
 
-const vector<const char*> kManufacturers = {"Yageo", "Samsung Electro-Mechanics", "Murata Electronics", "Vishay Dale",
-                                            "Texas Instruments", "STMicroelectronics", "Nexperia", "onsemi",
-                                            "Molex", "Würth Elektronik", "KEMET", "Panasonic Electronic Components"};
+const vector<const char*> kManufacturers = {"Yageo",
+                                            "Samsung Electro-Mechanics",
+                                            "Murata Electronics",
+                                            "Vishay Dale",
+                                            "Texas Instruments",
+                                            "STMicroelectronics",
+                                            "Nexperia",
+                                            "onsemi",
+                                            "Molex",
+                                            "Würth Elektronik",
+                                            "KEMET",
+                                            "Panasonic Electronic Components"};
 const vector<const char*> kProviders = {"digikey", "tme", "mouser"};
 
 const CategorySpec& pickCategory(std::mt19937_64& random) {
@@ -185,7 +227,8 @@ InventoryItem makeItem(std::mt19937_64& random, const string& id, size_t index) 
   item.parameters.push_back({"Features", "Moisture Resistant"});
   item.parameters.push_back({"Ratings", "AEC-Q200"});
   item.parameters.push_back({"Composition", "Thick Film"});
-  if (random() % 5 == 0) item.notes = "Bought for board rev " + std::to_string(random() % 9) + "; check stock before ordering.";
+  if (random() % 5 == 0)
+    item.notes = "Bought for board rev " + std::to_string(random() % 9) + "; check stock before ordering.";
   item.syncStatus = "synced";
   item.sku = provider == "digikey" ? "311-" + std::to_string(index) + "-1-ND" : provider + "-" + std::to_string(index);
   if (provider == "digikey") item.digikeyPartNumber = item.sku;
@@ -199,8 +242,8 @@ InventoryItem makeItem(std::mt19937_64& random, const string& id, size_t index) 
   item.vendorMetadata.categoryId = std::to_string(random() % 1000);
   item.vendorMetadata.categoryPath = {"Passive Components", spec.category, string(spec.noun)};
   item.vendorMetadata.title = item.partName;
-  item.vendorMetadata.detailedDescription =
-      string(spec.noun) + " " + value + " " + package + " " + manufacturer + " general purpose, RoHS compliant";
+  item.vendorMetadata.detailedDescription = string(spec.noun) + " " + value + " " + package + " " + manufacturer +
+                                            " general purpose, RoHS compliant";
   item.vendorMetadata.parameters = item.parameters;
   item.vendorMetadata.productUrl = item.productUrl;
   item.vendorMetadata.locale = "EN/EUR";
@@ -394,7 +437,8 @@ int scenarioWriteVariants(const fs::path& templateDb, const fs::path& workDir, s
       return validateInventoryIdentifiers(a, live.racks()) && validateInventoryIdentifiers(b, saved.racks());
     });
     timed("write-variants", "cpu_commit_diff", sample, [&] { return inventoryCommitDiff(saved, live).size(); });
-    timed("write-variants", "cpu_snapshot_validation", sample, [&] { return validateSnapshotSemantics(live, nullptr); });
+    timed("write-variants", "cpu_snapshot_validation", sample,
+          [&] { return validateSnapshotSemantics(live, nullptr); });
     {
       SqliteConnection connection;
       if (!openDatabase(path, connection)) die("open failed");
@@ -454,7 +498,8 @@ int scenarioScan(const fs::path& templateDb, const fs::path& workDir, size_t rep
     DeviceSyncResponse response;
     string error;
     // The scanner sends events in batches; the inbox write is on the server thread.
-    if (!timed("scan", "accept_100_events", round, [&] { return acceptDeviceSyncEvents(path, request, response, error); })) {
+    if (!timed("scan", "accept_100_events", round,
+               [&] { return acceptDeviceSyncEvents(path, request, response, error); })) {
       die("accept failed: " + error);
     }
 
@@ -553,9 +598,8 @@ int scenarioRestore(const fs::path& templateDb, const fs::path& workDir, size_t 
       die("restore detail failed");
     }
     const auto start = Clock::now();
-    timed("restore", "checks", sample, [&] {
-      return inventoryCommitDiff(saved, live).size() + inventoryCommitDiff(live, detail.snapshot).size();
-    });
+    timed("restore", "checks", sample,
+          [&] { return inventoryCommitDiff(saved, live).size() + inventoryCommitDiff(live, detail.snapshot).size(); });
     live = detail.snapshot;
     InventoryCommitDraft draft;
     draft.source = "revert";
@@ -591,7 +635,8 @@ int scenarioBackup(const fs::path& templateDb, const fs::path& workDir, size_t r
       die("backup failed: " + message);
     }
     const auto start = Clock::now();
-    if (!timed("backup", "validate_bundle", sample, [&] { return validateInventatoryBackup(root / "bundle", message); })) {
+    if (!timed("backup", "validate_bundle", sample,
+               [&] { return validateInventatoryBackup(root / "bundle", message); })) {
       die("validate failed: " + message);
     }
     if (!timed("backup", "pre_restore_backup", sample, [&] {
@@ -599,9 +644,8 @@ int scenarioBackup(const fs::path& templateDb, const fs::path& workDir, size_t r
         })) {
       die("pre-restore backup failed: " + message);
     }
-    if (!timed("backup", "restore", sample, [&] {
-          return restoreInventatoryBackup(root / "bundle", data, root / "settings.conf", message);
-        })) {
+    if (!timed("backup", "restore", sample,
+               [&] { return restoreInventatoryBackup(root / "bundle", data, root / "settings.conf", message); })) {
       die("restore failed: " + message);
     }
     openWorkspace("backup-reopen", sample, data / "inventory.db");
@@ -623,8 +667,10 @@ int scenarioLookup(const fs::path& templateDb, const fs::path& workDir, size_t r
   }
   if (shortName == nullptr || longName == nullptr) die("lookup needs short and long names");
   for (size_t sample = 0; sample < repeats; ++sample) {
-    timed("lookup", "name_within_40", sample, [&] { return lookupDeviceItem(path, {"l", shortName->machineCode}).status; });
-    timed("lookup", "name_over_40", sample, [&] { return lookupDeviceItem(path, {"l", longName->machineCode}).status; });
+    timed("lookup", "name_within_40", sample,
+          [&] { return lookupDeviceItem(path, {"l", shortName->machineCode}).status; });
+    timed("lookup", "name_over_40", sample,
+          [&] { return lookupDeviceItem(path, {"l", longName->machineCode}).status; });
   }
   return 0;
 }
@@ -648,9 +694,11 @@ int scenarioBom(const fs::path& templateDb, const fs::path& workDir, size_t repe
   const auto store = quietLoad(freshCopy(templateDb, workDir, "bom.db"));
   KicadBomFile bom;
   bom.ok = true;
-  const std::pair<const char*, const char*> kinds[] = {
-      {"10k", "R_0603_1608Metric"}, {"100nF", "C_0603_1608Metric"}, {"4.7k", "R_0805_2012Metric"},
-      {"10uF", "C_0805_2012Metric"}, {"STM32F103C8T6", "LQFP-48_7x7mm_P0.5mm"}};
+  const std::pair<const char*, const char*> kinds[] = {{"10k", "R_0603_1608Metric"},
+                                                       {"100nF", "C_0603_1608Metric"},
+                                                       {"4.7k", "R_0805_2012Metric"},
+                                                       {"10uF", "C_0805_2012Metric"},
+                                                       {"STM32F103C8T6", "LQFP-48_7x7mm_P0.5mm"}};
   for (size_t index = 0; index < 100; ++index) {
     BomLine line;
     line.sourceRow = index + 2;
@@ -681,7 +729,8 @@ int scenarioMicro(const fs::path& templateDb, const fs::path& workDir, size_t re
       ensureInventoryIdentifiers(items);
       return items.size();
     });
-    timed("micro", "validate_identifiers", sample, [&] { return validateInventoryIdentifiers(store.items(), store.racks()); });
+    timed("micro", "validate_identifiers", sample,
+          [&] { return validateInventoryIdentifiers(store.items(), store.racks()); });
     timed("micro", "reconcile_racks", sample, [&] {
       auto copy = store;
       return reconcileRackAssignments(copy);
@@ -759,13 +808,22 @@ int main(int argc, char** argv) {
     const fs::path workDir = argv[3];
     const size_t repeats = std::stoul(argv[4]);
     const std::vector<std::pair<string, std::function<int(const fs::path&, const fs::path&, size_t)>>> scenarios = {
-        {"open", scenarioOpen},       {"edit", scenarioEdit},       {"write-variants", scenarioWriteVariants},
-        {"noop-save", scenarioNoopSave}, {"scan", scenarioScan},   {"import", scenarioImport},
-        {"undo", scenarioUndo},       {"restore", scenarioRestore}, {"backup", scenarioBackup},
-        {"lookup", scenarioLookup},   {"micro", scenarioMicro},
-        {"search", scenarioSearch},   {"bom", scenarioBom},
+        {"open", scenarioOpen},
+        {"edit", scenarioEdit},
+        {"write-variants", scenarioWriteVariants},
+        {"noop-save", scenarioNoopSave},
+        {"scan", scenarioScan},
+        {"import", scenarioImport},
+        {"undo", scenarioUndo},
+        {"restore", scenarioRestore},
+        {"backup", scenarioBackup},
+        {"lookup", scenarioLookup},
+        {"micro", scenarioMicro},
+        {"search", scenarioSearch},
+        {"bom", scenarioBom},
     };
-    const auto found = std::find_if(scenarios.begin(), scenarios.end(), [&](const auto& entry) { return entry.first == command; });
+    const auto found = std::find_if(scenarios.begin(), scenarios.end(),
+                                    [&](const auto& entry) { return entry.first == command; });
     if (found == scenarios.end()) die("unknown scenario " + command);
     status = found->second(templateDb, workDir, repeats);
     for (const char* name : {"open.db", "edit.db", "scan.db", "import.db", "undo.db", "restore.db", "noop.db"}) {

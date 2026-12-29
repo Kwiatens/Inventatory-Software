@@ -105,18 +105,17 @@ void createPrivateFile(const filesystem::path& path) {
 }
 
 void closeFolderToOthers(const filesystem::path& folder) {
-  struct stat status {};
+  struct stat status{};
   if (lstat(folder.c_str(), &status) != 0 || !S_ISDIR(status.st_mode) || status.st_uid != geteuid()) return;
   const mode_t mode = status.st_mode & 07777;
-  const mode_t closed = (mode & S_IWGRP) != 0 || hasAccessList(folder)
-                            ? mode & ~static_cast<mode_t>(S_IRWXO)
-                            : mode & ~static_cast<mode_t>(S_IRWXG | S_IRWXO);
+  const mode_t closed = (mode & S_IWGRP) != 0 || hasAccessList(folder) ? mode & ~static_cast<mode_t>(S_IRWXO)
+                                                                       : mode & ~static_cast<mode_t>(S_IRWXG | S_IRWXO);
   if (closed != mode) static_cast<void>(chmod(folder.c_str(), closed));
 }
 
 void copyAccess(const filesystem::path& source, const filesystem::path& target) {
-  struct stat from {};
-  struct stat to {};
+  struct stat from{};
+  struct stat to{};
   if (stat(source.c_str(), &from) != 0 || stat(target.c_str(), &to) != 0) return;
   // Always with the rights of the owner. What was copied from a CD is read-only, and nothing could be saved.
   const mode_t owner = S_ISDIR(from.st_mode) ? S_IRWXU : S_IRUSR | S_IWUSR;

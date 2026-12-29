@@ -25,8 +25,10 @@ namespace {
 void testTmeDescriptionBecomesAReadableName() {
   assert(tmeListName("Connector: pin strips; socket; female; data; PIN: 40; THT; straight") ==
          "CONNECTOR PIN STRIPS SOCKET FEMALE DATA PIN 40 THT STRAIGHT");
-  assert(tmeListName("Capacitor: ceramic; MLCC; 100nF; 16V; X7R; \xC2\xB1""10%; SMD; 0603") ==
-         "CAPACITOR CERAMIC MLCC 100NF 16V X7R \xC2\xB1""10% SMD 0603");
+  assert(tmeListName("Capacitor: ceramic; MLCC; 100nF; 16V; X7R; \xC2\xB1"
+                     "10%; SMD; 0603") ==
+         "CAPACITOR CERAMIC MLCC 100NF 16V X7R \xC2\xB1"
+         "10% SMD 0603");
   // A ratio keeps its colon, and an empty description stays empty.
   assert(tmeListName("  Ratio 1:1;; ;Pitch: 2.54mm ") == "RATIO 1:1 PITCH 2.54MM");
   assert(tmeListName(" ; : ").empty());
@@ -202,10 +204,10 @@ void testVendorBagCodeRecognition() {
   const string gs(1, '\x1d');
   const string rs(1, '\x1e');
   const string eot(1, '\x04');
-  const string photoBag = "[)>" + rs + "06" + gs + "P445-15749-1-ND" + gs + "1PMLZ2012M3R3HT000" + gs + "30P445-15749-1-ND" +
-                          gs + "K" + gs + "1K92776734" + gs + "10K112974125" + gs + "9D2515" + gs + "1TU025C70321" + gs +
-                          "11K1" + gs + "4LJP" + gs + "Q3" + gs + "11ZPICK" + gs + "12Z4328045" + gs + "13Z999999" + gs +
-                          "20Z" + string(80, '0') + rs + eot;
+  const string photoBag = "[)>" + rs + "06" + gs + "P445-15749-1-ND" + gs + "1PMLZ2012M3R3HT000" + gs +
+                          "30P445-15749-1-ND" + gs + "K" + gs + "1K92776734" + gs + "10K112974125" + gs + "9D2515" +
+                          gs + "1TU025C70321" + gs + "11K1" + gs + "4LJP" + gs + "Q3" + gs + "11ZPICK" + gs +
+                          "12Z4328045" + gs + "13Z999999" + gs + "20Z" + string(80, '0') + rs + eot;
   const auto digiKey = recognizeVendorBagCode(photoBag);
   assert(digiKey.has_value());
   assert(digiKey->provider == "digikey");
@@ -246,16 +248,16 @@ void testVendorBagCodeRecognition() {
   assert(!recognizeVendorBagCode("[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P" + gs + "11K088863023" +
                                  gs + "1VWurth" + rs + eot)
               .has_value());
-  assert(!recognizeVendorBagCode("[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P<b>" + gs +
-                                 "11K088863023" + gs + "1VWurth" + rs + eot)
+  assert(!recognizeVendorBagCode("[)>" + rs + "06" + gs + "K35194" + gs + "14K003" + gs + "P<b>" + gs + "11K088863023" +
+                                 gs + "1VWurth" + rs + eot)
               .has_value());
   // A DigiKey bag keeps its vendor even when it also carries an 11K field.
   assert(recognizeVendorBagCode(photoBag)->provider == "digikey");
 
   // Not a main code: no envelope on the TME bottom matrix, machine codes, part numbers or URLs.
-  for (const char* other : {"P0ZCM0010FF2G1P0ZCM0010FF2GQ54LTWK34115735/9", "0002", "Inventatory:R-0002",
-                            "311-10.0KHRCT-ND", "MLZ2012M3R3HT000",
-                            "https://www.digikey.com/en/products/detail/yageo/RC0603FR-0710KL/729604", ""}) {
+  for (const char* other :
+       {"P0ZCM0010FF2G1P0ZCM0010FF2GQ54LTWK34115735/9", "0002", "Inventatory:R-0002", "311-10.0KHRCT-ND",
+        "MLZ2012M3R3HT000", "https://www.digikey.com/en/products/detail/yageo/RC0603FR-0710KL/729604", ""}) {
     assert(!recognizeVendorBagCode(other).has_value());
   }
   // The P field must be a DigiKey number ending in -ND, read as a whole field: "30P" is not "P".
@@ -308,7 +310,8 @@ void testBagScanRecordsOrigin() {
   assert(store.items().size() == 1);
 
   // A TME bag of another part creates a TME part, which refresh looks up at TME and not at DigiKey.
-  const auto tme = resolveScanCode(store, "QTY:5 PN:0ZCM0010FF2G MPN:0ZCM0010FF2G https://www.tme.eu/details/0ZCM0010FF2G");
+  const auto tme = resolveScanCode(store,
+                                   "QTY:5 PN:0ZCM0010FF2G MPN:0ZCM0010FF2G https://www.tme.eu/details/0ZCM0010FF2G");
   assert(tme.matched && tme.created);
   const auto* tmePart = store.findById(tme.itemId);
   assert(tmePart != nullptr);
@@ -322,7 +325,8 @@ void testBagScanRecordsOrigin() {
   auto* holder = withSymbol.findById(digiKeyPart.itemId);
   assert(holder != nullptr);
   assert(app_actions::setTmeSymbol(*holder, "0ZCM0010FF2G"));
-  const auto matched = resolveScanCode(withSymbol, "QTY:5 PN:0ZCM0010FF2G MPN:0ZCM0010FF2G https://www.tme.eu/details/0ZCM0010FF2G");
+  const auto matched =
+      resolveScanCode(withSymbol, "QTY:5 PN:0ZCM0010FF2G MPN:0ZCM0010FF2G https://www.tme.eu/details/0ZCM0010FF2G");
   assert(matched.matched && !matched.created && matched.itemId == digiKeyPart.itemId);
   assert(withSymbol.items().size() == 1);
   assert(originProvider(*holder) == "digikey");

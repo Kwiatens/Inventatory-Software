@@ -35,8 +35,8 @@ std::optional<std::string> environmentValue(const char* name) {
   std::wstring wideValue(256U, L'\0');
   for (;;) {
     SetLastError(ERROR_SUCCESS);
-    const DWORD length =
-        GetEnvironmentVariableW(wideName.c_str(), wideValue.data(), static_cast<DWORD>(wideValue.size()));
+    const DWORD length = GetEnvironmentVariableW(wideName.c_str(), wideValue.data(),
+                                                 static_cast<DWORD>(wideValue.size()));
     if (length == 0) {
       if (GetLastError() == ERROR_SUCCESS) return std::string();
       return std::nullopt;
@@ -50,12 +50,12 @@ std::optional<std::string> environmentValue(const char* name) {
     break;
   }
 
-  const int valueLength = WideCharToMultiByte(CP_UTF8, 0, wideValue.data(), static_cast<int>(wideValue.size()),
-                                              nullptr, 0, nullptr, nullptr);
+  const int valueLength = WideCharToMultiByte(CP_UTF8, 0, wideValue.data(), static_cast<int>(wideValue.size()), nullptr,
+                                              0, nullptr, nullptr);
   if (valueLength <= 0) return std::nullopt;
   std::string value(static_cast<std::size_t>(valueLength), '\0');
-  if (WideCharToMultiByte(CP_UTF8, 0, wideValue.data(), static_cast<int>(wideValue.size()), value.data(),
-                          valueLength, nullptr, nullptr) <= 0) {
+  if (WideCharToMultiByte(CP_UTF8, 0, wideValue.data(), static_cast<int>(wideValue.size()), value.data(), valueLength,
+                          nullptr, nullptr) <= 0) {
     return std::nullopt;
   }
   return value;
@@ -80,7 +80,8 @@ std::filesystem::path homeDirectory() {
 std::string fromHome(const std::filesystem::path& path) {
   auto text = path.u8string();
   const auto home = environmentValue("HOME").value_or("");
-  const bool inside = !home.empty() && text.rfind(home, 0) == 0 && (text.size() == home.size() || text[home.size()] == '/');
+  const bool inside = !home.empty() && text.rfind(home, 0) == 0 &&
+                      (text.size() == home.size() || text[home.size()] == '/');
   if (inside) text.replace(0, home.size(), "~");
   return text;
 }

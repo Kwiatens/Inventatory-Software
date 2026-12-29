@@ -13,7 +13,9 @@ using namespace std;
 
 namespace {
 
-bool insideCharacter(const string& text, size_t at) { return at < text.size() && (static_cast<unsigned char>(text[at]) & 0xC0U) == 0x80U; }
+bool insideCharacter(const string& text, size_t at) {
+  return at < text.size() && (static_cast<unsigned char>(text[at]) & 0xC0U) == 0x80U;
+}
 
 size_t before(const string& text, size_t at) {
   if (at == 0) return 0;

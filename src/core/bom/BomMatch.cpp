@@ -116,7 +116,8 @@ string packageFromFootprint(const string& footprint) {
 
   auto head = tokens.empty() ? trimmed : tokens.front();
   // KiCad puts the kind of part in front of the package: "D_SOD-123", "R_Axial_DIN0207".
-  if (head.size() == 1 && tokens.size() > 1 && isalpha(static_cast<unsigned char>(tokens[1].front())) != 0) head = tokens[1];
+  if (head.size() == 1 && tokens.size() > 1 && isalpha(static_cast<unsigned char>(tokens[1].front())) != 0)
+    head = tokens[1];
   for (const auto* family : kPackageFamilies) {
     if (startsWithInsensitive(head, family)) {
       return head;
@@ -258,10 +259,8 @@ bool looksLikePartNumber(const string& designation) {
   if (parseElectricalValue(trimmed, kind)) {
     return false;
   }
-  const bool hasDigit = any_of(trimmed.begin(), trimmed.end(),
-                               [](unsigned char ch) { return isdigit(ch) != 0; });
-  const bool hasAlpha = any_of(trimmed.begin(), trimmed.end(),
-                               [](unsigned char ch) { return isalpha(ch) != 0; });
+  const bool hasDigit = any_of(trimmed.begin(), trimmed.end(), [](unsigned char ch) { return isdigit(ch) != 0; });
+  const bool hasAlpha = any_of(trimmed.begin(), trimmed.end(), [](unsigned char ch) { return isalpha(ch) != 0; });
   return hasDigit && hasAlpha;
 }
 
@@ -304,7 +303,8 @@ void recomputeBomTotals(BomAnalysis& analysis, const vector<InventoryItem>& item
       match.available = stock->second;
       stock->second -= min(max(0, stock->second), match.needed);
     }
-    match.sufficient = match.confirmed && found != byId.end() && match.available >= 0 && match.available >= match.needed;
+    match.sufficient = match.confirmed && found != byId.end() && match.available >= 0 &&
+                       match.available >= match.needed;
     if (match.sufficient) {
       ++analysis.readyCount;
     } else if (match.needsConfirmation()) {
@@ -330,7 +330,9 @@ BomCheckReason automaticReason(const BomMatch& match, const BomLine& line) {
   if (!carriesPartIdentifier(line)) {
     // Parts with a near value are listed but never compete with one that has the right value.
     const auto sameValue = count_if(match.candidates.begin(), match.candidates.end(),
-                                    [](const BomMatchCandidate& candidate) { return candidate.valueDifference == 0.0; });
+                                    [](const BomMatchCandidate& candidate) {
+                                      return candidate.valueDifference == 0.0;
+                                    });
     if (sameValue == 0) return BomCheckReason::NearValue;
     if (sameValue != 1) return BomCheckReason::Ambiguous;
     // Accepted only when value and package both match (score 90).
@@ -396,9 +398,8 @@ optional<BomConfirmation> decodeBomConfirmation(const string& value) {
     return nullopt;
   }
   BomConfirmation confirmation{value.substr(0, separator), value.substr(separator + 1)};
-  if (confirmation.fingerprint.size() != 16 ||
-      !all_of(confirmation.fingerprint.begin(), confirmation.fingerprint.end(),
-              [](unsigned char ch) { return isxdigit(ch) != 0; })) {
+  if (confirmation.fingerprint.size() != 16 || !all_of(confirmation.fingerprint.begin(), confirmation.fingerprint.end(),
+                                                       [](unsigned char ch) { return isxdigit(ch) != 0; })) {
     return nullopt;
   }
   return confirmation;
@@ -439,12 +440,14 @@ BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& ite
       const auto& item = items[itemIndex];
       const auto scored = scoreItem(item, line, bomPackage, bomValue, bomKind, itemCaches[itemIndex]);
       if (scored.score >= kBomMatchThreshold) {
-        match.candidates.push_back({item.id, scored.score, scored.identity, scored.valueDifference, true, scored.similarNumber});
+        match.candidates.push_back(
+            {item.id, scored.score, scored.identity, scored.valueDifference, true, scored.similarNumber});
       }
     }
 
     // A guess at the number is only of use while the number itself is not in stock.
-    if (any_of(match.candidates.begin(), match.candidates.end(), [](const BomMatchCandidate& entry) { return entry.identity; })) {
+    if (any_of(match.candidates.begin(), match.candidates.end(),
+               [](const BomMatchCandidate& entry) { return entry.identity; })) {
       match.candidates.erase(remove_if(match.candidates.begin(), match.candidates.end(),
                                        [](const BomMatchCandidate& entry) { return entry.similarNumber; }),
                              match.candidates.end());
@@ -484,7 +487,9 @@ BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& ite
       if (confirmation) {
         const auto itemIndex = itemIndexById.find(confirmation->itemId);
         const bool listed = any_of(match.candidates.begin(), match.candidates.end(),
-                                   [&](const BomMatchCandidate& entry) { return entry.itemId == confirmation->itemId; });
+                                   [&](const BomMatchCandidate& entry) {
+                                     return entry.itemId == confirmation->itemId;
+                                   });
         if (!listed && itemIndex != itemIndexById.end() &&
             bomItemFingerprint(items[itemIndex->second]) == confirmation->fingerprint) {
           match.candidates.push_back({confirmation->itemId, 0, false, 0.0, false});

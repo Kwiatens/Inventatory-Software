@@ -40,19 +40,29 @@ string letter(int index) { return string(1, static_cast<char>('A' + index)); }
 
 }  // namespace
 
-string fit(const string& words, int columns) { return columns <= 0 ? string() : ellipsize(words, static_cast<size_t>(columns)); }
+string fit(const string& words, int columns) {
+  return columns <= 0 ? string() : ellipsize(words, static_cast<size_t>(columns));
+}
 
 string fitPlace(const string& place, int columns) {
   const auto comma = place.rfind(", ");
-  if (width(place) <= columns || comma == string::npos || !isValidRackSlot(place.substr(comma + 2))) return fit(place, columns);
+  if (width(place) <= columns || comma == string::npos || !isValidRackSlot(place.substr(comma + 2)))
+    return fit(place, columns);
   const auto slot = place.substr(comma);
   return fit(place.substr(0, comma), columns - width(slot)) + slot;
 }
 
 PageCanvas::PageCanvas(int width, int height, string hovered, function<void(const KeyEvent&)> press,
                        function<void(int)> openPage)
-    : canvas(width, height), left(max(0, (width - kColumnWidth) / 2)), text(left + 3), right(left + 89),
-      small(height < kTallRows), top(small ? 4 : 7), bottom(height - (small ? 3 : 4)), press_(move(press)), openPage_(move(openPage)) {
+    : canvas(width, height),
+      left(max(0, (width - kColumnWidth) / 2)),
+      text(left + 3),
+      right(left + 89),
+      small(height < kTallRows),
+      top(small ? 4 : 7),
+      bottom(height - (small ? 3 : 4)),
+      press_(move(press)),
+      openPage_(move(openPage)) {
   canvas.setHovered(move(hovered));
 }
 
@@ -96,10 +106,12 @@ void PageCanvas::frame(const FrameText& about) {
   if (about.text.empty()) canvas.put(at, lineRow, fit(about.hint, room), Ink::Muted);
   canvas.putRight(right, lineRow, about.note, Ink::Muted);
   if (about.searchable && !about.typing) {
-    canvas.click(left, lineTop, kColumnWidth, lineHeight, "line", [press = press_] { press(KeyEvent{KeyType::Character, '/', "/"}); });
+    canvas.click(left, lineTop, kColumnWidth, lineHeight, "line",
+                 [press = press_] { press(KeyEvent{KeyType::Character, '/', "/"}); });
   }
 
-  if (!about.notice.empty()) canvas.put(text, canvas.height() - (small ? 2 : 3), fit(about.notice, right - text + 1), about.noticeInk);
+  if (!about.notice.empty())
+    canvas.put(text, canvas.height() - (small ? 2 : 3), fit(about.notice, right - text + 1), about.noticeInk);
 
   const int keyRow = canvas.height() - (small ? 1 : 2);
   x = text;
@@ -125,7 +137,9 @@ int PageCanvas::button(int x, int y, const Button& item) {
   const bool main = item.kind == ButtonKind::Main;
   const string id = "button." + item.label;
   const int columns = width(item.label) + 2 + (item.key.empty() ? 0 : width(item.key) + 1);
-  const auto background = main ? (canvas.hovered(id) ? Ink::BarChosen : Ink::Lit) : canvas.hovered(id) ? Ink::Selected : Ink::Raised;
+  const auto background = main                 ? (canvas.hovered(id) ? Ink::BarChosen : Ink::Lit)
+                          : canvas.hovered(id) ? Ink::Selected
+                                               : Ink::Raised;
   canvas.fill(x, y, columns, 1, background);
   int at = canvas.put(x + 1, y, item.label, main ? Ink::LitText : Ink::Text, main);
   if (!item.key.empty()) canvas.put(at + 1, y, item.key, main ? Ink::LitText : Ink::Muted);
@@ -202,7 +216,11 @@ void partRow(PageCanvas& page, int y, const PartRow& part, RowLook look, bool re
   const bool quietValue = repeated && !chosen;
   // A part without a type is known by its name, which may use the empty column too.
   const int valueRoom = facts.type.empty() ? 24 : 10;
-  canvas.put(page.text, y, fit(facts.value, valueRoom), quietValue ? Ink::Dim : faint ? Ink::Second : Ink::Text, !quietValue);
+  canvas.put(page.text, y, fit(facts.value, valueRoom),
+             quietValue ? Ink::Dim
+             : faint    ? Ink::Second
+                        : Ink::Text,
+             !quietValue);
   canvas.put(page.text + 11, y, fit(facts.type, 13), ink);
   canvas.put(page.text + 25, y, fit(facts.package, 8), ink);
   canvas.put(page.text + 34, y, fit(facts.rating, 24), ink);
@@ -217,7 +235,8 @@ optional<SlotAt> slotAt(const string& name) {
   return SlotAt{name[0] - 'A', atoi(name.c_str() + 1) - 1};
 }
 
-void storeLine(PageCanvas& page, int y, const vector<StoreFace>& stores, size_t active, const function<void(size_t)>& choose) {
+void storeLine(PageCanvas& page, int y, const vector<StoreFace>& stores, size_t active,
+               const function<void(size_t)>& choose) {
   if (stores.empty()) return;
   auto& canvas = page.canvas;
   const auto shownName = [](const StoreFace& store) { return fit(store.name, 14); };
@@ -269,7 +288,11 @@ void storeLine(PageCanvas& page, int y, const vector<StoreFace>& stores, size_t 
       }
     }
     const auto name = shownName(store);
-    const int nameEnd = canvas.put(x, nameRow, name, here ? Ink::Accent : canvas.hovered(id) ? Ink::Text : Ink::Muted, here);
+    const int nameEnd = canvas.put(x, nameRow, name,
+                                   here                 ? Ink::Accent
+                                   : canvas.hovered(id) ? Ink::Text
+                                                        : Ink::Muted,
+                                   here);
     if (!store.extra.empty()) {
       if (page.small) canvas.put(nameEnd + 1, nameRow, store.extra, Ink::Text, true);
       else canvas.putRight(max(x + 6, nameEnd + width(store.extra)), nameRow, store.extra, Ink::Text, true);
@@ -336,7 +359,12 @@ void slotGrid(PageCanvas& page, int y, const StoreFace& store, const SlotAt& act
       const auto plain = gap > 0 || number % 2 == 0 ? Ink::Panel : Ink::Stripe;
       const auto found = store.slots.find(slot);
       const bool counted = found != store.slots.end() && found->second.counted;
-      canvas.fill(x, row, cell, lines, lit ? Ink::Lit : here ? Ink::Selected : canvas.hovered(id) ? Ink::Raised : counted ? Ink::Counted : plain);
+      canvas.fill(x, row, cell, lines,
+                  lit                  ? Ink::Lit
+                  : here               ? Ink::Selected
+                  : canvas.hovered(id) ? Ink::Raised
+                  : counted            ? Ink::Counted
+                                       : plain);
       if (found != store.slots.end()) {
         const auto& face = found->second;
         const auto strong = lit ? Ink::LitText : quiet ? Ink::Dim : Ink::Text;
@@ -351,7 +379,8 @@ void slotGrid(PageCanvas& page, int y, const StoreFace& store, const SlotAt& act
         if (lines == 2 && face.rating.empty() && width(face.value) > room) {
           for (int cut = room; cut >= 3; --cut) {
             const auto at = static_cast<size_t>(cut);
-            const bool boundary = isalpha(static_cast<unsigned char>(face.value[at - 1])) != 0 && isdigit(static_cast<unsigned char>(face.value[at])) != 0;
+            const bool boundary = isalpha(static_cast<unsigned char>(face.value[at - 1])) != 0 &&
+                                  isdigit(static_cast<unsigned char>(face.value[at])) != 0;
             if (!boundary && face.value[at - 1] != ' ' && face.value[at] != ' ') continue;
             value = trim(face.value.substr(0, at));
             more = shortNumber(trim(face.value.substr(at)), below);
@@ -364,14 +393,17 @@ void slotGrid(PageCanvas& page, int y, const StoreFace& store, const SlotAt& act
           canvas.put(x + 1, last, face.instead, strong, true);
         } else {
           canvas.putRight(countEnd, last, face.count, countInk, lit || here);
-          if (!face.note.empty()) canvas.put(x + 1, last, width(face.note) < room - width(face.count) ? face.note : string(), face.low ? Ink::Warn : weak);
+          if (!face.note.empty())
+            canvas.put(x + 1, last, width(face.note) < room - width(face.count) ? face.note : string(),
+                       face.low ? Ink::Warn : weak);
           else if (lines == 3) canvas.put(x + 1, last, fit(face.package, room - width(face.count) - 1), weak);
           else if (!more.empty()) canvas.put(x + 1, last, more, strong, !quiet);
           else canvas.put(x + 1, last, width(face.rating) <= below ? face.rating : string(), weak);
         }
       }
       if (here) {
-        for (int line = 0; line < lines; ++line) canvas.put(x, row + line, kCursorEdge, lit ? Ink::LitCursor : Ink::Accent);
+        for (int line = 0; line < lines; ++line)
+          canvas.put(x, row + line, kCursorEdge, lit ? Ink::LitCursor : Ink::Accent);
       }
       canvas.click(x, row, cell, lines, id, [choose, slot] { choose(slot); });
     }
@@ -413,8 +445,8 @@ void placePicture(PageCanvas& page, int y, const StoreFace& store, const SlotAt&
   if (!page.small || tall || store.down < 10) {
     for (int across = 0; across < store.across; ++across) {
       const bool active = across == here.first;
-      canvas.put(x + across * (point + 1) + point / 2, row, string(1, static_cast<char>('A' + across)), active ? Ink::Accent : Ink::Dim,
-                 active);
+      canvas.put(x + across * (point + 1) + point / 2, row, string(1, static_cast<char>('A' + across)),
+                 active ? Ink::Accent : Ink::Dim, active);
     }
     ++row;
   }

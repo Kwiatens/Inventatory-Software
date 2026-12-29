@@ -50,7 +50,7 @@ EasyEdaColumns mapEasyEdaColumns(const vector<string>& headers) {
 bool isNonElectricalFootprint(const string& footprint) {
   const auto compact = normalizeKey(footprint);
   static const initializer_list<const char*> kNeedles = {"castellated", "fiducial", "mountinghole", "testpoint",
-                                                         "logo", "netie", "solderjumper"};
+                                                         "logo",        "netie",    "solderjumper"};
   return any_of(kNeedles.begin(), kNeedles.end(),
                 [&](const char* needle) { return compact.find(needle) != string::npos; });
 }
@@ -82,8 +82,7 @@ KicadBomFile parseEasyEdaBomText(const string& text, const string& projectName) 
     if (!readRequiredBomDesignators(csvCell(row, columns.designator), rowLabel, line, bom)) return bom;
     line.designation = csvCell(row, columns.name);
     if (line.designation.empty()) {
-      bom.error = rowLabel + "the value is missing for " + join(line.designators, ',') +
-                  ". Export it again";
+      bom.error = rowLabel + "the value is missing for " + join(line.designators, ',') + ". Export it again";
       return bom;
     }
     line.footprint = csvCell(row, columns.footprint);

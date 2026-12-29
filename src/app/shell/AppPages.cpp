@@ -51,8 +51,7 @@ void App::releasePageState(Page leaving) {
       clearStagedVendorCredentials();
       wipeSecret(inputBuffer_);
       break;
-    default:
-      break;
+    default: break;
   }
 }
 

@@ -96,9 +96,12 @@ OfferAnswer askTme(const string& symbol) {
 // The vendors to ask for an item, with the number each knows it by.
 vector<pair<string, string>> offerLookups(const InventoryItem& item, const AppSettings& settings) {
   vector<pair<string, string>> lookups;
-  if (const auto number = trim(item.digikeyPartNumber); settings.digiKeyEnabled && !number.empty()) lookups.emplace_back(kVendorProviderDigiKey, number);
-  if (const auto number = trim(mouserPartNumberOf(item)); settings.mouserEnabled && !number.empty()) lookups.emplace_back(kVendorProviderMouser, number);
-  if (const auto symbol = trim(tmeProductSymbol(item)); settings.tmeEnabled && !symbol.empty()) lookups.emplace_back(kVendorProviderTme, symbol);
+  if (const auto number = trim(item.digikeyPartNumber); settings.digiKeyEnabled && !number.empty())
+    lookups.emplace_back(kVendorProviderDigiKey, number);
+  if (const auto number = trim(mouserPartNumberOf(item)); settings.mouserEnabled && !number.empty())
+    lookups.emplace_back(kVendorProviderMouser, number);
+  if (const auto symbol = trim(tmeProductSymbol(item)); settings.tmeEnabled && !symbol.empty())
+    lookups.emplace_back(kVendorProviderTme, symbol);
   return lookups;
 }
 
@@ -185,7 +188,7 @@ void App::beginAllVendorRefresh() {
   }
   if (started.empty()) {
     setMessage(askDigiKey || tmeReady || mouserReady ? "None of your parts has a number at your stores"
-                                                       : "Connect a store in the settings first",
+                                                     : "Connect a store in the settings first",
                4);
   } else {
     string names;
@@ -198,8 +201,7 @@ void App::beginAllVendorRefresh() {
 }
 
 void App::processOfferRefresh() {
-  if (!offerRefreshFuture_.valid() ||
-      offerRefreshFuture_.wait_for(chrono::seconds(0)) != future_status::ready) {
+  if (!offerRefreshFuture_.valid() || offerRefreshFuture_.wait_for(chrono::seconds(0)) != future_status::ready) {
     return;
   }
   const auto result = offerRefreshFuture_.get();
@@ -236,7 +238,9 @@ void App::processOfferRefresh() {
     return text;
   };
   if (!failure.empty()) {
-    setMessage((updated.empty() ? "The prices couldn't be checked. " : "Prices updated from " + joined(updated) + ". ") + failure,
+    setMessage((updated.empty() ? "The prices couldn't be checked. "
+                                : "Prices updated from " + joined(updated) + ". ") +
+                   failure,
                6, UiMessageSeverity::Warning);
   } else if (updated.empty()) {
     setMessage(joined(withoutOffer) + " had no price for this part", 4);
@@ -286,7 +290,8 @@ optional<PurchaseChoice> App::bestOfferForBomLine(const BomLine& line, const Bom
   const auto preferred = project == nullptr ? string() : bomPreferredProvider(project->enrichment);
   const auto offers = offersForBomLine(line, match);
   // Mouser's price is not saved. The part that the user chose there stays the choice, without a price.
-  const auto stored = project == nullptr ? map<string, string>::const_iterator{} : project->enrichment.find(bomLineKey(line));
+  const auto stored = project == nullptr ? map<string, string>::const_iterator{}
+                                         : project->enrichment.find(bomLineKey(line));
   if (project != nullptr && settings_.mouserEnabled && stored != project->enrichment.end() &&
       bomEnrichmentProvider(stored->second) == kVendorProviderMouser) {
     for (const auto& offer : knownOffers(kVendorProviderMouser, bomEnrichmentPart(stored->second))) {
@@ -306,8 +311,8 @@ optional<PurchaseChoice> App::bestOfferForBomLine(const BomLine& line, const Bom
 }
 
 bool App::providerEnabled(const AppSettings& settings, const string& provider) {
-  return provider == kVendorProviderDigiKey ? settings.digiKeyEnabled
-         : provider == kVendorProviderTme   ? settings.tmeEnabled
+  return provider == kVendorProviderDigiKey  ? settings.digiKeyEnabled
+         : provider == kVendorProviderTme    ? settings.tmeEnabled
          : provider == kVendorProviderMouser ? settings.mouserEnabled
                                              : false;
 }

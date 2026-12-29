@@ -14,9 +14,7 @@ namespace inventatory {
 
 using namespace std;
 
-bool isOrganizer(const InventatoryRack& rack) {
-  return rackNumberFromCode(rack.code) == 0;
-}
+bool isOrganizer(const InventatoryRack& rack) { return rackNumberFromCode(rack.code) == 0; }
 
 string rackTitle(const InventatoryRack& rack) {
   return isOrganizer(rack) ? rack.code : "Rack " + to_string(rackNumberFromCode(rack.code));
@@ -36,9 +34,7 @@ bool containsAny(const string& text, initializer_list<const char*> values) {
   return any_of(values.begin(), values.end(), [&](const char* value) { return containsInsensitive(text, value); });
 }
 
-bool sameRackType(const string& lhs, const string& rhs) {
-  return normalizeKey(lhs) == normalizeKey(rhs);
-}
+bool sameRackType(const string& lhs, const string& rhs) { return normalizeKey(lhs) == normalizeKey(rhs); }
 
 // True when the word stands alone in the text, so "led" is an LED and not the end of "controlled".
 bool containsWord(const string& text, const string& word) {
@@ -54,11 +50,17 @@ bool containsWord(const string& text, const string& word) {
 // Text saying what a part is: category, name, notes, tags and identity parameters. Spec lists
 // are left out, since "Interface: CAN, I2C" would make a microcontroller a bus part.
 string classificationText(const InventoryItem& item) {
-  static const vector<string> identityParameters = {
-      "mounting type", "package", "package / case", "supplier device package", "size / dimension", "type", "function",
-      "technology", "topology", "transistor type", "fet type", "diode type", "sensor type", "connector type",
-      "core processor", "output type", "channel type", "logic type", "amplifier type", "memory type", "reference type",
-      "filter type"};
+  static const vector<string> identityParameters = {"mounting type",    "package",
+                                                    "package / case",   "supplier device package",
+                                                    "size / dimension", "type",
+                                                    "function",         "technology",
+                                                    "topology",         "transistor type",
+                                                    "fet type",         "diode type",
+                                                    "sensor type",      "connector type",
+                                                    "core processor",   "output type",
+                                                    "channel type",     "logic type",
+                                                    "amplifier type",   "memory type",
+                                                    "reference type",   "filter type"};
   string text = item.category + " " + item.partName + " " + item.notes;
   for (const auto& tag : item.tags) text += " " + tag;
   for (const auto& parameter : item.parameters) {
@@ -72,10 +74,20 @@ string classificationText(const InventoryItem& item) {
 
 bool isBulky(const string& text) {
   // A diameter mark ("Ø8x10.2mm") means a can, which racks do not hold.
-  return containsAny(text, {"module", "development board", "dev board", "dev kit", "breakout", "evaluation board",
-                            "esp32", "esp8266", "to-220", "to220", "to-247", "to247", "to-3 ", "to-3,",
-                            "to-126", "to126", "to-218", "to218", "to-262", "to262", "to-263", "to263",
-                            "d2pak", "d-pak", "dpak", "power module", u8"ø", u8"Ø"});
+  return containsAny(text, {"module",    "development board",
+                            "dev board", "dev kit",
+                            "breakout",  "evaluation board",
+                            "esp32",     "esp8266",
+                            "to-220",    "to220",
+                            "to-247",    "to247",
+                            "to-3 ",     "to-3,",
+                            "to-126",    "to126",
+                            "to-218",    "to218",
+                            "to-262",    "to262",
+                            "to-263",    "to263",
+                            "d2pak",     "d-pak",
+                            "dpak",      "power module",
+                            u8"ø",       u8"Ø"});
 }
 
 bool hasThroughHoleEvidence(const string& text) {
@@ -88,14 +100,13 @@ bool hasSurfaceMountEvidence(const string& text) {
 }
 
 bool hasChipPassivePackage(const string& text) {
-  return containsAny(text, {"01005", "0201", "0402", "0603", "0805", "1206", "1210", "1806", "1812", "2010",
-                            "2512"});
+  return containsAny(text, {"01005", "0201", "0402", "0603", "0805", "1206", "1210", "1806", "1812", "2010", "2512"});
 }
 
 bool hasCompactSemiconductorPackage(const string& text) {
   return containsAny(text, {"sot-23", "sot23", "sot-323", "sot323", "sot-363", "sot363", "sc-70", "sc70",
-                            "soic", "sop", "ssop", "tssop", "msop", "qfn", "dfn", "qfp", "tqfp", "lqfp",
-                            "bga", "wson", "vson", "ucsp", "csp"});
+                            "soic",   "sop",   "ssop",    "tssop",  "msop",    "qfn",    "dfn",   "qfp",
+                            "tqfp",   "lqfp",  "bga",     "wson",   "vson",    "ucsp",   "csp"});
 }
 
 bool hasCompactDiscretePackage(const string& text) {
@@ -112,8 +123,7 @@ bool isSmdRackEligible(const string& text) {
 // Placeholder category (a scan, or an import awaiting metadata): the part stays pending.
 bool hasPlaceholderCategory(const InventoryItem& item) {
   const auto category = toLower(trim(item.category));
-  return category.empty() || category == "unsorted" || category == "unknown" ||
-         category == "scanned digikey item";
+  return category.empty() || category == "unsorted" || category == "unknown" || category == "scanned digikey item";
 }
 
 optional<string> componentTypeFor(const InventoryItem& item) {
@@ -160,8 +170,8 @@ int rackNumber(const string& code) {
 bool slotOccupied(const InventoryStore& store, const string& rackId, const string& slot, const InventoryItem* except) {
   const auto normalizedSlot = toUpper(trim(slot));
   return any_of(store.items().begin(), store.items().end(), [&](const InventoryItem& candidate) {
-    return &candidate != except && (except == nullptr || candidate.id != except->id) &&
-           candidate.rackId == rackId && toUpper(trim(candidate.rackSlot)) == normalizedSlot;
+    return &candidate != except && (except == nullptr || candidate.id != except->id) && candidate.rackId == rackId &&
+           toUpper(trim(candidate.rackSlot)) == normalizedSlot;
   });
 }
 
@@ -249,7 +259,8 @@ string firstFreeSlot(SlotIndex& index, const InventatoryRack& rack) {
 }
 
 InventatoryRack* findRack(InventoryStore& store, const string& id) {
-  const auto it = find_if(store.racks().begin(), store.racks().end(), [&](const InventatoryRack& rack) { return rack.id == id; });
+  const auto it = find_if(store.racks().begin(), store.racks().end(),
+                          [&](const InventatoryRack& rack) { return rack.id == id; });
   return it == store.racks().end() ? nullptr : &*it;
 }
 
@@ -270,7 +281,8 @@ RackAssignmentMode parseRackAssignmentMode(const string& value) {
 
 string rackLocation(const InventoryItem& item, const vector<InventatoryRack>& racks) {
   if (item.rackId.empty() || item.rackSlot.empty()) return {};
-  const auto it = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& rack) { return rack.id == item.rackId; });
+  const auto it = find_if(racks.begin(), racks.end(),
+                          [&](const InventatoryRack& rack) { return rack.id == item.rackId; });
   return it == racks.end() ? string() : it->code + "-" + item.rackSlot;
 }
 
@@ -374,13 +386,9 @@ bool reconcileRackAssignments(InventoryStore& store) {
   return changed;
 }
 
-bool storageHasSlot(const InventatoryRack& rack, const string& slot) {
-  return rackSupportsSlot(rack, slot);
-}
+bool storageHasSlot(const InventatoryRack& rack, const string& slot) { return rackSupportsSlot(rack, slot); }
 
-int rackNumberFromCode(const string& code) {
-  return rackNumber(code);
-}
+int rackNumberFromCode(const string& code) { return rackNumber(code); }
 
 string rackSlotLabel(int row, int column) {
   if (row < 0 || row >= kOrganizerMaxRows || column < 0 || column >= kOrganizerMaxColumns) return {};

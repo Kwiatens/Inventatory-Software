@@ -118,7 +118,8 @@ void testAnUpdateWaitsForCounts() {
 void testATypedCountStaysWithItsPart() {
   AppFolder folder("ask-amount");
   vector<InventoryItem> items;
-  for (int index = 1; index <= 26; ++index) items.push_back(resistor("r" + to_string(index), to_string(index) + "k", 10));
+  for (int index = 1; index <= 26; ++index)
+    items.push_back(resistor("r" + to_string(index), to_string(index) + "k", 10));
   folder.save(items);
   AppDriver app(folder);
   app.press("2a50");
@@ -279,9 +280,10 @@ void testTakingBackAnOrderShowsItFirst() {
   AppFolder folder("ask-take-back");
   folder.save({resistor("r10", "10k", 20)});
   const auto path = folder.root() / "order.csv";
-  ofstream(path, ios::binary) << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
-                                 "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n"
-                                 "2,160-LED-ND,LTST-C190GKT,Lite-On,LED GREEN CLEAR 0603,20,0.20,4.00\n";
+  ofstream(path, ios::binary)
+      << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
+         "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n"
+         "2,160-LED-ND,LTST-C190GKT,Lite-On,LED GREEN CLEAR 0603,20,0.20,4.00\n";
   AppDriver app(folder);
   app.openFile(path);
   app.press(KeyType::Enter, 2);
@@ -306,8 +308,9 @@ void testUndoAfterAnOrderAsks() {
   AppFolder folder("ask-undo-order");
   folder.save({resistor("r10", "10k", 20)});
   const auto path = folder.root() / "order.csv";
-  ofstream(path, ios::binary) << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
-                                 "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n";
+  ofstream(path, ios::binary)
+      << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
+         "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n";
   AppDriver app(folder);
   app.openFile(path);
   app.press(KeyType::Enter);
@@ -330,8 +333,9 @@ void testTheSecondFileIsShown() {
   const auto own = folder.root() / "drawer.csv";
   ofstream(own, ios::binary) << kOwnList;
   const auto order = folder.root() / "order.csv";
-  ofstream(order, ios::binary) << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
-                                  "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n";
+  ofstream(order, ios::binary)
+      << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
+         "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n";
   AppDriver app(folder);
   app.openFile(own);
   assert(app.shows("Goes to"));
@@ -348,8 +352,9 @@ void testADroppedFileAsksAboutTheOpenRow() {
   AppFolder folder("ask-dropped-row");
   folder.save({resistor("r10", "10k", 20)});
   const auto order = folder.root() / "order.csv";
-  ofstream(order, ios::binary) << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
-                                  "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n";
+  ofstream(order, ios::binary)
+      << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
+         "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,50,0.10,5.00\n";
   AppDriver app(folder);
   app.openFile(order);
   app.press("e");
@@ -559,8 +564,10 @@ void testANewOrganizerWithItsSlot() {
   app.press(KeyType::Enter);
   const auto store = folder.load();
   assert(store.racks().size() == 2);
-  assert(any_of(store.racks().begin(), store.racks().end(), [](const InventatoryRack& rack) { return rack.code == "Blue box"; }));
-  assert(any_of(store.items().begin(), store.items().end(), [&](const InventoryItem& item) { return rackLocation(item, store.racks()) == "Blue box-B4"; }));
+  assert(any_of(store.racks().begin(), store.racks().end(),
+                [](const InventatoryRack& rack) { return rack.code == "Blue box"; }));
+  assert(any_of(store.items().begin(), store.items().end(),
+                [&](const InventoryItem& item) { return rackLocation(item, store.racks()) == "Blue box-B4"; }));
 }
 
 // The bag was scanned while its order was open, so its pieces are in stock already.
@@ -685,7 +692,8 @@ void testTheSearchForAnUpdateCanBeLeft() {
 void testAFailedUpdateIsShownOnce() {
   AppFolder folder("ask-update-failed");
   folder.save({mergeTestItem("led", "Red LED", 5)});
-  ofstream(appSettingsDirectory() / "update-status.conf", ios::binary) << "schema_version=1\nstate=failed\nversion=99.0.0\nerror=The disk is full\n";
+  ofstream(appSettingsDirectory() / "update-status.conf", ios::binary)
+      << "schema_version=1\nstate=failed\nversion=99.0.0\nerror=The disk is full\n";
   {
     AppDriver app(folder);
     assert(app.shows("The disk is full"));
@@ -834,7 +842,9 @@ void digiKeyKnowsAResistor() {
 
 bool anyInARack(const AppFolder& folder, const string& name) {
   const auto items = folder.load().items();
-  return any_of(items.begin(), items.end(), [&](const InventoryItem& item) { return item.partName.find(name) != string::npos && !item.rackId.empty(); });
+  return any_of(items.begin(), items.end(), [&](const InventoryItem& item) {
+    return item.partName.find(name) != string::npos && !item.rackId.empty();
+  });
 }
 
 // The slot was free when the form was opened, and a scanned bag went into it before the form was saved.
@@ -894,7 +904,8 @@ void testTheAnswerOfTheStoreClosesTheOrder() {
 
 vector<InventoryItem> partsFromDigiKey(int count) {
   vector<InventoryItem> items;
-  for (int index = 1; index <= count; ++index) items.push_back(stockPart("p" + to_string(index), "Part " + to_string(index), 10, "PART-" + to_string(index)));
+  for (int index = 1; index <= count; ++index)
+    items.push_back(stockPart("p" + to_string(index), "Part " + to_string(index), 10, "PART-" + to_string(index)));
   for (auto& item : items) {
     item.digikeyPartNumber = item.id + "-ND";
     item.vendorMetadata.provider = "digikey";
@@ -1153,8 +1164,9 @@ void testAPartsListOpensOverAnOrder() {
   AppFolder folder("ask-drop-list");
   folder.save({resistor("r10", "10k", 20)});
   const auto order = folder.root() / "order.csv";
-  ofstream(order, ios::binary) << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
-                                  "1,160-LED-ND,LTST-C190GKT,Lite-On,LED GREEN CLEAR 0603,20,0.20,4.00\n";
+  ofstream(order, ios::binary)
+      << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
+         "1,160-LED-ND,LTST-C190GKT,Lite-On,LED GREEN CLEAR 0603,20,0.20,4.00\n";
   const auto list = folder.root() / "lamp.csv";
   ofstream(list, ios::binary) << kPartsList;
   AppDriver app(folder);
@@ -1172,8 +1184,9 @@ void testAnImportSaysThatAllIsFilledIn() {
   AppFolder folder("ask-import-filled");
   folder.save({resistor("r10", "10k", 20)});
   const auto order = folder.root() / "order.csv";
-  ofstream(order, ios::binary) << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
-                                  "1,160-LED-ND,LTST-C190GKT,Lite-On,LED GREEN CLEAR 0603,20,0.20,4.00\n";
+  ofstream(order, ios::binary)
+      << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity,Unit Price,Extended Price\n"
+         "1,160-LED-ND,LTST-C190GKT,Lite-On,LED GREEN CLEAR 0603,20,0.20,4.00\n";
   setUpDigiKey();
   web().answer = [](const string& url, const string&) -> string {
     if (url.find("oauth2/token") != string::npos) return kDigiKeyToken;
@@ -1293,7 +1306,8 @@ void testANewKeyIsTestedAfterTheOldOne() {
 // The result of the change before still offers its own undo.
 void testUndoAfterALongMessageIsAboutTheLastChange() {
   AppFolder folder("ask-undo-long");
-  folder.save({stockPart("res", "Resistor 10k", 2, "RES-10K"), stockPart("cap", "Capacitor 100nF", 1, "CAP-A"), mergeTestItem("led", "Red LED", 5)});
+  folder.save({stockPart("res", "Resistor 10k", 2, "RES-10K"), stockPart("cap", "Capacitor 100nF", 1, "CAP-A"),
+               mergeTestItem("led", "Red LED", 5)});
   Project project;
   project.order("10K", "RES-10K", 100);
   project.confirm(folder, "10K", "res");

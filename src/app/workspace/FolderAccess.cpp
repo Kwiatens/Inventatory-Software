@@ -28,8 +28,8 @@ bool writable(const filesystem::path& path) {
   // _waccess() only knows the read-only mark of a file, and says yes to every folder.
   error_code error;
   const DWORD access = filesystem::is_directory(path, error) ? FILE_ADD_FILE : FILE_WRITE_DATA;
-  const HANDLE handle = CreateFileW(path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  const HANDLE handle = CreateFileW(path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
   if (handle == INVALID_HANDLE_VALUE) {
     const auto reason = GetLastError();
     return reason != ERROR_ACCESS_DENIED && reason != ERROR_WRITE_PROTECT;

@@ -16,18 +16,15 @@ struct QueryMatchResult {
   std::optional<PhysicalValueComparison> physical;
 };
 
-std::optional<PhysicalValueComparison> bestPhysicalComparison(
-    const std::optional<PhysicalValueComparison>& current,
-    const std::optional<PhysicalValueComparison>& candidate);
+std::optional<PhysicalValueComparison> bestPhysicalComparison(const std::optional<PhysicalValueComparison>& current,
+                                                              const std::optional<PhysicalValueComparison>& candidate);
 
 // Compares value-like words in the part name, so "0.1uF Capacitor" matches "100nF".
-std::optional<PhysicalValueComparison> partNamePhysicalComparison(const InventoryItem& item,
-                                                                  const std::string& target);
+std::optional<PhysicalValueComparison> partNamePhysicalComparison(const InventoryItem& item, const std::string& target);
 
 // Only value parameters and name words count, and a different component family never matches.
 // Comparisons outside the match bands are dropped unless allowOutsideBands is set.
-std::optional<PhysicalValueComparison> itemPhysicalComparison(const InventoryItem& item,
-                                                              const std::string& target,
+std::optional<PhysicalValueComparison> itemPhysicalComparison(const InventoryItem& item, const std::string& target,
                                                               bool allowOutsideBands = false);
 
 QueryMatchResult evaluateQueryWithRack(const InventoryItem& item, const std::string& query,

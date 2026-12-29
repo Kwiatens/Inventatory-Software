@@ -33,7 +33,8 @@ string detailIn(const InventoryItem& item, const vector<const InventoryItem*>& s
 
 }  // namespace
 
-string sameNameDetail(const InventoryItem& item, const vector<InventoryItem>& items, const vector<InventatoryRack>& racks) {
+string sameNameDetail(const InventoryItem& item, const vector<InventoryItem>& items,
+                      const vector<InventatoryRack>& racks) {
   const auto wanted = nameKey(item);
   if (wanted.empty()) return {};
   vector<const InventoryItem*> sameName;

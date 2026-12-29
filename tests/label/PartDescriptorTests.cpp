@@ -35,8 +35,8 @@ void testCategoryHeadersAndPartDescriptors() {
   const auto expectHeader = [&](const InventoryItem& candidate, const string& expected) {
     const auto plan = service.buildLabelPlan(candidate);
     if (plan.categoryHeader != expected) {
-      cerr << "Expected header '" << expected << "' but got '" << plan.categoryHeader << "' for "
-           << candidate.id << '\n';
+      cerr << "Expected header '" << expected << "' but got '" << plan.categoryHeader << "' for " << candidate.id
+           << '\n';
     }
     assert(plan.categoryHeader == expected);
     // The full name prints when the short one cuts words and the full one fits; otherwise the short one.
@@ -58,90 +58,278 @@ void testCategoryHeadersAndPartDescriptors() {
   };
 
   const vector<DescriptorGoldenCase> descriptorGoldenCases = {
-      {"golden-real-ne555", "IC OSC SNGL TIMER 100KHZ 8-SOIC", "Texas Instruments", "Integrated Circuits (ICs)",
+      {"golden-real-ne555",
+       "IC OSC SNGL TIMER 100KHZ 8-SOIC",
+       "Texas Instruments",
+       "Integrated Circuits (ICs)",
        {{"Type", "Surface Mount"},
         {"Count", "-"},
         {"Frequency", "100kHz"},
         {"Voltage - Supply", "4.5V ~ 16V"},
         {"Operating Temperature", "0C ~ 70C"},
         {"Package / Case", "8-SOIC"}},
-       "Created from a DigiKey code scan.", "Timer IC"},
-      {"golden-voltage-ref", "Precision voltage reference", "Microchip", "Integrated Circuits",
-       {{"Voltage Reference Type", "Shunt"}, {"Package / Case", "SOT-23"}}, {}, "Voltage Ref."},
-      {"golden-buck", "IC REG BUCK 3.3V 2A TSOT23-6", "Monolithic Power", "Integrated Circuits",
-       {{"Function", "DC-DC converter"}, {"Topology", "Buck"}, {"Package / Case", "TSOT-23-6"}}, {}, "Buck Converter"},
-      {"golden-boost", "Boost converter", "Analog Devices", "Power Management ICs",
-       {{"Function", "DC-DC converter"}, {"Topology", "Boost"}}, {}, "Boost Converter"},
-      {"golden-buck-boost", "Buck-boost converter", "Texas Instruments", "Power Management ICs",
-       {{"Function", "DC-DC converter"}, {"Topology", "Buck-Boost"}}, {}, "Buck-Boost Conv."},
-      {"golden-ldo", "Low dropout linear regulator", "Microchip", "Voltage Regulators",
-       {{"Output Voltage", "3.3V"}, {"Type", "LDO"}}, {}, "Linear Regulator"},
-      {"golden-charger", "Li-ion battery charger", "Microchip", "Power Management ICs",
-       {{"Function", "Battery Charger"}}, {}, "Battery Charger"},
-      {"golden-load-switch", "Power distribution load switch", "Texas Instruments", "Power Management ICs",
-       {{"Function", "Load Switch"}}, {}, "Load Switch"},
-      {"golden-supervisor", "Voltage supervisor reset IC", "onsemi", "Power Management ICs",
-       {{"Type", "Voltage Supervisor"}}, {}, "Volt Supervisor"},
-      {"golden-protection", "ESD protection array", "Nexperia", "Integrated Circuits",
-       {{"Function", "Protection"}, {"Type", "ESD"}}, {}, "Protection IC"},
-      {"golden-opamp", "Dual operational amplifier", "Texas Instruments", "Linear - Amplifiers",
-       {{"Gain Bandwidth", "10MHz"}, {"Slew Rate", "5V/us"}}, {}, "OP-AMP"},
-      {"golden-comparator", "Dual comparator", "onsemi", "Linear - Comparators",
-       {{"Function", "Comparator"}}, {}, "Comparator"},
-      {"golden-adc", "12-bit analog to digital converter", "Microchip", "Data Acquisition",
-       {{"Resolution", "12 bit"}, {"Interface", "SPI"}}, {}, "ADC"},
-      {"golden-dac", "Digital to analog converter", "Microchip", "Data Acquisition",
-       {{"Resolution", "12 bit"}, {"Interface", "I2C"}}, {}, "DAC"},
-      {"golden-rtc", "Real-time clock IC", "NXP", "Clock/Timing",
-       {{"Interface", "I2C"}}, {}, "RTC"},
-      {"golden-clock-gen", "Clock generator PLL", "Skyworks", "Clock/Timing",
-       {{"Frequency", "100MHz"}}, {}, "Clock Gen."},
-      {"golden-memory", "Serial EEPROM memory", "Microchip", "Memory",
-       {{"Memory Type", "EEPROM"}, {"Memory Size", "256Kbit"}, {"Memory Interface", "I2C"}}, {}, "EEPROM"},
-      {"golden-logic-gate", "Quad NAND gate", "Texas Instruments", "Logic",
-       {{"Function", "Logic Gate"}}, {}, "Logic Gate"},
-      {"golden-logic-buffer", "Tri-state bus buffer", "Nexperia", "Logic",
-       {{"Function", "Logic Buffer"}}, {}, "Logic Buffer"},
-      {"golden-level-shifter", "Voltage level shifter", "Nexperia", "Logic",
-       {{"Function", "Voltage Translator"}}, {}, "Level Shifter"},
-      {"golden-transceiver", "CAN bus transceiver", "Texas Instruments", "Interface",
-       {{"Interface", "CAN"}}, {}, "Transceiver"},
-      {"golden-mux", "Analog multiplexer demultiplexer", "Analog Devices", "Interface",
-       {{"Function", "Multiplexer"}}, {}, "Mux/Demux"},
-      {"golden-hbridge", "H-bridge motor driver", "STMicroelectronics", "Integrated Circuits",
-       {{"Function", "Motor control"}, {"Output Type", "H-Bridge"}}, {}, "H-Bridge"},
-      {"golden-motor-driver", "Dual motor driver", "Texas Instruments", "Integrated Circuits",
-       {{"Function", "Motor Driver"}, {"Output Type", "Half Bridge"}}, {}, "Motor Driver"},
-      {"golden-gate-driver", "MOSFET gate driver", "Microchip", "Integrated Circuits",
-       {{"Function", "Gate Driver"}}, {}, "Gate Driver"},
-      {"golden-temp-sensor", "Digital temperature sensor", "Texas Instruments", "Sensors",
-       {{"Sensor Type", "Temperature"}, {"Output", "I2C"}}, {}, "Temp Sensor"},
-      {"golden-pressure-sensor", "Board mount pressure sensor", "Bosch", "Sensors",
-       {{"Sensor Type", "Pressure"}, {"Output", "I2C"}}, {}, "Pressure Sensor"},
-      {"golden-imu", "3-axis IMU", "TDK InvenSense", "Sensors",
-       {{"Sensor Type", "3-axis accelerometer / gyroscope"}, {"Output", "I2C"}}, {}, "3 Axis IMU"},
-      {"golden-current-sensor", "Current monitor sensor", "Allegro", "Sensors",
-       {{"Function", "Current Monitor"}, {"Output", "Analog"}}, {}, "Current Sensor"},
-      {"golden-mcu", "STM32G0 microcontroller", "STMicroelectronics", "MCUs",
-       {{"Core Processor", "ARM Cortex-M0+"}, {"Program Memory Size", "128KB"}}, {}, "Microcontroller"},
-      {"golden-mosfet", "N-channel MOSFET", "Alpha & Omega", "MOSFETs",
-       {{"FET Type", "N-Channel"}, {"Drain-Source Voltage", "30V"}, {"Rds On", "12mOhm"}}, {}, "N-MOSFET"},
-      {"golden-bjt", "NPN transistor", "onsemi", "Transistors",
-       {{"Transistor Type", "NPN"}, {"Collector Current", "600mA"}}, {}, "BJT NPN"},
-      {"golden-tvs", "ESD TVS diode", "Littelfuse", "Transient Voltage Suppressors",
-       {{"Voltage - Reverse Standoff (Typ)", "16V"}}, {}, "TVS Diode"},
-      {"golden-schottky", "Schottky rectifier diode", "Diodes Inc.", "Schottky Diodes",
-       {{"Forward Voltage", "0.38V"}, {"Reverse Voltage", "40V"}}, {}, "Schottky Diode"},
-      {"golden-connector", "Board header connector", "Harwin", "Connectors",
-       {{"Number of Positions", "8"}, {"Connector Type", "Header"}}, {}, "Connector"},
-      {"golden-resistor", "RES 10K OHM 1% 0603", "Yageo", "Resistors",
-       {{"Resistance", "10k Ohm"}, {"Tolerance", "1%"}}, {}, "Resistor"},
-      {"golden-capacitor", "CAP CER 1UF 16V X7R 0603", "Murata", "Capacitors",
-       {{"Capacitance", "1uF"}, {"Voltage - Rated", "16V"}}, {}, "Capacitor"},
-      {"golden-inductor", "FIXED IND 4.7UH 3.7A", "Sumida", "Inductors",
-       {{"Inductance", "4.7uH"}, {"Current Rating", "3.7A"}}, {}, "Inductor"},
-      {"golden-crystal", "16MHz crystal", "Abracon", "Crystals",
-       {{"Frequency", "16MHz"}, {"Load Capacitance", "18pF"}}, {}, "Crystal"},
+       "Created from a DigiKey code scan.",
+       "Timer IC"},
+      {"golden-voltage-ref",
+       "Precision voltage reference",
+       "Microchip",
+       "Integrated Circuits",
+       {{"Voltage Reference Type", "Shunt"}, {"Package / Case", "SOT-23"}},
+       {},
+       "Voltage Ref."},
+      {"golden-buck",
+       "IC REG BUCK 3.3V 2A TSOT23-6",
+       "Monolithic Power",
+       "Integrated Circuits",
+       {{"Function", "DC-DC converter"}, {"Topology", "Buck"}, {"Package / Case", "TSOT-23-6"}},
+       {},
+       "Buck Converter"},
+      {"golden-boost",
+       "Boost converter",
+       "Analog Devices",
+       "Power Management ICs",
+       {{"Function", "DC-DC converter"}, {"Topology", "Boost"}},
+       {},
+       "Boost Converter"},
+      {"golden-buck-boost",
+       "Buck-boost converter",
+       "Texas Instruments",
+       "Power Management ICs",
+       {{"Function", "DC-DC converter"}, {"Topology", "Buck-Boost"}},
+       {},
+       "Buck-Boost Conv."},
+      {"golden-ldo",
+       "Low dropout linear regulator",
+       "Microchip",
+       "Voltage Regulators",
+       {{"Output Voltage", "3.3V"}, {"Type", "LDO"}},
+       {},
+       "Linear Regulator"},
+      {"golden-charger",
+       "Li-ion battery charger",
+       "Microchip",
+       "Power Management ICs",
+       {{"Function", "Battery Charger"}},
+       {},
+       "Battery Charger"},
+      {"golden-load-switch",
+       "Power distribution load switch",
+       "Texas Instruments",
+       "Power Management ICs",
+       {{"Function", "Load Switch"}},
+       {},
+       "Load Switch"},
+      {"golden-supervisor",
+       "Voltage supervisor reset IC",
+       "onsemi",
+       "Power Management ICs",
+       {{"Type", "Voltage Supervisor"}},
+       {},
+       "Volt Supervisor"},
+      {"golden-protection",
+       "ESD protection array",
+       "Nexperia",
+       "Integrated Circuits",
+       {{"Function", "Protection"}, {"Type", "ESD"}},
+       {},
+       "Protection IC"},
+      {"golden-opamp",
+       "Dual operational amplifier",
+       "Texas Instruments",
+       "Linear - Amplifiers",
+       {{"Gain Bandwidth", "10MHz"}, {"Slew Rate", "5V/us"}},
+       {},
+       "OP-AMP"},
+      {"golden-comparator",
+       "Dual comparator",
+       "onsemi",
+       "Linear - Comparators",
+       {{"Function", "Comparator"}},
+       {},
+       "Comparator"},
+      {"golden-adc",
+       "12-bit analog to digital converter",
+       "Microchip",
+       "Data Acquisition",
+       {{"Resolution", "12 bit"}, {"Interface", "SPI"}},
+       {},
+       "ADC"},
+      {"golden-dac",
+       "Digital to analog converter",
+       "Microchip",
+       "Data Acquisition",
+       {{"Resolution", "12 bit"}, {"Interface", "I2C"}},
+       {},
+       "DAC"},
+      {"golden-rtc", "Real-time clock IC", "NXP", "Clock/Timing", {{"Interface", "I2C"}}, {}, "RTC"},
+      {"golden-clock-gen",
+       "Clock generator PLL",
+       "Skyworks",
+       "Clock/Timing",
+       {{"Frequency", "100MHz"}},
+       {},
+       "Clock Gen."},
+      {"golden-memory",
+       "Serial EEPROM memory",
+       "Microchip",
+       "Memory",
+       {{"Memory Type", "EEPROM"}, {"Memory Size", "256Kbit"}, {"Memory Interface", "I2C"}},
+       {},
+       "EEPROM"},
+      {"golden-logic-gate",
+       "Quad NAND gate",
+       "Texas Instruments",
+       "Logic",
+       {{"Function", "Logic Gate"}},
+       {},
+       "Logic Gate"},
+      {"golden-logic-buffer",
+       "Tri-state bus buffer",
+       "Nexperia",
+       "Logic",
+       {{"Function", "Logic Buffer"}},
+       {},
+       "Logic Buffer"},
+      {"golden-level-shifter",
+       "Voltage level shifter",
+       "Nexperia",
+       "Logic",
+       {{"Function", "Voltage Translator"}},
+       {},
+       "Level Shifter"},
+      {"golden-transceiver",
+       "CAN bus transceiver",
+       "Texas Instruments",
+       "Interface",
+       {{"Interface", "CAN"}},
+       {},
+       "Transceiver"},
+      {"golden-mux",
+       "Analog multiplexer demultiplexer",
+       "Analog Devices",
+       "Interface",
+       {{"Function", "Multiplexer"}},
+       {},
+       "Mux/Demux"},
+      {"golden-hbridge",
+       "H-bridge motor driver",
+       "STMicroelectronics",
+       "Integrated Circuits",
+       {{"Function", "Motor control"}, {"Output Type", "H-Bridge"}},
+       {},
+       "H-Bridge"},
+      {"golden-motor-driver",
+       "Dual motor driver",
+       "Texas Instruments",
+       "Integrated Circuits",
+       {{"Function", "Motor Driver"}, {"Output Type", "Half Bridge"}},
+       {},
+       "Motor Driver"},
+      {"golden-gate-driver",
+       "MOSFET gate driver",
+       "Microchip",
+       "Integrated Circuits",
+       {{"Function", "Gate Driver"}},
+       {},
+       "Gate Driver"},
+      {"golden-temp-sensor",
+       "Digital temperature sensor",
+       "Texas Instruments",
+       "Sensors",
+       {{"Sensor Type", "Temperature"}, {"Output", "I2C"}},
+       {},
+       "Temp Sensor"},
+      {"golden-pressure-sensor",
+       "Board mount pressure sensor",
+       "Bosch",
+       "Sensors",
+       {{"Sensor Type", "Pressure"}, {"Output", "I2C"}},
+       {},
+       "Pressure Sensor"},
+      {"golden-imu",
+       "3-axis IMU",
+       "TDK InvenSense",
+       "Sensors",
+       {{"Sensor Type", "3-axis accelerometer / gyroscope"}, {"Output", "I2C"}},
+       {},
+       "3 Axis IMU"},
+      {"golden-current-sensor",
+       "Current monitor sensor",
+       "Allegro",
+       "Sensors",
+       {{"Function", "Current Monitor"}, {"Output", "Analog"}},
+       {},
+       "Current Sensor"},
+      {"golden-mcu",
+       "STM32G0 microcontroller",
+       "STMicroelectronics",
+       "MCUs",
+       {{"Core Processor", "ARM Cortex-M0+"}, {"Program Memory Size", "128KB"}},
+       {},
+       "Microcontroller"},
+      {"golden-mosfet",
+       "N-channel MOSFET",
+       "Alpha & Omega",
+       "MOSFETs",
+       {{"FET Type", "N-Channel"}, {"Drain-Source Voltage", "30V"}, {"Rds On", "12mOhm"}},
+       {},
+       "N-MOSFET"},
+      {"golden-bjt",
+       "NPN transistor",
+       "onsemi",
+       "Transistors",
+       {{"Transistor Type", "NPN"}, {"Collector Current", "600mA"}},
+       {},
+       "BJT NPN"},
+      {"golden-tvs",
+       "ESD TVS diode",
+       "Littelfuse",
+       "Transient Voltage Suppressors",
+       {{"Voltage - Reverse Standoff (Typ)", "16V"}},
+       {},
+       "TVS Diode"},
+      {"golden-schottky",
+       "Schottky rectifier diode",
+       "Diodes Inc.",
+       "Schottky Diodes",
+       {{"Forward Voltage", "0.38V"}, {"Reverse Voltage", "40V"}},
+       {},
+       "Schottky Diode"},
+      {"golden-connector",
+       "Board header connector",
+       "Harwin",
+       "Connectors",
+       {{"Number of Positions", "8"}, {"Connector Type", "Header"}},
+       {},
+       "Connector"},
+      {"golden-resistor",
+       "RES 10K OHM 1% 0603",
+       "Yageo",
+       "Resistors",
+       {{"Resistance", "10k Ohm"}, {"Tolerance", "1%"}},
+       {},
+       "Resistor"},
+      {"golden-capacitor",
+       "CAP CER 1UF 16V X7R 0603",
+       "Murata",
+       "Capacitors",
+       {{"Capacitance", "1uF"}, {"Voltage - Rated", "16V"}},
+       {},
+       "Capacitor"},
+      {"golden-inductor",
+       "FIXED IND 4.7UH 3.7A",
+       "Sumida",
+       "Inductors",
+       {{"Inductance", "4.7uH"}, {"Current Rating", "3.7A"}},
+       {},
+       "Inductor"},
+      {"golden-crystal",
+       "16MHz crystal",
+       "Abracon",
+       "Crystals",
+       {{"Frequency", "16MHz"}, {"Load Capacitance", "18pF"}},
+       {},
+       "Crystal"},
   };
 
   for (const auto& golden : descriptorGoldenCases) {
@@ -175,90 +363,90 @@ void testCategoryHeadersAndPartDescriptors() {
   };
 
   // Each vendor supplies the same metadata contract, so categories are checked offline.
-  vendorFixture("digikey", "Fuses", "Fuse with ADC monitoring", {{"Resolution", "12 bit"}},
-                "Fuse", "Fuse", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Circuit Protection - Fuses", "FUSE GLASS 1A 250VAC", {},
-                "Fuse", "Fuse", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Inductors, Coils, Chokes - Fixed Inductors", "FIXED IND 4.7UH", {},
-                "Fixed Inductor", "Fixed Inductor", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Diodes - Rectifiers - Single", "DIODE SCHOTTKY 40V", {},
-                "Schottky Diode", "Schottky Diode", PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Fuses", "Fuse with ADC monitoring", {{"Resolution", "12 bit"}}, "Fuse", "Fuse",
+                PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Circuit Protection - Fuses", "FUSE GLASS 1A 250VAC", {}, "Fuse", "Fuse",
+                PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Inductors, Coils, Chokes - Fixed Inductors", "FIXED IND 4.7UH", {}, "Fixed Inductor",
+                "Fixed Inductor", PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Diodes - Rectifiers - Single", "DIODE SCHOTTKY 40V", {}, "Schottky Diode", "Schottky Diode",
+                PartLabelSource::VendorCategory);
   vendorFixture("mouser", "Data Acquisition", "12-bit analog-to-digital converter", {{"Resolution", "12 bit"}},
                 "Analog-to-Digital Converter", "ADC", PartLabelSource::VendorRule);
-  vendorFixture("tme", "Memory", "EEPROM timing controller", {{"Function", "Timer"}},
-                "EEPROM", "EEPROM", PartLabelSource::VendorRule);
-  vendorFixture("digikey", "Clock/Timing", "Single timer oscillator", {},
-                "Timer IC", "Timer IC", PartLabelSource::VendorRule);
-  vendorFixture("mouser", "Voltage Regulators", "LDO regulator", {{"Type", "LDO"}},
-                "Linear Voltage Regulator", "Linear Regulator", PartLabelSource::VendorRule);
-  vendorFixture("tme", "Connectors", "Header", {{"Number of Positions", "8"}},
-                "Connector", "Connector", PartLabelSource::VendorCategory);
+  vendorFixture("tme", "Memory", "EEPROM timing controller", {{"Function", "Timer"}}, "EEPROM", "EEPROM",
+                PartLabelSource::VendorRule);
+  vendorFixture("digikey", "Clock/Timing", "Single timer oscillator", {}, "Timer IC", "Timer IC",
+                PartLabelSource::VendorRule);
+  vendorFixture("mouser", "Voltage Regulators", "LDO regulator", {{"Type", "LDO"}}, "Linear Voltage Regulator",
+                "Linear Regulator", PartLabelSource::VendorRule);
+  vendorFixture("tme", "Connectors", "Header", {{"Number of Positions", "8"}}, "Connector", "Connector",
+                PartLabelSource::VendorCategory);
 
   // Keep the concrete subtype of a DigiKey discrete leaf, not the generic semiconductor family.
   vendorFixture("digikey", "Transistors - Bipolar (BJT) - Single", "TRANS NPN 40V 0.2A SOT-23",
                 {{"Transistor Type", "NPN"}}, "NPN BJT Transistor", "BJT NPN", PartLabelSource::VendorCategory);
   vendorFixture("digikey", "Transistors - FETs, MOSFETs - Single", "MOSFET P-CH 30V 4A SOT-23",
                 {{"FET Type", "P-Channel"}}, "P-Channel MOSFET", "P-MOSFET", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Diodes - Zener - Single", "DIODE ZENER 5.1V 500MW SOD-123",
-                {{"Diode Type", "Zener"}}, "Zener Diode", "Zener Diode", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Diodes - TVS - Single", "TVS DIODE 24VWM 38.9VC SMA",
-                {{"Type", "Zener"}}, "TVS Diode", "TVS Diode", PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Diodes - Zener - Single", "DIODE ZENER 5.1V 500MW SOD-123", {{"Diode Type", "Zener"}},
+                "Zener Diode", "Zener Diode", PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Diodes - TVS - Single", "TVS DIODE 24VWM 38.9VC SMA", {{"Type", "Zener"}}, "TVS Diode",
+                "TVS Diode", PartLabelSource::VendorCategory);
   vendorFixture("digikey", "Discrete Semiconductor Products", "DIODE SCHOTTKY 40V 3A DO214AC",
                 {{"Technology", "Schottky"}}, "Schottky Diode", "Schottky Diode", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Discrete Semiconductor Products", "TRANS PNP 40V 0.6A SOT23-3", {},
-                "PNP BJT Transistor", "BJT PNP", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Thyristors - TRIACs", "TRIAC 600V 4A TO-220", {},
-                "TRIAC", "TRIAC", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Capacitors - Ceramic Capacitors", "CAP CER 1UF 16V X7R 0603", {},
-                "Ceramic Capacitor", "Ceramic Cap", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Switches - Tactile Switches", "SWITCH TACTILE SPST-NO 0.05A 12V", {},
-                "Tactile Switch", "Tactile Switch", PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Discrete Semiconductor Products", "TRANS PNP 40V 0.6A SOT23-3", {}, "PNP BJT Transistor",
+                "BJT PNP", PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Thyristors - TRIACs", "TRIAC 600V 4A TO-220", {}, "TRIAC", "TRIAC",
+                PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Capacitors - Ceramic Capacitors", "CAP CER 1UF 16V X7R 0603", {}, "Ceramic Capacitor",
+                "Ceramic Cap", PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Switches - Tactile Switches", "SWITCH TACTILE SPST-NO 0.05A 12V", {}, "Tactile Switch",
+                "Tactile Switch", PartLabelSource::VendorCategory);
   vendorFixture("digikey", "Connectors, Interconnects - USB, DVI, HDMI Connectors", "CONN USB TYPE-C", {},
                 "USB Connector", "USB Connector", PartLabelSource::VendorCategory);
   vendorFixture("digikey", "Power Supplies - Board Mount - AC DC Converters", "AC/DC CONVERTER 5V 5W", {},
                 "AC-DC Converter", "AC-DC Converter", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Integrated Circuits (ICs)", "IC REG BUCK 3.3V 2A TSOT23-6",
-                {{"Topology", "Buck"}}, "Buck Converter", "Buck Converter", PartLabelSource::VendorRule);
-  vendorFixture("digikey", "Integrated Circuits (ICs)", "IC EEPROM 32KBIT I2C 8SOIC",
-                {{"Memory Type", "EEPROM"}}, "EEPROM", "EEPROM", PartLabelSource::VendorRule);
-  vendorFixture("digikey", "Integrated Circuits (ICs)", "IC USB TO UART BRIDGE SSOP-28",
-                {{"Function", "USB to UART"}}, "USB-UART Bridge", "USB-UART Bridge", PartLabelSource::VendorRule);
-  vendorFixture("digikey", "Logic", "IC 8-BIT SHIFT REGISTER SOIC-16",
-                {{"Function", "Shift Register"}}, "Shift Register", "Shift Register", PartLabelSource::VendorRule);
-  vendorFixture("digikey", "Clock/Timing", "IC RTC I2C 8SOIC",
-                {{"Function", "Real Time Clock"}}, "Real-Time Clock", "RTC", PartLabelSource::VendorRule);
+  vendorFixture("digikey", "Integrated Circuits (ICs)", "IC REG BUCK 3.3V 2A TSOT23-6", {{"Topology", "Buck"}},
+                "Buck Converter", "Buck Converter", PartLabelSource::VendorRule);
+  vendorFixture("digikey", "Integrated Circuits (ICs)", "IC EEPROM 32KBIT I2C 8SOIC", {{"Memory Type", "EEPROM"}},
+                "EEPROM", "EEPROM", PartLabelSource::VendorRule);
+  vendorFixture("digikey", "Integrated Circuits (ICs)", "IC USB TO UART BRIDGE SSOP-28", {{"Function", "USB to UART"}},
+                "USB-UART Bridge", "USB-UART Bridge", PartLabelSource::VendorRule);
+  vendorFixture("digikey", "Logic", "IC 8-BIT SHIFT REGISTER SOIC-16", {{"Function", "Shift Register"}},
+                "Shift Register", "Shift Register", PartLabelSource::VendorRule);
+  vendorFixture("digikey", "Clock/Timing", "IC RTC I2C 8SOIC", {{"Function", "Real Time Clock"}}, "Real-Time Clock",
+                "RTC", PartLabelSource::VendorRule);
 
   // Categories, not loose words in the title, decide the printed type.
-  vendorFixture("digikey", "Switches - Tactile Switches", "TACTILE SWITCH", {},
-                "Tactile Switch", "Tactile Switch", PartLabelSource::VendorCategory);
-  vendorFixture("mouser", "Pushbutton Switches", "Illuminated pushbutton", {},
-                "Pushbutton Switch", "Pushbutton", PartLabelSource::VendorCategory);
-  vendorFixture("tme", "Diodes - Zener Diodes", "Zener diode 5.1V", {},
-                "Zener Diode", "Zener Diode", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Circuit Protection - Varistors, MOVs", "MOV 275VAC", {},
-                "Varistor", "Varistor", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Resistors - Chip Resistor - Surface Mount", "RES 10K", {},
-                "Surface-Mount Resistor", "SMD Resistor", PartLabelSource::VendorCategory);
-  vendorFixture("mouser", "Capacitors - Ceramic Capacitors", "CAP CER 1UF", {},
-                "Ceramic Capacitor", "Ceramic Cap", PartLabelSource::VendorCategory);
-  vendorFixture("tme", "Inductors, Coils, Chokes - Ferrite Beads and Chips", "FERRITE BEAD", {},
-                "Ferrite Bead", "Ferrite Bead", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "Connectors, Interconnects - USB, DVI, HDMI Connectors", "USB TYPE-C", {},
-                "USB Connector", "USB Connector", PartLabelSource::VendorCategory);
-  vendorFixture("mouser", "Optocouplers", "Phototransistor output", {},
-                "Optocoupler", "Optocoupler", PartLabelSource::VendorCategory);
-  vendorFixture("tme", "Relays - Signal Relays", "SIGNAL RELAY", {},
-                "Signal Relay", "Signal Relay", PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Switches - Tactile Switches", "TACTILE SWITCH", {}, "Tactile Switch", "Tactile Switch",
+                PartLabelSource::VendorCategory);
+  vendorFixture("mouser", "Pushbutton Switches", "Illuminated pushbutton", {}, "Pushbutton Switch", "Pushbutton",
+                PartLabelSource::VendorCategory);
+  vendorFixture("tme", "Diodes - Zener Diodes", "Zener diode 5.1V", {}, "Zener Diode", "Zener Diode",
+                PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Circuit Protection - Varistors, MOVs", "MOV 275VAC", {}, "Varistor", "Varistor",
+                PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Resistors - Chip Resistor - Surface Mount", "RES 10K", {}, "Surface-Mount Resistor",
+                "SMD Resistor", PartLabelSource::VendorCategory);
+  vendorFixture("mouser", "Capacitors - Ceramic Capacitors", "CAP CER 1UF", {}, "Ceramic Capacitor", "Ceramic Cap",
+                PartLabelSource::VendorCategory);
+  vendorFixture("tme", "Inductors, Coils, Chokes - Ferrite Beads and Chips", "FERRITE BEAD", {}, "Ferrite Bead",
+                "Ferrite Bead", PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "Connectors, Interconnects - USB, DVI, HDMI Connectors", "USB TYPE-C", {}, "USB Connector",
+                "USB Connector", PartLabelSource::VendorCategory);
+  vendorFixture("mouser", "Optocouplers", "Phototransistor output", {}, "Optocoupler", "Optocoupler",
+                PartLabelSource::VendorCategory);
+  vendorFixture("tme", "Relays - Signal Relays", "SIGNAL RELAY", {}, "Signal Relay", "Signal Relay",
+                PartLabelSource::VendorCategory);
   vendorFixture("digikey", "Sensors, Transducers - Temperature Sensors - Analog and Digital Output", "I2C SENSOR", {},
                 "Temperature Sensor", "Temp Sensor", PartLabelSource::VendorCategory);
-  vendorFixture("mouser", "Power Supplies - Board Mount - DC DC Converters", "DC/DC MODULE", {},
-                "DC-DC Converter", "DC-DC Converter", PartLabelSource::VendorCategory);
+  vendorFixture("mouser", "Power Supplies - Board Mount - DC DC Converters", "DC/DC MODULE", {}, "DC-DC Converter",
+                "DC-DC Converter", PartLabelSource::VendorCategory);
   vendorFixture("tme", "PMIC - Voltage Regulators - DC DC Switching Regulators", "BUCK REGULATOR", {},
                 "Switching Regulator", "Switch Regulator", PartLabelSource::VendorCategory);
-  vendorFixture("digikey", "RF and Wireless - RF Transceiver Modules and Modems", "WIRELESS MODULE", {},
-                "RF Module", "RF Module", PartLabelSource::VendorCategory);
-  vendorFixture("mouser", "Development Boards, Kits, Programmers", "EVALUATION BOARD", {},
-                "Development Board", "Dev Board", PartLabelSource::VendorCategory);
+  vendorFixture("digikey", "RF and Wireless - RF Transceiver Modules and Modems", "WIRELESS MODULE", {}, "RF Module",
+                "RF Module", PartLabelSource::VendorCategory);
+  vendorFixture("mouser", "Development Boards, Kits, Programmers", "EVALUATION BOARD", {}, "Development Board",
+                "Dev Board", PartLabelSource::VendorCategory);
 
   InventoryItem genericConverter;
   genericConverter.vendorMetadata.provider = "digikey";
@@ -479,9 +667,9 @@ void testCategoryHeadersAndPartDescriptors() {
 
   // Every symbol is centred in the space between the header bar and the type name.
   for (const auto& [type, nameText] : vector<pair<string, string>>{{"Transistors", "TRANSISTORS"},
-                                                                    {"Resistors", "RESISTORS"},
-                                                                    {"Integrated Circuits", "ICs"},
-                                                                    {"Fuses", "FUSES"}}) {
+                                                                   {"Resistors", "RESISTORS"},
+                                                                   {"Integrated Circuits", "ICs"},
+                                                                   {"Fuses", "FUSES"}}) {
     InventatoryRack rack;
     rack.code = "R4";
     rack.componentType = type;
@@ -509,13 +697,14 @@ void testCategoryHeadersAndPartDescriptors() {
   const auto wideRackLabelZpl = service.buildRackLabelZpl(wideRack);
   const auto wideRackNumberField = wideRackLabelZpl.find("^FD128^FS");
   assert(wideRackNumberField != string::npos);
-  const auto wideRackNumberSize = stoi(wideRackLabelZpl.substr(wideRackLabelZpl.rfind("^A0N,", wideRackNumberField) + 5));
+  const auto wideRackNumberSize = stoi(
+      wideRackLabelZpl.substr(wideRackLabelZpl.rfind("^A0N,", wideRackNumberField) + 5));
   assert(wideRackNumberSize >= 48);
   assert(wideRackNumberSize < 88);
   assert(estimateFont0Width("128", wideRackNumberSize) <= 90);
-  for (const auto* type : {"Resistors", "Capacitors", "Inductors", "Diodes", "Indicators", "Transistors",
-                           "Integrated Circuits", "Timing", "Fuses", "Connectors", "smd widgets",
-                           "Very long custom rack type name"}) {
+  for (const auto* type :
+       {"Resistors", "Capacitors", "Inductors", "Diodes", "Indicators", "Transistors", "Integrated Circuits", "Timing",
+        "Fuses", "Connectors", "smd widgets", "Very long custom rack type name"}) {
     for (const auto standard : {SymbolStandard::Eu, SymbolStandard::Us}) {
       InventatoryRack rack;
       rack.code = "R99";
@@ -568,7 +757,8 @@ void testCategoryHeadersAndPartDescriptors() {
       assert(bitmap->height <= 80);
       assert(bitmap->bytesPerRow == (bitmap->width + 7) / 8);
       bool anyBlack = false;
-      for (int byte = 0; byte < bitmap->bytesPerRow * bitmap->height; ++byte) anyBlack = anyBlack || bitmap->data[byte] != 0;
+      for (int byte = 0; byte < bitmap->bytesPerRow * bitmap->height; ++byte)
+        anyBlack = anyBlack || bitmap->data[byte] != 0;
       assert(anyBlack);
     }
   }
@@ -687,7 +877,9 @@ void testCategoryHeadersAndPartDescriptors() {
     buckBoostIc.partName = "Buck-boost converter";
     buckBoostIc.manufacturer = "Texas Instruments";
     buckBoostIc.category = "Integrated Circuits";
-    buckBoostIc.parameters = {{"Function", "DC-DC converter"}, {"Topology", "Buck-Boost"}, {"Package / Case", "QFN-24"}};
+    buckBoostIc.parameters = {{"Function", "DC-DC converter"},
+                              {"Topology", "Buck-Boost"},
+                              {"Package / Case", "QFN-24"}};
     expectHeader(buckBoostIc, "Buck-Boost Conv.");
   }
 
@@ -844,8 +1036,11 @@ void testCategoryHeadersAndPartDescriptors() {
     buckFalsePositive.partName = "Buck converter";
     buckFalsePositive.manufacturer = "Texas Instruments";
     buckFalsePositive.category = "Memory";
-    buckFalsePositive.notes = "Integrated circuit with diode clamp, memory-mode setup bits, and rectifier-style flyback protection.";
-    buckFalsePositive.parameters = {{"Function", "DC-DC converter"}, {"Topology", "Buck"}, {"Package / Case", "QFN-16"}};
+    buckFalsePositive.notes =
+        "Integrated circuit with diode clamp, memory-mode setup bits, and rectifier-style flyback protection.";
+    buckFalsePositive.parameters = {{"Function", "DC-DC converter"},
+                                    {"Topology", "Buck"},
+                                    {"Package / Case", "QFN-16"}};
     const auto falsePositivePlan = expectHeader(buckFalsePositive, "Memory IC");
     assert(service.buildZpl(buckFalsePositive).find("Rectifier Diode") == string::npos);
     assert(service.buildZpl(buckFalsePositive).find("^FR^FDMEMORY IC^FS") != string::npos);
@@ -992,14 +1187,10 @@ void testDielectricNeverComesFromMountingType() {
   electrolytic.manufacturer = "Panasonic Industry";
   electrolytic.inventatoryId = "Inventatory:C-00007";
   electrolytic.machineCode = "0007";
-  electrolytic.parameters = {{"Capacitance", u8"100 \u00B5F"},
-                             {"Tolerance", u8"\u00B120%"},
-                             {"Voltage - Rated", "16 V"},
-                             {"Operating Temperature", u8"-40\u00B0C ~ 85\u00B0C"},
-                             {"Mounting Type", "Through Hole"},
-                             {"Package / Case", "Radial, Can"},
-                             {"Type", "Through Hole"},
-                             {"Height - Seated (Max)", "0.472\" (12.00mm)"}};
+  electrolytic.parameters = {{"Capacitance", u8"100 \u00B5F"},  {"Tolerance", u8"\u00B120%"},
+                             {"Voltage - Rated", "16 V"},       {"Operating Temperature", u8"-40\u00B0C ~ 85\u00B0C"},
+                             {"Mounting Type", "Through Hole"}, {"Package / Case", "Radial, Can"},
+                             {"Type", "Through Hole"},          {"Height - Seated (Max)", "0.472\" (12.00mm)"}};
   const auto electrolyticPlan = service.buildLabelPlan(electrolytic);
   assert(labelTile(electrolyticPlan, "DIELECTRIC").empty());
   assert(labelTile(electrolyticPlan, "VOLTAGE") == "16V");

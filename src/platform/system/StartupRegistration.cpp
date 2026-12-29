@@ -59,8 +59,8 @@ std::wstring currentExecutablePath() {
 
 std::string hresultError(const char* operation, HRESULT result) {
   std::ostringstream message;
-  message << operation << " failed (HRESULT 0x" << std::hex << std::uppercase
-          << static_cast<unsigned long>(result) << ")";
+  message << operation << " failed (HRESULT 0x" << std::hex << std::uppercase << static_cast<unsigned long>(result)
+          << ")";
   return message.str();
 }
 
@@ -144,7 +144,8 @@ bool createDesktopShortcut(std::string& error) {
   result = link->SetPath(executablePath.c_str());
   if (SUCCEEDED(result)) {
     const auto separator = executablePath.find_last_of(L"\\/");
-    const auto workingDirectory = separator == std::wstring::npos ? std::wstring(L".") : executablePath.substr(0, separator);
+    const auto workingDirectory = separator == std::wstring::npos ? std::wstring(L".")
+                                                                  : executablePath.substr(0, separator);
     result = link->SetWorkingDirectory(workingDirectory.c_str());
     link->SetIconLocation(executablePath.c_str(), 0);
 
@@ -182,7 +183,8 @@ bool createDesktopShortcut(std::string& error) {
 
 bool setBackgroundStartupEnabled(bool enabled, std::string& error) {
   HKEY key = nullptr;
-  const LONG openResult = RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr);
+  const LONG openResult = RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key,
+                                          nullptr);
   if (openResult != ERROR_SUCCESS) {
     error = "Windows didn't open its startup settings: " + systemError(openResult);
     return false;

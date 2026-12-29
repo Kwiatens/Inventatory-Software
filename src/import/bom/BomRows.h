@@ -32,15 +32,14 @@ optional<int> parseBomCount(const string& value);
 // Reads BOM text into CSV rows, checking the size limit and that a header and a component row exist.
 // backslashQuotes keeps a \" inside a quoted cell, as Altium 365 writes inch marks. rowLines gets
 // the file line each row starts on, for row labels in messages. False with bom.error set.
-bool readBomRows(const string& text, bool backslashQuotes, vector<vector<string>>& rows,
-                 vector<size_t>& rowLines, KicadBomFile& bom);
+bool readBomRows(const string& text, bool backslashQuotes, vector<vector<string>>& rows, vector<size_t>& rowLines,
+                 KicadBomFile& bom);
 
 // For dialects that refuse a malformed row (EasyEDA, Altium). Each returns false with bom.error set.
 // Reads the row's designators into the line; a row needs at least one.
 bool readRequiredBomDesignators(const string& cell, const string& rowLabel, BomLine& line, KicadBomFile& bom);
 // Records the line's designators. One already seen on an earlier row would count a part twice.
-bool claimBomDesignators(const BomLine& line, std::unordered_map<string, size_t>& designatorRows,
-                         KicadBomFile& bom);
+bool claimBomDesignators(const BomLine& line, std::unordered_map<string, size_t>& designatorRows, KicadBomFile& bom);
 // Demand is at least the designator count. A Quantity that disagrees is kept and needs confirmation.
 bool applyBomQuantity(const string& quantityText, const string& rowLabel, BomLine& line, KicadBomFile& bom);
 

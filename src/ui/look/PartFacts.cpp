@@ -80,13 +80,15 @@ string groupName(const string& category) {
   if (name == "Discrete Semiconductor Products") return "Diodes and transistors";
   string sentence = name;
   // Somebody types "Resistor", and an order says "Resistors".
-  for (const char* one : {"Capacitor", "Connector", "Crystal", "Diode", "Fuse", "Inductor", "Oscillator", "Resistor", "Sensor", "Transistor"}) {
+  for (const char* one : {"Capacitor", "Connector", "Crystal", "Diode", "Fuse", "Inductor", "Oscillator", "Resistor",
+                          "Sensor", "Transistor"}) {
     if (containsInsensitive(one, name) && name.size() == string(one).size()) sentence = string(one) + "s";
   }
   for (size_t index = 1; index < sentence.size(); ++index) {
     const bool startsWord = sentence[index - 1] == ' ';
     const bool shortForm = index + 1 < sentence.size() && isupper(static_cast<unsigned char>(sentence[index + 1])) != 0;
-    if (startsWord && !shortForm) sentence[index] = static_cast<char>(asciiToLower(static_cast<unsigned char>(sentence[index])));
+    if (startsWord && !shortForm)
+      sentence[index] = static_cast<char>(asciiToLower(static_cast<unsigned char>(sentence[index])));
   }
   return sentence;
 }
@@ -136,15 +138,17 @@ string sentenceCase(string text) {
   for (size_t index = 1; index < text.size(); ++index) {
     const bool shortForm = isupper(static_cast<unsigned char>(text[index - 1])) != 0 ||
                            (index + 1 < text.size() && isupper(static_cast<unsigned char>(text[index + 1])) != 0);
-    if (text[index - 1] == ' ' && !shortForm) text[index] = static_cast<char>(asciiToLower(static_cast<unsigned char>(text[index])));
+    if (text[index - 1] == ' ' && !shortForm)
+      text[index] = static_cast<char>(asciiToLower(static_cast<unsigned char>(text[index])));
   }
   return text;
 }
 
 string otherRating(const InventoryItem& item) {
-  const auto volt = rated(known(item, {"Voltage - DC Reverse (Vr) (Max)", "Drain to Source Voltage (Vdss)",
-                                       "Voltage - Collector Emitter Breakdown (Max)", "Voltage - Reverse Standoff (Typ)",
-                                       "Voltage - Output (Min/Fixed)", "Voltage Rating - DC", "Voltage Rating"}));
+  const auto volt = rated(
+      known(item, {"Voltage - DC Reverse (Vr) (Max)", "Drain to Source Voltage (Vdss)",
+                   "Voltage - Collector Emitter Breakdown (Max)", "Voltage - Reverse Standoff (Typ)",
+                   "Voltage - Output (Min/Fixed)", "Voltage Rating - DC", "Voltage Rating"}));
   const auto ampere = rated(known(item, {"Current - Average Rectified (Io)", "Current - Collector (Ic) (Max)",
                                          "Current Rating (Amps)", "Current - Output", "Current Rating"}));
   return joined({volt, ampere});
@@ -161,14 +165,20 @@ string resistanceText(double ohm) {
 
 string capacitanceText(double farad) {
   // 100 nF reads as 0.1 µF, like on the bags. The margin is for values that are a hair below it.
-  if (farad >= 0.09999e-6) return plainNumber(farad * 1e6) + " \xC2\xB5" "F";
+  if (farad >= 0.09999e-6)
+    return plainNumber(farad * 1e6) +
+           " \xC2\xB5"
+           "F";
   if (farad >= 0.9999e-9) return plainNumber(farad * 1e9) + " nF";
   return plainNumber(farad * 1e12) + " pF";
 }
 
 string inductanceText(double henry) {
   if (henry >= 0.9999e-3) return plainNumber(henry * 1e3) + " mH";
-  if (henry >= 0.9999e-6) return plainNumber(henry * 1e6) + " \xC2\xB5" "H";
+  if (henry >= 0.9999e-6)
+    return plainNumber(henry * 1e6) +
+           " \xC2\xB5"
+           "H";
   return plainNumber(henry * 1e9) + " nH";
 }
 
@@ -185,9 +195,12 @@ optional<PhysicalValue> typedValue(const string& typed, PhysicalValueType likely
   auto value = parsePhysicalValue(text);
   if (value.has_value() && value->type != PhysicalValueType::Unknown) return value;
   if (likely == PhysicalValueType::Unknown) {
-    likely = string("npuNPU").find(text.back()) != string::npos ? PhysicalValueType::Capacitance : PhysicalValueType::Resistance;
+    likely = string("npuNPU").find(text.back()) != string::npos ? PhysicalValueType::Capacitance
+                                                                : PhysicalValueType::Resistance;
   }
-  value = parsePhysicalValue(text + (likely == PhysicalValueType::Capacitance ? "F" : likely == PhysicalValueType::Inductance ? "H" : "ohm"));
+  value = parsePhysicalValue(text + (likely == PhysicalValueType::Capacitance  ? "F"
+                                     : likely == PhysicalValueType::Inductance ? "H"
+                                                                               : "ohm"));
   return value.has_value() && value->type == likely && value->value > 0.0 ? value : nullopt;
 }
 
@@ -226,7 +239,8 @@ PartFacts partFacts(const InventoryItem& item) {
   PartFacts facts;
   facts.group = groupName(item.category);
   facts.maker = item.manufacturer;
-  facts.number = item.vendorMetadata.manufacturerPartNumber.empty() ? item.sku : item.vendorMetadata.manufacturerPartNumber;
+  facts.number = item.vendorMetadata.manufacturerPartNumber.empty() ? item.sku
+                                                                    : item.vendorMetadata.manufacturerPartNumber;
 
   const bool capacitor = categoryContains(item, {"capacitor"});
   const bool resistor = categoryContains(item, {"resistor"});
@@ -255,8 +269,9 @@ PartFacts partFacts(const InventoryItem& item) {
     facts.type = upTo(known(item, {"Composition"}), {","});
     if (facts.type.empty()) facts.type = "Resistor";
     const auto power = known(item, {"Power (Watts)", "Power Rating", "Power"});
-    facts.rating = joined({withoutPlusMinus(known(item, {"Tolerance"})),
-                           trim(power.substr(power.find_last_of(',') == string::npos ? 0 : power.find_last_of(',') + 1))});
+    facts.rating = joined(
+        {withoutPlusMinus(known(item, {"Tolerance"})),
+         trim(power.substr(power.find_last_of(',') == string::npos ? 0 : power.find_last_of(',') + 1))});
   } else if (inductor) {
     measure(inductanceValue(item).value_or(string()), PhysicalValueType::Inductance, inductanceText);
     facts.type = "Inductor";
@@ -267,7 +282,8 @@ PartFacts partFacts(const InventoryItem& item) {
     facts.value = facts.number.empty() ? item.partName : facts.number;
     if (facts.type.empty()) {
       const auto described = describePart(item);
-      if (described.source != PartLabelSource::ManualOverride && !described.usedFallback) facts.type = shortType(sentenceCase(described.purposeLabel));
+      if (described.source != PartLabelSource::ManualOverride && !described.usedFallback)
+        facts.type = shortType(sentenceCase(described.purposeLabel));
     }
     if (facts.rating.empty()) facts.rating = otherRating(item);
     if (!facts.type.empty()) facts.value = shortNumber(facts.value, kValueColumns);
@@ -323,7 +339,8 @@ bool hasPlace(const InventoryItem& item, const vector<InventatoryRack>& racks) {
 }
 
 string placeText(const InventoryItem& item, const vector<InventatoryRack>& racks) {
-  const auto rack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
+  const auto rack = find_if(racks.begin(), racks.end(),
+                            [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
   if (rack != racks.end() && !item.rackSlot.empty()) return rackTitle(*rack) + ", " + item.rackSlot;
   const auto place = storageLocation(item, racks);
   return place.empty() ? "No slot yet" : place;

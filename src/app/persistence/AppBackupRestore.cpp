@@ -20,8 +20,7 @@ using namespace app_actions;
 
 void App::exportInventory() {
   filesystem::path target;
-  const string filter = string("CSV files (*.csv)") + '\0' + "*.csv" + '\0' +
-                        "All files (*.*)" + '\0' + "*.*" + '\0';
+  const string filter = string("CSV files (*.csv)") + '\0' + "*.csv" + '\0' + "All files (*.*)" + '\0' + "*.*" + '\0';
   const auto result = saveFileDialog(target, "Export Inventatory inventory", filter, "csv");
   choosePath(result, target,
              {PathKind::SaveFile, "Save inventory as", "Inventory export cancelled",
@@ -31,8 +30,7 @@ void App::exportInventory() {
                   setMessage("Couldn't export your parts: " + error, 5);
                   return;
                 }
-                setMessage("Exported " + to_string(store_.items().size()) + " parts to " +
-                               path.filename().u8string(),
+                setMessage("Exported " + to_string(store_.items().size()) + " parts to " + path.filename().u8string(),
                            5);
               },
               "csv"});
@@ -44,9 +42,14 @@ void App::backupData() {
     return;
   }
   filesystem::path parent;
-  const auto result = openFolderDialog(parent, "Choose where to save the backup. Inventatory makes its own folder there");
-  choosePath(result, parent, {PathKind::Folder, "Save the backup in", "Backup cancelled",
-                              [this](const filesystem::path& path) { backupDataTo(path); }, {}});
+  const auto result = openFolderDialog(parent,
+                                       "Choose where to save the backup. Inventatory makes its own folder there");
+  choosePath(result, parent,
+             {PathKind::Folder,
+              "Save the backup in",
+              "Backup cancelled",
+              [this](const filesystem::path& path) { backupDataTo(path); },
+              {}});
 }
 
 bool App::backupDataTo(const filesystem::path& parent) {
@@ -83,7 +86,8 @@ bool App::backupDataTo(const filesystem::path& parent) {
   }
 
   const bool pairingWaited = scannerPairingUnsaved_;
-  if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
+  if (!saveWhatWaits() ||
+      !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
     setMessage("Your last changes couldn't be saved, so there is no backup yet", 5);
     return false;
   }
@@ -104,8 +108,12 @@ void App::restoreData() {
   }
   filesystem::path selectedBackup;
   const auto result = openFolderDialog(selectedBackup, "Choose the folder of the backup");
-  choosePath(result, selectedBackup, {PathKind::ExistingFolder, "Backup to restore", "Restore cancelled",
-                                      [this](const filesystem::path& path) { stageRestore(path); }, {}});
+  choosePath(result, selectedBackup,
+             {PathKind::ExistingFolder,
+              "Backup to restore",
+              "Restore cancelled",
+              [this](const filesystem::path& path) { stageRestore(path); },
+              {}});
 }
 
 void App::stageRestore(const filesystem::path& selectedBackup) {
@@ -135,7 +143,8 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   mdnsService_.stop();
   server_.stop();
   stopWorkspaceBoundWork();
-  if (!saveWhatWaits() || !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
+  if (!saveWhatWaits() ||
+      !saveQuickLabels(quickLabelsPath_, settings_.quickLabelPresets, settings_.quickLabelRevision)) {
     if (serviceWasRunning) restartDeviceService();
     setMessage("Your last changes couldn't be saved, so nothing was restored", 5);
     return false;
@@ -178,8 +187,9 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   AppSettings restored;
   if (!loadAppSettings(settingsPath_, restored)) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Your backup is restored, but its settings can't be read. "
-                               "Restore the copy made just before it.";
+    inventoryRecoveryDetail_ =
+        "Your backup is restored, but its settings can't be read. "
+        "Restore the copy made just before it.";
     persistenceError_ = inventoryRecoveryDetail_;
     server_.stop();
     mdnsService_.stop();
@@ -195,11 +205,11 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   vector<string> restoredQuickLabels;
   uint32_t restoredQuickLabelRevision = 1;
   if (quickLabelsError ||
-      (quickLabelsFileExists &&
-       !loadQuickLabels(quickLabelsPath_, restoredQuickLabels, restoredQuickLabelRevision))) {
+      (quickLabelsFileExists && !loadQuickLabels(quickLabelsPath_, restoredQuickLabels, restoredQuickLabelRevision))) {
     inventoryRecoveryRequired_ = true;
-    inventoryRecoveryDetail_ = "Your backup is restored, but its quick labels can't be read. "
-                               "Restore the copy made just before it.";
+    inventoryRecoveryDetail_ =
+        "Your backup is restored, but its quick labels can't be read. "
+        "Restore the copy made just before it.";
     persistenceError_ = inventoryRecoveryDetail_;
     server_.stop();
     mdnsService_.stop();
@@ -224,9 +234,10 @@ bool App::restoreDataFrom(const filesystem::path& selectedBackup) {
   if (inventoryRecoveryRequired_) {
     server_.stop();
     mdnsService_.stop();
-    setMessage("Your backup is restored, but it can't be read. "
-                   "Restore the copy made just before it",
-               7);
+    setMessage(
+        "Your backup is restored, but it can't be read. "
+        "Restore the copy made just before it",
+        7);
     return false;
   }
   refreshStoredCredentials();

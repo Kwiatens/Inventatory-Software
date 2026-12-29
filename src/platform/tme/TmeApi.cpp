@@ -114,7 +114,8 @@ const JsonValue::Array* memberArray(const JsonPtr& object, const char* key) {
 // A whole positive count such as minimal_amount; nullopt when absent, zero or not digits.
 optional<uint64_t> countText(const JsonPtr& node, const char* key) {
   const auto text = firstText(node, {key});
-  if (text.empty() || text.size() > 12 || !all_of(text.begin(), text.end(), [](unsigned char c) { return isdigit(c); })) {
+  if (text.empty() || text.size() > 12 ||
+      !all_of(text.begin(), text.end(), [](unsigned char c) { return isdigit(c); })) {
     return nullopt;
   }
   const auto value = stoull(text);
@@ -251,8 +252,8 @@ namespace {
 // Manufacturer name without company suffixes, so "Littelfuse Inc." and "LITTELFUSE" match.
 // Empty for a placeholder such as "Unknown".
 string manufacturerKey(const string& manufacturer) {
-  static const char* const suffixes[] = {"inc", "incorporated", "corp", "corporation", "co", "ltd", "limited", "llc",
-                                         "gmbh", "sa", "plc", "the"};
+  static const char* const suffixes[] = {"inc",     "incorporated", "corp", "corporation", "co",  "ltd",
+                                         "limited", "llc",          "gmbh", "sa",          "plc", "the"};
   string words;
   for (const auto& word : normalizedWords(manufacturer)) {
     if (find(begin(suffixes), end(suffixes), word) == end(suffixes)) words += word + " ";
@@ -306,7 +307,8 @@ bool parseTmeProductResponse(const string& body, vector<TmeProductDetails>& prod
   string parseError;
   const auto root = parseJson(body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    return setError(error, "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
+    return setError(error,
+                    "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
   }
   if (!checkEnvelope(*root, error)) return false;
 
@@ -358,7 +360,8 @@ bool parseTmeProductResponse(const string& body, vector<TmeProductDetails>& prod
     product.categoryName = tmeCategoryFamily(leafCategory);
     if (product.categoryName.empty()) product.categoryName = leafCategory;
     // Same family as DigiKey's category path; the label and rack rules read it.
-    product.vendorMetadata.categoryPath = product.categoryName.empty() ? vector<string>() : vector<string>{product.categoryName};
+    product.vendorMetadata.categoryPath = product.categoryName.empty() ? vector<string>()
+                                                                       : vector<string>{product.categoryName};
     // Not orderable when TME flags NOT_IN_OFFER or CANNOT_BE_ORDERED.
     if (const auto* flags = memberArray(record, "product_status"); flags != nullptr) {
       string joined;
@@ -387,7 +390,8 @@ bool parseTmeParameterResponse(const string& body, const string& symbol, TmeProd
   string parseError;
   const auto root = parseJson(body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    return setError(error, "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
+    return setError(error,
+                    "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
   }
   if (!checkEnvelope(*root, error)) return false;
 
@@ -437,7 +441,8 @@ bool parseTmeDocumentResponse(const string& body, const string& symbol, TmeProdu
   string parseError;
   const auto root = parseJson(body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    return setError(error, "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
+    return setError(error,
+                    "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
   }
   if (!checkEnvelope(*root, error)) return false;
 
@@ -496,7 +501,8 @@ optional<VendorOffer> readTmeOffer(const JsonPtr& prices, const JsonValue::Array
   offer.productUrl = product.productUrl;
   offer.currency = currency;
   const auto& stock = product.quantityAvailable;
-  if (!stock.empty() && stock.size() <= 12 && all_of(stock.begin(), stock.end(), [](unsigned char c) { return isdigit(c); })) {
+  if (!stock.empty() && stock.size() <= 12 &&
+      all_of(stock.begin(), stock.end(), [](unsigned char c) { return isdigit(c); })) {
     offer.stock = stoull(stock);
   }
   offer.minimumOrder = product.minimumOrder;
@@ -513,8 +519,8 @@ bool parseTmeStockAndPriceResponse(const string& body, const string& symbol, Tme
   string parseError;
   const auto root = parseJson(body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    return setError(error, "TME sent something that can't be read" +
-                               (parseError.empty() ? string() : ": " + parseError));
+    return setError(error,
+                    "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
   }
   if (!checkEnvelope(*root, error)) return false;
 
@@ -566,8 +572,8 @@ bool TmeApiClient::fetchAccessToken(string* error) {
   }
   if (response.statusCode == 429) return setError(error, VendorRateLimits::instance().limitMessage(Vendor::Tme));
   if (response.statusCode == 401 || response.statusCode == 403) {
-    return setError(error, "TME rejected the token or the application secret (HTTP " +
-                               to_string(response.statusCode) + ")");
+    return setError(error,
+                    "TME rejected the token or the application secret (HTTP " + to_string(response.statusCode) + ")");
   }
   string parseError;
   const auto root = parseJson(response.body, &parseError);
@@ -615,8 +621,8 @@ bool TmeApiClient::getEndpoint(const string& path, const vector<pair<string, str
   }
   for (unsigned attempt = 0; attempt < 2; ++attempt) {
     if (!accessToken(error)) return false;
-    const auto headers = "Authorization: Bearer " + accessToken_ + "\r\nAccept: application/json\r\nAccept-Language: " +
-                         config_.language + "\r\n";
+    const auto headers = "Authorization: Bearer " + accessToken_ +
+                         "\r\nAccept: application/json\r\nAccept-Language: " + config_.language + "\r\n";
     HttpResponse response;
     if (!requestHttp(L"GET", widen(url), widen(headers), "", response, error, "TME")) return false;
     if (response.statusCode == 429) return setError(error, VendorRateLimits::instance().limitMessage(Vendor::Tme));
@@ -639,8 +645,8 @@ bool TmeApiClient::fetchProductDetails(TmeProductDetails& product, string* error
   if (!parseTmeParameterResponse(body, symbol, product, error)) return false;
   if (!getEndpoint(kTmeFilesPath, {{"symbols[]", symbol}}, body, error)) return false;
   if (!parseTmeDocumentResponse(body, symbol, product, error)) return false;
-  if (!getEndpoint(kTmeDataPath, {{"symbols[]", symbol}, {"scope[]", "prices"}, {"scope[]", "stock"},
-                                  {"currency", config_.currency}},
+  if (!getEndpoint(kTmeDataPath,
+                   {{"symbols[]", symbol}, {"scope[]", "prices"}, {"scope[]", "stock"}, {"currency", config_.currency}},
                    body, error)) {
     return false;
   }
@@ -654,8 +660,7 @@ bool TmeApiClient::fetchProductDetails(TmeProductDetails& product, string* error
   return true;
 }
 
-vector<TmeProductDetails> TmeApiClient::searchProducts(const string& phrase, TmeLookupOutcome& outcome,
-                                                      string* error) {
+vector<TmeProductDetails> TmeApiClient::searchProducts(const string& phrase, TmeLookupOutcome& outcome, string* error) {
   outcome = TmeLookupOutcome::Failed;
   const auto text = trim(phrase);
   // TME takes a phrase of 2 to 40 characters; anything outside that cannot match a part.
@@ -664,8 +669,7 @@ vector<TmeProductDetails> TmeApiClient::searchProducts(const string& phrase, Tme
     return {};
   }
   string body;
-  if (!getEndpoint(kTmeSearchPath, {{"phrase", text}, {"limit", "10"}, {"scope[]", "products"}}, body,
-                   error)) {
+  if (!getEndpoint(kTmeSearchPath, {{"phrase", text}, {"limit", "10"}, {"scope[]", "products"}}, body, error)) {
     return {};
   }
   vector<TmeProductDetails> products;
@@ -699,7 +703,8 @@ bool TmeApiClient::testConnection(string* error) {
   string parseError;
   const auto root = parseJson(body, &parseError);
   if (!root.has_value() || asObject(*root) == nullptr) {
-    return setError(error, "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
+    return setError(error,
+                    "TME sent something that can't be read" + (parseError.empty() ? string() : ": " + parseError));
   }
   // Any status other than an authorization failure means TME accepted the token.
   const auto status = envelopeStatus(*root);

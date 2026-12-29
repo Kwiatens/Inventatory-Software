@@ -243,10 +243,11 @@ decision = "The order is recorded with the quantity that was ordered"
 loss = "Fewer pieces are offered at receipt than were delivered"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
-        encodeBomOrder({row->provider, row->part, row->cost->orderQuantity, now});
+ encodeBomOrder(
+        {row->provider, row->part, row->cost->orderQuantity, now});
 '''
 new = '''
-        encodeBomOrder({row->provider, row->part, row->toBuy, now});
+ encodeBomOrder({row->provider, row->part, row->toBuy, now});
 '''
 run = "app"
 
@@ -256,7 +257,8 @@ decision = "Received pieces are added to the count of the part"
 loss = "The old stock of the part is lost"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
-numeric_limits<int>::max() : item->quantity + quantity;
+numeric_limits<int>::max()
+                                                                          : item->quantity + quantity;
 '''
 new = '''
 numeric_limits<int>::max() : quantity;
@@ -269,7 +271,8 @@ decision = "An empty part number never matches a stock part"
 loss = "A delivery is added to an unrelated part"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
-return !rhs.empty() && toLower(trim(lhs)) == toLower(rhs); };
+return !rhs.empty() && toLower(trim(lhs)) == toLower(rhs);
+  };
 '''
 new = '''
 return toLower(trim(lhs)) == toLower(rhs); };
@@ -517,8 +520,7 @@ old = '''
         (replaceUnknown && (target == "Unknown" || target == "Unsorted" || target == scanPlaceholder))) {
 '''
 new = '''
-    if (target.empty() || replaceUnknown ||
-        (target == scanPlaceholder)) {
+    if (target.empty() || replaceUnknown || (target == scanPlaceholder)) {
 '''
 run = "tme,mouser"
 
@@ -854,9 +856,10 @@ id = "import-only-the-rest"
 decision = "When a backorder arrives only the missing pieces are added"
 loss = "The pieces of the first delivery are counted twice"
 file = "src/app/import/AppImportActions.cpp"
-old = '''    row.item.quantity -= known;
+old = '''
+        row.item.quantity -= known;
 '''
-new = ''''''
+new = ""
 run = "app"
 
 [[break]]

@@ -221,8 +221,7 @@ void testReleaseMetadataParsing() {
   assert(nestedUrlMetadata.completed);
   assert(nestedUrlMetadata.updateAvailable);
   assert(nestedUrlMetadata.latestVersion == "v1.2.5");
-  const auto emptyOptionalChannel = parseReleaseMetadata(
-      "[]", "0.1.0", "Kwiatens/Inventatory-Firmware", false);
+  const auto emptyOptionalChannel = parseReleaseMetadata("[]", "0.1.0", "Kwiatens/Inventatory-Firmware", false);
   assert(emptyOptionalChannel.completed);
   assert(!emptyOptionalChannel.updateAvailable);
   assert(emptyOptionalChannel.latestVersion.empty());
@@ -250,21 +249,24 @@ void testReleaseMetadataParsing() {
       currentPlatformReleaseFixture(
           "{\"tag_name\":\"v1.2.3\",\"html_url\":\"https://github.com/Kwiatens/Inventatory-Software/releases/tag/v1.2.3\",\"body\":\"" +
           oversizedNotes +
-          "\",\"assets\":[{\"name\":\"Inventatory-win-x64.zip\"},{\"name\":\"SHA256SUMS.txt\"},{\"name\":\"Install-Inventatory.ps1\"}]}") ,
+          "\",\"assets\":[{\"name\":\"Inventatory-win-x64.zip\"},{\"name\":\"SHA256SUMS.txt\"},{\"name\":\"Install-Inventatory.ps1\"}]}"),
       "1.2.0", "Kwiatens/Inventatory-Software");
   assert(!oversized.completed);
   const auto malformedNotes = parseReleaseMetadata(
       currentPlatformReleaseFixture(
-          "{\"tag_name\":\"v1.2.3\",\"html_url\":\"https://github.com/Kwiatens/Inventatory-Software/releases/tag/v1.2.3\",\"body\":\"bad\nnotes\",\"assets\":[{\"name\":\"Inventatory-win-x64.zip\"},{\"name\":\"SHA256SUMS.txt\"},{\"name\":\"Install-Inventatory.ps1\"}]}") ,
+          "{\"tag_name\":\"v1.2.3\",\"html_url\":\"https://github.com/Kwiatens/Inventatory-Software/releases/tag/v1.2.3\",\"body\":\"bad\nnotes\",\"assets\":[{\"name\":\"Inventatory-win-x64.zip\"},{\"name\":\"SHA256SUMS.txt\"},{\"name\":\"Install-Inventatory.ps1\"}]}"),
       "1.2.0", "Kwiatens/Inventatory-Software");
   assert(!malformedNotes.completed);
 
   assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Software", "v1.2.3", kTestApplicationArchive) ==
-         string("https://github.com/Kwiatens/Inventatory-Software/releases/download/v1.2.3/") + kTestApplicationArchive);
+         string("https://github.com/Kwiatens/Inventatory-Software/releases/download/v1.2.3/") +
+             kTestApplicationArchive);
   assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Software", "v1.2.3-rc.1", kTestApplicationArchive) ==
-         string("https://github.com/Kwiatens/Inventatory-Software/releases/download/v1.2.3-rc.1/") + kTestApplicationArchive);
+         string("https://github.com/Kwiatens/Inventatory-Software/releases/download/v1.2.3-rc.1/") +
+             kTestApplicationArchive);
   assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Software", "v0.2.0-rc.2", kTestApplicationArchive) ==
-         string("https://github.com/Kwiatens/Inventatory-Software/releases/download/v0.2.0-rc.2/") + kTestApplicationArchive);
+         string("https://github.com/Kwiatens/Inventatory-Software/releases/download/v0.2.0-rc.2/") +
+             kTestApplicationArchive);
   assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Firmware", "v0.2.9", "firmware.ota") ==
          "https://github.com/Kwiatens/Inventatory-Firmware/releases/download/v0.2.9/firmware.ota");
   assert(buildReleaseAssetUrl("Kwiatens/Inventatory-Software", "v1.2.3", "Other-File.zip").empty());
@@ -287,15 +289,16 @@ void testReleaseMetadataParsing() {
   assert(parsedHash == installerHash);
   assert(!parseSha256Checksum(expectedChecksum, kTestApplicationChecksums, parsedHash));
   assert(!parseSha256Checksum(string(archiveHash + "  ") + kTestApplicationArchive + "\n" + archiveHash + "  " +
-                              kTestApplicationArchive + "\n", kTestApplicationArchive, parsedHash));
+                                  kTestApplicationArchive + "\n",
+                              kTestApplicationArchive, parsedHash));
 
   const auto hashPath = testTempRoot() / "inventatory-update-hash-test.txt";
   ofstream hashFile(hashPath, ios::binary | ios::trunc);
   hashFile << "abc";
   hashFile.close();
   string hashError;
-  assert(verifyReleaseFileSha256(hashPath,
-                                 "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hashError));
+  assert(
+      verifyReleaseFileSha256(hashPath, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hashError));
   assert(!verifyReleaseFileSha256(hashPath, string(64U, '0'), hashError));
   error_code removeError;
   filesystem::remove(hashPath, removeError);
@@ -336,7 +339,8 @@ void testAnUpdateWithAChangedFileIsRefused() {
   string archiveHash, installerHash, error;
   assert(inventory_transfer_detail::sha256File(archive, archiveHash, error));
   assert(inventory_transfer_detail::sha256File(installer, installerHash, error));
-  write(checksums, archiveHash + "  " + kUpdateArchiveAsset + "\n" + installerHash + "  " + kUpdateInstallerAsset + "\n");
+  write(checksums,
+        archiveHash + "  " + kUpdateArchiveAsset + "\n" + installerHash + "  " + kUpdateInstallerAsset + "\n");
   assert(verifyReleaseFiles(checksums, archive, installer, error));
 
   write(archive, "Archive");

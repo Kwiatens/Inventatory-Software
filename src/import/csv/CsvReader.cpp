@@ -25,8 +25,8 @@ constexpr size_t kMaximumCsvFieldBytes = 1024U * 1024U;
 }  // namespace
 
 string stripByteOrderMark(string text) {
-  if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
-      static_cast<unsigned char>(text[1]) == 0xBB && static_cast<unsigned char>(text[2]) == 0xBF) {
+  if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF && static_cast<unsigned char>(text[1]) == 0xBB &&
+      static_cast<unsigned char>(text[2]) == 0xBF) {
     text.erase(0, 3);
   }
   return text;
@@ -193,8 +193,8 @@ char sniffDelimiter(const string& text) {
 namespace {
 
 // Shared scanner. With backslashQuotes, \" inside a quoted cell is one quote.
-vector<vector<string>> scanCsv(const string& text, char delimiter, string& error, size_t maxRows,
-                               bool backslashQuotes, vector<size_t>* rowLines) {
+vector<vector<string>> scanCsv(const string& text, char delimiter, string& error, size_t maxRows, bool backslashQuotes,
+                               vector<size_t>* rowLines) {
   error.clear();
   if (rowLines) rowLines->clear();
   if (maxRows == 0) {
@@ -266,8 +266,7 @@ vector<vector<string>> scanCsv(const string& text, char delimiter, string& error
           field.push_back('"');
           ++index;
           if (fieldTooLarge()) return {};
-        } else if (after >= text.size() || text[after] == delimiter || text[after] == '\r' ||
-                   text[after] == '\n') {
+        } else if (after >= text.size() || text[after] == delimiter || text[after] == '\r' || text[after] == '\n') {
           inQuotes = false;
           index = after - 1;
         } else {

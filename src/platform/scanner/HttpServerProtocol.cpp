@@ -34,15 +34,13 @@ string trimHttp(const string& value) {
 namespace {
 
 bool isHeaderNameCharacter(unsigned char ch) {
-  return isalnum(ch) != 0 || ch == '!' || ch == '#' || ch == '$' || ch == '%' || ch == '&' || ch == '\'' ||
-         ch == '*' || ch == '+' || ch == '-' || ch == '.' || ch == '^' || ch == '_' || ch == '`' || ch == '|' ||
-         ch == '~';
+  return isalnum(ch) != 0 || ch == '!' || ch == '#' || ch == '$' || ch == '%' || ch == '&' || ch == '\'' || ch == '*' ||
+         ch == '+' || ch == '-' || ch == '.' || ch == '^' || ch == '_' || ch == '`' || ch == '|' || ch == '~';
 }
 
 }  // namespace
 
-bool parseHttpHeaders(const string& headers, string& method, string& target, string& version,
-                      HttpHeaderMap& values) {
+bool parseHttpHeaders(const string& headers, string& method, string& target, string& version, HttpHeaderMap& values) {
   values.clear();
   for (size_t index = 0; index < headers.size(); ++index) {
     if (headers[index] == '\n' && (index == 0 || headers[index - 1] != '\r')) return false;
@@ -194,7 +192,8 @@ ReplayStateLoad loadReplayState(const filesystem::path& path, const string& fing
 
 bool saveReplayState(const filesystem::path& path, const string& fingerprint, uint64_t counter) {
   if (path.empty() || fingerprint.size() != 64 ||
-      any_of(fingerprint.begin(), fingerprint.end(), [](unsigned char ch) { return !isxdigit(ch); })) return false;
+      any_of(fingerprint.begin(), fingerprint.end(), [](unsigned char ch) { return !isxdigit(ch); }))
+    return false;
   const string contents = "fingerprint=" + fingerprint + '\n' + "counter=" + to_string(counter) + '\n';
   return writeFileAtomically(path, contents);
 }

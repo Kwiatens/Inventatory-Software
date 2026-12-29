@@ -113,19 +113,21 @@ void testDiskFaultDuringAScan() {
   assert(before != stored);
   const auto withScan = folder / "with-scan.db";
   filesystem::copy_file(path, withScan);
-  forEveryDiskFault([&] { replaceFile(original, path); }, accept, [&](bool claimed) {
-    const auto now = databaseSummary(path);
-    assert(now == stored || (!claimed && now == before));
-  });
+  forEveryDiskFault([&] { replaceFile(original, path); }, accept,
+                    [&](bool claimed) {
+                      const auto now = databaseSummary(path);
+                      assert(now == stored || (!claimed && now == before));
+                    });
 
   // Then it changes the count, once.
   assert(apply());
   const auto applied = databaseSummary(path);
   assert(applied != stored);
-  forEveryDiskFault([&] { replaceFile(withScan, path); }, apply, [&](bool claimed) {
-    const auto now = databaseSummary(path);
-    assert(now == applied || (!claimed && now == stored));
-  });
+  forEveryDiskFault([&] { replaceFile(withScan, path); }, apply,
+                    [&](bool claimed) {
+                      const auto now = databaseSummary(path);
+                      assert(now == applied || (!claimed && now == stored));
+                    });
 }
 
 void testDiskFaultDuringTheUpgrade() {
@@ -171,18 +173,19 @@ void testDiskFaultDuringARestore() {
   const auto after = databaseSummary(folder / "bundle" / "inventory.db");
   assert(before != after);
 
-  forEveryDiskFault(prepare,
-                    [&] {
-                      string problem;
-                      return restoreInventatoryBackup(folder / "bundle", data, settingsFile, problem);
-                    },
-                    [&](bool claimed) {
-                      // What the app does first when it starts again.
-                      string notice;
-                      assert(recoverInventatoryRestore(data, settingsFile, notice));
-                      const auto now = databaseSummary(data / "inventory.db");
-                      assert(now == after || (!claimed && now == before));
-                    });
+  forEveryDiskFault(
+      prepare,
+      [&] {
+        string problem;
+        return restoreInventatoryBackup(folder / "bundle", data, settingsFile, problem);
+      },
+      [&](bool claimed) {
+        // What the app does first when it starts again.
+        string notice;
+        assert(recoverInventatoryRestore(data, settingsFile, notice));
+        const auto now = databaseSummary(data / "inventory.db");
+        assert(now == after || (!claimed && now == before));
+      });
 }
 
 }  // namespace

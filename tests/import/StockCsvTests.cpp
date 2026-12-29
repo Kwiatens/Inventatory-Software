@@ -30,7 +30,8 @@ InventoryStore stockCsvTestStore() {
   return store;
 }
 
-StockCsvField stockCsvFieldOf(const vector<StockCsvField>& mapping, const vector<string>& headers, const string& header) {
+StockCsvField stockCsvFieldOf(const vector<StockCsvField>& mapping, const vector<string>& headers,
+                              const string& header) {
   for (size_t index = 0; index < headers.size(); ++index) {
     if (headers[index] == header) return mapping[index];
   }
@@ -307,8 +308,9 @@ void testStockCsvReadsRealVendorLayouts() {
   assert(result.candidates[0].item.digikeyPartNumber == "CP-43514-ND");
 
   // LCSC spells it "Manufacture Part Number".
-  const vector<string> lcsc = {"LCSC Part Number", "Manufacture Part Number", "Manufacturer", "Customer NO.",
-                               "Package", "Description", "RoHS", "Order Qty."};
+  const vector<string> lcsc = {
+      "LCSC Part Number", "Manufacture Part Number", "Manufacturer", "Customer NO.", "Package", "Description", "RoHS",
+      "Order Qty."};
   mapping = guessStockCsvMapping(lcsc);
   assert(stockCsvFieldOf(mapping, lcsc, "Manufacture Part Number") == StockCsvField::ManufacturerPart);
   assert(stockCsvFieldOf(mapping, lcsc, "Manufacturer") == StockCsvField::Manufacturer);

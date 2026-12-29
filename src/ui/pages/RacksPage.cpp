@@ -90,10 +90,16 @@ vector<look::KeyHint> App::racksKeys(bool otherRacks) const {
   if (ui_.mode == Mode::Deleting) return {{"Enter", "delete it"}, {"Esc", "keep it"}};
   if (ui_.mode == Mode::Moving && store_.findById(ui_.movingId) != nullptr) {
     const bool free = item == nullptr || item->id == ui_.movingId;
-    return {{"Arrows", "choose"}, {"[ ]", "other rack"}, {"Enter", free ? "move here" : "swap"}, {"e", "type a location"}, {"Esc", "cancel"}};
+    return {{"Arrows", "choose"},
+            {"[ ]", "other rack"},
+            {"Enter", free ? "move here" : "swap"},
+            {"e", "type a location"},
+            {"Esc", "cancel"}};
   }
   if (ui_.mode == Mode::Amount) {
-    return {{"Up/Down", "more or less"}, {"Enter", ui_.amountKind == PageState::Amount::Take ? "take" : "set"}, {"Esc", "cancel"}};
+    return {{"Up/Down", "more or less"},
+            {"Enter", ui_.amountKind == PageState::Amount::Take ? "take" : "set"},
+            {"Esc", "cancel"}};
   }
   if (ui_.mode == Mode::Typing) return {{"Enter", "go to the first"}, {"Esc", "clear"}};
   vector<look::KeyHint> keys = {{"Arrows", "move"}};
@@ -170,10 +176,12 @@ void App::drawRacks(look::PageCanvas& page, look::FrameText& about) const {
     about.text = ui_.query;
     about.hint = "Search lights up the slots";
     about.typing = ui_.mode == PageState::Mode::Typing;
-    about.note = searched ? voiceCount(static_cast<int>(litSlots), "slot", "slots")
-                          : to_string(store.slots.size()) + " of " + to_string(store.across * store.down) + " slots used";
+    about.note = searched
+                     ? voiceCount(static_cast<int>(litSlots), "slot", "slots")
+                     : to_string(store.slots.size()) + " of " + to_string(store.across * store.down) + " slots used";
   }
-  look::slotGrid(page, page.top + (page.small ? 1 : 5), store, here, litSlots > 0, [self, here](SlotAt slot) { self->clickRackSlot(slot, here); });
+  look::slotGrid(page, page.top + (page.small ? 1 : 5), store, here, litSlots > 0,
+                 [self, here](SlotAt slot) { self->clickRackSlot(slot, here); });
 
   if (ui_.mode == PageState::Mode::Deleting) {
     const int y = look::openSlotStrip(page, Ink::Warn);
@@ -199,7 +207,8 @@ void App::drawMoveHere(look::PageCanvas& page, int y, const InventoryItem& movin
   } else if (item == nullptr) {
     const bool placed = look::hasPlace(moving, store_.racks());
     canvas.put(words, y, "Free slot", Ink::Text, true);
-    canvas.put(words, y + 1, placed ? look::fit("Moves here from " + from + ".", 60) : string("Gets this slot."), Ink::Muted);
+    canvas.put(words, y + 1, placed ? look::fit("Moves here from " + from + ".", 60) : string("Gets this slot."),
+               Ink::Muted);
     page.buttonsRight(y + 1, {{"Move here", "Enter", look::ButtonKind::Main}});
   } else {
     canvas.put(words, y, look::fit(described(factsOf(item->id, item->partName)), 68), Ink::Text, true);
@@ -223,13 +232,17 @@ void App::drawChosenSlot(look::PageCanvas& page, int y) const {
   }
   const auto facts = factsOf(item->id, item->partName);
   canvas.put(words, y, look::fit(described(facts), 70), Ink::Text, true);
-  const auto countInk = item->quantity <= 0 ? Ink::Bad : isLowStock(*item, settings_.lowStockThreshold) ? Ink::Warn : Ink::Text;
+  const auto countInk = item->quantity <= 0                              ? Ink::Bad
+                        : isLowStock(*item, settings_.lowStockThreshold) ? Ink::Warn
+                                                                         : Ink::Text;
   canvas.putRight(page.right, y, to_string(item->quantity) + " pcs", countInk, true);
   if (ui_.mode == PageState::Mode::Amount) {
     drawAmount(page, words, y + 1, true);
     return;
   }
-  canvas.put(words, y + 1, look::fit(trim((facts.maker == "Unknown" ? string() : facts.maker) + "  " + facts.number), 54), Ink::Muted);
+  canvas.put(words, y + 1,
+             look::fit(trim((facts.maker == "Unknown" ? string() : facts.maker) + "  " + facts.number), 54),
+             Ink::Muted);
   page.buttonsRight(y + 1, {{"Take", "t", look::ButtonKind::Main}, {"Move", "m"}, {"Print", "p"}});
 }
 
@@ -258,8 +271,7 @@ void App::handleRacksKey(const KeyEvent& key) {
         beginNewPartNamed({});
       }
       return;
-    default:
-      break;
+    default: break;
   }
   if (key.type == KeyType::Character) {
     if (key.ch == '[' || key.ch == ']') {
@@ -361,7 +373,8 @@ void App::finishMove() {
     moved = moveItemToRackSlot(store_, *item, *rack, slot, error);
   } else {
     const auto& racks = store_.racks();
-    const auto oldRack = find_if(racks.begin(), racks.end(), [&](const InventatoryRack& each) { return each.id == itemBefore.rackId; });
+    const auto oldRack = find_if(racks.begin(), racks.end(),
+                                 [&](const InventatoryRack& each) { return each.id == itemBefore.rackId; });
     if (oldRack == racks.end() || !slotOf(itemBefore)) {
       setMessage("This slot is taken. Choose a free one", 5, UiMessageSeverity::Warning);
       return;

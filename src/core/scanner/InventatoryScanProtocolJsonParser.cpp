@@ -84,9 +84,8 @@ class JsonSyntaxParser {
       if (position_ >= input_.size()) return false;
       const char escaped = input_[position_++];
       if (escaped == 'u') {
-        if (position_ + 4U > input_.size() || hexDigit(input_[position_]) < 0 ||
-            hexDigit(input_[position_ + 1U]) < 0 || hexDigit(input_[position_ + 2U]) < 0 ||
-            hexDigit(input_[position_ + 3U]) < 0) {
+        if (position_ + 4U > input_.size() || hexDigit(input_[position_]) < 0 || hexDigit(input_[position_ + 1U]) < 0 ||
+            hexDigit(input_[position_ + 2U]) < 0 || hexDigit(input_[position_ + 3U]) < 0) {
           return false;
         }
         position_ += 4U;
@@ -143,9 +142,8 @@ class JsonSyntaxParser {
       case 'f': return parseLiteral("false");
       case 'n': return parseLiteral("null");
       default:
-        return input_[position_] == '-' || isdigit(static_cast<unsigned char>(input_[position_]))
-                   ? parseNumber()
-                   : false;
+        return input_[position_] == '-' || isdigit(static_cast<unsigned char>(input_[position_])) ? parseNumber()
+                                                                                                  : false;
     }
   }
 

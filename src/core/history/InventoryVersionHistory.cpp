@@ -94,11 +94,13 @@ bool readCommitSummary(SqliteConnection& connection, const string& id, Inventory
       sqliteApi().column_type(statement.stmt, 4) != SQLITE_TEXT ||
       sqliteApi().column_type(statement.stmt, 5) != SQLITE_TEXT ||
       sqliteApi().column_type(statement.stmt, 6) != SQLITE_TEXT ||
-      sqliteApi().column_type(statement.stmt, 9) != SQLITE_TEXT) return false;
+      sqliteApi().column_type(statement.stmt, 9) != SQLITE_TEXT)
+    return false;
   commit.id = sqliteText(statement.stmt, 0);
   commit.parentId = sqliteText(statement.stmt, 1);
   if (!sqliteUInt64(statement.stmt, 2, commit.sequence) || commit.sequence == 0 ||
-      !sqliteTime(statement.stmt, 3, commit.timestamp)) return false;
+      !sqliteTime(statement.stmt, 3, commit.timestamp))
+    return false;
   commit.source = sqliteText(statement.stmt, 4);
   commit.reference = sqliteText(statement.stmt, 5);
   commit.message = sqliteText(statement.stmt, 6);
@@ -107,12 +109,14 @@ bool readCommitSummary(SqliteConnection& connection, const string& id, Inventory
       (sqliteApi().column_int64(statement.stmt, 7) != 0 && sqliteApi().column_int64(statement.stmt, 7) != 1) ||
       (sqliteApi().column_int64(statement.stmt, 8) != 0 && sqliteApi().column_int64(statement.stmt, 8) != 1) ||
       sqliteApi().column_type(statement.stmt, 12) != SQLITE_INTEGER ||
-      sqliteApi().column_int64(statement.stmt, 12) != 1) return false;
+      sqliteApi().column_int64(statement.stmt, 12) != 1)
+    return false;
   commit.checkpoint = sqliteApi().column_int(statement.stmt, 7) != 0;
   commit.corrective = sqliteApi().column_int(statement.stmt, 8) != 0;
   commit.revertedCommitId = sqliteText(statement.stmt, 9);
   if (!sqliteSize(statement.stmt, 10, commit.changedItemCount) ||
-      !sqliteSize(statement.stmt, 11, commit.changedRackCount)) return false;
+      !sqliteSize(statement.stmt, 11, commit.changedRackCount))
+    return false;
   return true;
 }
 
@@ -185,8 +189,7 @@ bool validateInventoryCommitHistory(SqliteConnection& connection, string* error)
   }
 
   SqliteStatement statement;
-  if (sqliteApi().prepare_v2(connection.db,
-                             "SELECT commit_id FROM inventatory_inventory_commits ORDER BY sequence ASC",
+  if (sqliteApi().prepare_v2(connection.db, "SELECT commit_id FROM inventatory_inventory_commits ORDER BY sequence ASC",
                              -1, &statement.stmt, nullptr) != SQLITE_OK) {
     return fail("Unable to read inventory commit history");
   }
@@ -256,7 +259,8 @@ bool ensureInventoryCommitHistory(const filesystem::path& path, const InventoryS
     execSql(connection, "ROLLBACK");
     return false;
   }
-  if (sqliteApi().step(countStatement.stmt) != SQLITE_ROW || sqliteApi().column_type(countStatement.stmt, 0) != SQLITE_INTEGER) {
+  if (sqliteApi().step(countStatement.stmt) != SQLITE_ROW ||
+      sqliteApi().column_type(countStatement.stmt, 0) != SQLITE_INTEGER) {
     execSql(connection, "ROLLBACK");
     return false;
   }
@@ -300,7 +304,8 @@ bool loadInventoryCommits(const filesystem::path& path, vector<InventoryCommit>&
     commit.id = sqliteText(statement.stmt, 0);
     commit.parentId = sqliteText(statement.stmt, 1);
     if (!sqliteUInt64(statement.stmt, 2, commit.sequence) || commit.sequence == 0 ||
-        !sqliteTime(statement.stmt, 3, commit.timestamp)) return false;
+        !sqliteTime(statement.stmt, 3, commit.timestamp))
+      return false;
     commit.source = sqliteText(statement.stmt, 4);
     commit.reference = sqliteText(statement.stmt, 5);
     commit.message = sqliteText(statement.stmt, 6);
@@ -308,7 +313,8 @@ bool loadInventoryCommits(const filesystem::path& path, vector<InventoryCommit>&
     commit.corrective = sqliteApi().column_int(statement.stmt, 8) != 0;
     commit.revertedCommitId = sqliteText(statement.stmt, 9);
     if (!sqliteSize(statement.stmt, 10, commit.changedItemCount) ||
-        !sqliteSize(statement.stmt, 11, commit.changedRackCount)) return false;
+        !sqliteSize(statement.stmt, 11, commit.changedRackCount))
+      return false;
     commits.push_back(move(commit));
   }
   return stepResult == SQLITE_DONE;
@@ -413,8 +419,9 @@ vector<const InventoryCommit*> earlierImports(const vector<InventoryCommit>& com
   for (const auto& commit : commits) {  // newest first
     if (commit.source != "import" || inEffect.count(commit.id) == 0) continue;
     const auto other = importFingerprint(commit.reference);
-    const bool same = !fingerprint.empty() && !other.empty() ? fingerprint == other
-                                                             : importFileName(reference) == importFileName(commit.reference);
+    const bool same = !fingerprint.empty() && !other.empty()
+                          ? fingerprint == other
+                          : importFileName(reference) == importFileName(commit.reference);
     if (same) imports.push_back(&commit);
   }
   return imports;

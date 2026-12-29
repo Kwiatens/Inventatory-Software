@@ -32,9 +32,7 @@ string displayCategory(const string& category) {
   return value;
 }
 
-size_t displayWidth(const string& value) {
-  return static_cast<size_t>(max(0, ftxui::string_width(value)));
-}
+size_t displayWidth(const string& value) { return static_cast<size_t>(max(0, ftxui::string_width(value))); }
 
 string takeCells(const string& value, size_t cells) {
   // Wide glyphs are followed by an empty entry in Utf8ToGlyphs output; combining marks merge.
@@ -117,9 +115,7 @@ vector<string> wrapText(const string& text, int width) {
 
 namespace {
 
-bool startsWithDigit(const string& token) {
-  return !token.empty() && token.front() >= '0' && token.front() <= '9';
-}
+bool startsWithDigit(const string& token) { return !token.empty() && token.front() >= '0' && token.front() <= '9'; }
 
 bool isBareNumber(const string& token) {
   if (token.empty()) return false;
@@ -130,9 +126,8 @@ bool isBareNumber(const string& token) {
 }
 
 bool isUnitWord(const string& token) {
-  static const char* const kUnits[] = {"OHM",  "OHMS", "MOHM", "MOHMS", "KOHM", "KOHMS", "UF",  "NF",
-                                       "PF",   "MF",   "UH",   "NH",    "MH",   "V",     "A",   "MA",
-                                       "W",    "HZ",   "KHZ",  "MHZ",   "GHZ"};
+  static const char* const kUnits[] = {"OHM", "OHMS", "MOHM", "MOHMS", "KOHM", "KOHMS", "UF", "NF",  "PF",  "MF", "UH",
+                                       "NH",  "MH",   "V",    "A",     "MA",   "W",     "HZ", "KHZ", "MHZ", "GHZ"};
   for (const auto* unit : kUnits) {
     if (token == unit) return true;
   }
@@ -166,7 +161,8 @@ PartNameParts splitPartName(const string& name) {
     if (isImperialPackageCode(tokens[index])) {
       // A package code is specification, not the value, when a real value follows it.
       bool laterValue = false;
-      for (size_t later = index + 1; later < tokens.size(); ++later) laterValue = laterValue || startsWithDigit(tokens[later]);
+      for (size_t later = index + 1; later < tokens.size(); ++later)
+        laterValue = laterValue || startsWithDigit(tokens[later]);
       if (laterValue) continue;
     }
     valueIndex = index;

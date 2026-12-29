@@ -38,8 +38,7 @@ using WinHttpHandle = std::unique_ptr<void, WinHttpCloser>;
 inline WinHttpHandle openWinHttpSession(const std::wstring& userAgent) {
   for (const DWORD proxy : {static_cast<DWORD>(WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY),
                             static_cast<DWORD>(WINHTTP_ACCESS_TYPE_DEFAULT_PROXY)}) {
-    WinHttpHandle session(
-        WinHttpOpen(userAgent.c_str(), proxy, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    WinHttpHandle session(WinHttpOpen(userAgent.c_str(), proxy, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (session != nullptr) return session;
   }
   return nullptr;

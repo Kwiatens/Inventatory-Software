@@ -86,8 +86,7 @@ inline bool parseIntegerInRange(const std::string& text, int minimum, int maximu
   if (text.empty()) return false;
   int parsed = 0;
   const auto result = std::from_chars(text.data(), text.data() + text.size(), parsed, 10);
-  if (result.ec != std::errc{} || result.ptr != text.data() + text.size() ||
-      parsed < minimum || parsed > maximum) {
+  if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || parsed < minimum || parsed > maximum) {
     return false;
   }
   value = parsed;
@@ -359,8 +358,8 @@ class App {
   // and activity history. True only when all of them were saved. False does not by itself mean
   // the stock change is unsaved: when only a later file failed, inventory.db already holds it,
   // and R skips the unchanged inventory.
-  bool saveState(const std::string& movementSource = "manual",
-                 const std::string& movementReference = {}, const std::string& commitMessage = {});
+  bool saveState(const std::string& movementSource = "manual", const std::string& movementReference = {},
+                 const std::string& commitMessage = {});
   bool saveInventoryState(const InventoryCommitDraft& draft);
   // Saves what is not on disk yet, before the app quits, updates, or opens or restores an inventory. A change
   // that waits keeps its kind: an undo saved as an ordinary edit would be undone by the next Ctrl+Z.
@@ -455,7 +454,8 @@ class App {
     bool repeated = false;  // the row above has the same value
   };
   PartRowKind partRowKind(std::size_t index, const InventoryItem* chosen) const;
-  void addPartRow(look::PageCanvas& page, look::Flow& flow, std::size_t index, const PartRowKind& kind, int headingAbove) const;
+  void addPartRow(look::PageCanvas& page, look::Flow& flow, std::size_t index, const PartRowKind& kind,
+                  int headingAbove) const;
   void addAllParts(look::PageCanvas& page, look::Flow& flow, const InventoryItem* chosen) const;
   void addFoundParts(look::PageCanvas& page, look::Flow& flow, const InventoryItem* chosen) const;
   void drawOpenPart(look::PageCanvas& page, int y, const InventoryItem& item) const;
@@ -606,7 +606,7 @@ class App {
   void addDataSettings(std::vector<SettingRow>& rows) const;
   void addVersionSettings(std::vector<SettingRow>& rows) const;
   void addToggle(std::vector<SettingRow>& rows, const char* group, const char* id, const std::string& name,
-                 bool AppSettings::*member) const;
+                 bool AppSettings::* member) const;
   std::string saveQuickLabel(std::size_t index, const std::string& typed);
   std::optional<SettingQuestion> settingQuestion() const;
   // The first call puts the question on the page and returns false. After a yes the action runs again and gets true.
@@ -665,7 +665,8 @@ class App {
   void drawRepeatedImport(look::PageCanvas& page, look::FrameText& about) const;
   void drawImportRows(look::PageCanvas& page, look::FrameText& about) const;
   std::string importRowNote(const CsvImportCandidate& row) const;
-  void drawImportRow(look::PageCanvas& page, int y, int height, std::size_t index, const std::string& place, const std::string& note) const;
+  void drawImportRow(look::PageCanvas& page, int y, int height, std::size_t index, const std::string& place,
+                     const std::string& note) const;
   void drawImportFoot(look::PageCanvas& page) const;
   void drawArrivals(look::PageCanvas& page, look::FrameText& about) const;
   std::string putImportRow(InventoryStore& store, const CsvImportCandidate& row, bool& merged) const;
@@ -698,7 +699,8 @@ class App {
   void drawProject(look::PageCanvas& page, look::FrameText& about) const;
   int drawProjectSteps(look::PageCanvas& page) const;
   void addUnclearRows(look::PageCanvas& page, look::Flow& flow) const;
-  void addOpenLines(look::PageCanvas& page, look::Flow& flow, const std::vector<std::string>& keys, std::size_t chosen) const;
+  void addOpenLines(look::PageCanvas& page, look::Flow& flow, const std::vector<std::string>& keys,
+                    std::size_t chosen) const;
   void drawClosedLine(look::PageCanvas& page, int y, const BomMatch& match, const std::string& key, bool confirm) const;
   void drawLineToChoose(look::PageCanvas& page, int y, int height, const BomMatch& match) const;
   void drawLineToConfirm(look::PageCanvas& page, int y, int height, const BomMatch& match) const;
@@ -719,7 +721,8 @@ class App {
   void drawHistory(look::PageCanvas& page, look::FrameText& about) const;
   std::vector<look::KeyHint> historyKeys(const PageState::Story* opened) const;
   void drawStoryLine(look::PageCanvas& page, int y, const PageState::Story& story, bool chosen) const;
-  void drawClosedStory(look::PageCanvas& page, int y, const PageState::Story& story, std::size_t index, bool chosen) const;
+  void drawClosedStory(look::PageCanvas& page, int y, const PageState::Story& story, std::size_t index,
+                       bool chosen) const;
   void addOpenStory(look::PageCanvas& page, look::Flow& flow, const PageState::Story& story, int headingAbove) const;
   void drawStoryStep(look::PageCanvas& page, int y, const PageState::Story& story, std::size_t step, bool chosen) const;
   void handleHistoryKey(const KeyEvent& key);
@@ -784,8 +787,7 @@ class App {
   void retrySoftwareUpdate();
   void dismissUpdateResult();
   void loadUpdateCompletionMarker();
-  bool writeUpdateMarker(const std::string& state, const std::string& version,
-                         const std::string& error = {});
+  bool writeUpdateMarker(const std::string& state, const std::string& version, const std::string& error = {});
   bool prepareUpdateHandoff();
   // Removes the update download folder unless the installer already owns it.
   void discardUpdateDownload();
@@ -823,7 +825,8 @@ class App {
   void saveItemOffers(const InventoryItem& item, const std::string& provider, const std::vector<VendorOffer>& offers);
   // The offers saved for a BOM line: its chosen stock part's, and its supplier suggestion's.
   std::vector<VendorOffer> offersForBomLine(const BomLine& line, const BomMatch& match) const;
-  std::optional<PurchaseChoice> bestOfferForBomLine(const BomLine& line, const BomMatch& match, std::uint64_t toBuy) const;
+  std::optional<PurchaseChoice> bestOfferForBomLine(const BomLine& line, const BomMatch& match,
+                                                    std::uint64_t toBuy) const;
   // Picking a DigiKey part for the selected BOM line by hand. The pick is kept for the line and reused
   // by every project with the same line.
   void startBomPartPickerSearch(const BomLine& line, const std::string& typed);
@@ -1018,8 +1021,7 @@ class App {
   bool digiKeyReady() const;
 
   // KiCad BOM workflow; analysis always runs against live stock.
-  void beginBomProject(const std::string& bomText, const std::string& name,
-                       const std::filesystem::path& sourcePath);
+  void beginBomProject(const std::string& bomText, const std::string& name, const std::filesystem::path& sourcePath);
   void refreshBomAnalysis();
   static std::string bomComparisonCategory(const BomLine& line, const BomMatch& match,
                                            const std::vector<InventoryItem>& items);

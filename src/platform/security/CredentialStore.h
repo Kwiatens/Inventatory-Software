@@ -41,10 +41,8 @@ class CredentialStore {
 
   // Scanner credentials are scoped to the workspace: a non-secret digest of its normalized path is
   // part of the key, so a new workspace cannot inherit the previous pairing token.
-  static std::string workspaceScopedKey(const std::filesystem::path& workspaceDirectory,
-                                        const std::string& key);
-  static CredentialLookup lookupForWorkspace(const std::filesystem::path& workspaceDirectory,
-                                             const std::string& key);
+  static std::string workspaceScopedKey(const std::filesystem::path& workspaceDirectory, const std::string& key);
+  static CredentialLookup lookupForWorkspace(const std::filesystem::path& workspaceDirectory, const std::string& key);
   static std::optional<std::string> readForWorkspace(const std::filesystem::path& workspaceDirectory,
                                                      const std::string& key);
   static bool writeForWorkspace(const std::filesystem::path& workspaceDirectory, const std::string& key,

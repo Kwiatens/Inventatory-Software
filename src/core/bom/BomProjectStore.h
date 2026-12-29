@@ -69,8 +69,8 @@ bool validateBomProjects(SqliteConnection& connection, string* error = nullptr);
 inline constexpr const char* kBomEnrichmentVerified = "verified\x1e";  // the vendor's record fits the line
 inline constexpr const char* kBomEnrichmentChosen = "chosen\x1e";      // picked by the user
 inline constexpr const char* kBomEnrichmentCheck = "check\x1e";        // look at it before ordering
-inline constexpr const char* kBomEnrichmentNote = "note\x1f";          // "note\x1f<text>\x1e": why it is flagged or missing
-inline constexpr const char* kBomEnrichmentTme = "tme\x1e";            // no TME or Mouser mark means DigiKey
+inline constexpr const char* kBomEnrichmentNote = "note\x1f";  // "note\x1f<text>\x1e": why it is flagged or missing
+inline constexpr const char* kBomEnrichmentTme = "tme\x1e";  // no TME or Mouser mark means DigiKey
 inline constexpr const char* kBomEnrichmentMouser = "mouser\x1e";
 // Instead of a part number: the vendors had nothing, or many parts fit and the user has to pick.
 inline constexpr const char* kBomEnrichmentNoMatch = "(no match)";
@@ -113,8 +113,8 @@ string bomSuggestionCheckText(const string& stored);
 struct BomShortageExport {
   string text;
   size_t rows = 0;
-  size_t pricedRows = 0;           // Rows that got a vendor offer
-  std::int64_t totalMicros = 0;    // The offers' order totals added up; one currency, see purchaseCurrency
+  size_t pricedRows = 0;  // Rows that got a vendor offer
+  std::int64_t totalMicros = 0;  // The offers' order totals added up; one currency, see purchaseCurrency
   string purchaseCurrency;
 };
 // The offer to buy `toBuy` pieces of a line from, or nothing when none is known.

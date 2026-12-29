@@ -184,12 +184,14 @@ void testVendorOfferPriceText() {
   assert(parsePriceTextMicros("$0.10") == 100000);
   assert(parsePriceTextMicros("0,453 z\xC5\x82") == 453000);
   assert(parsePriceTextMicros("0.02 EUR") == 20000);
-  assert(parsePriceTextMicros("\xE2\x82\xAC" "0,09") == 90000);
+  assert(parsePriceTextMicros("\xE2\x82\xAC"
+                              "0,09") == 90000);
   // Both separators: the last is the decimal point.
   assert(parsePriceTextMicros("1.234,56 \xE2\x82\xAC") == 1234560000);
   assert(parsePriceTextMicros("$1,234.56") == 1234560000);
   // A no-break space groups thousands.
-  assert(parsePriceTextMicros("1\xC2\xA0" "234,50 z\xC5\x82") == 1234500000);
+  assert(parsePriceTextMicros("1\xC2\xA0"
+                              "234,50 z\xC5\x82") == 1234500000);
   // One separator used several times groups thousands; past the unit price limit is refused.
   assert(parsePriceTextMicros("1,234,567") == std::nullopt);
   // One separator with three digits after it is unclear: refused without a hint, read with one.
@@ -216,26 +218,28 @@ void testVendorOfferPriceText() {
 
 void testVendorOfferLinks() {
   // Links as the vendors sent them in live answers.
-  assert(vendorLinkAllowed("digikey", "https://www.digikey.de/en/products/detail/murata-electronics/GRM155R71C104KA88D/675947"));
+  assert(vendorLinkAllowed("digikey",
+                           "https://www.digikey.de/en/products/detail/murata-electronics/GRM155R71C104KA88D/675947"));
   assert(vendorLinkAllowed("digikey", "https://www.digikey.com/en/products/detail/x/y/1"));
   assert(vendorLinkAllowed("digikey", "https://www.digikey.co.uk/en/products/detail/x/y/1"));
-  assert(vendorLinkAllowed("mouser", "https://www.mouser.pl/en/ProductDetail/Murata-Electronics/GRM155R71C104KA88D?qs=8YPuuxuUzMJKePo9sU3A2g%3D%3D"));
+  assert(vendorLinkAllowed(
+      "mouser",
+      "https://www.mouser.pl/en/ProductDetail/Murata-Electronics/GRM155R71C104KA88D?qs=8YPuuxuUzMJKePo9sU3A2g%3D%3D"));
   assert(vendorLinkAllowed("tme", "https://www.tme.eu/details/LM358DR"));
   // Another vendor's site, a look-alike host, a user name, a port, plain http or odd characters.
-  for (const auto& [provider, url] : vector<pair<string, string>>{
-           {"digikey", "https://www.mouser.com/ProductDetail/x"},
-           {"digikey", "https://digikey.example.com/x"},
-           {"digikey", "https://www.digikey.de.example.org/x"},
-           {"digikey", "https://evil.com/www.digikey.de/x"},
-           {"mouser", "https://user@www.mouser.pl/x"},
-           {"mouser", "https://www.mouser.pl:8443/x"},
-           {"mouser", "http://www.mouser.pl/x"},
-           {"tme", "https://www.tme.com/details/x"},
-           {"tme", "https://www.tme.eu/details/x\x1b]8;;"},
-           {"tme", "https://www.tme.eu/details/a b"},
-           {"tme", "https://WWW.TME.EU/details/x"},
-           {"other", "https://www.tme.eu/details/x"},
-           {"digikey", ""}}) {
+  for (const auto& [provider, url] : vector<pair<string, string>>{{"digikey", "https://www.mouser.com/ProductDetail/x"},
+                                                                  {"digikey", "https://digikey.example.com/x"},
+                                                                  {"digikey", "https://www.digikey.de.example.org/x"},
+                                                                  {"digikey", "https://evil.com/www.digikey.de/x"},
+                                                                  {"mouser", "https://user@www.mouser.pl/x"},
+                                                                  {"mouser", "https://www.mouser.pl:8443/x"},
+                                                                  {"mouser", "http://www.mouser.pl/x"},
+                                                                  {"tme", "https://www.tme.com/details/x"},
+                                                                  {"tme", "https://www.tme.eu/details/x\x1b]8;;"},
+                                                                  {"tme", "https://www.tme.eu/details/a b"},
+                                                                  {"tme", "https://WWW.TME.EU/details/x"},
+                                                                  {"other", "https://www.tme.eu/details/x"},
+                                                                  {"digikey", ""}}) {
     assert(!vendorLinkAllowed(provider, url));
   }
 }
@@ -386,7 +390,8 @@ void testChooseBestOfferPrefersVendor() {
   // escaped, so the number stays one search term.
   assert(digiKeySearchUrl("8300029995B") == "https://www.digikey.com/en/products/result?keywords=8300029995B");
   assert(digiKeySearchUrl("R 10/k&x") == "https://www.digikey.com/en/products/result?keywords=R%2010%2Fk%26x");
-  assert(digiKeySearchUrl("W\xC3\xBC" "rth") == "https://www.digikey.com/en/products/result?keywords=W%C3%BCrth");
+  assert(digiKeySearchUrl("W\xC3\xBC"
+                          "rth") == "https://www.digikey.com/en/products/result?keywords=W%C3%BCrth");
   assert(digiKeySearchUrl("").empty());
 
   // The project's choice lives beside its suggestions.
@@ -424,7 +429,8 @@ void testBomShortageCsvWithOffers() {
   auto offer = cutTapeOffer();
   offer.productUrl = "https://www.digikey.de/en/products/detail/x/490-3261-1-ND";
   uint64_t asked = 0;
-  const BomPurchaseFinder finder = [&](const BomLine& wanted, const BomMatch&, uint64_t toBuy) -> optional<PurchaseChoice> {
+  const BomPurchaseFinder finder = [&](const BomLine& wanted, const BomMatch&,
+                                       uint64_t toBuy) -> optional<PurchaseChoice> {
     if (wanted.designation != "10k") return nullopt;
     asked = toBuy;
     PurchaseChoice choice;
@@ -436,11 +442,15 @@ void testBomShortageCsvWithOffers() {
   assert(csv.rows == 1);
   assert(csv.pricedRows == 1);
   assert(asked == 7);
-  assert(csv.text.find("Suggestion check,Vendor,Vendor part number,Order quantity,Unit price,Order total,Currency,Link,Cheaper elsewhere\r\n") !=
-         string::npos);
+  assert(
+      csv.text.find(
+          "Suggestion check,Vendor,Vendor part number,Order quantity,Unit price,Order total,Currency,Link,Cheaper elsewhere\r\n") !=
+      string::npos);
   // 7 pieces at the quantity-1 break of 0.09 each.
-  assert(csv.text.find(",\"DigiKey\",\"490-3261-1-ND\",7,0.09,0.63,\"EUR\",\"https://www.digikey.de/en/products/detail/x/490-3261-1-ND\",\"\"\r\n") !=
-         string::npos);
+  assert(
+      csv.text.find(
+          ",\"DigiKey\",\"490-3261-1-ND\",7,0.09,0.63,\"EUR\",\"https://www.digikey.de/en/products/detail/x/490-3261-1-ND\",\"\"\r\n") !=
+      string::npos);
   assert(csv.totalMicros == 7 * 90000);
   assert(csv.purchaseCurrency == "EUR");
 
@@ -449,11 +459,15 @@ void testBomShortageCsvWithOffers() {
   const auto unpriced = buildBomShortageCsv(analysis, {}, finder);
   assert(unpriced.pricedRows == 0);
   assert(unpriced.totalMicros == 0);
-  assert(unpriced.text.find(",\"Mouser\",\"490-3261-1-ND\",7,,,,\"https://www.digikey.de/en/products/detail/x/490-3261-1-ND\",\"\"\r\n") !=
-         string::npos);
+  assert(
+      unpriced.text.find(
+          ",\"Mouser\",\"490-3261-1-ND\",7,,,,\"https://www.digikey.de/en/products/detail/x/490-3261-1-ND\",\"\"\r\n") !=
+      string::npos);
 
   // A line without an offer keeps empty cells in the same columns.
-  const auto none = buildBomShortageCsv(analysis, {}, [](const BomLine&, const BomMatch&, uint64_t) { return optional<PurchaseChoice>(); });
+  const auto none = buildBomShortageCsv(analysis, {}, [](const BomLine&, const BomMatch&, uint64_t) {
+    return optional<PurchaseChoice>();
+  });
   assert(none.pricedRows == 0);
   assert(none.text.find(",\"\",\"\",\"\",,,,,,,,\r\n") != string::npos);
 }
@@ -625,7 +639,8 @@ void testMouserOffersAreSavedWithoutPrices() {
     SqliteConnection connection;
     assert(openDatabase(path, connection));
     SqliteStatement count;
-    assert(sqliteApi().prepare_v2(connection.db, "SELECT count(*) FROM vendor_offer_breaks", -1, &count.stmt, nullptr) == SQLITE_OK);
+    assert(sqliteApi().prepare_v2(connection.db, "SELECT count(*) FROM vendor_offer_breaks", -1, &count.stmt,
+                                  nullptr) == SQLITE_OK);
     assert(sqliteApi().step(count.stmt) == SQLITE_ROW);
     assert(sqliteApi().column_int64(count.stmt, 0) == 0);
     // What an older version has saved stays, and is read as before.

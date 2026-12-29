@@ -44,9 +44,11 @@ const vector<FamilyRule>& familyRules() {
       {"Discrete Semiconductor Products",
        {"transistor", "mosfet", "bjt", "jfet", "diode", "thyristor", "triac", "diac", "scr"}},
       {"Integrated Circuits (ICs)",
-       {"integ", "microcontroller", "microprocessor", "regulator", "ldo", "amplifier", "operational", "comparator",
-        "reference", "memor", "eeprom", "flash", "interface", "driver", "logic", "gate", "inverter", "register",
-        "watchdog", "reset", "converter", "timer", "multiplexer", "transceiver", "avr", "supervisor"}},
+       {"integ",       "microcontroller", "microprocessor", "regulator", "ldo",         "amplifier",
+        "operational", "comparator",      "reference",      "memor",     "eeprom",      "flash",
+        "interface",   "driver",          "logic",          "gate",      "inverter",    "register",
+        "watchdog",    "reset",           "converter",      "timer",     "multiplexer", "transceiver",
+        "avr",         "supervisor"}},
   };
   return rules;
 }
@@ -205,7 +207,8 @@ string tmeListName(const string& description) {
   bool pendingSpace = false;
   for (size_t index = 0; index < description.size(); ++index) {
     const unsigned char character = static_cast<unsigned char>(description[index]);
-    const bool labelColon = character == ':' && (index + 1 == description.size() || isspace(static_cast<unsigned char>(description[index + 1])));
+    const bool labelColon = character == ':' && (index + 1 == description.size() ||
+                                                 isspace(static_cast<unsigned char>(description[index + 1])));
     if (character == ';' || labelColon || isspace(character)) {
       pendingSpace = !name.empty();
       continue;
@@ -251,7 +254,9 @@ string tmeReadableName(const string& description, const vector<Parameter>& param
     if (colon == string::npos) continue;
     const auto key = lowerTrimmed(segment.substr(0, colon));
     const auto value = lowerTrimmed(segment.substr(colon + 1));
-    const bool digits = !value.empty() && value.size() <= 3 && all_of(value.begin(), value.end(), [](char c) { return isdigit(static_cast<unsigned char>(c)); });
+    const bool digits = !value.empty() && value.size() <= 3 && all_of(value.begin(), value.end(), [](char c) {
+      return isdigit(static_cast<unsigned char>(c));
+    });
     if ((key == "pin" || key == "pins") && digits && value != "0") pins = value;
   }
   if (pins.empty()) return tmeListName(description);

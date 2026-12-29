@@ -47,8 +47,10 @@ AppFolder::AppFolder(const string& name) : root_(testTempRoot() / ("app-" + name
 
   // Without a display every file dialog turns into a path that the test can type.
   const vector<pair<string, optional<string>>> variables = {
-      {"XDG_CONFIG_HOME", (root_ / "config").u8string()}, {"XDG_DATA_HOME", (root_ / "share").u8string()},
-      {"LOCALAPPDATA", (root_ / "config").u8string()},    {"DISPLAY", nullopt},
+      {"XDG_CONFIG_HOME", (root_ / "config").u8string()},
+      {"XDG_DATA_HOME", (root_ / "share").u8string()},
+      {"LOCALAPPDATA", (root_ / "config").u8string()},
+      {"DISPLAY", nullopt},
       {"WAYLAND_DISPLAY", nullopt},
       // Nothing listens there, so an update check that a test starts ends on this computer.
       {"https_proxy", string("http://127.0.0.1:1")},
@@ -191,7 +193,8 @@ void AppDriver::click(const string& text) {
   setTestNote("click on " + text);
   assert(found != string::npos);
   const auto start = lines.rfind('\n', found);
-  const auto before = lines.substr(start == string::npos ? 0 : start + 1, found - (start == string::npos ? 0 : start + 1));
+  const auto before = lines.substr(start == string::npos ? 0 : start + 1,
+                                   found - (start == string::npos ? 0 : start + 1));
   ftxui::Mouse mouse;
   mouse.button = ftxui::Mouse::Left;
   mouse.motion = ftxui::Mouse::Pressed;

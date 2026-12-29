@@ -25,14 +25,15 @@ namespace {
 // The parameters that tell parts in a picker apart, joined: "1 uF  0603  X7R  16V".
 string pickerDetails(const VendorCandidate& candidate) {
   string text;
-  for (const char* label : {"Resistance", "Capacitance", "Inductance", "Frequency", "Color", "Current Rating (Amps)",
-                            "Number of Positions", "Package / Case", "Tolerance", "Temperature Coefficient",
-                            "Voltage - Rated"}) {
+  for (const char* label :
+       {"Resistance", "Capacitance", "Inductance", "Frequency", "Color", "Current Rating (Amps)", "Number of Positions",
+        "Package / Case", "Tolerance", "Temperature Coefficient", "Voltage - Rated"}) {
     auto value = trim(vendorParameter(candidate, label));
     if (value.empty() || value == "-") continue;
     // "0805 (2012 Metric)" reads as "0805": the metric code only repeats the size.
     if (string(label) == "Package / Case") {
-      if (const auto metric = value.find(" ("); metric != string::npos && value.find("Metric)", metric) != string::npos) {
+      if (const auto metric = value.find(" (");
+          metric != string::npos && value.find("Metric)", metric) != string::npos) {
         value.erase(metric);
       }
     }
@@ -50,7 +51,8 @@ string joinedDesignators(const vector<string>& designators) {
 string lineWords(const BomLine& line) {
   const auto package = packageFromFootprint(line.footprint);
   // A module has its own name as the package.
-  return toLower(package).find(toLower(line.designation)) != string::npos ? package : trim(line.designation + " " + package);
+  return toLower(package).find(toLower(line.designation)) != string::npos ? package
+                                                                          : trim(line.designation + " " + package);
 }
 
 const char* settingOf(const string& provider) {
@@ -74,7 +76,8 @@ void answerHead(look::PageCanvas& page, int y, const VendorCandidate& candidate,
 string costText(const BomPurchase& row) {
   if (!row.buyable()) return "Sold out";
   // Mouser's prices are only known until the app closes.
-  return row.cost->priced ? formatMicros(row.cost->totalMicros) + " " + row.offer->currency : "See " + vendorDisplayName(row.provider);
+  return row.cost->priced ? formatMicros(row.cost->totalMicros) + " " + row.offer->currency
+                          : "See " + vendorDisplayName(row.provider);
 }
 
 int orderedPieces(const BomPurchase& row) {
@@ -89,10 +92,8 @@ bool App::buyingPage() const {
     case BomView::Choose:
     case BomView::Order:
     case BomView::Receive:
-    case BomView::Lines:
-      return true;
-    default:
-      return false;
+    case BomView::Lines: return true;
+    default: return false;
   }
 }
 
@@ -103,7 +104,8 @@ bool App::storeConnected(const string& provider) const {
 }
 
 bool App::anyStoreConnected() const {
-  return storeConnected(kVendorProviderDigiKey) || storeConnected(kVendorProviderTme) || storeConnected(kVendorProviderMouser);
+  return storeConnected(kVendorProviderDigiKey) || storeConnected(kVendorProviderTme) ||
+         storeConnected(kVendorProviderMouser);
 }
 
 void App::askBuying(Asking question) {
@@ -135,7 +137,8 @@ vector<size_t> App::ownParts() const {
 
 // The chosen one of ownParts(). A scan can change their order.
 size_t App::ownPartAt(const vector<size_t>& parts) const {
-  const auto found = find_if(parts.begin(), parts.end(), [&](size_t index) { return store_.items()[index].id == ui_.buying.partId; });
+  const auto found = find_if(parts.begin(), parts.end(),
+                             [&](size_t index) { return store_.items()[index].id == ui_.buying.partId; });
   return found == parts.end() ? 0 : static_cast<size_t>(found - parts.begin());
 }
 
@@ -160,14 +163,16 @@ void App::useOwnPart() {
 // The order that is being counted. A scan can give the project what it needs, and then its row is gone.
 optional<size_t> App::arrivingRow() const {
   const auto rows = bomPurchasesIn(BomLineState::Ordered);
-  const auto found = find_if(rows.begin(), rows.end(), [&](const BomPurchase* row) { return row->lineKey == ui_.buying.lineKey; });
+  const auto found = find_if(rows.begin(), rows.end(),
+                             [&](const BomPurchase* row) { return row->lineKey == ui_.buying.lineKey; });
   return found == rows.end() ? nullopt : optional<size_t>(found - rows.begin());
 }
 
 // If the bag was scanned, its pieces are in stock already, and its row would only add them again.
 void App::refreshWaitingOrders() {
   const auto before = bomPurchasesIn(BomLineState::Ordered);
-  const auto chosen = projects_.receiveSelection < before.size() ? before[projects_.receiveSelection]->lineKey : string();
+  const auto chosen = projects_.receiveSelection < before.size() ? before[projects_.receiveSelection]->lineKey
+                                                                 : string();
   refreshBomAnalysis();
   const auto rows = bomPurchasesIn(BomLineState::Ordered);
   const auto found = find_if(rows.begin(), rows.end(), [&](const BomPurchase* row) { return row->lineKey == chosen; });
@@ -260,14 +265,13 @@ void App::handleBuyingAnswer(const KeyEvent& key) {
       if (where.has_value()) sayReceived(voiceCount(parts, "part", "parts"), *where);
       return;
     }
-    case Asking::None:
-      ui_.mode = PageState::Mode::Browse;
-      return;
+    case Asking::None: ui_.mode = PageState::Mode::Browse; return;
   }
 }
 
 void App::handleBuyingKey(const KeyEvent& key) {
-  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)))
+                                                 : '\0';
   if (key.type == KeyType::Escape) {
     openBomOverview();
     return;
@@ -292,7 +296,9 @@ void App::handleBuyingKey(const KeyEvent& key) {
       const auto* project = activeBomProject();
       while (projects_.view == BomView::Choose && project != nullptr) {
         const auto index = bomMatchIndex(projects_.picker.lineKey);
-        if (index == string::npos || bomLineState(projects_.analysis.matches[index], projects_.picker.lineKey, project->enrichment) != BomLineState::Chosen) break;
+        if (index == string::npos || bomLineState(projects_.analysis.matches[index], projects_.picker.lineKey,
+                                                  project->enrichment) != BomLineState::Chosen)
+          break;
         advanceBomStep(false);
       }
       if (messageSeverity_ == UiMessageSeverity::Error) return;
@@ -328,7 +334,8 @@ void App::handleBuyingKey(const KeyEvent& key) {
     else if (ch == 'x') dropChoice();
     else if (ch == 'f') {
       const auto chosen = bomPurchasesIn(BomLineState::Chosen);
-      if (any_of(chosen.begin(), chosen.end(), [](const BomPurchase* row) { return row->buyable(); })) askBuying(Asking::Ordered);
+      if (any_of(chosen.begin(), chosen.end(), [](const BomPurchase* row) { return row->buyable(); }))
+        askBuying(Asking::Ordered);
       else setMessage("All of it is sold out. Press x on a part to choose another one", 6, UiMessageSeverity::Warning);
     }
     return;
@@ -362,7 +369,8 @@ void App::dropChoice() {
 
 vector<look::KeyHint> App::chooseKeys(const string& store, bool keeps) const {
   const auto& picker = projects_.picker;
-  if (ui_.mode == PageState::Mode::Buying && ui_.buying.asking == Asking::Words) return {{"Enter", "search"}, {"Esc", "cancel"}};
+  if (ui_.mode == PageState::Mode::Buying && ui_.buying.asking == Asking::Words)
+    return {{"Enter", "search"}, {"Esc", "cancel"}};
   vector<look::KeyHint> keys;
   if (!picker.entries.empty()) keys = {{"Enter", "choose"}, {"Up/Down", "compare"}, {"l", "see it at " + store}};
   else if (keeps && !bomPickerFuture_.valid()) keys = {{"Enter", "keep it"}};
@@ -388,14 +396,18 @@ void App::drawChoose(look::PageCanvas& page, look::FrameText& about) const {
   const bool typing = ui_.mode == PageState::Mode::Buying && ui_.buying.asking == Asking::Words;
   const auto& enrichment = activeBomProject()->enrichment;
   const auto stored = enrichment.find(picker.lineKey);
-  const string kept = stored != enrichment.end() && bomEnrichmentChosen(stored->second) ? bomEnrichmentPart(stored->second) : string();
+  const string kept = stored != enrichment.end() && bomEnrichmentChosen(stored->second)
+                          ? bomEnrichmentPart(stored->second)
+                          : string();
 
   about.text = typing ? ui_.buying.words : "Choosing " + lineWords(line);
   about.typing = typing;
   about.chosen = typing && ui_.lineChosen;
   about.hint = "Other words for " + store + ", like " + look::fit(picker.query, 30);
   about.searchable = typing;
-  about.note = typing ? string() : look::fit("Need " + to_string(picker.quantity) + ", for " + joinedDesignators(line.designators), 40);
+  about.note = typing ? string()
+                      : look::fit("Need " + to_string(picker.quantity) + ", for " + joinedDesignators(line.designators),
+                                  40);
   about.keys = chooseKeys(store, !kept.empty());
   if (picker.entries.empty()) {
     drawNoAnswers(page, store, kept);
@@ -420,13 +432,15 @@ void App::drawChoose(look::PageCanvas& page, look::FrameText& about) const {
     const int height = (page.small ? 6 : 9) + (candidateEndOfLife(picker.entries[at].candidate) ? 1 : 0);
     if (at > 0) flow.gap(lead);
     flow.cursorInNext(0, height - 1);
-    flow.add(height, [this, &page, &entry = picker.entries[at], height](int y) { drawOpenAnswer(page, y, height, entry); });
+    flow.add(height,
+             [this, &page, &entry = picker.entries[at], height](int y) { drawOpenAnswer(page, y, height, entry); });
     flow.gap(lead);
   }
   int scroll = 0;
   const int below = flow.draw(page, page.top, page.bottom - 2, scroll);
   const auto note = bomPickerStoreNote(picker.store);
-  page.canvas.put(page.text, page.bottom, look::fit(note.empty() ? picker.status : note, 76), note.empty() ? Ink::Muted : Ink::Warn);
+  page.canvas.put(page.text, page.bottom, look::fit(note.empty() ? picker.status : note, 76),
+                  note.empty() ? Ink::Muted : Ink::Warn);
   if (below > 0) page.canvas.putRight(page.right, page.bottom, to_string(below) + " more", Ink::Dim);
 }
 
@@ -442,9 +456,11 @@ void App::drawNoAnswers(look::PageCanvas& page, const string& store, const strin
   if (searching) {
     const auto done = picker.progress ? picker.progress->done.load() : size_t{0};
     const auto total = picker.progress ? picker.progress->total.load() : size_t{0};
-    const auto seconds = chrono::duration_cast<chrono::seconds>(chrono::steady_clock::now() - picker.searchStarted).count();
+    const auto seconds =
+        chrono::duration_cast<chrono::seconds>(chrono::steady_clock::now() - picker.searchStarted).count();
     canvas.put(page.text, y, "Asking " + store + " for " + look::fit(picker.query, 50), Ink::Text, true);
-    canvas.put(page.text, y + 1, to_string(done) + " of " + to_string(total) + " answers, " + to_string(seconds) + " s", Ink::Muted);
+    canvas.put(page.text, y + 1, to_string(done) + " of " + to_string(total) + " answers, " + to_string(seconds) + " s",
+               Ink::Muted);
   } else if (!kept.empty()) {
     canvas.put(page.text, y, "You chose " + look::fit(kept, 60), Ink::Text, true);
     canvas.put(page.text, y + 1, "Press / if you want to look for another one.", Ink::Muted);
@@ -476,7 +492,9 @@ void App::drawOpenAnswer(look::PageCanvas& page, int y, int height, const BomPic
   const auto quantity = projects_.picker.quantity;
   const auto& candidate = entry.candidate;
   const int lead = page.small ? 0 : 1;
-  const auto pieces = [](uint64_t count) { return voiceCount(static_cast<int>(min<uint64_t>(count, INT_MAX)), "piece", "pieces"); };
+  const auto pieces = [](uint64_t count) {
+    return voiceCount(static_cast<int>(min<uint64_t>(count, INT_MAX)), "piece", "pieces");
+  };
   page.opened(y, height);
   answerHead(page, y + lead, candidate, quantity, true);
   int row = y + lead + 1 + lead;
@@ -485,11 +503,15 @@ void App::drawOpenAnswer(look::PageCanvas& page, int y, int height, const BomPic
     page.canvas.put(page.text + 25, row, look::fit(words, 60), ink);
     ++row;
   };
-  fact("Fits", entry.fits ? "Yes, it has what the board asks for" : "Not sure, so check it first", entry.fits ? Ink::Good : Ink::Warn);
+  fact("Fits", entry.fits ? "Yes, it has what the board asks for" : "Not sure, so check it first",
+       entry.fits ? Ink::Good : Ink::Warn);
   if (candidateEndOfLife(candidate)) fact("End of life", "The maker has stopped making it", Ink::Warn);
   fact("In the store", pieces(vendorCandidateStock(candidate)), Ink::Text);
   if (const auto cost = vendorCandidateCost(candidate, quantity)) {
-    fact("You order", pieces(cost->orderQuantity) + (cost->extra > 0 ? ", " + to_string(cost->extra) + " more than you need" : string()), Ink::Text);
+    fact("You order",
+         pieces(cost->orderQuantity) +
+             (cost->extra > 0 ? ", " + to_string(cost->extra) + " more than you need" : string()),
+         Ink::Text);
   }
   drawWaysOut(page, y + height - 1 - lead, {{"Choose", "Enter", look::ButtonKind::Main}});
 }
@@ -508,7 +530,8 @@ void App::drawOwnPart(look::PageCanvas& page, look::FrameText& about) const {
   about.typing = true;
   about.keys = {{"Up/Down", "choose"}, {"Enter", "use it"}, {"Esc", "back"}};
 
-  canvas.put(page.text, page.top, "Which of your parts is the " + look::fit(lineWords(line), 40) + "?", Ink::Text, true);
+  canvas.put(page.text, page.top, "Which of your parts is the " + look::fit(lineWords(line), 40) + "?", Ink::Text,
+             true);
   canvas.putRight(page.right, page.top, "need " + to_string(match.needed), Ink::Muted);
   const int footer = page.bottom;
   const int top = page.top + (page.small ? 1 : 2);
@@ -522,11 +545,13 @@ void App::drawOwnPart(look::PageCanvas& page, look::FrameText& about) const {
   const int from = clamp(cursor - rows + 2, 0, max(0, count - rows));
   for (int row = 0; row < rows && from + row < count; ++row) {
     const auto at = static_cast<size_t>(from + row);
-    look::partRow(page, top + row, rowOf(parts[at]), from + row == cursor ? look::RowLook::Chosen : look::RowLook::Plain, false);
-    canvas.click(page.left, top + row, look::kColumnWidth, 1, "own." + to_string(at), [self, id = store_.items()[parts[at]].id] {
-      self->ui_.buying.partId = id;
-      self->dirty_ = true;
-    });
+    look::partRow(page, top + row, rowOf(parts[at]),
+                  from + row == cursor ? look::RowLook::Chosen : look::RowLook::Plain, false);
+    canvas.click(page.left, top + row, look::kColumnWidth, 1, "own." + to_string(at),
+                 [self, id = store_.items()[parts[at]].id] {
+                   self->ui_.buying.partId = id;
+                   self->dirty_ = true;
+                 });
   }
   canvas.put(page.text, footer, "The board uses it from now on.", Ink::Muted);
   page.buttonsRight(footer, {{"Use it", "Enter", look::ButtonKind::Main}, {"Back", "Esc"}});
@@ -537,27 +562,41 @@ void App::drawOrder(look::PageCanvas& page, look::FrameText& about) const {
   auto& canvas = page.canvas;
   const auto rows = bomPurchasesIn(BomLineState::Chosen);
   const bool asking = ui_.mode == PageState::Mode::Buying;
-  const auto soldOut = static_cast<int>(count_if(rows.begin(), rows.end(), [](const BomPurchase* row) { return !row->buyable(); }));
+  const auto soldOut = static_cast<int>(
+      count_if(rows.begin(), rows.end(), [](const BomPurchase* row) { return !row->buyable(); }));
   const auto count = static_cast<int>(rows.size());
   about.text = "Order for " + activeBomProject()->name;
   about.searchable = false;
   about.note = voiceCount(count, "part", "parts");
   if (asking) about.keys = {{"y", "yes"}, {"x", "no"}};
-  else about.keys = {{"Enter", "save a cart file"}, {"Up/Down", "choose"}, {"l", "open its page"}, {"x", "not this one"}, {"f", "ordered"}, {"Esc", "back"}};
+  else
+    about.keys = {{"Enter", "save a cart file"}, {"Up/Down", "choose"}, {"l", "open its page"},
+                  {"x", "not this one"},         {"f", "ordered"},      {"Esc", "back"}};
 
   const int lead = page.small ? 0 : 1;
   const int height = 4 + lead * 2;
   page.opened(page.top, height, asking ? Ink::Warn : Ink::Accent);
   const int first = page.top + lead;
   if (asking) {
-    canvas.put(page.text, first, "Did you order " + string(count - soldOut == 1 ? "this part" : "these " + to_string(count - soldOut) + " parts") + "?", Ink::Text, true);
-    canvas.put(page.text, first + 1, soldOut > 0 ? "What is sold out stays on the list." : "They wait under \"On the way\" until they arrive.", Ink::Muted);
+    canvas.put(page.text, first,
+               "Did you order " +
+                   string(count - soldOut == 1 ? "this part" : "these " + to_string(count - soldOut) + " parts") + "?",
+               Ink::Text, true);
+    canvas.put(page.text, first + 1,
+               soldOut > 0 ? "What is sold out stays on the list."
+                           : "They wait under \"On the way\" until they arrive.",
+               Ink::Muted);
     page.buttons(page.text, first + 3, {{"Yes, they are ordered", "y", look::ButtonKind::Main}, {"Not yet", "x"}});
   } else {
-    canvas.put(page.text, first, voiceCount(count, "part", "parts") + (projects_.orderStores.empty() ? string() : " from " + projects_.orderStores), Ink::Text, true);
+    canvas.put(page.text, first,
+               voiceCount(count, "part", "parts") +
+                   (projects_.orderStores.empty() ? string() : " from " + projects_.orderStores),
+               Ink::Text, true);
     canvas.putRight(page.right, first, projects_.orderCost, Ink::Text, true);
-    canvas.put(page.text, first + 1, "Save a cart file and upload it in the store's cart, or open the parts one by one.", Ink::Muted);
-    page.buttons(page.text, first + 3, {{"Save a cart file", "Enter", look::ButtonKind::Main}, {"I ordered them", "f"}});
+    canvas.put(page.text, first + 1,
+               "Save a cart file and upload it in the store's cart, or open the parts one by one.", Ink::Muted);
+    page.buttons(page.text, first + 3,
+                 {{"Save a cart file", "Enter", look::ButtonKind::Main}, {"I ordered them", "f"}});
   }
 
   const int top = page.top + height + 1;
@@ -607,13 +646,20 @@ void App::drawReceive(look::PageCanvas& page, look::FrameText& about) const {
   int top = page.top;
   if (all) {
     page.opened(top, 4 + lead * 2, Ink::Warn);
-    canvas.put(page.text, top + lead, count == 1 ? "Put this part into your stock?" : "Put all " + to_string(count) + " parts into your stock?", Ink::Text, true);
-    canvas.put(page.text, top + lead + 1, count == 1 ? "It goes to the slot below, with the count you ordered." : "They go to the slots below, with the counts you ordered.", Ink::Muted);
+    canvas.put(page.text, top + lead,
+               count == 1 ? "Put this part into your stock?"
+                          : "Put all " + to_string(count) + " parts into your stock?",
+               Ink::Text, true);
+    canvas.put(page.text, top + lead + 1,
+               count == 1 ? "It goes to the slot below, with the count you ordered."
+                          : "They go to the slots below, with the counts you ordered.",
+               Ink::Muted);
     page.buttons(page.text, top + lead + 3, {{"Yes, all of it is here", "y", look::ButtonKind::Main}, {"No", "x"}});
     top += 5 + lead * 2;
   }
   look::Flow flow;
-  const auto cursor = counting ? arrivingRow().value_or(rows.size()) : min(projects_.receiveSelection, rows.empty() ? 0 : rows.size() - 1);
+  const auto cursor = counting ? arrivingRow().value_or(rows.size())
+                               : min(projects_.receiveSelection, rows.empty() ? 0 : rows.size() - 1);
   for (size_t at = 0; at < rows.size(); ++at) {
     const auto& row = *rows[at];
     const auto& line = projects_.analysis.lines[projects_.analysis.matches[row.matchIndex].lineIndex];
@@ -628,16 +674,19 @@ void App::drawReceive(look::PageCanvas& page, look::FrameText& about) const {
     };
     if (at != cursor || all) {
       const string id = "arrives." + to_string(at);
-      flow.add(1, [&page, head, id, self, at, all](int y) {
-        if (page.canvas.hovered(id)) page.canvas.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
-        head(y, false);
-        if (all) return;
-        page.canvas.click(page.left, y, look::kColumnWidth, 1, id, [self, at] {
-          self->projects_.receiveSelection = at;
-          self->ui_.mode = PageState::Mode::Browse;
-          self->dirty_ = true;
-        });
-      }, true);
+      flow.add(
+          1,
+          [&page, head, id, self, at, all](int y) {
+            if (page.canvas.hovered(id)) page.canvas.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
+            head(y, false);
+            if (all) return;
+            page.canvas.click(page.left, y, look::kColumnWidth, 1, id, [self, at] {
+              self->projects_.receiveSelection = at;
+              self->ui_.mode = PageState::Mode::Browse;
+              self->dirty_ = true;
+            });
+          },
+          true);
       continue;
     }
     const int height = page.small ? 3 : 6;
@@ -649,13 +698,15 @@ void App::drawReceive(look::PageCanvas& page, look::FrameText& about) const {
       page.canvas.put(page.text + 11, y + lead + 1, look::fit(row.stockPart, 76), Ink::Muted);
       const int last = y + height - 1 - lead;
       if (!counting) {
-        page.buttons(page.text + 11, last, {{"It arrived", "Enter", look::ButtonKind::Main}, {"Everything arrived", "f"}});
+        page.buttons(page.text + 11, last,
+                     {{"It arrived", "Enter", look::ButtonKind::Main}, {"Everything arrived", "f"}});
         return;
       }
       page.canvas.put(page.text + 11, last, "How many?", Ink::Text, true);
       page.field(page.text + 21, last, 9, ui_.buying.words, true);
       if (!ui_.buying.problem.empty()) page.canvas.put(page.text + 32, last, ui_.buying.problem, Ink::Warn);
-      else page.buttons(page.text + 32, last, {{"Put them in stock", "Enter", look::ButtonKind::Main}, {"Cancel", "Esc"}});
+      else
+        page.buttons(page.text + 32, last, {{"Put them in stock", "Enter", look::ButtonKind::Main}, {"Cancel", "Esc"}});
     });
     flow.gap(lead);
   }
@@ -687,9 +738,13 @@ void App::handleLinesKey(const KeyEvent& key) {
     } else {
       openBomStep(state == BomLineState::Chosen ? 1 : 3, lineKey);
     }
-  } else if (key.type == KeyType::Character && (key.ch == 'x' || key.ch == 'X') && project->overrides.erase(lineKey) > 0) {
+  } else if (key.type == KeyType::Character && (key.ch == 'x' || key.ch == 'X') &&
+             project->overrides.erase(lineKey) > 0) {
     refreshBomAnalysis();
-    if (saveBomProject(project->id)) sayDone("Your answer for " + projects_.analysis.lines[projects_.analysis.matches[at].lineIndex].designation + " is gone", false);
+    if (saveBomProject(project->id))
+      sayDone("Your answer for " + projects_.analysis.lines[projects_.analysis.matches[at].lineIndex].designation +
+                  " is gone",
+              false);
   }
 }
 
@@ -703,7 +758,9 @@ void App::drawLines(look::PageCanvas& page, look::FrameText& about) const {
   about.searchable = false;
   about.note = voiceCount(count, "line", "lines");
   const int cursor = min(static_cast<int>(projects_.splitSelection), count - 1);
-  const bool answered = cursor >= 0 && project->overrides.count(bomLineKey(analysis.lines[analysis.matches[static_cast<size_t>(cursor)].lineIndex])) > 0;
+  const bool answered = cursor >= 0 &&
+                        project->overrides.count(
+                            bomLineKey(analysis.lines[analysis.matches[static_cast<size_t>(cursor)].lineIndex])) > 0;
   about.keys = {{"Up/Down", "choose"}, {"Enter", "go to it"}};
   if (answered) about.keys.push_back({"x", "take your answer back"});
   about.keys.push_back({"Esc", "back"});
@@ -731,8 +788,14 @@ void App::drawLines(look::PageCanvas& page, look::FrameText& about) const {
         words = item == nullptr ? string("In stock") : look::placeText(*item, store_.racks());
         break;
       }
-      case BomLineState::ToConfirm: words = "To confirm"; ink = Ink::Warn; break;
-      case BomLineState::ToChoose: words = "To choose"; ink = Ink::Warn; break;
+      case BomLineState::ToConfirm:
+        words = "To confirm";
+        ink = Ink::Warn;
+        break;
+      case BomLineState::ToChoose:
+        words = "To choose";
+        ink = Ink::Warn;
+        break;
       case BomLineState::Chosen: words = "Chosen, not ordered"; break;
       case BomLineState::Ordered: words = "On the way"; break;
     }

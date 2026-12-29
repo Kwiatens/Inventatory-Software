@@ -77,8 +77,8 @@ bool sameFilesystem(const filesystem::path& first, const filesystem::path& secon
   // Only a symlinked data folder splits the two, and that is not followed on Windows.
   return first.root_name() == second.root_name();
 #else
-  struct stat firstInfo {};
-  struct stat secondInfo {};
+  struct stat firstInfo{};
+  struct stat secondInfo{};
   return stat(first.c_str(), &firstInfo) == 0 && stat(second.c_str(), &secondInfo) == 0 &&
          firstInfo.st_dev == secondInfo.st_dev;
 #endif

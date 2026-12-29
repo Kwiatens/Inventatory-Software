@@ -37,8 +37,7 @@ constexpr std::array<PhysicalValueBandLimits, 5> kPhysicalValueBandLimits = {{
 
 constexpr PhysicalValueBandLimits physicalValueBandLimits(PhysicalValueType type) {
   const auto index = static_cast<size_t>(type);
-  return index < kPhysicalValueBandLimits.size() ? kPhysicalValueBandLimits[index]
-                                                 : PhysicalValueBandLimits{0.0, 0.0};
+  return index < kPhysicalValueBandLimits.size() ? kPhysicalValueBandLimits[index] : PhysicalValueBandLimits{0.0, 0.0};
 }
 
 // Parses a decimal literal independent of the process locale, which the app sets.
@@ -177,9 +176,8 @@ ParsedUnit parseUnit(const string& suffix) {
   const auto unit = trimValue(remaining.substr(prefixLength));
   if (unit.empty()) {
     // A bare 10k or 1M is a resistor value; n/u/p need a unit (capacitance or inductance).
-    if (prefixLength == 1 &&
-        (remaining.front() == 'k' || remaining.front() == 'K' || remaining.front() == 'M' ||
-         remaining.front() == 'm' || remaining.front() == 'g' || remaining.front() == 'G')) {
+    if (prefixLength == 1 && (remaining.front() == 'k' || remaining.front() == 'K' || remaining.front() == 'M' ||
+                              remaining.front() == 'm' || remaining.front() == 'g' || remaining.front() == 'G')) {
       return {PhysicalValueType::Resistance, multiplier};
     }
     return {};
@@ -193,9 +191,8 @@ ParsedUnit parseUnit(const string& suffix) {
 }
 
 bool allDigits(const string& value) {
-  return !value.empty() && std::all_of(value.begin(), value.end(), [](unsigned char character) {
-    return isdigit(character) != 0;
-  });
+  return !value.empty() &&
+         std::all_of(value.begin(), value.end(), [](unsigned char character) { return isdigit(character) != 0; });
 }
 
 // Parse RKM notation: R280 = 0.28, 4R7 = 4.7, 280R = 280, and 4K7 = 4.7k.
@@ -218,8 +215,7 @@ std::optional<PhysicalValue> parseRkmValue(const string& text) {
   double multiplier = 1.0;
   // Only k/K/M/G/g mark resistance here. p/n/u/m are ambiguous (4u7 is 4.7 uF or 4.7 uH)
   // and are left to the caller.
-  const bool resistancePrefixMarker = marker == 'k' || marker == 'K' || marker == 'M' || marker == 'g' ||
-                                      marker == 'G';
+  const bool resistancePrefixMarker = marker == 'k' || marker == 'K' || marker == 'M' || marker == 'g' || marker == 'G';
   if (!resistanceMarker && !resistancePrefixMarker) {
     return std::nullopt;
   }
@@ -303,12 +299,11 @@ std::optional<PhysicalValue> parsePhysicalValue(const std::string& text) {
   return PhysicalValue{scaled, parsedUnit.type};
 }
 
-std::optional<PhysicalValueComparison> comparePhysicalValues(const std::string& candidate,
-                                                             const std::string& target) {
+std::optional<PhysicalValueComparison> comparePhysicalValues(const std::string& candidate, const std::string& target) {
   const auto parsedCandidate = parsePhysicalValue(candidate);
   const auto parsedTarget = parsePhysicalValue(target);
-  if (!parsedCandidate.has_value() || !parsedTarget.has_value() ||
-      parsedCandidate->type != parsedTarget->type || parsedCandidate->type == PhysicalValueType::Unknown) {
+  if (!parsedCandidate.has_value() || !parsedTarget.has_value() || parsedCandidate->type != parsedTarget->type ||
+      parsedCandidate->type == PhysicalValueType::Unknown) {
     return std::nullopt;
   }
 
@@ -332,7 +327,7 @@ std::optional<PhysicalValueComparison> comparePhysicalValues(const std::string& 
     band = PhysicalValueMatchBand::Possible;
   }
 
-  return PhysicalValueComparison{parsedTarget->type, parsedTarget->value, parsedCandidate->value,
+  return PhysicalValueComparison{parsedTarget->type, parsedTarget->value,      parsedCandidate->value,
                                  relativeDifference, signedRelativeDifference, band};
 }
 
@@ -344,9 +339,9 @@ PhysicalValueType parameterNameToType(const std::string& name) {
     lower = trimValue(lower.substr(0, paren));
   }
 
-  if (lower == "resistance" || lower == "res" || lower == "r" || lower == "impedance" ||
-      lower == "imp" || lower == "dc resistance" || lower == "dcr" || lower == "esr" ||
-      lower == "nominal resistance" || lower == "resistance value") {
+  if (lower == "resistance" || lower == "res" || lower == "r" || lower == "impedance" || lower == "imp" ||
+      lower == "dc resistance" || lower == "dcr" || lower == "esr" || lower == "nominal resistance" ||
+      lower == "resistance value") {
     return PhysicalValueType::Resistance;
   }
   if (lower == "capacitance" || lower == "cap" || lower == "c" || lower == "nominal capacitance" ||
@@ -383,9 +378,7 @@ bool isAsciiWordChar(char ch) {
   return isAsciiDigit(ch) || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_';
 }
 
-bool isRegexSpace(char ch) {
-  return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\v' || ch == '\f' || ch == '\r';
-}
+bool isRegexSpace(char ch) { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\v' || ch == '\f' || ch == '\r'; }
 
 // Matches \d+(?:\.\d+)?|\d+[rR]\d+ \s* [munp]?h \b, case-insensitively, at `start`.
 // A greedy forward pass matches the regex result. Returns the number (with any 'R') and the unit.
@@ -407,8 +400,9 @@ std::optional<std::pair<string, string>> matchInductanceAt(const string& text, s
   size_t unitStart = numberEnd;
   while (unitStart < size && isRegexSpace(text[unitStart])) ++unitStart;
   size_t unitLength = 0;
-  if (unitStart + 1 < size && (asciiToLower(text[unitStart]) == 'm' || asciiToLower(text[unitStart]) == 'u' ||
-                               asciiToLower(text[unitStart]) == 'n' || asciiToLower(text[unitStart]) == 'p') &&
+  if (unitStart + 1 < size &&
+      (asciiToLower(text[unitStart]) == 'm' || asciiToLower(text[unitStart]) == 'u' ||
+       asciiToLower(text[unitStart]) == 'n' || asciiToLower(text[unitStart]) == 'p') &&
       asciiToLower(text[unitStart + 1]) == 'h') {
     unitLength = 2;
   } else if (unitStart < size && asciiToLower(text[unitStart]) == 'h') {
@@ -424,9 +418,7 @@ std::optional<std::pair<string, string>> matchInductanceAt(const string& text, s
 
 }  // namespace
 
-bool looksLikeFrequencyValue(const string& value) {
-  return normalizeKey(value).find("hz") != string::npos;
-}
+bool looksLikeFrequencyValue(const string& value) { return normalizeKey(value).find("hz") != string::npos; }
 
 bool looksLikeInductanceValue(const string& value) {
   const auto normalized = normalizeKey(value);

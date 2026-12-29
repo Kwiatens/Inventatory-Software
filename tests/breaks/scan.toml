@@ -116,7 +116,7 @@ file = "src/core/scanner/DeviceSyncStore.cpp"
 old = '''
     "UPDATE inventatory_device_events SET result_status='discarded', result_acknowledged=1";'''
 new = '''
-    "DELETE FROM inventatory_device_events";'''
+ "DELETE FROM inventatory_device_events";'''
 run = "scanner"
 
 [[break]]
@@ -702,7 +702,8 @@ decision = "Scans that are still on the scanner count for the warning"
 loss = "A folder change or restore cuts off scans without a warning"
 file = "src/app/scanner/AppDeviceActions.cpp"
 old = '''
-.size()) + deviceQueueDepth_;'''
+.size()) +
+                       deviceQueueDepth_;'''
 new = '''
 .size());'''
 run = "app"
@@ -829,8 +830,10 @@ id = "scan-keyring-asks-once"
 decision = "A keyring that was refused is not asked again"
 loss = "The app asks for the password again and again"
 file = "src/app/persistence/AppPersistence.cpp"
-old = '''    if (!keyringRefused_) resolution = '''
-new = '''    resolution = '''
+old = '''
+    if (!keyringRefused_) resolution ='''
+new = '''
+    resolution ='''
 run = "app"
 
 [[break]]

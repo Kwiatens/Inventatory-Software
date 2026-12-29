@@ -92,9 +92,8 @@ int App::run() {
   }
   // Windows sign-in launches with --background: no FTXUI, only the Scan R1 bridge and tray.
   const bool backgroundStarted = backgroundController_.start(
-      startInBackground_ || settings_.backgroundServiceEnabled, startInBackground_, [this] {
-        backgroundQuitRequested_.store(true);
-      }, [this] { foregroundRequested_.store(true); });
+      startInBackground_ || settings_.backgroundServiceEnabled, startInBackground_,
+      [this] { backgroundQuitRequested_.store(true); }, [this] { foregroundRequested_.store(true); });
   bool backgroundServiceUnavailable = false;
   if (!backgroundStarted && startInBackground_) {
     // A background process its controller cannot reach can never be told to quit, so it exits.

@@ -259,10 +259,9 @@ class InventoryStore {
   // so the caller knows the database no longer matches memory.
   bool load(const filesystem::path& path, bool* normalized = nullptr);
   bool save(const filesystem::path& path) const;
-  bool saveWithCommit(const filesystem::path& path, const InventoryStore& previous,
-                      const InventoryCommitDraft& draft, const vector<InventoryMovement>& movements = {},
-                      const DeviceEventCommit* deviceEvent = nullptr, InventoryCommit* committed = nullptr,
-                      InventoryWriteFailure* failure = nullptr,
+  bool saveWithCommit(const filesystem::path& path, const InventoryStore& previous, const InventoryCommitDraft& draft,
+                      const vector<InventoryMovement>& movements = {}, const DeviceEventCommit* deviceEvent = nullptr,
+                      InventoryCommit* committed = nullptr, InventoryWriteFailure* failure = nullptr,
                       const BomProjectChanges* projects = nullptr) const;
 
   // The head read with these rows. Only the writer of a successful transaction may advance it.
@@ -302,8 +301,7 @@ bool prepareInventoryCommitReverse(const InventoryCommitDetail& detail, const In
 bool ensureInventoryCommitHistory(const filesystem::path& path, const InventoryStore& current);
 // Lists commits newest first. Validates the whole history unless `validateHistory` is false, which
 // is only for a caller that has just appended a commit and checks it itself.
-bool loadInventoryCommits(const filesystem::path& path, vector<InventoryCommit>& commits,
-                          bool validateHistory = true);
+bool loadInventoryCommits(const filesystem::path& path, vector<InventoryCommit>& commits, bool validateHistory = true);
 bool loadInventoryCommit(const filesystem::path& path, const string& id, InventoryCommitDetail& detail);
 // True for an inventory that a newer version of Inventatory has written. This one can't read it.
 bool inventoryIsNewer(const filesystem::path& path);
@@ -323,8 +321,8 @@ string importFingerprint(const string& reference);  // empty for an import from 
 vector<const InventoryCommit*> earlierImports(const vector<InventoryCommit>& commits, const string& reference);
 
 vector<InventoryMovement> inventoryMovementDiff(const InventoryStore& before, const InventoryStore& after,
-                                               const string& source, const string& reference = {},
-                                               time_t occurredAt = 0);
+                                                const string& source, const string& reference = {},
+                                                time_t occurredAt = 0);
 vector<InventoryMovement> loadInventoryMovements(const filesystem::path& path, size_t limit = 256);
 
 string rackAssignmentModeName(RackAssignmentMode mode);
@@ -418,7 +416,8 @@ std::optional<TmeLabelFields> parseTmeLabelPayload(const string& rawCode);
 
 // TME symbol from the selected source or a TME record beside it; empty if none.
 inline string tmeProductSymbol(const InventoryItem& item) {
-  if (toLower(trim(item.vendorMetadata.provider)) == "tme" && !trim(item.vendorMetadata.providerProductNumber).empty()) {
+  if (toLower(trim(item.vendorMetadata.provider)) == "tme" &&
+      !trim(item.vendorMetadata.providerProductNumber).empty()) {
     return trim(item.vendorMetadata.providerProductNumber);
   }
   for (const auto& source : item.vendorSources) {

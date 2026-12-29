@@ -498,7 +498,8 @@ void testTwoAutomaticPartsInOneSlotAreSeparated() {
 
 void inventatory_test::registerStorageLocationTests(TestList& tests) {
   tests.add("inventory", "RackAssignmentAndSlots", testRackAssignmentAndSlots);
-  tests.add("inventory", "StorageFieldResolvesSlotsPlacesAndOrganizers", testStorageFieldResolvesSlotsPlacesAndOrganizers);
+  tests.add("inventory", "StorageFieldResolvesSlotsPlacesAndOrganizers",
+            testStorageFieldResolvesSlotsPlacesAndOrganizers);
   tests.add("inventory", "BulkRackAllocationStaysFast", testBulkRackAllocationStaysFast);
   tests.add("inventory", "ScanPlaceholderStaysPendingForRacking", testScanPlaceholderStaysPendingForRacking);
   tests.add("inventory", "TwoAutomaticPartsInOneSlotAreSeparated", testTwoAutomaticPartsInOneSlotAreSeparated);

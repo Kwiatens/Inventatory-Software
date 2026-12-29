@@ -50,8 +50,8 @@ bool LocalHttpServer::serveFirmwareRequest(NativeSocket clientSocket, const stri
   const auto suppliedMac = header("x-inventatory-mac");
   const auto protocol = header("x-inventatory-protocol");
   // An empty token would make the MAC computable by anyone, so it never authenticates.
-  if (expectedToken.empty() || protocol != to_string(kInventatoryScanTransportProtocolVersion) ||
-      deviceId.empty() || !counter ||
+  if (expectedToken.empty() || protocol != to_string(kInventatoryScanTransportProtocolVersion) || deviceId.empty() ||
+      !counter ||
       !tokensMatch(deviceRequestMac(expectedToken, "POST", target, deviceId, *counter, body), suppliedMac)) {
     const auto response = responseText("401 Unauthorized", kJsonContentType,
                                        statusResultJson(false, "Unauthorized device"));

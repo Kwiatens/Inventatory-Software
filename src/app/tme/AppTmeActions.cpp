@@ -69,7 +69,8 @@ void App::beginTmeRefresh() {
 bool App::enqueueTmeScanLookup(const string& itemId, const string& symbol) {
   if (!settings_.tmeEnabled) return false;
   if (tmeRefresh_.client == nullptr) {
-    if (hasStoredTmeToken_ && environmentValue("TME_APP_TOKEN").value_or("").empty() && !keyringAnswers(kTmeTokenCredentialName)) {
+    if (hasStoredTmeToken_ && environmentValue("TME_APP_TOKEN").value_or("").empty() &&
+        !keyringAnswers(kTmeTokenCredentialName)) {
       reportScanWithoutDetails();
       return false;
     }
@@ -94,7 +95,8 @@ bool App::enqueueTmeScanLookup(const string& itemId, const string& symbol) {
 void App::writeTmeAnswers() {
   auto& run = tmeRefresh_;
   for (const auto& answer : run.found) {
-    if (const auto* part = store_.findById(answer.itemId); part != nullptr && run.numberHasChanged(part->id, app_actions::tmeRefreshIdentifier(*part).value)) {
+    if (const auto* part = store_.findById(answer.itemId);
+        part != nullptr && run.numberHasChanged(part->id, app_actions::tmeRefreshIdentifier(*part).value)) {
       ++run.leftAlone;
       finishScanAutoPrint(answer.itemId, true);
       continue;
@@ -102,7 +104,8 @@ void App::writeTmeAnswers() {
     applyCatalogueResult(run, answer, "TME", app_actions::tmeRecordConflict, app_actions::mergeTmeMetadata);
     // The lookup already carried the price, so it is saved without another request.
     if (answer.details) {
-      if (const auto* item = store_.findById(answer.itemId); item != nullptr && app_actions::tmeRecordConflict(*item, *answer.details).empty()) {
+      if (const auto* item = store_.findById(answer.itemId);
+          item != nullptr && app_actions::tmeRecordConflict(*item, *answer.details).empty()) {
         saveItemOffers(*item, kVendorProviderTme,
                        answer.details->offer ? vector<VendorOffer>{*answer.details->offer} : vector<VendorOffer>{});
       }
@@ -130,23 +133,24 @@ void App::processTmeRefresh() {
     if (run.timeToWrite()) writeTmeAnswers();
     if (run.queue.empty()) {
       run.client.reset();
-      finishSupplierRefresh(refreshWords("TME", run.succeeded, run.notFound + run.ambiguous, run.errors, run.leftAlone));
+      finishSupplierRefresh(
+          refreshWords("TME", run.succeeded, run.notFound + run.ambiguous, run.errors, run.leftAlone));
       return;
     }
   }
-  const bool started = run.startNext([](TmeApiClient& client, const TmeIdentifier& identifier,
-                                         TmeRefreshResult& result) {
-    TmeLookupOutcome outcome = TmeLookupOutcome::Failed;
-    try {
-      result.details = identifier.isSymbol ? client.lookupBySymbol(identifier.value, outcome, &result.error)
-                                           : client.lookupByPartNumber(identifier.value, outcome, &result.error,
-                                                                       identifier.manufacturer);
-    } catch (...) {
-      result.details.reset();
-      result.error = "TME didn't answer";
-    }
-    result.outcome = outcome;
-  });
+  const bool started = run.startNext(
+      [](TmeApiClient& client, const TmeIdentifier& identifier, TmeRefreshResult& result) {
+        TmeLookupOutcome outcome = TmeLookupOutcome::Failed;
+        try {
+          result.details = identifier.isSymbol ? client.lookupBySymbol(identifier.value, outcome, &result.error)
+                                               : client.lookupByPartNumber(identifier.value, outcome, &result.error,
+                                                                           identifier.manufacturer);
+        } catch (...) {
+          result.details.reset();
+          result.error = "TME didn't answer";
+        }
+        result.outcome = outcome;
+      });
   if (started) dirty_ = true;
 }
 

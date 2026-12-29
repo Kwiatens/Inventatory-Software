@@ -39,34 +39,31 @@ struct TransferSpace {
 inline constexpr std::uintmax_t kLargeTransferBytes = 512U * 1024U * 1024U;
 
 bool inventatoryBackupSpace(const std::filesystem::path& dataDirectory,
-                            const std::filesystem::path& destinationDirectory, TransferSpace& space,
-                            std::string& error, const InventoryTransferTestHooks* testHooks = nullptr);
+                            const std::filesystem::path& destinationDirectory, TransferSpace& space, std::string& error,
+                            const InventoryTransferTestHooks* testHooks = nullptr);
 // Covers the safety backup of the current workspace as well as the restored files.
-bool inventatoryRestoreSpace(const std::filesystem::path& backupDirectory,
-                             const std::filesystem::path& dataDirectory, TransferSpace& space,
-                             std::string& error, const InventoryTransferTestHooks* testHooks = nullptr);
+bool inventatoryRestoreSpace(const std::filesystem::path& backupDirectory, const std::filesystem::path& dataDirectory,
+                             TransferSpace& space, std::string& error,
+                             const InventoryTransferTestHooks* testHooks = nullptr);
 std::string transferSpaceError(const TransferSpace& space);
 
 // Secrets are not included in the bundle; scanner pairing is re-established on restore.
-bool createInventatoryBackup(const std::filesystem::path& dataDirectory,
-                             const std::filesystem::path& appSettingsPath,
-                             const std::filesystem::path& destinationDirectory,
-                             const std::string& applicationVersion, std::string& error,
-                             const InventoryTransferTestHooks* testHooks = nullptr);
+bool createInventatoryBackup(const std::filesystem::path& dataDirectory, const std::filesystem::path& appSettingsPath,
+                             const std::filesystem::path& destinationDirectory, const std::string& applicationVersion,
+                             std::string& error, const InventoryTransferTestHooks* testHooks = nullptr);
 bool validateInventatoryBackup(const std::filesystem::path& backupDirectory, std::string& error);
 // How many parts are in it, or -1 if it cannot be read.
 int inventatoryBackupParts(const std::filesystem::path& backupDirectory);
 bool restoreInventatoryBackup(const std::filesystem::path& backupDirectory,
-                             const std::filesystem::path& destinationDirectory,
-                             const std::filesystem::path& appSettingsPath, std::string& error,
-                             const InventoryTransferTestHooks* testHooks = nullptr,
-                             // Set when false is returned after publishing the replacement and
-                             // the outcome is unclear. Keep services stopped until reload.
-                             bool* replacementWorkspaceActiveOnFailure = nullptr);
+                              const std::filesystem::path& destinationDirectory,
+                              const std::filesystem::path& appSettingsPath, std::string& error,
+                              const InventoryTransferTestHooks* testHooks = nullptr,
+                              // Set when false is returned after publishing the replacement and
+                              // the outcome is unclear. Keep services stopped until reload.
+                              bool* replacementWorkspaceActiveOnFailure = nullptr);
 
 // True when a restore into this folder was cut off and recoverInventatoryRestore() has not finished it yet.
-bool inventatoryRestoreWaits(const std::filesystem::path& dataDirectory,
-                             const std::filesystem::path& appSettingsPath);
+bool inventatoryRestoreWaits(const std::filesystem::path& dataDirectory, const std::filesystem::path& appSettingsPath);
 
 // Run at startup before loading the workspace: completes a committed restore or rolls back
 // an interrupted one. The journal next to appSettingsPath holds no secrets. False means that the folder must

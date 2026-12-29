@@ -77,12 +77,9 @@ bool setClipboardDword(const wchar_t* formatName, DWORD value) {
 }  // namespace
 
 bool controlModifierPressed() {
-  return (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 ||
-         (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0 ||
-         (GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0 ||
-         (GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
-         (GetKeyState(VK_LCONTROL) & 0x8000) != 0 ||
-         (GetKeyState(VK_RCONTROL) & 0x8000) != 0;
+  return (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 || (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0 ||
+         (GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0 || (GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
+         (GetKeyState(VK_LCONTROL) & 0x8000) != 0 || (GetKeyState(VK_RCONTROL) & 0x8000) != 0;
 }
 
 bool openUrl(const string& url) {
@@ -90,8 +87,8 @@ bool openUrl(const string& url) {
   // The wide call keeps non-ASCII characters intact; the ANSI one reads the URL in the local code page.
   const auto wideUrl = utf8ToWide(url);
   if (wideUrl.empty()) return false;
-  const auto result =
-      reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", wideUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+  const auto result = reinterpret_cast<intptr_t>(
+      ShellExecuteW(nullptr, L"open", wideUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
   return result > 32;
 }
 
@@ -107,9 +104,7 @@ bool copyToClipboard(const string& text) {
   }
 
   struct ClipboardGuard {
-    ~ClipboardGuard() {
-      CloseClipboard();
-    }
+    ~ClipboardGuard() { CloseClipboard(); }
   } guard;
 
   if (!EmptyClipboard()) {
@@ -276,9 +271,7 @@ vector<string> privateLocalAddresses() {
   return addresses;
 }
 
-void setConsoleTitle(const string& title) {
-  SetConsoleTitleA(title.c_str());
-}
+void setConsoleTitle(const string& title) { SetConsoleTitleA(title.c_str()); }
 
 void requestTerminalAttention() {
   // The existing console window is restored by BackgroundController::requestOpenFromTray.
@@ -337,8 +330,7 @@ void initializeConsoleWindow() {
 
   const auto bigX = GetSystemMetrics(SM_CXICON);
   const auto bigY = GetSystemMetrics(SM_CYICON);
-  auto* bigIcon = static_cast<HICON>(
-      LoadImageW(moduleHandle, MAKEINTRESOURCEW(1), IMAGE_ICON, bigX, bigY, LR_SHARED));
+  auto* bigIcon = static_cast<HICON>(LoadImageW(moduleHandle, MAKEINTRESOURCEW(1), IMAGE_ICON, bigX, bigY, LR_SHARED));
   if (bigIcon == nullptr) {
     bigIcon = LoadIconW(moduleHandle, MAKEINTRESOURCEW(1));
   }
@@ -347,9 +339,6 @@ void initializeConsoleWindow() {
   }
 }
 
-bool ensureTerminalAttached(int /*argc*/, char* /*argv*/[]) {
-  return true;
-}
+bool ensureTerminalAttached(int /*argc*/, char* /*argv*/[]) { return true; }
 
 }  // namespace inventatory
-

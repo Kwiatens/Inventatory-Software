@@ -107,10 +107,12 @@ string capacitorsAtDigiKey(const vector<string>& numbers) {
   for (const auto& number : numbers) {
     products += (products.empty() ? "" : ",") +
                 string(R"j({"Description":{"ProductDescription":"CAP 0.1UF 0603"},"Manufacturer":{"Name":"Maker"},
-      "ManufacturerProductNumber":")j") + number + R"j(","ProductStatus":{"Status":"Active"},"QuantityAvailable":500,
+      "ManufacturerProductNumber":")j") +
+                number + R"j(","ProductStatus":{"Status":"Active"},"QuantityAvailable":500,
       "Parameters":[{"ParameterText":"Capacitance","ValueText":"0.1 uF"},
       {"ParameterText":"Package / Case","ValueText":"0603 (1608 Metric)"}],"ProductVariations":[
-      {"DigiKeyProductNumber":")j" + number + R"j(-ND","PackageType":{"Name":"Cut Tape (CT)"},"MinimumOrderQuantity":1,
+      {"DigiKeyProductNumber":")j" +
+                number + R"j(-ND","PackageType":{"Name":"Cut Tape (CT)"},"MinimumOrderQuantity":1,
       "QuantityAvailableforPackageType":500,"StandardPricing":[{"BreakQuantity":1,"UnitPrice":0.09}],"MarketPlace":false}]})j";
   }
   return R"({"SearchLocaleUsed":{"Currency":"EUR"},"ExactMatches":[],"Products":[)" + products + "]}";

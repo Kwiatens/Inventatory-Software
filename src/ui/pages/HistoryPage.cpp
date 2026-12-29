@@ -41,8 +41,8 @@ int dayNumber(time_t when) {
 }
 
 string dayText(time_t when) {
-  static constexpr const char* kMonths[] = {"January", "February", "March", "April", "May", "June", "July",
-                                            "August", "September", "October", "November", "December"};
+  static constexpr const char* kMonths[] = {"January", "February", "March",     "April",   "May",      "June",
+                                            "July",    "August",   "September", "October", "November", "December"};
   const auto now = time(nullptr);
   const auto local = localTime(when);
   if (dayNumber(when) == dayNumber(now)) return "Today";
@@ -90,7 +90,10 @@ const vector<PageState::Story>& App::partStories() const {
     const auto& movement = movements[index];
     if (!query.empty()) {
       const auto facts = factsOf(movement.itemId, movement.itemName);
-      if (!containsInsensitive(facts.value + " " + facts.type + " " + facts.number + " " + movement.itemName + " " + movementWords(movement), query)) continue;
+      if (!containsInsensitive(facts.value + " " + facts.type + " " + facts.number + " " + movement.itemName + " " +
+                                   movementWords(movement),
+                               query))
+        continue;
     }
     if (!stories.empty() && !stories.back().steps.empty()) {
       const auto& above = movements[stories.back().steps.front()];
@@ -105,19 +108,24 @@ const vector<PageState::Story>& App::partStories() const {
     stories.push_back(move(story));
   }
   for (const auto& commit : inventoryCommits_) {
-    if (commit.parentId.empty() || (movements.size() == kMovements && commit.timestamp < movements.back().occurredAt)) continue;
+    if (commit.parentId.empty() || (movements.size() == kMovements && commit.timestamp < movements.back().occurredAt))
+      continue;
     // A checkpoint can be saved together with a change, and it is still something to go back to.
-    const bool counted = !commit.checkpoint && any_of(movements.begin(), movements.end(), [&](const InventoryMovement& movement) {
-      return movement.source == commit.source && movement.reference == commit.reference &&
-             abs(movement.occurredAt - commit.timestamp) <= kSameSave;
-    });
-    if (counted || (!query.empty() && !containsInsensitive((commit.checkpoint ? "Checkpoint " : "") + wordsOfCommit(commit.id), query))) continue;
+    const bool counted = !commit.checkpoint &&
+                         any_of(movements.begin(), movements.end(), [&](const InventoryMovement& movement) {
+                           return movement.source == commit.source && movement.reference == commit.reference &&
+                                  abs(movement.occurredAt - commit.timestamp) <= kSameSave;
+                         });
+    if (counted || (!query.empty() &&
+                    !containsInsensitive((commit.checkpoint ? "Checkpoint " : "") + wordsOfCommit(commit.id), query)))
+      continue;
     PageState::Story story;
     story.commitId = commit.id;
     story.when = commit.timestamp;
     stories.push_back(move(story));
   }
-  stable_sort(stories.begin(), stories.end(), [](const PageState::Story& lhs, const PageState::Story& rhs) { return lhs.when > rhs.when; });
+  stable_sort(stories.begin(), stories.end(),
+              [](const PageState::Story& lhs, const PageState::Story& rhs) { return lhs.when > rhs.when; });
   return stories;
 }
 
@@ -127,7 +135,8 @@ string App::keyOfStory(const PageState::Story& story) const {
 
 size_t App::storyAt() const {
   const auto& stories = partStories();
-  const auto found = find_if(stories.begin(), stories.end(), [&](const PageState::Story& story) { return keyOfStory(story) == ui_.storyKey; });
+  const auto found = find_if(stories.begin(), stories.end(),
+                             [&](const PageState::Story& story) { return keyOfStory(story) == ui_.storyKey; });
   return found == stories.end() ? 0 : static_cast<size_t>(found - stories.begin());
 }
 
@@ -139,7 +148,8 @@ void App::chooseStory(size_t index) {
 
 size_t App::stepAt(const PageState::Story& story) const {
   if (ui_.storyStep == PageState::kBeforeAll) return story.steps.size();
-  const auto found = find_if(story.steps.begin(), story.steps.end(), [&](size_t step) { return ui_.movements[step].id == ui_.storyStep; });
+  const auto found = find_if(story.steps.begin(), story.steps.end(),
+                             [&](size_t step) { return ui_.movements[step].id == ui_.storyStep; });
   return found == story.steps.end() ? 0 : static_cast<size_t>(found - story.steps.begin());
 }
 
@@ -166,7 +176,8 @@ string App::wordsOfCommit(const string& commitId) const {
     }
     if (words.rfind("Reversed changes from commit", 0) == 0) {
       const auto& earlier = detail.commit.revertedCommitId;
-      words = earlier.empty() || earlier == commitId ? "Took back an earlier change" : "Took back: " + wordsOfCommit(earlier);
+      words = earlier.empty() || earlier == commitId ? "Took back an earlier change"
+                                                     : "Took back: " + wordsOfCommit(earlier);
     }
     if (words.rfind("Restored snapshot from commit", 0) == 0) words = "Everything went back to an earlier point";
   }
@@ -176,7 +187,8 @@ string App::wordsOfCommit(const string& commitId) const {
 
 const InventoryCommit* App::checkpointOf(const PageState::Story& story) const {
   if (story.commitId.empty()) return nullptr;
-  const auto found = find_if(inventoryCommits_.begin(), inventoryCommits_.end(), [&](const InventoryCommit& commit) { return commit.id == story.commitId; });
+  const auto found = find_if(inventoryCommits_.begin(), inventoryCommits_.end(),
+                             [&](const InventoryCommit& commit) { return commit.id == story.commitId; });
   return found != inventoryCommits_.end() && found->checkpoint ? &*found : nullptr;
 }
 
@@ -224,7 +236,8 @@ string App::movementWords(const InventoryMovement& movement) const {
   if (source == "undo") return string("undone");
   if (source == "revert") return string("went back");
   if (source == "bom_build") {
-    const auto project = find_if(bomProjects_.begin(), bomProjects_.end(), [&](const BomProject& each) { return each.id == movement.reference; });
+    const auto project = find_if(bomProjects_.begin(), bomProjects_.end(),
+                                 [&](const BomProject& each) { return each.id == movement.reference; });
     return project == bomProjects_.end() ? string("for a project") : "for " + project->name;
   }
   const auto vendor = vendorDisplayName(source);
@@ -235,8 +248,11 @@ vector<look::KeyHint> App::historyKeys(const PageState::Story* opened) const {
   if (ui_.mode == PageState::Mode::Naming) return {{"Enter", "save it"}, {"Esc", "cancel"}};
   if (ui_.mode == PageState::Mode::Typing) return {{"Enter", "done"}, {"Up/Down", "choose"}, {"Esc", "clear"}};
   if (opened == nullptr) return {{"Up/Down", "choose"}, {"Enter", "open"}, {"/", "search"}, {"Space", "all actions"}};
-  if (opened->commitId.empty()) return {{"Up/Down", "choose"}, {"b", "go back to here"}, {"Esc", "close"}, {"Space", "all actions"}};
-  return {{"b", checkpointOf(*opened) != nullptr ? "go back to it" : "take it back"}, {"Esc", "close"}, {"Space", "all actions"}};
+  if (opened->commitId.empty())
+    return {{"Up/Down", "choose"}, {"b", "go back to here"}, {"Esc", "close"}, {"Space", "all actions"}};
+  return {{"b", checkpointOf(*opened) != nullptr ? "go back to it" : "take it back"},
+          {"Esc", "close"},
+          {"Space", "all actions"}};
 }
 
 void App::drawHistory(look::PageCanvas& page, look::FrameText& about) const {
@@ -255,7 +271,8 @@ void App::drawHistory(look::PageCanvas& page, look::FrameText& about) const {
   about.note = naming ? "new checkpoint" : "newest first";
   about.keys = historyKeys(open ? &stories[cursor] : nullptr);
   if (stories.empty()) {
-    page.canvas.put(page.text, page.top + 1, trim(ui_.historyQuery).empty() ? "Nothing has happened yet." : "Nothing found.", Ink::Text, true);
+    page.canvas.put(page.text, page.top + 1,
+                    trim(ui_.historyQuery).empty() ? "Nothing has happened yet." : "Nothing found.", Ink::Text, true);
     return;
   }
 
@@ -267,7 +284,9 @@ void App::drawHistory(look::PageCanvas& page, look::FrameText& about) const {
     if (newDay) {
       day = dayNumber(story.when);
       if (index > 0) flow.gap(1);
-      flow.addHeading(page.small ? 0 : 1, [&page, when = story.when](int y) { page.canvas.put(page.text, y, dayText(when), Ink::Text, true); });
+      flow.addHeading(page.small ? 0 : 1, [&page, when = story.when](int y) {
+        page.canvas.put(page.text, y, dayText(when), Ink::Text, true);
+      });
     }
     const bool chosen = index == cursor;
     const int headingAbove = !newDay ? 0 : page.small ? 1 : 2;
@@ -302,11 +321,16 @@ void App::drawStoryLine(look::PageCanvas& page, int y, const PageState::Story& s
   const auto words = trim(trim(facts.type + " " + facts.package) + " " + facts.rating);
   canvas.put(page.text + 11, y, look::fit(facts.value, words.empty() ? 36 : 10), Ink::Text, true);
   canvas.put(page.text + 22, y, look::fit(words, 26), chosen ? Ink::Text : Ink::Second);
-  canvas.put(page.text + 49, y, to_string(oldest.quantityBefore) + " to " + to_string(newest.quantityAfter), Ink::Text, true);
-  canvas.putRight(page.right, y, look::fit(story.steps.size() > 1 ? to_string(story.steps.size()) + " changes" : movementWords(newest), 18), Ink::Muted);
+  canvas.put(page.text + 49, y, to_string(oldest.quantityBefore) + " to " + to_string(newest.quantityAfter), Ink::Text,
+             true);
+  canvas.putRight(page.right, y,
+                  look::fit(story.steps.size() > 1 ? to_string(story.steps.size()) + " changes" : movementWords(newest),
+                            18),
+                  Ink::Muted);
 }
 
-void App::drawClosedStory(look::PageCanvas& page, int y, const PageState::Story& story, size_t index, bool chosen) const {
+void App::drawClosedStory(look::PageCanvas& page, int y, const PageState::Story& story, size_t index,
+                          bool chosen) const {
   auto* self = const_cast<App*>(this);
   const string id = "story." + to_string(index);
   if (chosen || page.canvas.hovered(id)) page.canvas.fill(page.left, y, look::kColumnWidth, 1, Ink::Panel);
@@ -319,7 +343,8 @@ void App::drawClosedStory(look::PageCanvas& page, int y, const PageState::Story&
   });
 }
 
-void App::addOpenStory(look::PageCanvas& page, look::Flow& flow, const PageState::Story& story, int headingAbove) const {
+void App::addOpenStory(look::PageCanvas& page, look::Flow& flow, const PageState::Story& story,
+                       int headingAbove) const {
   const int lead = page.small ? 0 : 1;
   if (!story.commitId.empty()) {
     const int height = lead * 2 + 3;
@@ -328,7 +353,8 @@ void App::addOpenStory(look::PageCanvas& page, look::Flow& flow, const PageState
       page.opened(y, height);
       drawStoryLine(page, y + lead, story, true);
       const bool checkpoint = checkpointOf(story) != nullptr;
-      page.buttons(page.text + 11, y + lead + 2, {{checkpoint ? "Go back to it" : "Take it back", "b", look::ButtonKind::Main}});
+      page.buttons(page.text + 11, y + lead + 2,
+                   {{checkpoint ? "Go back to it" : "Take it back", "b", look::ButtonKind::Main}});
     });
     return;
   }
@@ -340,7 +366,8 @@ void App::addOpenStory(look::PageCanvas& page, look::Flow& flow, const PageState
   flow.add(height, [this, &page, &story, chosen, height, lead, firstStep](int y) {
     page.opened(y, height);
     drawStoryLine(page, y + lead, story, true);
-    for (size_t step = 0; step <= story.steps.size(); ++step) drawStoryStep(page, y + firstStep + static_cast<int>(step), story, step, step == chosen);
+    for (size_t step = 0; step <= story.steps.size(); ++step)
+      drawStoryStep(page, y + firstStep + static_cast<int>(step), story, step, step == chosen);
   });
 }
 
@@ -408,12 +435,16 @@ const PageState::WholeChange& App::wholeChange(const InventoryMovement& movement
   if (known != ui_.wholeChanges.end()) return known->second;
   auto& whole = ui_.wholeChanges[movement.id];
   for (const auto& commit : inventoryCommits_) {
-    if (commit.source != movement.source || commit.reference != movement.reference || abs(movement.occurredAt - commit.timestamp) > kSameSave) continue;
+    if (commit.source != movement.source || commit.reference != movement.reference ||
+        abs(movement.occurredAt - commit.timestamp) > kSameSave)
+      continue;
     InventoryCommitDetail detail;
     if (!loadInventoryCommit(inventoryPath_, commit.id, detail)) continue;
     const auto* before = detail.parentSnapshot.findById(movement.itemId);
     const auto* after = detail.snapshot.findById(movement.itemId);
-    if ((before == nullptr ? 0 : before->quantity) != movement.quantityBefore || (after == nullptr ? 0 : after->quantity) != movement.quantityAfter) continue;
+    if ((before == nullptr ? 0 : before->quantity) != movement.quantityBefore ||
+        (after == nullptr ? 0 : after->quantity) != movement.quantityAfter)
+      continue;
     set<string> parts;
     set<string> racks;
     for (const auto& change : detail.changes) (change.entityType == "rack" ? racks : parts).insert(change.entityId);
@@ -430,8 +461,12 @@ void App::addWholeChange(vector<PageAction>& actions) const {
   const auto& story = stories[storyAt()];
   const auto goBackTo = [&](const string& commitId, time_t when) {
     if (commitId.empty() || inventoryCommits_.empty() || commitId == inventoryCommits_.front().id) return;
-    actions.push_back({"This change", "Go back to how everything was then", {},
-                       [self = const_cast<App*>(this), commitId, moment = momentText(when)] { self->askTakeBack(commitId, moment, true); }});
+    actions.push_back({"This change",
+                       "Go back to how everything was then",
+                       {},
+                       [self = const_cast<App*>(this), commitId, moment = momentText(when)] {
+                         self->askTakeBack(commitId, moment, true);
+                       }});
   };
   if (!story.commitId.empty()) {
     if (checkpointOf(story) == nullptr) goBackTo(story.commitId, story.when);
@@ -444,8 +479,14 @@ void App::addWholeChange(vector<PageAction>& actions) const {
   goBackTo(whole.commitId, movement.occurredAt);
   const bool receipt = movement.source == "stock_receipt";  // its order is open again after that
   if (whole.commitId.empty() || (whole.parts + whole.racks < 2 && !receipt)) return;
-  const string what = receipt ? "delivery" : movement.source == "bom_build" ? "build" : movement.source == "import" ? "order" : "change";
-  actions.push_back({"This change", "Take back the whole " + what + ", " + voiceCount(whole.parts, "part", "parts") + (whole.racks > 0 ? " and " + voiceCount(whole.racks, "rack", "racks") : string()), {},
+  const string what = receipt                          ? "delivery"
+                      : movement.source == "bom_build" ? "build"
+                      : movement.source == "import"    ? "order"
+                                                       : "change";
+  actions.push_back({"This change",
+                     "Take back the whole " + what + ", " + voiceCount(whole.parts, "part", "parts") +
+                         (whole.racks > 0 ? " and " + voiceCount(whole.racks, "rack", "racks") : string()),
+                     {},
                      [self = const_cast<App*>(this), id = whole.commitId, what] { self->askTakeBack(id, what); }});
 }
 
@@ -458,7 +499,8 @@ void App::askTakeBack(const string& commitId, const string& what, bool everythin
       (everything || (detail.hasParent && prepareInventoryCommitReverse(detail, store_, target, conflict)))) {
     if (everything) target = detail.snapshot;
     const auto rackIn = [](const InventoryStore& store, const string& id) -> const InventatoryRack* {
-      const auto found = find_if(store.racks().begin(), store.racks().end(), [&](const InventatoryRack& rack) { return rack.id == id; });
+      const auto found = find_if(store.racks().begin(), store.racks().end(),
+                                 [&](const InventatoryRack& rack) { return rack.id == id; });
       return found == store.racks().end() ? nullptr : &*found;
     };
     set<string> seen;
@@ -467,8 +509,11 @@ void App::askTakeBack(const string& commitId, const string& what, bool everythin
       const auto* rackNow = rackIn(store_, change.entityId);
       const auto* rackThen = rackIn(target, change.entityId);
       if (rackNow != nullptr || rackThen != nullptr) {
-        asked.rows.push_back({{}, rackTitle(rackThen == nullptr ? *rackNow : *rackThen),
-                              rackThen == nullptr ? "will be gone" : rackNow == nullptr ? "comes back" : "as it was before"});
+        asked.rows.push_back({{},
+                              rackTitle(rackThen == nullptr ? *rackNow : *rackThen),
+                              rackThen == nullptr  ? "will be gone"
+                              : rackNow == nullptr ? "comes back"
+                                                   : "as it was before"});
         continue;
       }
       const auto* now = store_.findById(change.entityId);
@@ -478,7 +523,8 @@ void App::askTakeBack(const string& commitId, const string& what, bool everythin
       row.facts = look::partFacts(then == nullptr ? *now : *then);
       if (then == nullptr) row.change = "will be gone";
       else if (now == nullptr) row.change = "comes back";
-      else if (now->quantity != then->quantity) row.change = to_string(now->quantity) + " to " + to_string(then->quantity);
+      else if (now->quantity != then->quantity)
+        row.change = to_string(now->quantity) + " to " + to_string(then->quantity);
       else row.change = "as it was before";
       asked.rows.push_back(move(row));
     }
@@ -503,9 +549,11 @@ void App::askTakeBack(const string& commitId, const string& what, bool everythin
 void App::handleTakeBackKey(const KeyEvent& key) {
   dirty_ = true;
   auto& asked = ui_.takingBack;
-  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)))
+                                                 : '\0';
   if (key.type == KeyType::Up || key.type == KeyType::Down) {
-    asked.scroll = clamp(asked.scroll + (key.type == KeyType::Down ? 1 : -1), 0, max(0, static_cast<int>(asked.rows.size()) - 1));
+    asked.scroll = clamp(asked.scroll + (key.type == KeyType::Down ? 1 : -1), 0,
+                         max(0, static_cast<int>(asked.rows.size()) - 1));
   } else if (ch == 'y') {
     ui_.mode = PageState::Mode::Browse;
     takeBackShownCommit(string(asked.commitId), asked.everything);
@@ -520,7 +568,8 @@ void App::drawTakeBack(look::PageCanvas& page, look::FrameText& about) const {
   auto& canvas = page.canvas;
   const auto& asked = ui_.takingBack;
   const auto count = static_cast<int>(asked.rows.size());
-  const auto racks = static_cast<int>(count_if(asked.rows.begin(), asked.rows.end(), [](const auto& row) { return !row.rack.empty(); }));
+  const auto racks = static_cast<int>(
+      count_if(asked.rows.begin(), asked.rows.end(), [](const auto& row) { return !row.rack.empty(); }));
   about.text = asked.everything ? "Go back to " + asked.what + "?" : "Take back the whole " + asked.what + "?";
   about.searchable = false;
   if (count > racks) about.note = voiceCount(count - racks, "part", "parts");
@@ -545,8 +594,12 @@ void App::drawTakeBack(look::PageCanvas& page, look::FrameText& about) const {
     canvas.put(page.text + 25, y, look::fit(facts.package, 8), Ink::Second);
     canvas.put(page.text + 34, y, look::fit(facts.rating, 24), Ink::Second);
   }
-  canvas.put(page.text, footer, asked.everything ? "Nothing else changes in your stock, and you can undo it." : "Everything else stays as it is.", Ink::Muted);
-  page.buttonsRight(footer, {{asked.everything ? "Go back" : "Take it back", "y", look::ButtonKind::Main}, {"No", "x"}});
+  canvas.put(page.text, footer,
+             asked.everything ? "Nothing else changes in your stock, and you can undo it."
+                              : "Everything else stays as it is.",
+             Ink::Muted);
+  page.buttonsRight(footer,
+                    {{asked.everything ? "Go back" : "Take it back", "y", look::ButtonKind::Main}, {"No", "x"}});
 }
 
 void App::takeBackShownCommit(const string& commitId, bool everything) {

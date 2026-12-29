@@ -33,13 +33,13 @@ string privateInterfaceName(const string& requestedAddress) {
   if (getifaddrs(&interfaces) != 0) return {};
   string selected;
   for (auto* entry = interfaces; entry != nullptr; entry = entry->ifa_next) {
-    if (entry->ifa_addr == nullptr || entry->ifa_name == nullptr ||
-        (entry->ifa_flags & IFF_UP) == 0 || (entry->ifa_flags & IFF_LOOPBACK) != 0 ||
-        entry->ifa_addr->sa_family != AF_INET) continue;
+    if (entry->ifa_addr == nullptr || entry->ifa_name == nullptr || (entry->ifa_flags & IFF_UP) == 0 ||
+        (entry->ifa_flags & IFF_LOOPBACK) != 0 || entry->ifa_addr->sa_family != AF_INET)
+      continue;
     const auto* address = reinterpret_cast<const sockaddr_in*>(entry->ifa_addr);
     char buffer[INET_ADDRSTRLEN]{};
-    if (inet_ntop(AF_INET, &address->sin_addr, buffer, sizeof(buffer)) != nullptr &&
-        requestedAddress == buffer && privateIpv4(ntohl(address->sin_addr.s_addr))) {
+    if (inet_ntop(AF_INET, &address->sin_addr, buffer, sizeof(buffer)) != nullptr && requestedAddress == buffer &&
+        privateIpv4(ntohl(address->sin_addr.s_addr))) {
       selected = entry->ifa_name;
       break;
     }
@@ -64,8 +64,8 @@ GVariant* callAvahi(GDBusConnection* connection, const char* objectPath, const c
                     const char* methodName, GVariant* parameters, const char* replyType) {
   GError* error = nullptr;
   auto* reply = g_dbus_connection_call_sync(connection, kAvahiBusName, objectPath, interfaceName, methodName,
-                                            parameters, G_VARIANT_TYPE(replyType),
-                                            G_DBUS_CALL_FLAGS_NO_AUTO_START, kAvahiCallTimeoutMs, nullptr, &error);
+                                            parameters, G_VARIANT_TYPE(replyType), G_DBUS_CALL_FLAGS_NO_AUTO_START,
+                                            kAvahiCallTimeoutMs, nullptr, &error);
   if (error != nullptr) g_error_free(error);
   return reply;
 }
@@ -75,8 +75,8 @@ GVariant* serviceTxtRecords() {
   static const char kProtocolText[] = "protocol=1";
   GVariantBuilder builder;
   g_variant_builder_init(&builder, G_VARIANT_TYPE("aay"));
-  g_variant_builder_add_value(
-      &builder, g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, kProtocolText, sizeof(kProtocolText) - 1U, 1U));
+  g_variant_builder_add_value(&builder, g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, kProtocolText,
+                                                                  sizeof(kProtocolText) - 1U, 1U));
   return g_variant_builder_end(&builder);
 }
 
@@ -94,11 +94,11 @@ struct MdnsService::AvahiPublication {
     GError* error = nullptr;
     gchar* address = g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SYSTEM, nullptr, &error);
     if (address != nullptr) {
-      connection = g_dbus_connection_new_for_address_sync(
-          address,
-          static_cast<GDBusConnectionFlags>(G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
-                                            G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION),
-          nullptr, nullptr, &error);
+      connection = g_dbus_connection_new_for_address_sync(address,
+                                                          static_cast<GDBusConnectionFlags>(
+                                                              G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
+                                                              G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION),
+                                                          nullptr, nullptr, &error);
       g_free(address);
     }
     if (error != nullptr) g_error_free(error);
@@ -125,11 +125,11 @@ struct MdnsService::AvahiPublication {
 
     // An interface index plus AVAHI_PROTO_INET keeps the service off other interfaces.
     // Empty domain and host use the daemon defaults.
-    auto* added = callAvahi(
-        connection, groupPath.c_str(), kAvahiEntryGroupInterface, "AddService",
-        g_variant_new("(iiussssq@aay)", static_cast<gint32>(interfaceIndex), kAvahiProtocolInet, 0U, "Inventatory",
-                      "_inventatory._tcp", "", "", static_cast<guint16>(port), serviceTxtRecords()),
-        "()");
+    auto* added = callAvahi(connection, groupPath.c_str(), kAvahiEntryGroupInterface, "AddService",
+                            g_variant_new("(iiussssq@aay)", static_cast<gint32>(interfaceIndex), kAvahiProtocolInet, 0U,
+                                          "Inventatory", "_inventatory._tcp", "", "", static_cast<guint16>(port),
+                                          serviceTxtRecords()),
+                            "()");
     if (added == nullptr) return false;
     g_variant_unref(added);
 
@@ -219,17 +219,15 @@ void WINAPI MdnsService::registrationComplete(DWORD status, PVOID context, PDNS_
 bool MdnsService::waitForRegistrationCompletion(std::chrono::milliseconds timeout) {
   if (registrationState_ == nullptr) return false;
   std::unique_lock<std::mutex> lock(registrationState_->completionMutex);
-  if (!registrationState_->completionChanged.wait_for(
-          lock, timeout, [this] { return registrationState_->registrationComplete; })) {
+  if (!registrationState_->completionChanged.wait_for(lock, timeout,
+                                                      [this] { return registrationState_->registrationComplete; })) {
     return false;
   }
   return registrationState_->registrationStatus == ERROR_SUCCESS;
 }
 #endif
 
-MdnsService::~MdnsService() {
-  stop();
-}
+MdnsService::~MdnsService() { stop(); }
 
 bool MdnsService::start(std::uint16_t port, const string& boundAddress) {
   stop();
@@ -246,9 +244,9 @@ bool MdnsService::start(std::uint16_t port, const string& boundAddress) {
   const wchar_t* keys[] = {L"protocol"};
   const wchar_t* values[] = {L"1"};
   registrationState_ = std::make_shared<RegistrationState>();
-  registrationState_->instance = DnsServiceConstructInstance(
-      L"Inventatory._inventatory._tcp.local", wideHost.c_str(), haveIpv4Address ? &ipv4Address : nullptr,
-      nullptr, port, 0, 0, 1, keys, values);
+  registrationState_->instance = DnsServiceConstructInstance(L"Inventatory._inventatory._tcp.local", wideHost.c_str(),
+                                                             haveIpv4Address ? &ipv4Address : nullptr, nullptr, port, 0,
+                                                             0, 1, keys, values);
   // Advertise only with a private LAN address; on a public or VPN-only host, stay silent.
   if (registrationState_->instance == nullptr || !haveIpv4Address) {
     registrationState_.reset();
@@ -301,8 +299,8 @@ bool MdnsService::start(std::uint16_t port, const string& boundAddress) {
     const auto deregistrationStatus = DnsServiceDeRegister(&registrationState_->deregisterRequest, nullptr);
     if (deregistrationStatus == DNS_REQUEST_PENDING) {
       std::unique_lock<std::mutex> lock(registrationState_->completionMutex);
-      registrationState_->completionChanged.wait_for(
-          lock, std::chrono::seconds(2), [this] { return registrationState_->deregistrationComplete; });
+      registrationState_->completionChanged.wait_for(lock, std::chrono::seconds(2),
+                                                     [this] { return registrationState_->deregistrationComplete; });
     } else {
       deregistrationCallback->self.reset();
       deregistrationCallback.reset();
@@ -347,8 +345,8 @@ void MdnsService::stop() {
     const auto status = DnsServiceDeRegister(&registrationState_->deregisterRequest, nullptr);
     if (status == DNS_REQUEST_PENDING) {
       std::unique_lock<std::mutex> lock(registrationState_->completionMutex);
-      registrationState_->completionChanged.wait_for(
-          lock, std::chrono::seconds(2), [this] { return registrationState_->deregistrationComplete; });
+      registrationState_->completionChanged.wait_for(lock, std::chrono::seconds(2),
+                                                     [this] { return registrationState_->deregistrationComplete; });
     } else {
       deregistrationCallback->self.reset();
       deregistrationCallback.reset();
@@ -366,8 +364,6 @@ void MdnsService::stop() {
   running_ = false;
 }
 
-bool MdnsService::running() const {
-  return running_;
-}
+bool MdnsService::running() const { return running_; }
 
 }  // namespace inventatory

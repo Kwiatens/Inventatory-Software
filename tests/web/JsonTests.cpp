@@ -134,15 +134,8 @@ void testBrokenJsonIsRefused() {
   assert(error.empty());
 
   const vector<string> malformed = {
-      R"({"bad":"\q"})",
-      R"({"bad":"\u12g4"})",
-      R"({"bad":"\uD800"})",
-      R"({"bad":"\uDC00"})",
-      R"({"a":1,"a":2})",
-      R"({"number":01})",
-      R"({"number":1.})",
-      R"({"number":1e})",
-      R"({"number":-})",
+      R"({"bad":"\q"})",  R"({"bad":"\u12g4"})", R"({"bad":"\uD800"})", R"({"bad":"\uDC00"})", R"({"a":1,"a":2})",
+      R"({"number":01})", R"({"number":1.})",    R"({"number":1e})",    R"({"number":-})",
   };
   for (const auto& payload : malformed) {
     error.clear();

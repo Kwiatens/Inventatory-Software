@@ -120,7 +120,9 @@ void testUtf8AwareTextLayout() {
   using inventatory::takeCells;
   using inventatory::wrapText;
 
-  const std::string capacitor = "Kondensator 1000\xC2\xB5" "F";  // 18 cells, 19 bytes
+  const std::string capacitor =
+      "Kondensator 1000\xC2\xB5"
+      "F";  // 18 cells, 19 bytes
   assert(capacitor.size() == 19);
   assert(displayWidth(capacitor) == 18);
   assert(ellipsize(capacitor, 18) == capacitor);                    // fits: nothing is dropped early
@@ -128,8 +130,16 @@ void testUtf8AwareTextLayout() {
   assert(displayWidth("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E") == 6);  // wide glyphs count 2 cells
 
   const std::vector<std::string> samples = {
-      capacitor, ("\xCE\xA9mega 10k\xCE\xA9 \xC2\xB1" "1% 25\xC2\xB0" "C"), "Pojemno\xC5\x9B\xC4\x87 kondensatora ceramicznego",
-      "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x83\x86\xE3\x82\xAD\xE3\x82\xB9\xE3\x83\x88", ("e\xCC\x81" "e\xCC\x81" "e\xCC\x81" "e\xCC\x81")};
+      capacitor,
+      ("\xCE\xA9mega 10k\xCE\xA9 \xC2\xB1"
+       "1% 25\xC2\xB0"
+       "C"),
+      "Pojemno\xC5\x9B\xC4\x87 kondensatora ceramicznego",
+      "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x83\x86\xE3\x82\xAD\xE3\x82\xB9\xE3\x83\x88",
+      ("e\xCC\x81"
+       "e\xCC\x81"
+       "e\xCC\x81"
+       "e\xCC\x81")};
   for (const auto& sample : samples) {
     for (size_t limit = 1; limit <= 24; ++limit) {
       const auto cut = ellipsize(sample, limit);
@@ -147,10 +157,12 @@ void testUtf8AwareTextLayout() {
         rejoined += line;
       }
       std::string expected;
-      for (char ch : sample) if (ch != ' ') expected.push_back(ch);
+      for (char ch : sample)
+        if (ch != ' ') expected.push_back(ch);
       assert(wellFormedUtf8(rejoined));
       std::string rejoinedNoSpace;
-      for (char ch : rejoined) if (ch != ' ') rejoinedNoSpace.push_back(ch);
+      for (char ch : rejoined)
+        if (ch != ' ') rejoinedNoSpace.push_back(ch);
       assert(rejoinedNoSpace == expected);  // wrapping neither loses nor splits a character
     }
   }

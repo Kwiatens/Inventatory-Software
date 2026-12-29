@@ -17,9 +17,8 @@ using namespace std;
 namespace {
 
 size_t utf8Length(const string& text) {
-  return static_cast<size_t>(count_if(text.begin(), text.end(), [](char ch) {
-    return (static_cast<unsigned char>(ch) & 0xC0) != 0x80;
-  }));
+  return static_cast<size_t>(
+      count_if(text.begin(), text.end(), [](char ch) { return (static_cast<unsigned char>(ch) & 0xC0) != 0x80; }));
 }
 
 bool slotTaken(const InventoryStore& store, const string& rackId, const string& slot, const InventoryItem* except) {
@@ -178,7 +177,8 @@ bool resolveStorageInput(const InventoryStore& store, const InventoryItem& item,
     choice.kind = StorageChoice::Kind::NotStored;
     return true;
   }
-  if (findStorageByCode(store, typed) == nullptr && existingPlace(store, typed, &item).empty()) typed = rackCodeFromWords(typed);
+  if (findStorageByCode(store, typed) == nullptr && existingPlace(store, typed, &item).empty())
+    typed = rackCodeFromWords(typed);
   if (toLower(typed) == "auto") {
     choice.kind = StorageChoice::Kind::Automatic;
     choice.display = "AUTO";

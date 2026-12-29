@@ -35,13 +35,9 @@ struct FieldRule {
   void (*assign)(InventoryItem& to, const InventoryItem& from);
 };
 
-#define INVENTATORY_MERGE_FIELD(label, member)                                                  \
-  {                                                                                             \
-    label, [](const InventoryItem& lhs, const InventoryItem& rhs) {                             \
-      return sameValue(lhs.member, rhs.member);                                                 \
-    },                                                                                          \
-        [](InventoryItem& to, const InventoryItem& from) { to.member = from.member; }           \
-  }
+#define INVENTATORY_MERGE_FIELD(label, member)                                                                  \
+  {label, [](const InventoryItem& lhs, const InventoryItem& rhs) { return sameValue(lhs.member, rhs.member); }, \
+   [](InventoryItem& to, const InventoryItem& from) { to.member = from.member; }}
 
 const FieldRule kFieldRules[] = {
     INVENTATORY_MERGE_FIELD("part name", partName),
@@ -107,9 +103,7 @@ unordered_map<string, const InventoryItem*> indexItems(const vector<InventoryIte
   return indexed;
 }
 
-string rackKey(const InventatoryRack& rack) {
-  return toLower(trim(rack.code));
-}
+string rackKey(const InventatoryRack& rack) { return toLower(trim(rack.code)); }
 
 }  // namespace
 
@@ -139,8 +133,8 @@ InventoryItem mergeEditedItem(const InventoryItem& base, const InventoryItem& ed
     }
     merged.quantity = static_cast<int>(bounded);
   } else if (current.quantity != base.quantity && current.quantity != edited.quantity) {
-    addNotice(notices, name + ": quantity was changed to " + to_string(current.quantity) +
-                           " elsewhere; your value " + to_string(edited.quantity) + " was kept");
+    addNotice(notices, name + ": quantity was changed to " + to_string(current.quantity) + " elsewhere; your value " +
+                           to_string(edited.quantity) + " was kept");
   }
 
   merged.lastUpdated = max(edited.lastUpdated, current.lastUpdated);
@@ -167,8 +161,7 @@ bool releaseConflictingRackPlacement(const InventoryStore& store, InventoryItem&
 }
 
 InventoryStore mergeInventoryChanges(const InventoryStore& base, const InventoryStore& staged,
-                                     const InventoryStore& current, QuantityMerge quantity,
-                                     vector<string>* notices) {
+                                     const InventoryStore& current, QuantityMerge quantity, vector<string>* notices) {
   InventoryStore merged = current;
   const auto baseItems = indexItems(base.items());
   const auto stagedItems = indexItems(staged.items());
@@ -218,7 +211,8 @@ InventoryStore mergeInventoryChanges(const InventoryStore& base, const Inventory
     }
     if (sameItemRecord(baseItem, *stagedItem)) continue;
     if (liveItem == nullptr) {
-      addNotice(notices, displayName(baseItem) + ": changes were not applied because the part was removed in the meantime");
+      addNotice(notices,
+                displayName(baseItem) + ": changes were not applied because the part was removed in the meantime");
       continue;
     }
     if (const auto position = mergedPosition.find(baseItem.id); position != mergedPosition.end()) {

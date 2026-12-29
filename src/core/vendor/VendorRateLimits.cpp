@@ -31,7 +31,9 @@ const std::vector<VendorSpec>& specs() {
   // DigiKey: developer.digikey.com/documentation, Product Information product.
   // Mouser: mouser.com/api-search (Search API). TME publishes no figure.
   static const std::vector<VendorSpec> table = {
-      {Vendor::DigiKey, "DigiKey", "developer.digikey.com/documentation",
+      {Vendor::DigiKey,
+       "DigiKey",
+       "developer.digikey.com/documentation",
        {{"per minute", kMinute, 120}, {"per day", kDay, 1000}}},
       {Vendor::Mouser, "Mouser", "mouser.com/api-search", {{"per minute", kMinute, 30}, {"per day", kDay, 1000}}},
       {Vendor::Tme, "TME", "no published limit", {}},
@@ -103,10 +105,10 @@ unsigned VendorRateLimits::usedIn(const VendorState& state, const RateWindowSpec
   const auto first = std::upper_bound(state.requests.begin(), state.requests.end(), since);
   auto used = static_cast<int64_t>(state.requests.end() - first);
   // The vendor's own count covers requests from other copies of the app sharing the key.
-  if (state.quotaLimit == static_cast<int64_t>(window.limit) && state.quotaRemaining >= 0 &&
-      state.quotaAt > since) {
+  if (state.quotaLimit == static_cast<int64_t>(window.limit) && state.quotaRemaining >= 0 && state.quotaAt > since) {
     const auto after = std::upper_bound(state.requests.begin(), state.requests.end(), state.quotaAt);
-    const int64_t reported = state.quotaLimit - state.quotaRemaining + static_cast<int64_t>(state.requests.end() - after);
+    const int64_t reported = state.quotaLimit - state.quotaRemaining +
+                             static_cast<int64_t>(state.requests.end() - after);
     used = std::max(used, reported);
   }
   return static_cast<unsigned>(std::max<int64_t>(0, used));
@@ -131,8 +133,8 @@ VendorUsageSnapshot VendorRateLimits::snapshotLocked(Vendor vendor, int64_t now)
   const auto& state = states_[indexOf(vendor)];
   VendorUsageSnapshot out;
   out.name = spec.name;
-  out.requestsLastDay = static_cast<unsigned>(std::count_if(
-      state.requests.begin(), state.requests.end(), [&](int64_t at) { return at > now - kDay; }));
+  out.requestsLastDay = static_cast<unsigned>(
+      std::count_if(state.requests.begin(), state.requests.end(), [&](int64_t at) { return at > now - kDay; }));
   for (const auto& window : spec.windows) {
     WindowUsage usage;
     usage.label = window.label;
@@ -141,7 +143,8 @@ VendorUsageSnapshot VendorRateLimits::snapshotLocked(Vendor vendor, int64_t now)
     usage.used = usedIn(state, window, now);
     usage.full = usage.used >= window.limit;
     usage.warn = !usage.full && window.seconds >= kWarnMinimumWindowSeconds &&
-                 static_cast<std::uint64_t>(usage.used) * 100U >= static_cast<std::uint64_t>(window.limit) * kWarnPercent;
+                 static_cast<std::uint64_t>(usage.used) * 100U >=
+                     static_cast<std::uint64_t>(window.limit) * kWarnPercent;
     if (usage.full) usage.freeAt = freeAtFor(state, window, now);
     out.windows.push_back(usage);
   }
@@ -199,8 +202,9 @@ void VendorRateLimits::queueWarningsLocked(Vendor vendor, int64_t now) {
     if (window.warn) {
       if (state.warned[i]) continue;
       state.warned[i] = true;
-      notices_.push_back({false, snap.name + ": " + std::to_string(window.used) + " of " + std::to_string(window.limit) +
-                                     " requests used " + window.label + ". The limit is close; further lookups will be refused once it is reached."});
+      notices_.push_back({false, snap.name + ": " + std::to_string(window.used) + " of " +
+                                     std::to_string(window.limit) + " requests used " + window.label +
+                                     ". The limit is close; further lookups will be refused once it is reached."});
     } else if (!window.full) {
       state.warned[i] = false;
     }
@@ -236,7 +240,8 @@ void VendorRateLimits::recordLimitReached(Vendor vendor, int64_t now, std::optio
     const auto snap = snapshotLocked(vendor, now);
     const WindowUsage* nearly = nullptr;
     for (const auto& window : snap.windows) {
-      if (window.limit > 0 && static_cast<std::uint64_t>(window.used) * 10U >= static_cast<std::uint64_t>(window.limit) * 9U &&
+      if (window.limit > 0 &&
+          static_cast<std::uint64_t>(window.used) * 10U >= static_cast<std::uint64_t>(window.limit) * 9U &&
           (nearly == nullptr || window.seconds > nearly->seconds)) {
         nearly = &window;
       }
@@ -321,7 +326,8 @@ string VendorRateLimits::usageSummary(const VendorUsageSnapshot& snapshot) {
   } else {
     // Longest window first: the daily figure matters most.
     auto windows = snapshot.windows;
-    std::sort(windows.begin(), windows.end(), [](const WindowUsage& a, const WindowUsage& b) { return a.seconds > b.seconds; });
+    std::sort(windows.begin(), windows.end(),
+              [](const WindowUsage& a, const WindowUsage& b) { return a.seconds > b.seconds; });
     for (size_t i = 0; i < windows.size(); ++i) {
       if (i > 0) text += ", ";
       text += std::to_string(windows[i].used) + " of " + std::to_string(windows[i].limit) + " " + windows[i].label;
@@ -387,7 +393,8 @@ void VendorRateLimits::loadLocked(int64_t now) {
     const auto vendor = static_cast<Vendor>(i);
     const auto snap = snapshotLocked(vendor, now);
     states_[i].warned.assign(snap.windows.size(), false);
-    for (size_t w = 0; w < snap.windows.size(); ++w) states_[i].warned[w] = snap.windows[w].warn || snap.windows[w].full;
+    for (size_t w = 0; w < snap.windows.size(); ++w)
+      states_[i].warned[w] = snap.windows[w].warn || snap.windows[w].full;
   }
 }
 

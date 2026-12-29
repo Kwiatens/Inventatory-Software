@@ -57,8 +57,8 @@ optional<int> parseBomCount(const string& value) {
   return result;
 }
 
-bool readBomRows(const string& text, bool backslashQuotes, vector<vector<string>>& rows,
-                 vector<size_t>& rowLines, KicadBomFile& bom) {
+bool readBomRows(const string& text, bool backslashQuotes, vector<vector<string>>& rows, vector<size_t>& rowLines,
+                 KicadBomFile& bom) {
   if (text.size() > kMaximumCsvInputBytes) {
     bom.error = "it's bigger than 25 MB";
     return false;
@@ -109,8 +109,7 @@ bool applyBomQuantity(const string& quantityText, const string& rowLabel, BomLin
   if (!trim(quantityText).empty()) {
     const auto parsed = parseBomCount(quantityText);
     if (!parsed) {
-      bom.error = rowLabel + "the count \"" + quantityText +
-                  "\" isn't a whole number. Export it again";
+      bom.error = rowLabel + "the count \"" + quantityText + "\" isn't a whole number. Export it again";
       return false;
     }
     requested = *parsed;
@@ -138,9 +137,7 @@ bool looksLikeDesignator(const string& token) {
   return index == token.size() || (index + 1U == token.size() && isalpha(static_cast<unsigned char>(token[index])));
 }
 
-bool looksLikeFootprint(const string& cell) {
-  return cell.find('_') != string::npos || cell.find(':') != string::npos;
-}
+bool looksLikeFootprint(const string& cell) { return cell.find('_') != string::npos || cell.find(':') != string::npos; }
 
 bool looksLikeFiller(const string& cell) {
   return cell == "~" || cell.rfind("http", 0) == 0 || cell.rfind("www.", 0) == 0;

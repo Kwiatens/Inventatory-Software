@@ -33,8 +33,8 @@ struct UnitPrefix {
 };
 
 const vector<UnitPrefix>& unitPrefixes() {
-  static const vector<UnitPrefix> prefixes = {
-      {"G", 9}, {"M", 6}, {"k", 3}, {"K", 3}, {"m", -3}, {u8"µ", -6}, {u8"μ", -6}, {"u", -6}, {"n", -9}, {"p", -12}};
+  static const vector<UnitPrefix> prefixes = {{"G", 9},    {"M", 6},    {"k", 3},  {"K", 3},  {"m", -3},
+                                              {u8"µ", -6}, {u8"μ", -6}, {"u", -6}, {"n", -9}, {"p", -12}};
   return prefixes;
 }
 
@@ -182,8 +182,8 @@ string normalizedUnitValue(const string& value) {
   auto printed = mantissaText(figure->high, exponent) + prefixText(exponent) + figure->unit;
   if (figure->range) printed = mantissaText(figure->low, exponent) + " to " + printed;
   const auto check = readFigureValue(printed);
-  if (!check || check->range != figure->range || check->unit != figure->unit || !sameFigure(check->high, figure->high) ||
-      (figure->range && !sameFigure(check->low, figure->low))) {
+  if (!check || check->range != figure->range || check->unit != figure->unit ||
+      !sameFigure(check->high, figure->high) || (figure->range && !sameFigure(check->low, figure->low))) {
     return value;
   }
   return leading + printed;
@@ -389,8 +389,7 @@ vector<size_t> unitStarts(const string& value, size_t pos, const char* prefixes,
 bool unitAfterDigit(const string& value, size_t pos, Unit unit) {
   static const char kSiPrefixes[] = "pnumkKMG";
   switch (unit) {
-    case Unit::Any:
-      return true;
+    case Unit::Any: return true;
     case Unit::Volt:
       for (const size_t letter : unitStarts(value, pos, kSiPrefixes, true)) {
         if (!literalAt(value, letter, "V")) continue;
@@ -423,8 +422,7 @@ bool unitAfterDigit(const string& value, size_t pos, Unit unit) {
     case Unit::Celsius:
       if (literalAt(value, pos, u8"°") && literalAt(value, skipRegexSpaces(value, pos + 2), "C")) return true;
       return literalAt(value, pos, "C") && !letterAt(value, pos + 1);
-    case Unit::Millimetre:
-      return literalAt(value, pos, "mm") && !letterAt(value, pos + 2);
+    case Unit::Millimetre: return literalAt(value, pos, "mm") && !letterAt(value, pos + 2);
   }
   return false;
 }
@@ -450,9 +448,7 @@ bool looksLikeMountingValue(const string& value) {
 }
 
 // A tile value is printed whole or not at all; a clipped value reads as data.
-bool fitsTile(const string& value) {
-  return estimateFont0Width(value, kLabelTileMinSize) <= kLabelTileWidth;
-}
+bool fitsTile(const string& value) { return estimateFont0Width(value, kLabelTileMinSize) <= kLabelTileWidth; }
 
 size_t nameWordCount(const string& name) {
   size_t count = 0;
@@ -483,9 +479,9 @@ string nameTail(const string& name, size_t words) {
 // Not when the first extra word names another quantity: "Voltage - Supply Span (Min)" is a span.
 bool extendsByQualifier(const string& parameterName, const string& wanted) {
   static const initializer_list<const char*> kOtherQuantities = {
-      "span", "junction", "offset", "bias", "leakage", "quiescent", "dropout", "standby", "reverse", "forward",
-      "peak", "pulse", "clamping", "breakdown", "rise", "fall", "delay", "transition", "switching", "self",
-      "stability", "drift", "noise", "threshold", "saturation", "cutoff"};
+      "span",      "junction", "offset",    "bias",     "leakage",   "quiescent", "dropout",    "standby", "reverse",
+      "forward",   "peak",     "pulse",     "clamping", "breakdown", "rise",      "fall",       "delay",   "transition",
+      "switching", "self",     "stability", "drift",    "noise",     "threshold", "saturation", "cutoff"};
   auto tail = trim(nameTail(parameterName, nameWordCount(wanted)));
   // The ")" closing a symbol in the wanted name, and a dash, are not part of the qualifier.
   while (!tail.empty() && (tail.front() == ')' || tail.front() == '-')) tail = trim(tail.substr(1));
@@ -513,8 +509,8 @@ string rangeValue(const string& low, const string& high) {
 
 // A value worth a tile: a real one that carries the expected unit and fits whole.
 bool fitsAsTile(const string& value, Unit unit) {
-  return !isPlaceholderValue(value) && !(unit != Unit::Any && everyFigureIsZero(value)) && !looksLikeMountingValue(value) &&
-         fitsTile(value) && hasUnit(value, unit);
+  return !isPlaceholderValue(value) && !(unit != Unit::Any && everyFigureIsZero(value)) &&
+         !looksLikeMountingValue(value) && fitsTile(value) && hasUnit(value, unit);
 }
 
 class TileCollector {
@@ -534,7 +530,8 @@ class TileCollector {
         for (size_t index = 0; index < item_.parameters.size(); ++index) {
           const auto& parameter = item_.parameters[index];
           const auto key = normalizeKey(parameter.name);
-          const bool matches = prefixPass ? key.compare(0, wanted.size(), wanted) == 0 && extendsByQualifier(parameter.name, name)
+          const bool matches = prefixPass ? key.compare(0, wanted.size(), wanted) == 0 &&
+                                                extendsByQualifier(parameter.name, name)
                                           : key == wanted;
           if (!matches || find(used_.begin(), used_.end(), index) != used_.end()) continue;
           const auto value = trim(parameter.value);
@@ -554,7 +551,8 @@ class TileCollector {
     const auto low = unusedParameter(string(name) + " (Min)");
     const auto high = unusedParameter(string(name) + " (Max)");
     if (low == string::npos || high == string::npos) return false;
-    const auto range = rangeValue(labelTileValue(item_.parameters[low].value), labelTileValue(item_.parameters[high].value));
+    const auto range = rangeValue(labelTileValue(item_.parameters[low].value),
+                                  labelTileValue(item_.parameters[high].value));
     if (!fitsAsTile(range, unit)) return false;
     used_.push_back(low);
     used_.push_back(high);
@@ -566,7 +564,8 @@ class TileCollector {
   size_t unusedParameter(const string& name) const {
     const auto wanted = normalizeKey(name);
     for (size_t index = 0; index < item_.parameters.size(); ++index) {
-      if (normalizeKey(item_.parameters[index].name) == wanted && find(used_.begin(), used_.end(), index) == used_.end()) {
+      if (normalizeKey(item_.parameters[index].name) == wanted &&
+          find(used_.begin(), used_.end(), index) == used_.end()) {
         return index;
       }
     }
@@ -607,9 +606,7 @@ string dielectricTileValue(string value) {
 
 }  // namespace
 
-bool isMeasuredValueItem(const InventoryItem& item) {
-  return !measuredMainValue(item).empty();
-}
+bool isMeasuredValueItem(const InventoryItem& item) { return !measuredMainValue(item).empty(); }
 
 string mainLabelValue(const InventoryItem& item) {
   if (auto measured = measuredMainValue(item); !measured.empty()) {
@@ -625,7 +622,8 @@ string mainLabelValue(const InventoryItem& item) {
   // use the manufacturer part number.
   if (categoryContains(item, {"transistor", "mosfet", "fet", "discrete semiconductor"}) ||
       itemTextContains(item, {"mosfet", "trans npn", "trans pnp", "bjt transistor"}) || isIcLikeItem(item)) {
-    if (!trim(item.vendorMetadata.manufacturerPartNumber).empty()) return trim(item.vendorMetadata.manufacturerPartNumber);
+    if (!trim(item.vendorMetadata.manufacturerPartNumber).empty())
+      return trim(item.vendorMetadata.manufacturerPartNumber);
     if (!trim(item.sku).empty()) return trim(item.sku);
   }
 
@@ -635,10 +633,9 @@ string mainLabelValue(const InventoryItem& item) {
   // form of the title is accepted too.
   const auto partNumber = trim(item.vendorMetadata.manufacturerPartNumber);
   const auto name = normalizeKey(item.partName);
-  const bool namedBySupplier =
-      name == normalizeKey(item.vendorMetadata.title) ||
-      (toLower(trim(item.vendorMetadata.provider)) == "tme" &&
-       name == normalizeKey(tmeReadableName(item.vendorMetadata.title, item.parameters)));
+  const bool namedBySupplier = name == normalizeKey(item.vendorMetadata.title) ||
+                               (toLower(trim(item.vendorMetadata.provider)) == "tme" &&
+                                name == normalizeKey(tmeReadableName(item.vendorMetadata.title, item.parameters)));
   if (!partNumber.empty() && namedBySupplier) {
     return partNumber;
   }
@@ -705,8 +702,10 @@ string footprintSize(const string& value) {
 
 // Vendors name some packages differently ("DO-204AL" and "DO-41"). Both print the name here.
 string canonicalPackageName(const string& name) {
-  static const vector<pair<string, string>> names = {
-      {"do204al", "DO-41"}, {"do41", "DO-41"}, {"sot23", "SOT-23"}, {"tsot26", "TSOT-23-6"}};
+  static const vector<pair<string, string>> names = {{"do204al", "DO-41"},
+                                                     {"do41", "DO-41"},
+                                                     {"sot23", "SOT-23"},
+                                                     {"tsot26", "TSOT-23-6"}};
   const auto key = normalizeKey(name);
   for (const auto& [alias, canonical] : names) {
     if (key == alias) return canonical;
@@ -736,9 +735,9 @@ string cylinderLine(const string& value) {
 
 string shortPackageLine(const InventoryItem& item) {
   // Prefer the supplier package name (SOT-23, SMA) to the case name, which lists aliases.
-  for (const auto names : {initializer_list<const char*>{"Supplier Device Package", "Device Package"},
-                           initializer_list<const char*>{"Package / Case", "Package Case", "Case / Package",
-                                                         "Case Package", "Package"}}) {
+  for (const auto names :
+       {initializer_list<const char*>{"Supplier Device Package", "Device Package"},
+        initializer_list<const char*>{"Package / Case", "Package Case", "Case / Package", "Case Package", "Package"}}) {
     auto package = parameterValue(item, names);
     if (package) {
       replaceAll(*package, u8"®", "");
@@ -766,16 +765,45 @@ string shortPackageLine(const InventoryItem& item) {
   return {};
 }
 
-string manufacturerLine(const InventoryItem& item) {
-  return clippedLabelText(trim(item.manufacturer), 64);
-}
+string manufacturerLine(const InventoryItem& item) { return clippedLabelText(trim(item.manufacturer), 64); }
 
 vector<string> manufacturerWordCandidates(const string& name) {
-  static const initializer_list<const char*> kCorporateWords = {
-      "inc", "incorporated", "corp", "corporation", "co", "ltd", "limited", "llc", "gmbh", "ag", "sa", "plc",
-      "technologies", "technology", "electronics", "electronic", "semiconductor", "semiconductors", "semicon", "components",
-      "industry", "industries", "international", "group", "systems", "devices", "microelectronics", "company",
-      "instruments", "usa", "america", "americas", "europe", "asia", "us", "uk"};
+  static const initializer_list<const char*> kCorporateWords = {"inc",
+                                                                "incorporated",
+                                                                "corp",
+                                                                "corporation",
+                                                                "co",
+                                                                "ltd",
+                                                                "limited",
+                                                                "llc",
+                                                                "gmbh",
+                                                                "ag",
+                                                                "sa",
+                                                                "plc",
+                                                                "technologies",
+                                                                "technology",
+                                                                "electronics",
+                                                                "electronic",
+                                                                "semiconductor",
+                                                                "semiconductors",
+                                                                "semicon",
+                                                                "components",
+                                                                "industry",
+                                                                "industries",
+                                                                "international",
+                                                                "group",
+                                                                "systems",
+                                                                "devices",
+                                                                "microelectronics",
+                                                                "company",
+                                                                "instruments",
+                                                                "usa",
+                                                                "america",
+                                                                "americas",
+                                                                "europe",
+                                                                "asia",
+                                                                "us",
+                                                                "uk"};
   vector<string> candidates;
   const auto full = clippedLabelText(trim(name), 32);
   if (full.empty()) return candidates;
@@ -795,8 +823,8 @@ vector<string> manufacturerWordCandidates(const string& name) {
     candidates.push_back(join(words, ' '));
   }
   // "Shenzhen Slkormicro" -> "Slkormicro": a leading city is not the brand.
-  static const initializer_list<const char*> kLocations = {"shenzhen", "guangdong", "shanghai", "taiwan", "china",
-                                                           "hong", "kong", "dongguan"};
+  static const initializer_list<const char*> kLocations = {"shenzhen", "guangdong", "shanghai", "taiwan",
+                                                           "china",    "hong",      "kong",     "dongguan"};
   while (words.size() > 1 && any_of(kLocations.begin(), kLocations.end(),
                                     [&](const char* place) { return normalizeKey(words.front()) == place; })) {
     words.erase(words.begin());
@@ -929,10 +957,11 @@ FieldConcept fieldConcept(const string& label) {
   const auto has = [&](initializer_list<const char*> parts) {
     return any_of(parts.begin(), parts.end(), [&](const char* part) { return key.find(part) != string::npos; });
   };
-  if (has({"lens", "feature", "dimension", "size", "height", "length", "width", "thickness", "package", "packag",
-           "mounting", "series", "rohs", "lead", "status", "quantity", "price", "roll", "reel", "datasheet", "gender",
-           "specification", "application", "ingress", "matingcycle", "lifetime", "front", "shape", "style", "approval",
-           "grade", "certification"})) {
+  if (has({"lens",          "feature",     "dimension", "size",         "height",   "length",    "width",
+           "thickness",     "package",     "packag",    "mounting",     "series",   "rohs",      "lead",
+           "status",        "quantity",    "price",     "roll",         "reel",     "datasheet", "gender",
+           "specification", "application", "ingress",   "matingcycle",  "lifetime", "front",     "shape",
+           "style",         "approval",    "grade",     "certification"})) {
     return {-1, Unit::Any};
   }
   if (has({"color", "colour"})) return {1, Unit::Any, true};
@@ -1028,7 +1057,8 @@ vector<LabelParameterTile> specificParameterTiles(const InventoryItem& item) {
   }
 
   if (categoryContains(item, {"resistor"})) {
-    tiles.add("POWER", {"Power (Watts)", "Power Dissipation", "Power Rating", "Power - Max", "Power", "Watts"}, Unit::Watt);
+    tiles.add("POWER", {"Power (Watts)", "Power Dissipation", "Power Rating", "Power - Max", "Power", "Watts"},
+              Unit::Watt);
     tiles.add("TEMPCO", {"Temperature Coefficient", "Tempco"});
     tiles.add("TYPE", {"Composition"});
     tiles.add("MAX V", {"Voltage - Max", "Max Working Voltage", "Voltage Rating"}, Unit::Volt);
@@ -1055,7 +1085,8 @@ vector<LabelParameterTile> specificParameterTiles(const InventoryItem& item) {
     } else if (flash) {
       tiles.addValue("FLASH", cutAt(labelTileValue(*flash), " x "));
     }
-    tiles.add("SUPPLY", {"Voltage - Supply (Vcc/Vdd)", "Voltage - Supply", "Operating Voltage", "Supply Voltage"}, Unit::Volt);
+    tiles.add("SUPPLY", {"Voltage - Supply (Vcc/Vdd)", "Voltage - Supply", "Operating Voltage", "Supply Voltage"},
+              Unit::Volt);
     if (!tiles.empty()) return tiles.take();
   }
 
@@ -1063,15 +1094,17 @@ vector<LabelParameterTile> specificParameterTiles(const InventoryItem& item) {
   // Products", so the kind comes from the parameters a part carries.
   const bool isFet = categoryContains(item, {"mosfet", "fet"}) ||
                      exactParameter(item, {"FET Type", "Drain to Source Voltage (Vdss)"}).has_value();
-  const bool isBjt = categoryContains(item, {"transistor"}) ||
-                     exactParameter(item, {"Transistor Type", "Voltage - Collector Emitter Breakdown (Max)"}).has_value();
-  const bool isTvs = categoryContains(item, {"tvs", "transient voltage suppressor"}) ||
-                     nameMentions(item, {"tvs", "transient voltage"}) ||
-                     exactParameter(item, {"Voltage - Reverse Standoff (Typ)", "Voltage - Clamping (Max) @ Ipp"}).has_value();
-  const bool isDiode = !isTvs && (categoryContains(item, {"diode", "rectifier", "schottky"}) ||
-                                  nameMentions(item, {"diode", "rectifier", "schottky", "zener"}) ||
-                                  exactParameter(item, {"Voltage - DC Reverse (Vr) (Max)", "Voltage - Zener (Nom) (Vz)"})
-                                      .has_value());
+  const bool isBjt =
+      categoryContains(item, {"transistor"}) ||
+      exactParameter(item, {"Transistor Type", "Voltage - Collector Emitter Breakdown (Max)"}).has_value();
+  const bool isTvs =
+      categoryContains(item, {"tvs", "transient voltage suppressor"}) ||
+      nameMentions(item, {"tvs", "transient voltage"}) ||
+      exactParameter(item, {"Voltage - Reverse Standoff (Typ)", "Voltage - Clamping (Max) @ Ipp"}).has_value();
+  const bool isDiode =
+      !isTvs && (categoryContains(item, {"diode", "rectifier", "schottky"}) ||
+                 nameMentions(item, {"diode", "rectifier", "schottky", "zener"}) ||
+                 exactParameter(item, {"Voltage - DC Reverse (Vr) (Max)", "Voltage - Zener (Nom) (Vz)"}).has_value());
   const bool isFuse = !isTvs && (categoryContains(item, {"fuse"}) || nameMentions(item, {"fuse"}) ||
                                  exactParameter(item, {"Fuse Type"}).has_value());
   if (isFet || isBjt || (!isDiode && !isTvs && !isFuse && categoryContains(item, {"discrete semiconductor"}))) {
@@ -1084,8 +1117,10 @@ vector<LabelParameterTile> specificParameterTiles(const InventoryItem& item) {
       return tiles.take();
     }
 
-    tiles.add("VCE", {"Voltage - Collector Emitter Breakdown (Max)", "Collector-Emitter Voltage",
-                      "Collector Emitter Voltage", "Vceo", "Vce"}, Unit::Volt);
+    tiles.add("VCE",
+              {"Voltage - Collector Emitter Breakdown (Max)", "Collector-Emitter Voltage", "Collector Emitter Voltage",
+               "Vceo", "Vce"},
+              Unit::Volt);
     tiles.add("IC", {"Current - Collector (Ic) (Max)", "Collector Current", "Continuous Collector Current"}, Unit::Amp);
     tiles.add("GAIN", {"DC Current Gain (hFE) (Min) @ Ic, Vce", "DC Current Gain", "hFE", "Current gain"});
     tiles.add("POWER", {"Power - Max", "Power Dissipation"}, Unit::Watt);
@@ -1112,8 +1147,10 @@ vector<LabelParameterTile> specificParameterTiles(const InventoryItem& item) {
       tiles.add("VBR", {"Voltage - Breakdown (Min)", "Breakdown"}, Unit::Volt);
     }
     tiles.add("VC", {"Voltage - Clamping (Max) @ Ipp", "Clamping"}, Unit::Volt);
-    tiles.add("IPP", {"Current - Peak Pulse (10/1000µs)", "Current - Peak Pulse (10/1000Âµs)", "Peak Pulse Current",
-                      "Current Rating", "Current"}, Unit::Amp);
+    tiles.add("IPP",
+              {"Current - Peak Pulse (10/1000µs)", "Current - Peak Pulse (10/1000Âµs)", "Peak Pulse Current",
+               "Current Rating", "Current"},
+              Unit::Amp);
     tiles.add("PPP", {"Power - Peak Pulse", "Peak Pulse Power"}, Unit::Watt);
     if (!tiles.empty()) return tiles.take();
   }
@@ -1139,9 +1176,9 @@ vector<LabelParameterTile> specificParameterTiles(const InventoryItem& item) {
 
   // Regulator topology is its own parameter ("buck", "LDO") or named in the description.
   const auto topology = exactParameter(item, {"Topology"});
-  const bool regulatorTopology =
-      topology && (containsInsensitive(*topology, "buck") || containsInsensitive(*topology, "boost") ||
-                   containsInsensitive(*topology, "ldo") || containsInsensitive(*topology, "linear"));
+  const bool regulatorTopology = topology &&
+                                 (containsInsensitive(*topology, "buck") || containsInsensitive(*topology, "boost") ||
+                                  containsInsensitive(*topology, "ldo") || containsInsensitive(*topology, "linear"));
   if (categoryContains(item, {"regulator", "voltage regulator", "power management"}) || regulatorTopology ||
       itemTextContains(item, {"regulator", "ldo", "buck", "boost", "dc/dc", "pmic"})) {
     tiles.add("VOUT", {"Voltage - Output (Min/Fixed)", "Voltage - Output", "Output Voltage", "Vout"}, Unit::Volt);
@@ -1181,8 +1218,10 @@ vector<LabelParameterTile> specificParameterTiles(const InventoryItem& item) {
   // ICs without a dedicated list: supply, frequency, current and temperature.
   if (isIcLikeItem(item)) {
     // DigiKey gives an amplifier's supply as "Supply Span (Min)" and "(Max)": one range.
-    tiles.add("SUPPLY", {"Voltage - Supply (Vcc/Vdd)", "Voltage - Supply", "Voltage - Supply Span", "Supply Voltage",
-                         "Operating Voltage"}, Unit::Volt);
+    tiles.add("SUPPLY",
+              {"Voltage - Supply (Vcc/Vdd)", "Voltage - Supply", "Voltage - Supply Span", "Supply Voltage",
+               "Operating Voltage"},
+              Unit::Volt);
     tiles.add("FREQ", {"Frequency", "Clock Frequency"}, Unit::Hertz);
     tiles.add("CURRENT", {"Current - Supply", "Current - Output"}, Unit::Amp);
     tiles.add("TEMP", {"Operating Temperature"}, Unit::Celsius);

@@ -38,8 +38,8 @@ const vector<FieldAliases>& fieldAliases() {
        {"Part name", "Name", "Part", "Description", "Product Description", "Desc", "Component", "Item", "Opis",
         "Nazwa"}},
       {StockCsvField::Quantity,
-       {"Quantity", "Qty", "Qty.", "Order Qty", "Order Qty.", "Ordered Qty", "Quantity Ordered", "Shipped Qty",
-        "Stock", "On hand", "Count", "Amount", "Ilosc", "Ilość"}},
+       {"Quantity", "Qty", "Qty.", "Order Qty", "Order Qty.", "Ordered Qty", "Quantity Ordered", "Shipped Qty", "Stock",
+        "On hand", "Count", "Amount", "Ilosc", "Ilość"}},
       {StockCsvField::Manufacturer, {"Manufacturer", "Mfr", "Mfr.", "Maker", "Brand", "Producent"}},
       // "Mfr. #:" (Mouser) reads as "mfr number", so it never falls to the Manufacturer name above.
       // "Manufacture Part Number" is LCSC's spelling.
@@ -57,7 +57,8 @@ const vector<FieldAliases>& fieldAliases() {
       {StockCsvField::MouserPart, {"Mouser part", "Mouser No:", "Mouser No", "Mouser #", "Mouser Part Number"}},
       {StockCsvField::Tags, {"Tags", "Tag"}},
       {StockCsvField::Parameters, {"Parameters"}},
-      {StockCsvField::Notes, {"Notes", "Note", "Comment", "Comments", "Uwagi", "Description", "Product Description", "Desc", "Opis"}},
+      {StockCsvField::Notes,
+       {"Notes", "Note", "Comment", "Comments", "Uwagi", "Description", "Product Description", "Desc", "Opis"}},
       {StockCsvField::DatasheetUrl, {"Datasheet URL", "Datasheet"}},
       {StockCsvField::ProductUrl, {"Product URL", "URL", "Link", "Product link"}},
       {StockCsvField::ReorderAt, {"Reorder at", "Reorder level", "Min stock", "Minimum stock"}},
@@ -167,7 +168,8 @@ vector<string> splitTags(const string& value) {
     const auto tag = trim(current);
     current.clear();
     if (tag.empty()) return;
-    const bool exists = any_of(tags.begin(), tags.end(), [&](const string& known) { return toLower(known) == toLower(tag); });
+    const bool exists = any_of(tags.begin(), tags.end(),
+                               [&](const string& known) { return toLower(known) == toLower(tag); });
     if (!exists) tags.push_back(tag);
   };
   for (const char ch : value) {
@@ -272,13 +274,26 @@ string duplicateKey(const string& fileId, const InventoryItem& item, const strin
 
 const vector<StockCsvField>& stockCsvFields() {
   static const vector<StockCsvField> fields = {
-      StockCsvField::Skip,        StockCsvField::PartName,     StockCsvField::Quantity,
-      StockCsvField::Manufacturer, StockCsvField::ManufacturerPart, StockCsvField::Sku,
-      StockCsvField::Category,    StockCsvField::Value,        StockCsvField::Package,
-      StockCsvField::Location,    StockCsvField::DigiKeyPart,
-      StockCsvField::TmePart,     StockCsvField::MouserPart,   StockCsvField::Tags,
-      StockCsvField::Parameters,  StockCsvField::Notes,        StockCsvField::DatasheetUrl,
-      StockCsvField::ProductUrl,  StockCsvField::ReorderAt,    StockCsvField::InventatoryId,
+      StockCsvField::Skip,
+      StockCsvField::PartName,
+      StockCsvField::Quantity,
+      StockCsvField::Manufacturer,
+      StockCsvField::ManufacturerPart,
+      StockCsvField::Sku,
+      StockCsvField::Category,
+      StockCsvField::Value,
+      StockCsvField::Package,
+      StockCsvField::Location,
+      StockCsvField::DigiKeyPart,
+      StockCsvField::TmePart,
+      StockCsvField::MouserPart,
+      StockCsvField::Tags,
+      StockCsvField::Parameters,
+      StockCsvField::Notes,
+      StockCsvField::DatasheetUrl,
+      StockCsvField::ProductUrl,
+      StockCsvField::ReorderAt,
+      StockCsvField::InventatoryId,
   };
   return fields;
 }
@@ -308,10 +323,10 @@ bool readStockCsvColumns(const string& text, StockCsvColumns& columns, string& e
   }
   for (size_t rowIndex = headerRow + 1; rowIndex < rows.size(); ++rowIndex) {
     const auto& row = rows[rowIndex];
-    const bool counted = knownColumns.empty() ? hasText(row) : any_of(knownColumns.begin(), knownColumns.end(),
-                                                                      [&](size_t column) {
-                                                                        return !csvCell(row, static_cast<int>(column)).empty();
-                                                                      });
+    const bool counted = knownColumns.empty() ? hasText(row)
+                                              : any_of(knownColumns.begin(), knownColumns.end(), [&](size_t column) {
+                                                  return !csvCell(row, static_cast<int>(column)).empty();
+                                                });
     if (counted) ++columns.dataRows;
     for (size_t column = 0; column < columns.headers.size(); ++column) {
       if (columns.samples[column].empty()) columns.samples[column] = csvCell(row, static_cast<int>(column));
@@ -363,7 +378,8 @@ string stockCsvMappingProblem(const vector<StockCsvField>& mapping) {
   return {};
 }
 
-CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField>& mapping, const InventoryStore& store) {
+CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField>& mapping,
+                                  const InventoryStore& store) {
   CsvImportResult result;
   if (text.size() > kMaximumCsvInputBytes) {
     result.error = "it's bigger than 25 MB";
@@ -390,7 +406,9 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
     return result;
   }
 
-  const auto cell = [&](const vector<string>& row, StockCsvField field) { return csvCell(row, columnOf(mapping, field)); };
+  const auto cell = [&](const vector<string>& row, StockCsvField field) {
+    return csvCell(row, columnOf(mapping, field));
+  };
   const auto index = indexItems(store.items());
   set<string> claimedSlots;  // "rackId/slot" taken by an earlier row of this file
   const auto now = time(nullptr);
@@ -460,7 +478,8 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
       item.parameters = deserializeParametersFromStorage(cell(row, StockCsvField::Parameters));
     }
     for (const auto& [parameter, words] : {pair<const char*, string>{"Value", value}, {"Package", package}}) {
-      const bool known = any_of(item.parameters.begin(), item.parameters.end(), [name = string(parameter)](const Parameter& each) { return each.name == name; });
+      const bool known = any_of(item.parameters.begin(), item.parameters.end(),
+                                [name = string(parameter)](const Parameter& each) { return each.name == name; });
       if (!words.empty() && !known) item.parameters.push_back({parameter, words});
     }
     item.datasheetUrl = cell(row, StockCsvField::DatasheetUrl);
@@ -478,7 +497,7 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
     item.createdAt = now;
     // The file's own ID is kept when it is free, so an exported inventory comes back with the same IDs.
     item.id = !trim(fileId).empty() && store.findById(trim(fileId)) == nullptr ? trim(fileId)
-                                                                                : importedIdFrom(item.partName);
+                                                                               : importedIdFrom(item.partName);
 
     // Location: a rack slot such as R1-A1 places the part there; any other text is a place name.
     item.location = "Import Inbox";

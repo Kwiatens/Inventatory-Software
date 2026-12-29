@@ -31,9 +31,10 @@ string withoutFlags(const string& stored, BomEnrichmentFlags* flags = nullptr) {
   string value = stored;
   for (bool stripped = true; stripped;) {
     stripped = false;
-    for (const auto& [prefix, field] : {pair<const char*, bool BomEnrichmentFlags::*>{kBomEnrichmentVerified, &BomEnrichmentFlags::verified},
-                                        {kBomEnrichmentChosen, &BomEnrichmentFlags::chosen},
-                                        {kBomEnrichmentCheck, &BomEnrichmentFlags::check}}) {
+    for (const auto& [prefix, field] :
+         {pair<const char*, bool BomEnrichmentFlags::*>{kBomEnrichmentVerified, &BomEnrichmentFlags::verified},
+          {kBomEnrichmentChosen, &BomEnrichmentFlags::chosen},
+          {kBomEnrichmentCheck, &BomEnrichmentFlags::check}}) {
       if (value.rfind(prefix, 0) == 0) {
         value = value.substr(string(prefix).size());
         if (flags != nullptr) flags->*field = true;
@@ -43,7 +44,8 @@ string withoutFlags(const string& stored, BomEnrichmentFlags* flags = nullptr) {
     if (value.rfind(kBomEnrichmentNote, 0) == 0) {
       const auto end = value.find('\x1e');
       if (end == string::npos) break;
-      if (flags != nullptr) flags->note = value.substr(string(kBomEnrichmentNote).size(), end - string(kBomEnrichmentNote).size());
+      if (flags != nullptr)
+        flags->note = value.substr(string(kBomEnrichmentNote).size(), end - string(kBomEnrichmentNote).size());
       value = value.substr(end + 1);
       stripped = true;
     }
@@ -84,7 +86,8 @@ string bomEnrichmentPart(const string& stored) {
   auto value = withoutFlags(stored);
   if (const auto* supplier = supplierPrefixOf(value)) value = value.substr(string(supplier->prefix).size());
   const auto trimmed = trim(value);
-  return trimmed == "-" || trimmed == kBomEnrichmentNoMatch || trimmed == kBomEnrichmentNeedsChoice ? string() : trimmed;
+  return trimmed == "-" || trimmed == kBomEnrichmentNoMatch || trimmed == kBomEnrichmentNeedsChoice ? string()
+                                                                                                    : trimmed;
 }
 
 BomEnrichmentFlags bomEnrichmentFlags(const string& stored) {
@@ -93,7 +96,9 @@ BomEnrichmentFlags bomEnrichmentFlags(const string& stored) {
   return flags;
 }
 
-bool bomEnrichmentChosen(const string& stored) { return bomEnrichmentFlags(stored).chosen && !bomEnrichmentPart(stored).empty(); }
+bool bomEnrichmentChosen(const string& stored) {
+  return bomEnrichmentFlags(stored).chosen && !bomEnrichmentPart(stored).empty();
+}
 
 string bomChosenElsewhere(const vector<BomProject>& projects, const string& exceptProjectId, const string& lineKey) {
   for (const auto& project : projects) {
@@ -146,9 +151,11 @@ string cheaperElsewhereNote(const PurchaseChoice& choice) {
 BomShortageExport buildBomShortageCsv(const BomAnalysis& analysis, const map<string, string>& enrichment,
                                       const BomPurchaseFinder& purchase) {
   BomShortageExport result;
-  result.text = "Designation,Footprint,Package,Designators,Needed,On hand,Suggested part,Supplier,"
-                "Suggestion check";
-  if (purchase) result.text += ",Vendor,Vendor part number,Order quantity,Unit price,Order total,Currency,Link,Cheaper elsewhere";
+  result.text =
+      "Designation,Footprint,Package,Designators,Needed,On hand,Suggested part,Supplier,"
+      "Suggestion check";
+  if (purchase)
+    result.text += ",Vendor,Vendor part number,Order quantity,Unit price,Order total,Currency,Link,Cheaper elsewhere";
   result.text += "\r\n";
   for (const auto& match : analysis.matches) {
     if (match.sufficient || match.lineIndex >= analysis.lines.size()) {
@@ -175,8 +182,8 @@ BomShortageExport buildBomShortageCsv(const BomAnalysis& analysis, const map<str
         const bool priced = choice->cost.priced && offer.provider != kVendorProviderMouser;
         result.text += ',' + csvTextCell(vendorDisplayName(offer.provider)) + ',' + csvTextCell(offer.sku) + ',' +
                        to_string(choice->cost.orderQuantity) + ',' +
-                       (priced ? formatPriceMicros(choice->cost.unitMicros) + ',' + formatMicros(choice->cost.totalMicros) + ',' +
-                                     csvTextCell(offer.currency)
+                       (priced ? formatPriceMicros(choice->cost.unitMicros) + ',' +
+                                     formatMicros(choice->cost.totalMicros) + ',' + csvTextCell(offer.currency)
                                : string(",,")) +
                        ',' + csvTextCell(vendorPurchaseUrl(offer)) + ',' +
                        csvTextCell(priced ? cheaperElsewhereNote(*choice) : string());
@@ -204,8 +211,7 @@ bool parseLegacyBomMap(const string& value, map<string, string>& values) {
     const auto end = value.find(';', start);
     const auto entry = value.substr(start, end == string::npos ? string::npos : end - start);
     const auto equals = entry.find('=');
-    if (equals == string::npos ||
-        (entry.find(':') != string::npos && entry.find(':') < equals)) return false;
+    if (equals == string::npos || (entry.find(':') != string::npos && entry.find(':') < equals)) return false;
     const auto key = trim(entry.substr(0, equals));
     if (key.empty() || !values.emplace(key, trim(entry.substr(equals + 1))).second) return false;
     if (end == string::npos) break;
@@ -308,10 +314,12 @@ bool loadBomProjects(const filesystem::path& databasePath, vector<BomProject>& p
     project.sourcePath = sqliteText(statement.stmt, 2);
     if (!sqliteInt32(statement.stmt, 3, project.boards) || project.boards <= 0 ||
         !sqliteTime(statement.stmt, 4, project.createdAt) || !sqliteTime(statement.stmt, 5, project.lastOpened) ||
-        !sqliteTime(statement.stmt, 6, project.lastBuilt)) return false;
+        !sqliteTime(statement.stmt, 6, project.lastBuilt))
+      return false;
     project.bomText = sqliteText(statement.stmt, 7);
     if (!deserializeBomMapChecked(sqliteText(statement.stmt, 8), project.overrides) ||
-        !deserializeBomMapChecked(sqliteText(statement.stmt, 9), project.enrichment)) return false;
+        !deserializeBomMapChecked(sqliteText(statement.stmt, 9), project.enrichment))
+      return false;
     loadedProjects.push_back(move(project));
   }
   if (stepResult != SQLITE_DONE) return false;
@@ -342,9 +350,8 @@ bool validateBomProjects(SqliteConnection& connection, string* error) {
     time_t lastBuilt = 0;
     map<string, string> ignored;
     if (sqliteText(statement.stmt, 0).empty() || sqliteText(statement.stmt, 1).empty() ||
-        !sqliteInt32(statement.stmt, 3, boards) || boards <= 0 ||
-        !sqliteTime(statement.stmt, 4, createdAt) || !sqliteTime(statement.stmt, 5, lastOpened) ||
-        !sqliteTime(statement.stmt, 6, lastBuilt) ||
+        !sqliteInt32(statement.stmt, 3, boards) || boards <= 0 || !sqliteTime(statement.stmt, 4, createdAt) ||
+        !sqliteTime(statement.stmt, 5, lastOpened) || !sqliteTime(statement.stmt, 6, lastBuilt) ||
         !deserializeBomMapChecked(sqliteText(statement.stmt, 8), ignored) ||
         !deserializeBomMapChecked(sqliteText(statement.stmt, 9), ignored)) {
       if (error != nullptr) *error = "BOM project data is malformed";
@@ -361,7 +368,8 @@ bool validateBomProjects(SqliteConnection& connection, string* error) {
 bool writeBomProjectChanges(SqliteConnection& connection, const BomProjectChanges& changes) {
   const auto& projects = changes.projects;
   for (const auto& id : changes.changedIds) {
-    const auto project = find_if(projects.begin(), projects.end(), [&](const BomProject& item) { return item.id == id; });
+    const auto project = find_if(projects.begin(), projects.end(),
+                                 [&](const BomProject& item) { return item.id == id; });
     if (!(project == projects.end() ? deleteProject(connection, id) : writeProject(connection, *project))) return false;
   }
   return true;

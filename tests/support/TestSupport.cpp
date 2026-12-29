@@ -48,9 +48,9 @@ void testAssertionFailed(const char* expression, const std::string& values, cons
 
 bool credentialStoreAvailable() {
   static const bool available = [] {
-    const std::string key =
-        "inventatory-test-probe-" +
-        std::to_string(static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const std::string key = "inventatory-test-probe-" +
+                            std::to_string(static_cast<unsigned long long>(
+                                std::chrono::steady_clock::now().time_since_epoch().count()));
     const bool wrote = inventatory::CredentialStore::write(key, "probe");
     const auto stored = inventatory::CredentialStore::read(key);
     inventatory::CredentialStore::erase(key);

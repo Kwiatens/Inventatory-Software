@@ -213,8 +213,12 @@ void App::prepareScanFirmwareCourier() {
 void App::loadScanFirmwareFile() {
   filesystem::path selectedPath;
   const auto result = openFirmwareFileDialog(selectedPath);
-  choosePath(result, selectedPath, {PathKind::OpenFile, "Firmware file", "Firmware file selection cancelled",
-                                    [this](const filesystem::path& path) { loadScanFirmwareFrom(path); }, {}});
+  choosePath(result, selectedPath,
+             {PathKind::OpenFile,
+              "Firmware file",
+              "Firmware file selection cancelled",
+              [this](const filesystem::path& path) { loadScanFirmwareFrom(path); },
+              {}});
 }
 
 void App::loadScanFirmwareFrom(const filesystem::path& selectedPath) {
@@ -293,15 +297,16 @@ bool App::provisionSelectedBleSetupDevice() {
   }
   const auto generation = context->generation;
   bleSetupMessage_.clear();
-  bleProvisionFuture_ = std::async(std::launch::async, [ble = &bleProvisioning_, request = std::move(request), generation]() mutable {
-    BleProvisionResult r;
-    r.workspaceGeneration = generation;
-    r.candidateToken = request.deviceToken;
-    r.outcome = ble->provision(request, r.error);
-    wipeSecret(request.wifiPassword);
-    request.pairingCode.clear();
-    return r;
-  });
+  bleProvisionFuture_ = std::async(std::launch::async,
+                                   [ble = &bleProvisioning_, request = std::move(request), generation]() mutable {
+                                     BleProvisionResult r;
+                                     r.workspaceGeneration = generation;
+                                     r.candidateToken = request.deviceToken;
+                                     r.outcome = ble->provision(request, r.error);
+                                     wipeSecret(request.wifiPassword);
+                                     request.pairingCode.clear();
+                                     return r;
+                                   });
   dirty_ = true;
   return true;
 }
@@ -346,8 +351,7 @@ void App::finishBleProvisioning(BleProvisionResult result) {
   filesystem::remove(inventatoryScanReplayStatePath(dataPath_), replayError);
   const bool pairingSaved = saveScannerPairing();
   if (pairingSaved) {
-    server_.setDeviceCredentials({}, inventatoryScanConfig_.token,
-                                 inventatoryScanReplayStatePath(dataPath_));
+    server_.setDeviceCredentials({}, inventatoryScanConfig_.token, inventatoryScanReplayStatePath(dataPath_));
     restartDeviceService();
     // Not from the first setup, where the user has not seen yet that this can be turned off.
     if (settings_.updateChecksEnabled && !returnToOnboardingAfterScan_) beginScanFirmwareCheck();
@@ -379,7 +383,8 @@ void App::processBleProvisioning() {
   auto result = bleProvisionFuture_.get();
   if (!workspaceIsCurrent(result.workspaceGeneration)) {
     wipeSecret(result.candidateToken);
-    setMessage("You opened another inventory during the setup. Set up the scanner again", 7, UiMessageSeverity::Warning);
+    setMessage("You opened another inventory during the setup. Set up the scanner again", 7,
+               UiMessageSeverity::Warning);
     dirty_ = true;
     return;
   }
@@ -396,7 +401,9 @@ void App::handleInventatoryScanSetupKey(const KeyEvent& key) {
   }
   if (retryScanSetupSave(key) || typeScanSetupAnswer(key) || handleFindScannerKey(key)) return;
 
-  const char letter = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch))) : '\0';
+  const char letter = key.type == KeyType::Character
+                          ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)))
+                          : '\0';
   if (question_ == "pair-with-scans") {
     if (letter == 'y') answerYes([this] { provisionSelectedBleSetupDevice(); });
     if (letter == 'x') question_.clear();
@@ -482,9 +489,7 @@ void App::openScanSetupStep(ScanSetupStep step) {
 
 void App::finishScanSetupStep() {
   switch (scanSetupStep_) {
-    case ScanSetupStep::Introduction:
-      openScanSetupStep(ScanSetupStep::WifiName);
-      break;
+    case ScanSetupStep::Introduction: openScanSetupStep(ScanSetupStep::WifiName); break;
     case ScanSetupStep::WifiName:
       bleWifiSsid_ = trim(inputBuffer_);
       if (bleWifiSsid_.empty()) {
@@ -518,9 +523,7 @@ void App::finishScanSetupStep() {
       bleProvisioning_.stopDiscovery();
       provisionSelectedBleSetupDevice();
       break;
-    case ScanSetupStep::Complete:
-      leaveScanSetup();
-      return;
+    case ScanSetupStep::Complete: leaveScanSetup(); return;
   }
   dirty_ = true;
 }

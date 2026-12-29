@@ -199,7 +199,8 @@ const Work kScans = {
       request.requestId = "sync";
       request.deviceId = "device-a";
       for (int scan = 0; scan < kChanges; ++scan) {
-        request.events = {{"scan-" + to_string(scan), "inventory.adjust", store.findById("part-a")->machineCode, 1, ""}};
+        request.events = {
+            {"scan-" + to_string(scan), "inventory.adjust", store.findById("part-a")->machineCode, 1, ""}};
         DeviceSyncResponse response;
         string error;
         assert(acceptDeviceSyncEvents(database(folder), request, response, error));
@@ -267,7 +268,8 @@ const Work kReceipts = {
       writeInventory(database(folder), kStart);
       BomProject project;
       project.id = project.name = "board";
-      for (int order = 0; order < kChanges; ++order) project.enrichment[bomOrderKey("line-" + to_string(order))] = "ordered";
+      for (int order = 0; order < kChanges; ++order)
+        project.enrichment[bomOrderKey("line-" + to_string(order))] = "ordered";
       assert(saveBomProjects(database(folder), {project}, {project.id}));
     },
     [](const filesystem::path& folder) {

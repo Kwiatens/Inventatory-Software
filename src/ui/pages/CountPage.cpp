@@ -59,9 +59,11 @@ void App::beginCount(bool inRacks) {
     if (!list.empty()) ui_.partId = store_.items()[list.front()].id;
   }
   const auto* rack = inRacks ? selectedRack() : nullptr;
-  const bool nothing = inRacks ? rack == nullptr || none_of(store_.items().begin(), store_.items().end(), [&](const InventoryItem& item) {
-    return item.rackId == rack->id && isInSlot(item);
-  }) : countList().empty();
+  const bool nothing = inRacks ? rack == nullptr || none_of(store_.items().begin(), store_.items().end(),
+                                                            [&](const InventoryItem& item) {
+                                                              return item.rackId == rack->id && isInSlot(item);
+                                                            })
+                               : countList().empty();
   if (nothing) {
     ui_.mode = PageState::Mode::Browse;
     setMessage("There is nothing in here to count", 5, UiMessageSeverity::Warning);
@@ -111,7 +113,9 @@ void App::leaveCount() {
   ui_.counting.typed.clear();
   const auto counts = static_cast<int>(ui_.counting.counts.size());
   if (counts > 0) {
-    setMessage("Your " + voiceCount(counts, "count is", "counts are") + " kept until you close the app. Press Space to go on or save " + (counts == 1 ? "it" : "them"), 8);
+    setMessage("Your " + voiceCount(counts, "count is", "counts are") +
+                   " kept until you close the app. Press Space to go on or save " + (counts == 1 ? "it" : "them"),
+               8);
   }
 }
 
@@ -135,7 +139,8 @@ bool App::nextCount() {
     return false;
   }
   const auto list = countList();
-  const auto here = find_if(list.begin(), list.end(), [&](size_t index) { return store_.items()[index].id == ui_.partId; });
+  const auto here = find_if(list.begin(), list.end(),
+                            [&](size_t index) { return store_.items()[index].id == ui_.partId; });
   const auto from = here == list.end() ? list.size() - 1 : static_cast<size_t>(here - list.begin());
   for (size_t step = 1; step <= list.size(); ++step) {
     const auto& item = store_.items()[list[(from + step) % list.size()]];
@@ -163,8 +168,9 @@ void App::keepCount() {
   }
   if (nextCount()) return;
   const bool more = page_ == Page::Racks && store_.racks().size() > 1;
-  setMessage(more ? "Everything here is counted. Press ] for the next rack, or f to finish" : "Everything here is counted. Press f to finish", 8,
-             UiMessageSeverity::Success);
+  setMessage(more ? "Everything here is counted. Press ] for the next rack, or f to finish"
+                  : "Everything here is counted. Press f to finish",
+             8, UiMessageSeverity::Success);
 }
 
 void App::saveCounts() {
@@ -186,7 +192,8 @@ void App::saveCounts() {
   InventoryCommitDraft draft;
   draft.source = "stocktake";
   draft.reference = makeId();
-  draft.message = "Counted " + counted + ", " + to_string(changed) + (changed == 1 ? " was different" : " were different");
+  draft.message = "Counted " + counted + ", " + to_string(changed) +
+                  (changed == 1 ? " was different" : " were different");
   const bool saved = saveInventoryState(draft);
   if (projects_.analysisValid) refreshBomAnalysis();
   if (saved) sayDone("Counted " + counted + ", " + to_string(changed) + " changed");
@@ -198,7 +205,8 @@ void App::handleCountKey(const KeyEvent& key) {
   if (counting.review) {
     if (key.type == KeyType::Enter) saveCounts();
     else if (key.type == KeyType::Escape) counting.review = false;
-    else if (key.type == KeyType::Up || key.type == KeyType::Down) counting.cursor = max(0, counting.cursor + (key.type == KeyType::Down ? 1 : -1));
+    else if (key.type == KeyType::Up || key.type == KeyType::Down)
+      counting.cursor = max(0, counting.cursor + (key.type == KeyType::Down ? 1 : -1));
     return;
   }
   const bool racks = page_ == Page::Racks;
@@ -224,7 +232,8 @@ void App::handleCountKey(const KeyEvent& key) {
       }
       const auto list = countList();
       if (list.empty()) return;
-      const auto here = find_if(list.begin(), list.end(), [&](size_t index) { return store_.items()[index].id == ui_.partId; });
+      const auto here = find_if(list.begin(), list.end(),
+                                [&](size_t index) { return store_.items()[index].id == ui_.partId; });
       const auto at = here == list.end() ? 0 : static_cast<int>(here - list.begin()) + step;
       ui_.partId = store_.items()[list[static_cast<size_t>(clamp(at, 0, static_cast<int>(list.size()) - 1))]].id;
       return;
@@ -264,7 +273,7 @@ void App::drawCountLine(look::PageCanvas& page, int x, int y, const InventoryIte
   const auto& counting = ui_.counting;
   const auto known = counting.counts.find(item.id);
   const int expected = !counting.typed.empty() ? counting.inStock : item.quantity;
-  const int shown = !counting.typed.empty() ? atoi(counting.typed.c_str())
+  const int shown = !counting.typed.empty()          ? atoi(counting.typed.c_str())
                     : known != counting.counts.end() ? known->second.result(item.quantity)
                                                      : item.quantity;
   int at = canvas.put(x, y, "You count", Ink::Text, true) + 1;
@@ -317,7 +326,11 @@ void App::drawCountRack(look::PageCanvas& page, look::FrameText& about) const {
   }
   about.text = "Counting " + rackTitle(*rack);
   about.note = to_string(doneHere) + " of " + to_string(stores[active].slots.size()) + " counted";
-  about.keys = {{"Enter", "next slot"}, {"Arrows", "jump"}, {"[ ]", "other rack"}, {"f", "finish"}, {"Esc", "stop, your counts stay"}};
+  about.keys = {{"Enter", "next slot"},
+                {"Arrows", "jump"},
+                {"[ ]", "other rack"},
+                {"f", "finish"},
+                {"Esc", "stop, your counts stay"}};
   look::storeLine(page, page.top, stores, active, [self](size_t index) {
     self->ui_.counting.typed.clear();
     self->selectRackAt(index);
@@ -340,7 +353,9 @@ void App::drawCountRack(look::PageCanvas& page, look::FrameText& about) const {
     return;
   }
   const auto facts = factsOf(item->id, item->partName);
-  canvas.put(words, y, look::fit(trim(facts.value + "  " + facts.type + "  " + facts.package + "  " + facts.rating), 60), Ink::Text, true);
+  canvas.put(words, y,
+             look::fit(trim(facts.value + "  " + facts.type + "  " + facts.package + "  " + facts.rating), 60),
+             Ink::Text, true);
   canvas.putRight(page.right, y, "should be " + to_string(item->quantity), Ink::Muted);
   drawCountLine(page, words, y + 1, *item);
 }
@@ -413,11 +428,15 @@ void App::drawCountReview(look::PageCanvas& page, look::FrameText& about) const 
   if (different.size() > 8) about.keys.insert(about.keys.begin(), {"Up/Down", "see them all"});
 
   const int left = static_cast<int>(items.size()) - same - static_cast<int>(different.size());
-  string rest = different.empty() ? "Everything you counted is as expected." : same == 0 ? string() : voiceCount(same, "other is", "others are") + " as expected.";
-  if (left > 0) rest += (rest.empty() ? "" : " ") + voiceCount(left, "part isn't", "parts aren't") + " counted and won't change.";
+  string rest = different.empty() ? "Everything you counted is as expected."
+                : same == 0       ? string()
+                                  : voiceCount(same, "other is", "others are") + " as expected.";
+  if (left > 0)
+    rest += (rest.empty() ? "" : " ") + voiceCount(left, "part isn't", "parts aren't") + " counted and won't change.";
   const int footer = page.bottom - 1;
   canvas.put(page.text, different.empty() ? page.top + 1 : footer - 1, look::fit(rest, 86), Ink::Muted);
-  page.buttonsRight(footer, {{different.empty() ? "Done" : "Save the counts", "Enter", look::ButtonKind::Main}, {"Keep counting", "Esc"}});
+  page.buttonsRight(footer, {{different.empty() ? "Done" : "Save the counts", "Enter", look::ButtonKind::Main},
+                             {"Keep counting", "Esc"}});
   if (different.empty()) return;
 
   page.heading(page.top, "Different", to_string(different.size()));
@@ -437,7 +456,8 @@ void App::drawCountReview(look::PageCanvas& page, look::FrameText& about) const 
     canvas.put(page.text + 55, y, look::fitPlace(part.place, 18), Ink::Second);
     const auto after = to_string(now);
     canvas.putRight(page.right, y, after, Ink::Warn, true);
-    canvas.putRight(page.right - static_cast<int>(after.size()), y, to_string(items[index].quantity) + " to ", Ink::Muted);
+    canvas.putRight(page.right - static_cast<int>(after.size()), y, to_string(items[index].quantity) + " to ",
+                    Ink::Muted);
   }
 }
 

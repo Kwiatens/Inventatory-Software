@@ -68,5 +68,4 @@ bool sameBomPickCommits(const std::vector<BomPickCommit>& lhs, const std::vector
 std::vector<std::string> bomPickProblems(const std::vector<BomPickCommit>& commits, const std::vector<int>& taken,
                                          const InventoryStore& store);
 
-
 }  // namespace inventatory

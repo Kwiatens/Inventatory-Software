@@ -215,9 +215,8 @@ void testDataPathSwitchRollsBackWhenSaveFails() {
   assert(activePaths.activity == originalPaths.activity);
   assert(activePaths.scanConfig == originalPaths.scanConfig);
 
-  assert(switchInventatoryDataPathsAfterSaving(activePaths, filesystem::path("C:/Inventatory/new"), [] {
-    return true;
-  }));
+  assert(
+      switchInventatoryDataPathsAfterSaving(activePaths, filesystem::path("C:/Inventatory/new"), [] { return true; }));
   assert(activePaths.dataDirectory == filesystem::path("C:/Inventatory/new"));
   assert(activePaths.inventory == activePaths.dataDirectory / "inventory.db");
   assert(activePaths.printer == activePaths.dataDirectory / "printer.conf");
@@ -435,9 +434,9 @@ void testLegacyWarningDangerColorsUpgradeToCurrentDefaults() {
   role(AppearanceColorRole::DangerBg) = 0x43262B;
   role(AppearanceColorRole::DangerFlashBg) = 0x123456;
   assert(upgradeLegacyAppearanceDefaults(apricot));
-  for (const auto r : {AppearanceColorRole::PrimaryText, AppearanceColorRole::SecondaryText, AppearanceColorRole::Success,
-                       AppearanceColorRole::WarningText, AppearanceColorRole::DangerText, AppearanceColorRole::WarningBg,
-                       AppearanceColorRole::DangerBg}) {
+  for (const auto r : {AppearanceColorRole::PrimaryText, AppearanceColorRole::SecondaryText,
+                       AppearanceColorRole::Success, AppearanceColorRole::WarningText, AppearanceColorRole::DangerText,
+                       AppearanceColorRole::WarningBg, AppearanceColorRole::DangerBg}) {
     assert(role(r) == current(r));
   }
   assert(role(AppearanceColorRole::DangerFlashBg) == 0x123456);

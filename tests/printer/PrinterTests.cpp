@@ -33,8 +33,7 @@ void testCupsBackendRunsBoundedHelpers() {
                 "echo 'cups warning' >&2\n",
                 true);
   const auto lpScript = [&](const string& body) {
-    writeTextFile(root / "bin" / "lp",
-                  "#!/bin/sh\necho \"$*\" > '" + (root / "lp.args").string() + "'\n" + body, true);
+    writeTextFile(root / "bin" / "lp", "#!/bin/sh\necho \"$*\" > '" + (root / "lp.args").string() + "'\n" + body, true);
   };
   ScopedEnvironment path("PATH", (root / "bin").string() + ":" + (getenv("PATH") != nullptr ? getenv("PATH") : ""));
   const auto backend = createPlatformPrinterBackend();
@@ -46,7 +45,8 @@ void testCupsBackendRunsBoundedHelpers() {
   assert(printers.front().isReady);
 
   // A failing query reports one trimmed line, not the raw multi-line stderr.
-  assert(firstOutputLine("\n  lpstat: Invalid destination name  \r\nsecond line\n") == "lpstat: Invalid destination name");
+  assert(firstOutputLine("\n  lpstat: Invalid destination name  \r\nsecond line\n") ==
+         "lpstat: Invalid destination name");
   assert(firstOutputLine("\n \n").empty());
   writeTextFile(root / "bin" / "lpstat",
                 "#!/bin/sh\n"
@@ -198,7 +198,8 @@ void testCupsQueueLineParsing() {
   assert(idle->ready);
   assert(idle->status.rfind("idle.", 0) == 0);
 
-  const auto printing = parseCupsQueueLine("printer Zebra now printing Zebra-12.  enabled since Tue 05 Oct 2026 10:00:00");
+  const auto printing = parseCupsQueueLine(
+      "printer Zebra now printing Zebra-12.  enabled since Tue 05 Oct 2026 10:00:00");
   assert(printing.has_value());
   assert(printing->name == "Zebra");
   assert(printing->ready);
