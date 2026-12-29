@@ -40,9 +40,9 @@ jobs:
       - name: Build Linux debug and release configurations
         run: |
           cmake -S . -B build-linux-debug -DCMAKE_BUILD_TYPE=Debug
-          cmake --build build-linux-debug --parallel 2 --target inventatory inventatory_tests inventatory_input_tests
+          cmake --build build-linux-debug --parallel 2 --target inventatory inventatory_sample inventatory_tests inventatory_input_tests
           cmake -S . -B build-linux-release -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-linux-release --parallel 2 --target inventatory inventatory_tests inventatory_input_tests
+          cmake --build build-linux-release --parallel 2 --target inventatory inventatory_sample inventatory_tests inventatory_input_tests
       - name: Check the release binary's Linux compatibility floor
         run: bash tools/check-linux-abi.sh build-linux-release/inventatory
       - name: Smoke test the Linux release binary
@@ -154,7 +154,7 @@ jobs:
           CXX: clang++
         run: |
           cmake -S . -B build-linux-clang -DCMAKE_BUILD_TYPE=Debug
-          cmake --build build-linux-clang --parallel 2 --target inventatory inventatory_tests inventatory_input_tests
+          cmake --build build-linux-clang --parallel 2 --target inventatory inventatory_sample inventatory_tests inventatory_input_tests
       - name: Test the Clang build
         env:
           INVENTATORY_REQUIRE_LOCALE_TESTS: "1"
@@ -212,7 +212,7 @@ jobs:
         shell: pwsh
         run: |
           cmake -S . -B build
-          cmake --build build --config Release --target inventatory inventatory_background inventatory_tests inventatory_input_tests -- /m:1
+          cmake --build build --config Release --target inventatory inventatory_background inventatory_sample inventatory_tests inventatory_input_tests -- /m:1
       - name: Test x64 release
         shell: pwsh
         env:

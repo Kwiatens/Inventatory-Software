@@ -42,8 +42,8 @@ def tool(name: str) -> str:
 
 
 def sources(wanted: str = "") -> list[str]:
-    listed = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", *FOLDERS],
-                            cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
+    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", *FOLDERS],
+                            cwd=ROOT, capture_output=True, encoding="utf-8", check=True).stdout.split("\0")
     return [name for name in listed
             if name.endswith((".cpp", ".h")) and name not in GENERATED and wanted in name and (ROOT / name).exists()]
 
@@ -70,7 +70,8 @@ def check_tidy(build: Path, wanted: str) -> int:
         sys.exit("Nothing to check")
 
     def check(name: str) -> tuple[int, str]:
-        result = subprocess.run([program, "-p", str(build), "--quiet", name], cwd=ROOT, capture_output=True, text=True)
+        result = subprocess.run([program, "-p", str(build), "--quiet", name], cwd=ROOT, capture_output=True,
+                                encoding="utf-8", errors="replace")
         return result.returncode, result.stdout if result.returncode == 0 else result.stdout + result.stderr
 
     failed = 0

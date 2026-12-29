@@ -35,4 +35,6 @@ data/*.tsv
 *.tgz
 .idea/
 cmake-build-*/
+.venv/
+__pycache__/
 compile_commands.json
