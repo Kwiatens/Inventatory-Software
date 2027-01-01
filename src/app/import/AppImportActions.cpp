@@ -305,8 +305,12 @@ string App::putImportRow(InventoryStore& store, const CsvImportCandidate& row, b
                                ? numeric_limits<int>::max()
                                : max(0, existing->quantity + row.item.quantity);
       existing->lastUpdated = time(nullptr);
+      // A part that has a location stays there, whatever the list says. One without takes the list's.
+      const bool placed = !storageLocation(*existing, store.racks()).empty();
+      const auto location = existing->location;
       mergeImportedMetadata(*existing, row.item);
-      if (row.item.rackAssignment != RackAssignmentMode::Automatic) {
+      existing->location = location;
+      if (!placed && row.item.rackAssignment != RackAssignmentMode::Automatic) {
         existing->rackId = row.item.rackId;
         existing->rackSlot = row.item.rackSlot;
         existing->rackAssignment = row.item.rackAssignment;

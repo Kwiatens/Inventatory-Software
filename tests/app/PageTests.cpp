@@ -1000,6 +1000,40 @@ void testAddsAnOwnPartsList() {
   assert(added != nullptr && added->quantity == 120 && added->location == "Drawer 4");
 }
 
+// A list adds pieces to parts you have. It moves only those that have no location.
+void testAListKeepsTheLocationOfAPartYouHave() {
+  AppFolder folder("look-list-location");
+  auto drawn = mergeTestItem("drawn", "10k resistor", 5);
+  drawn.vendorMetadata.manufacturerPartNumber = "RC0603FR-0710KL";
+  drawn.location = "Drawer 2";
+  auto loose = mergeTestItem("loose", "100nF capacitor", 5);
+  loose.vendorMetadata.manufacturerPartNumber = "CL10B104KB8NNNC";
+  loose.location.clear();
+  loose.rackAssignment = RackAssignmentMode::Unassigned;
+  auto racked = resistor("r10", "10k", 20);
+  racked.vendorMetadata.manufacturerPartNumber = "ERJ-3EKF1002V";
+  folder.save({drawn, loose, racked});
+  const auto before = folder.load();
+  assert(!before.findById("r10")->rackSlot.empty());
+  AppDriver app(folder);
+  const auto path = folder.root() / "more.csv";
+  ofstream(path, ios::binary) << "Name,Anzahl,MPN,Place\n"
+                                 "10k resistor,10,RC0603FR-0710KL,Drawer 9\n"
+                                 "Reel in a rack,10,ERJ-3EKF1002V,\n"
+                                 "100nF capacitor,10,CL10B104KB8NNNC,Drawer 7\n";
+  app.openFile(path);
+  app.press(KeyType::Enter);
+  app.press(KeyType::Down);
+  for (int step = 0; step < 20 && !app.shows("See the parts"); ++step) app.press(KeyType::Right);
+  app.press(KeyType::Enter);
+  assert(app.shows("You have these"));
+  app.press(KeyType::Enter);
+  const auto after = folder.load();
+  assert(after.findById("drawn")->quantity == 15 && after.findById("drawn")->location == "Drawer 2");
+  assert(after.findById("loose")->quantity == 15 && after.findById("loose")->location == "Drawer 7");
+  assert(after.findById("r10")->quantity == 30 && after.findById("r10")->rackSlot == before.findById("r10")->rackSlot);
+}
+
 void testEditsAndDeletesTheShownPart() {
   AppFolder folder("look-edit");
   folder.save({resistor("r10", "10k", 20), resistor("r22", "22k", 9), capacitor("c100", "0.1 µF", 10)});
@@ -1145,6 +1179,7 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "LeavesAnOrderOut", testLeavesAnOrderOut);
   tests.add("app", "OrderIsNotAddedTwice", testOrderIsNotAddedTwice);
   tests.add("app", "AddsAnOwnPartsList", testAddsAnOwnPartsList);
+  tests.add("app", "AListKeepsTheLocationOfAPartYouHave", testAListKeepsTheLocationOfAPartYouHave);
   tests.add("app", "EditsAndDeletesTheShownPart", testEditsAndDeletesTheShownPart);
   tests.add("app", "AddsChangesAndDeletesStorage", testAddsChangesAndDeletesStorage);
   tests.add("app", "KeepsARackWithParts", testKeepsARackWithParts);

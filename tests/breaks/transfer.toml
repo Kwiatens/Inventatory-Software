@@ -1083,3 +1083,12 @@ file = "src/ui/pages/VendorSetupPage.cpp"
 old = "    testSavedKey(vendor);"
 new = ""
 run = "app"
+
+[[break]]
+id = "import-keeps-the-location"
+decision = "A list never moves a part that has a location"
+loss = "Parts you have lose their slot and can't be found"
+file = "src/app/import/AppImportActions.cpp"
+old = "if (!placed && row.item.rackAssignment != RackAssignmentMode::Automatic) {"
+new = "if (row.item.rackAssignment != RackAssignmentMode::Automatic) {"
+run = "app"

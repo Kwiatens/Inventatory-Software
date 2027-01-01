@@ -128,10 +128,6 @@ void App::handleColumnsKey(const KeyEvent& key) {
   } else if (key.type == KeyType::Enter) {
     if (!stockCsvMappingProblem(columns.fields).empty()) return;
     auto result = parseStockCsvText(columns.text, columns.fields, store_);
-    // A part that is here already stays where it is, whatever the list says.
-    for (auto& row : result.candidates) {
-      if (row.hasConflict) applyStorageChoice(row.item, {});
-    }
     if (!result.ok) {
       setMessage("These parts can't be added: " + result.error, 7, UiMessageSeverity::Warning);
       return;
