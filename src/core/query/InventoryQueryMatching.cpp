@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "core/query/InventoryQueryPrivate.h"
+#include "core/parts/DecimalParse.h"
 #include "core/text/AsciiText.h"
 
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <system_error>
@@ -28,6 +30,27 @@ struct TokenMatchResult {
   bool matched = false;
   optional<PhysicalValueComparison> physical;
 };
+
+// The words of a part name. A comma between digits stays, as in "4,7k".
+vector<string> nameWords(const string& name) {
+  vector<string> words;
+  string current;
+  for (size_t index = 0; index < name.size(); ++index) {
+    const char character = name[index];
+    const bool decimalComma = character == ',' && index > 0 && index + 1 < name.size() &&
+                              isdigit(static_cast<unsigned char>(name[index - 1])) != 0 &&
+                              isdigit(static_cast<unsigned char>(name[index + 1])) != 0;
+    if (!decimalComma && (isspace(static_cast<unsigned char>(character)) || character == ',' || character == ';' ||
+                          character == '/' || character == '(' || character == ')')) {
+      if (!current.empty()) words.push_back(current);
+      current.clear();
+    } else {
+      current.push_back(character);
+    }
+  }
+  if (!current.empty()) words.push_back(current);
+  return words;
+}
 
 // A number with no unit, such as "10", "-4.7" or "0.5".
 bool isBareNumber(const string& text) {
@@ -219,6 +242,57 @@ optional<PhysicalValueComparison> tokenMatchesParameterPhysicallyList(const vect
   return best;
 }
 
+// The values the part itself states, from its parameters and the words of its name.
+vector<PhysicalValue> valuesOf(const InventoryItem& item) {
+  const auto declared = declaredValueType(item);
+  vector<PhysicalValue> values;
+  const auto consider = [&](const string& text) {
+    const auto value = parsePhysicalValue(text);
+    if (value.has_value() && (!declared.has_value() || *declared == value->type)) values.push_back(*value);
+  };
+  for (const auto* list : {&item.parameters, &item.vendorMetadata.parameters}) {
+    for (const auto& parameter : *list) {
+      const auto type = parameterNameToType(parameter.name);
+      if (type != PhysicalValueType::Unknown || declared.has_value() || toLower(parameter.name) == "value")
+        consider(parameter.value);
+    }
+  }
+  for (const auto& word : nameWords(item.partName)) consider(word);
+  return values;
+}
+
+// A number without a unit finds a value written with any usual prefix: "4700" finds 4.7k and 4.7 nF.
+bool hasNumber(PhysicalValue value, double number) {
+  const auto isIn = [&](initializer_list<double> prefixes) {
+    return any_of(prefixes.begin(), prefixes.end(), [&](double prefix) {
+      return abs(value.value - number * prefix) <= abs(number * prefix) * 1e-9;
+    });
+  };
+  switch (value.type) {
+    case PhysicalValueType::Resistance: return isIn({1.0, 1e3, 1e6});
+    case PhysicalValueType::Capacitance: return isIn({1e-12, 1e-9, 1e-6});
+    case PhysicalValueType::Inductance: return isIn({1e-9, 1e-6, 1e-3});
+    case PhysicalValueType::Frequency: return isIn({1.0, 1e3, 1e6});
+    case PhysicalValueType::Unknown: break;
+  }
+  return false;
+}
+
+optional<PhysicalValueComparison> bareNumberComparison(const InventoryItem& item, const string& token) {
+  // "0603" is a package.
+  if (!isBareNumber(token) || (token.size() > 1 && token[0] == '0' && isdigit(static_cast<unsigned char>(token[1]))))
+    return nullopt;
+  double number = 0.0;
+  const auto text = readDecimalComma(token);
+  if (!text || !parseClassicDecimal(*text, number) || number <= 0.0) return nullopt;
+  for (const auto& value : valuesOf(item)) {
+    if (hasNumber(value, number)) {
+      return PhysicalValueComparison{value.type, value.value, value.value, 0.0, 0.0, PhysicalValueMatchBand::Exact};
+    }
+  }
+  return nullopt;
+}
+
 // Whole-operand decimal integer; trailing text ("5abc", "1e3") is rejected, overflow saturates.
 optional<long long> parseQuantityOperand(const string& text) {
   if (text.empty()) return nullopt;
@@ -294,19 +368,7 @@ optional<PhysicalValueComparison> partNamePhysicalComparison(const InventoryItem
   const auto parsedTarget = parsePhysicalValue(target);
   if (!parsedTarget.has_value() || parsedTarget->type == PhysicalValueType::Unknown) return nullopt;
 
-  vector<string> words;
-  string current;
-  for (const char character : item.partName) {
-    if (isspace(static_cast<unsigned char>(character)) || character == ',' || character == ';' || character == '/' ||
-        character == '(' || character == ')') {
-      if (!current.empty()) words.push_back(current);
-      current.clear();
-    } else {
-      current.push_back(character);
-    }
-  }
-  if (!current.empty()) words.push_back(current);
-
+  const auto words = nameWords(item.partName);
   optional<PhysicalValueComparison> best;
   const auto consider = [&](const string& candidate) {
     const auto comparison = comparePhysicalValues(candidate, target);
@@ -425,6 +487,10 @@ QueryMatchResult evaluateQueryWithRack(const InventoryItem& item, const string& 
     const auto physicalMatch = itemPhysicalComparison(item, withTheUnitOf(item, rawToken));
     if (physicalMatch.has_value()) {
       bestPhysical = bestPhysicalComparison(bestPhysical, physicalMatch);
+      continue;
+    }
+    if (const auto numberMatch = bareNumberComparison(item, token)) {
+      bestPhysical = bestPhysicalComparison(bestPhysical, numberMatch);
       continue;
     }
     if (containsInsensitive(item.searchableText(), token)) continue;

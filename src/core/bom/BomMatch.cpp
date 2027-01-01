@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <cctype>
 #include <limits>
-#include <regex>
 #include <unordered_map>
 
 namespace inventatory {
@@ -147,29 +146,6 @@ bool packageMatches(const string& lhs, const string& rhs) {
   }
   return left.find(right) != string::npos || right.find(left) != string::npos;
 }
-
-namespace {
-
-// A comma is the decimal point in a value written the European way ("0,33uF", "4,7k", ",33"). It groups
-// thousands only in the form "1,000", "10,000" or "4,700,000", where the first group has one to three digits
-// and no zero. A multiplier or unit may follow the number: "1,000pF" is 1000 pF. Any other comma is invalid.
-optional<string> readDecimalComma(const string& body) {
-  if (body.find(',') == string::npos) return body;
-  static const regex thousands(R"(^([1-9]\d{0,2})((?:,\d{3})+)([^\d,].*)?$)");
-  static const regex decimal(R"(^(\d*),(\d+)([^\d,].*)?$)");
-  smatch m;
-  if (regex_match(body, m, thousands)) {
-    string digits = m[1];
-    for (const char ch : string(m[2])) {
-      if (ch != ',') digits.push_back(ch);
-    }
-    return digits + string(m[3]);
-  }
-  if (!regex_match(body, m, decimal)) return nullopt;
-  return (m[1].length() == 0 ? string("0") : string(m[1])) + "." + string(m[2]) + string(m[3]);
-}
-
-}  // namespace
 
 optional<double> parseElectricalValue(const string& text, ValueKind& kind) {
   kind = ValueKind::None;
