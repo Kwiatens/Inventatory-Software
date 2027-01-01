@@ -449,7 +449,8 @@ filesystem::path writeBackorder(const AppFolder& folder, const string& capacitor
 }
 
 int onTheWay(const AppFolder& folder, const string& digiKeyNumber) {
-  for (const auto& item : folder.load().items())
+  const auto store = folder.load();
+  for (const auto& item : store.items())
     if (item.digikeyPartNumber == digiKeyNumber) return item.onTheWay;
   assert(false);
   return -1;
