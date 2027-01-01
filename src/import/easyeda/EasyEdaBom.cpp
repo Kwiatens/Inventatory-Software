@@ -71,6 +71,7 @@ KicadBomFile parseEasyEdaBomText(const string& text, const string& projectName) 
   }
 
   // A designator may appear once per export; a repeat would count one part twice.
+  const auto fit = findBomFitColumns(rows.front());
   unordered_map<string, size_t> designatorRows;
   for (size_t rowIndex = 1; rowIndex < rows.size(); ++rowIndex) {
     const auto& row = rows[rowIndex];
@@ -91,6 +92,11 @@ KicadBomFile parseEasyEdaBomText(const string& text, const string& projectName) 
     line.manufacturerPartNumber = csvCell(row, columns.manufacturerPart);
 
     if (!claimBomDesignators(line, designatorRows, bom)) return bom;
+
+    if (isNotFitted(row, fit, line.designation)) {
+      bom.notBought.push_back(rowLabel + join(line.designators, ',') + " is not fitted");
+      continue;
+    }
 
     const bool hasPartNumber = !line.supplierPartNumber.empty() || !line.manufacturerPartNumber.empty();
     const bool allNonOrderable = all_of(line.designators.begin(), line.designators.end(), [&](const string& ref) {

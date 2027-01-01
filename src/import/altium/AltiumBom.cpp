@@ -94,6 +94,7 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
   }
 
   // A designator may appear once per export; a repeat would count one part twice.
+  const auto fit = findBomFitColumns(rows.front());
   unordered_map<string, size_t> designatorRows;
   const auto columnCount = rows.front().size();
   for (size_t rowIndex = 1; rowIndex < rows.size(); ++rowIndex) {
@@ -154,6 +155,11 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
     line.manufacturerPartNumber = csvCell(row, columns.manufacturerPart);
 
     if (!claimBomDesignators(line, designatorRows, bom)) return bom;
+
+    if (isNotFitted(row, fit, line.designation)) {
+      bom.notBought.push_back(rowLabel + join(line.designators, ',') + " is not fitted");
+      continue;
+    }
 
     // Test points, mounting holes and fiducials are never bought. Unlike EasyEDA, a part number
     // does not keep them; the designator and footprint decide, as for KiCad.

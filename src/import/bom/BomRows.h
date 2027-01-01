@@ -57,6 +57,15 @@ struct BomLayout {
 // False unless both a designator and a value column were found.
 bool inferBomLayout(const vector<vector<string>>& rows, BomLayout& layout);
 
+// The columns that say which parts are left off the board. -1 when the file has none.
+struct BomFitColumns {
+  int notFitted = -1;  // "DNP": anything in it but a no leaves the part off
+  int fitted = -1;     // "Fitted": a no in it leaves the part off
+};
+BomFitColumns findBomFitColumns(const vector<string>& headers);
+// True for a row marked DNP, in such a column or as a word of its value.
+bool isNotFitted(const vector<string>& row, const BomFitColumns& columns, const string& designation);
+
 // Marks the BOM ok, or fails it when no orderable line was found.
 void finishBom(KicadBomFile& bom);
 

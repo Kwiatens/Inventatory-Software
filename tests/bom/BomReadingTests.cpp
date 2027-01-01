@@ -1023,9 +1023,37 @@ void testARowWithATestPointKeepsItsResistor() {
   assert(bom.lines.front().quantityPerBoard >= 1);
 }
 
+// A part marked DNP stays off the board, so it is not counted or bought. MK is a microphone.
+void testNotFittedPartsAreLeftOut() {
+  const auto designators = [](const KicadBomFile& bom) {
+    vector<string> all;
+    for (const auto& line : bom.lines) all.push_back(join(line.designators, ','));
+    return all;
+  };
+  const auto kicad = parseKicadBomText(
+      "Reference,Value,Footprint,Quantity,DNP\n"
+      "R1,10k,R_0603,1,\nR2,1k,R_0603,1,DNP\nR3,47R,R_0603,1,no\nR4,100R DNP,R_0603,1,\n"
+      "MK1,ICS-43434,Sensor_Audio:InvenSense_ICS-43434,1,\n",
+      "k");
+  assert(kicad.ok);
+  assert(designators(kicad) == (vector<string>{"R1", "R3", "MK1"}));
+  assert(kicad.notBought.size() == 2);
+
+  const auto altium = parseAltiumBomText(
+      "Designator,Comment,Footprint,Quantity,Fitted\nR1,10k,0603,1,Fitted\nR2,1k,0603,1,Not Fitted\n", "a");
+  assert(altium.ok);
+  assert(designators(altium) == vector<string>{"R1"});
+
+  const auto easyeda = parseEasyEdaBomText(
+      "Designator,Name,Footprint,Quantity,DNP\nR1,10k,R0603,1,\nR2,1k,R0603,1,yes\n", "e");
+  assert(easyeda.ok);
+  assert(designators(easyeda) == vector<string>{"R1"});
+}
+
 }  // namespace
 
 void inventatory_test::registerBomReadingTests(TestList& tests) {
+  tests.add("bom", "NotFittedPartsAreLeftOut", testNotFittedPartsAreLeftOut);
   tests.add("bom", "KicadBomParsing", testKicadBomParsing);
   tests.add("bom", "KicadBomQuantityAndDuplicateDesignators", testKicadBomQuantityAndDuplicateDesignators);
   tests.add("bom", "KicadBomAnyLanguage", testKicadBomAnyLanguage);
