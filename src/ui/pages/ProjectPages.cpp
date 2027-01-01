@@ -63,10 +63,30 @@ void lineHead(look::PageCanvas& page, int y, const BomLine& line) {
   page.canvas.put(page.text + 11, y, look::shortNumber(packageFromFootprint(line.footprint), 13), Ink::Second);
 }
 
+string ratingWhy(const BomLine& line, const InventoryItem& item, RatingFit fit) {
+  const auto asked = bomLineRatings(line);
+  const auto has = itemRatings(item);
+  const auto percent = [](double value) { return formatClassicDecimal(value, 4) + "%"; };
+  switch (fit) {
+    case RatingFit::VoltageUnknown:
+      return "The board asks for " + formatClassicDecimal(asked.volts.value_or(0), 4) + " V, this part doesn't say";
+    case RatingFit::WorseTolerance:
+      return "The board asks for " + percent(asked.tolerance.value_or(0)) + ", this one is " +
+             percent(has.tolerance.value_or(0));
+    case RatingFit::OtherDielectric:
+      return "The board asks for " + asked.dielectric + ", this one is " + has.dielectric;
+    case RatingFit::Fits:
+    case RatingFit::VoltageTooLow: break;
+  }
+  return {};
+}
+
 string whyAsk(const BomMatch& match, const BomLine& line, const BomMatchCandidate& candidate,
-              const look::PartFacts& facts) {
+              const look::PartFacts& facts, const InventoryItem& item) {
+  // A rating left to check matters more than a value a little off.
+  if (candidate.ratings != RatingFit::Fits) return ratingWhy(line, item, candidate.ratings);
   ValueKind kind = ValueKind::None;
-  const auto wanted = parseElectricalValue(line.designation, kind);
+  const auto wanted = parseElectricalValue(splitRatings(line.designation).value, kind);
   if (facts.measured && wanted.has_value() && *wanted > 0.0) {
     const double difference = facts.size / *wanted - 1.0;
     if (abs(difference) >= 0.0005) {
@@ -83,6 +103,7 @@ string whyAsk(const BomMatch& match, const BomLine& line, const BomMatchCandidat
     case BomCheckReason::NearValue: return "Not exactly the value the board asks for";
     case BomCheckReason::Unverified: return "Same value, but check the package";
     case BomCheckReason::OverrideLost: return "You said yes to a part here, but it has changed since";
+    case BomCheckReason::OtherRefused: return "You said no to another part, so check this one";
     case BomCheckReason::None: break;
   }
   return {};
@@ -469,7 +490,7 @@ void App::drawLineToConfirm(look::PageCanvas& page, int y, int height, const Bom
     canvas.put(page.text + 43, first, look::fit(shortWords(facts), 15), Ink::Text, true);
     canvas.put(page.text + 59, first, look::fitPlace(look::placeText(*item, store_.racks()), 18));
     page.pieces(first, item->quantity, item->quantity < match.needed ? Ink::Warn : Ink::Text, false);
-    auto why = whyAsk(match, line, match.candidates[at], facts);
+    auto why = whyAsk(match, line, match.candidates[at], facts, *item);
     if (item->quantity < match.needed)
       why += string(why.empty() ? "" : ". ") + "The board needs " + to_string(match.needed);
     canvas.put(page.text + 11, first + 1, look::fit(why, 76), Ink::Muted);
@@ -620,12 +641,16 @@ void App::answerLine(bool useIt) {
   openBomStep(0, key);
   projects_.confirmSelection = candidate;
   if (useIt) useBomConfirmCandidate();
-  else markBomLineNotInStock();
+  else refuseBomCandidate();
   openBomOverview();
-  ui_.lineKey = at + 1 < open.size() ? open[at + 1] : open.front();
+  // After a no the line stays while it still has a part to ask about.
+  const auto left = bomMatchIndex(key);
+  const bool another = !useIt && left != string::npos && projects_.analysis.matches[left].needsConfirmation();
+  ui_.lineKey = another ? key : at + 1 < open.size() ? open[at + 1] : open.front();
   ui_.candidateId.clear();
   if (messageSeverity_ == UiMessageSeverity::Error) return;
-  sayDone(useIt ? name + " is used for " + line : line + " is a part to buy now", false);
+  if (useIt) sayDone(name + " is used for " + line, false);
+  else sayDone(another ? "Not " + name + ". Here is another one" : line + " is a part to buy now", false);
 }
 
 void App::beginCollect() {

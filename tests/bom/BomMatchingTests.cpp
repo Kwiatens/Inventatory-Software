@@ -9,6 +9,7 @@
 #include "support/TestRegistry.h"
 
 #include "core/bom/BomMatch.h"
+#include "core/bom/BomVendorMatch.h"
 #include "core/bom/BomProjectProgress.h"
 #include "core/bom/BomPickPlan.h"
 #include "core/inventory/Inventory.h"
@@ -810,11 +811,147 @@ void testAConfirmationEndsWhenAParameterChanges() {
   assert(match.check == BomCheckReason::OverrideLost);
 }
 
+// A 100nF 0402 capacitor with what it says about itself.
+InventoryItem capacitor(const string& id, const vector<Parameter>& ratings) {
+  InventoryItem item;
+  item.id = id;
+  item.partName = "Capacitor";
+  item.quantity = 10;
+  item.parameters = {{"Capacitance", "100nF"}, {"Package / Case", "0402 (1005 Metric)"}};
+  item.parameters.insert(item.parameters.end(), ratings.begin(), ratings.end());
+  return item;
+}
+
+BomMatch matchOf(const string& designation, const vector<InventoryItem>& items) {
+  return analyzeBom(bomTestFile({bomTestLine(designation, "C0402", 1)}), items, 1, {}).matches.front();
+}
+
+void testALowerVoltageIsNeverInStock() {
+  const auto low = capacitor("low", {{"Voltage - Rated", "10V"}});
+  const auto high = capacitor("high", {{"Voltage - Rated", "50 V"}});
+  assert(matchOf("100nF 25V", {low}).candidates.empty());
+  assert(matchOf("100nF/25V", {low, high}).confirmed);
+  assert(matchOf("100nF/25V", {low, high}).chosenItemId() == "high");
+  // Without a voltage on the board, both fit and the app asks which one.
+  assert(matchOf("100nF", {low, high}).check == BomCheckReason::Ambiguous);
+
+  const auto silent = capacitor("silent", {});
+  const auto unknown = matchOf("100nF 25V", {silent});
+  assert(!unknown.confirmed);
+  assert(unknown.check == BomCheckReason::Unverified);
+  assert(unknown.candidates.front().ratings == RatingFit::VoltageUnknown);
+  // The one that says it fits goes ahead of the one that says nothing.
+  assert(matchOf("100nF 25V", {silent, high}).confirmed);
+  assert(matchOf("100nF 25V", {silent, high}).chosenItemId() == "high");
+
+  // Read out of the name, and out of a value that carries it.
+  auto named = capacitor("named", {});
+  named.partName = "CAP CER 100NF 6V3 X7R 0402";
+  assert(matchOf("100nF 25V", {named}).candidates.empty());
+  assert(matchOf("100nF 6.3V", {named}).confirmed);
+  auto typed = capacitor("typed", {});
+  typed.parameters.front().value = "100nF 16V";
+  assert(matchOf("100nF 16V", {typed}).confirmed);
+  assert(matchOf("100nF 25V", {typed}).candidates.empty());
+}
+
+void testToleranceAndDielectricAreAsked() {
+  const auto part = capacitor("part", {{"Tolerance",
+                                        "\xC2\xB1"
+                                        "10%"},
+                                       {"Temperature Coefficient", "X5R"}});
+  assert(matchOf("100nF 10%", {part}).confirmed);
+  assert(matchOf("100nF 1%", {part}).candidates.front().ratings == RatingFit::WorseTolerance);
+  assert(!matchOf("100nF 1%", {part}).confirmed);
+  assert(matchOf("100nF X7R", {part}).candidates.front().ratings == RatingFit::OtherDielectric);
+  assert(!matchOf("100nF X7R", {part}).confirmed);
+  assert(matchOf("100nF X5R", {capacitor("better", {{"Temperature Coefficient", "X7R"}})}).confirmed);
+}
+
+void testRatingColumnsOfABomCount() {
+  const auto bom = parseKicadBomText("Reference,Value,Footprint,Quantity,Voltage,Tolerance\nC1,100nF,C_0402,1,25,10\n",
+                                     "ratings");
+  assert(bom.ok);
+  const auto ratings = bomLineRatings(bom.lines.front());
+  assert(ratings.volts == 25.0 && ratings.tolerance == 10.0);
+  const auto low = capacitor("low", {{"Voltage", "16 V"}});
+  assert(analyzeBom(bom, {low}, 1, {}).matches.front().candidates.empty());
+  // What is left beside the ratings has to be a value, or the text stays whole.
+  assert(splitRatings("LM7805 5V").value == "LM7805 5V");
+  assert(!splitRatings("LM7805 5V").ratings.volts);
+  assert(splitRatings("4,7k 1% 1/4W 0603").value == "4,7k");
+  assert(splitRatings("10uF +/-10% 16 V").value == "10uF");
+}
+
+// Said yes before ratings were compared, or picked by hand: a 10 V part still doesn't count on a 25 V line.
+void testAYesNeverMakesALowerVoltageCount() {
+  const auto low = capacitor("low", {{"Voltage - Rated", "10V"}});
+  const auto high = capacitor("high", {{"Voltage - Rated", "50V"}});
+  const auto bom = bomTestFile({bomTestLine("100nF 25V", "C0402", 1)});
+  const map<string, string> yes = {
+      {bomLineKey(bom.lines.front()), encodeBomConfirmation({"low", bomItemFingerprint(low)})}};
+  assert(analyzeBom(bom, {low}, 1, yes).matches.front().candidates.empty());
+  const auto other = analyzeBom(bom, {low, high}, 1, yes).matches.front();
+  assert(other.confirmed && other.chosenItemId() == "high");
+
+  // Notes are free text, and "for the 50V rail" says nothing about the part.
+  auto noted = capacitor("noted", {});
+  noted.notes = "for the 50V rail";
+  assert(matchOf("100nF 25V", {noted}).candidates.front().ratings == RatingFit::VoltageUnknown);
+}
+
+void testRatingsAreReadHoweverTheyAreWritten() {
+  for (const char* text : {"22uF 25V", "22 uF 25 Volt", "22uF DC25V",
+                           "22uF \xE2\x89\xA5"
+                           "25V",
+                           "22uF 25VDC", "22uF 25V ceramic", "22uF/25V MLCC SMD"}) {
+    const auto split = splitRatings(text);
+    assert(split.ratings.volts == 25.0);
+    assert(split.value == "22uF");
+  }
+  assert(splitRatings("10uF 6,3V").ratings.volts == 6.3);
+  assert(splitRatings("100nF 1kV").ratings.volts == 1000.0);
+  const auto column = parseKicadBomText("Reference,Value,Footprint,Quantity,Voltage\nC1,22uF,C_0603,1,6V3\n", "c");
+  assert(bomLineRatings(column.lines.front()).volts == 6.3);
+  // Buying reads the same ratings.
+  assert(bomPartSpec(bomTestLine("100nF 25VDC", "C_0402", 1)).voltage == 25.0);
+  assert(bomPartSpec(bomTestLine("10uF 6,3V", "C_0402", 1)).voltage == 6.3);
+  assert(column.ok && bomPartSpec(column.lines.front()).voltage == 6.3);
+}
+
+// A no is for the part that was shown. The others, and parts bought later, are still offered.
+void testANoRefusesOnePart() {
+  const auto first = capacitor("first", {});
+  const auto second = capacitor("second", {});
+  const auto bom = bomTestFile({bomTestLine("100nF", "C0402", 1)});
+  const auto key = bomLineKey(bom.lines.front());
+
+  const auto one = analyzeBom(bom, {first, second}, 1, {{key, refuseBomItem("", "first")}}).matches.front();
+  assert(!one.confirmed);
+  assert(one.check == BomCheckReason::OtherRefused);
+  assert(one.candidates.size() == 1 && one.chosenItemId() == "second");
+
+  const auto both = refuseBomItem(refuseBomItem("", "first"), "second");
+  assert(analyzeBom(bom, {first, second}, 1, {{key, both}}).matches.front().candidates.empty());
+  const auto later = analyzeBom(bom, {first, second, capacitor("third", {})}, 1, {{key, both}}).matches.front();
+  assert(later.chosenItemId() == "third");
+  assert(refuseBomItem(both, "second") == both);
+  // A no after a yes starts a list of its own.
+  const auto yes = encodeBomConfirmation({"first", bomItemFingerprint(first)});
+  assert(refuseBomItem(yes, "second") == refuseBomItem("", "second"));
+}
+
 }  // namespace
 
 void inventatory_test::registerBomMatchingTests(TestList& tests) {
   tests.add("bom", "BomAnalysisHugeDescriptionAndTieBreak", testBomAnalysisHugeDescriptionAndTieBreak);
   tests.add("bom", "MatchingPrefersValueAndPackage", testMatchingPrefersValueAndPackage);
+  tests.add("bom", "ALowerVoltageIsNeverInStock", testALowerVoltageIsNeverInStock);
+  tests.add("bom", "ToleranceAndDielectricAreAsked", testToleranceAndDielectricAreAsked);
+  tests.add("bom", "RatingColumnsOfABomCount", testRatingColumnsOfABomCount);
+  tests.add("bom", "ANoRefusesOnePart", testANoRefusesOnePart);
+  tests.add("bom", "AYesNeverMakesALowerVoltageCount", testAYesNeverMakesALowerVoltageCount);
+  tests.add("bom", "RatingsAreReadHoweverTheyAreWritten", testRatingsAreReadHoweverTheyAreWritten);
   tests.add("bom", "MatchingIgnoresPackageCodesAndPinCounts", testMatchingIgnoresPackageCodesAndPinCounts);
   tests.add("bom", "BomIdentityMatching", testBomIdentityMatching);
   tests.add("bom", "BomNearValueNeedsConfirmation", testBomNearValueNeedsConfirmation);

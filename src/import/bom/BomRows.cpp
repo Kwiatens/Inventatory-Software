@@ -148,14 +148,32 @@ bool isDnpMark(const string& word) { return word == "dnp" || word == "dnf"; }
 
 }  // namespace
 
-BomFitColumns findBomFitColumns(const vector<string>& headers) {
-  BomFitColumns columns;
+BomPartColumns findBomPartColumns(const vector<string>& headers) {
+  BomPartColumns columns;
+  columns.voltage = findColumn(headers, {"Voltage", "Voltage Rating", "Rated Voltage", "Voltage - Rated"});
+  columns.tolerance = findColumn(headers, {"Tolerance"});
+  columns.dielectric = findColumn(headers, {"Dielectric", "Temperature Coefficient"});
   columns.notFitted = findColumn(headers, {"DNP", "Do Not Populate", "Do Not Place", "Do Not Mount", "DNF", "DNM"});
   columns.fitted = findColumn(headers, {"Fitted", "Populate", "Populated"});
   return columns;
 }
 
-bool isNotFitted(const vector<string>& row, const BomFitColumns& columns, const string& designation) {
+string bomRatingCells(const vector<string>& row, const BomPartColumns& columns) {
+  string text;
+  const auto add = [&](int column, const char* unit) {
+    auto cell = trim(csvCell(row, column));
+    if (cell.empty() || cell == "-") return;
+    // A "Voltage" column often holds the number alone. "6V3" has its unit inside.
+    if (cell.find_first_not_of("0123456789.,") == string::npos) cell += unit;
+    text += (text.empty() ? "" : " ") + cell;
+  };
+  add(columns.voltage, "V");
+  add(columns.tolerance, "%");
+  add(columns.dielectric, "");
+  return text;
+}
+
+bool isNotFitted(const vector<string>& row, const BomPartColumns& columns, const string& designation) {
   const auto cell = [&](int column) { return toLower(trim(csvCell(row, column))); };
   const auto isNo = [](const string& value) {
     return value == "no" || value == "n" || value == "false" || value == "0" || value == "not fitted";

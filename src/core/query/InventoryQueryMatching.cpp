@@ -264,9 +264,8 @@ vector<PhysicalValue> valuesOf(const InventoryItem& item) {
 // A number without a unit finds a value written with any usual prefix: "4700" finds 4.7k and 4.7 nF.
 bool hasNumber(PhysicalValue value, double number) {
   const auto isIn = [&](initializer_list<double> prefixes) {
-    return any_of(prefixes.begin(), prefixes.end(), [&](double prefix) {
-      return abs(value.value - number * prefix) <= abs(number * prefix) * 1e-9;
-    });
+    return any_of(prefixes.begin(), prefixes.end(),
+                  [&](double prefix) { return abs(value.value - number * prefix) <= abs(number * prefix) * 1e-9; });
   };
   switch (value.type) {
     case PhysicalValueType::Resistance: return isIn({1.0, 1e3, 1e6});

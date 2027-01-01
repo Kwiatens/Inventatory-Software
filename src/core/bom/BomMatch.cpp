@@ -232,7 +232,7 @@ bool looksLikePartNumber(const string& designation) {
     return false;
   }
   ValueKind kind = ValueKind::None;
-  if (parseElectricalValue(trimmed, kind)) {
+  if (parseElectricalValue(splitRatings(trimmed).value, kind)) {
     return false;
   }
   const bool hasDigit = any_of(trimmed.begin(), trimmed.end(), [](unsigned char ch) { return isdigit(ch) != 0; });
@@ -240,16 +240,42 @@ bool looksLikePartNumber(const string& designation) {
   return hasDigit && hasAlpha;
 }
 
-string bomLineKey(const BomLine& line) {
-  // Keys without supplier or MPN match those from before identity columns. Other part numbers
-  // get their own key, so a confirmation never applies to the wrong row.
-  string key = normalizeKey(line.designation) + "|" + normalizeKey(line.footprint);
+namespace {
+
+// Letters and digits, and a decimal point or comma between two digits.
+string designationKey(const string& text) {
+  string key;
+  for (size_t index = 0; index < text.size(); ++index) {
+    const bool point = (text[index] == '.' || text[index] == ',') && index > 0 && index + 1 < text.size() &&
+                       isdigit(static_cast<unsigned char>(text[index - 1])) != 0 &&
+                       isdigit(static_cast<unsigned char>(text[index + 1])) != 0;
+    if (point) key.push_back('.');
+    else key += normalizeKey(string_view(text).substr(index, 1));
+  }
+  return key;
+}
+
+// Keys without supplier or MPN match those from before identity columns. Other part numbers
+// get their own key, so a confirmation never applies to the wrong row.
+string keyWith(const string& designation, const BomLine& line) {
+  string key = designation + "|" + normalizeKey(line.footprint);
   if (!line.supplierPartNumber.empty()) {
     key += "|" + normalizeKey(line.supplier) + ":" + normalizeKey(line.supplierPartNumber);
   }
   if (!line.manufacturerPartNumber.empty()) {
     key += "|mpn:" + normalizeKey(line.manufacturerPartNumber);
   }
+  return key;
+}
+
+}  // namespace
+
+string earlierBomLineKey(const BomLine& line) { return keyWith(normalizeKey(line.designation), line); }
+
+string bomLineKey(const BomLine& line) {
+  auto key = keyWith(designationKey(line.designation), line);
+  // Two rows can differ in a rating column alone, and a yes for the 10 V one is none for the 25 V one.
+  if (!line.ratings.empty()) key += "|" + designationKey(line.ratings);
   return key;
 }
 
@@ -304,13 +330,18 @@ BomCheckReason automaticReason(const BomMatch& match, const BomLine& line) {
   if (match.candidates.empty()) return BomCheckReason::None;  // nothing to choose from: a shortage
   if (line.quantityConflict) return BomCheckReason::QuantityConflict;
   if (!carriesPartIdentifier(line)) {
-    // Parts with a near value are listed but never compete with one that has the right value.
+    // Parts with a near value, or with ratings still to check, never compete with one that has all of it.
     const auto sameValue = count_if(match.candidates.begin(), match.candidates.end(),
                                     [](const BomMatchCandidate& candidate) {
                                       return candidate.valueDifference == 0.0;
                                     });
     if (sameValue == 0) return BomCheckReason::NearValue;
-    if (sameValue != 1) return BomCheckReason::Ambiguous;
+    const auto fitting = count_if(match.candidates.begin(), match.candidates.end(),
+                                  [](const BomMatchCandidate& candidate) {
+                                    return candidate.valueDifference == 0.0 && candidate.ratings == RatingFit::Fits;
+                                  });
+    if (fitting > 1) return BomCheckReason::Ambiguous;
+    if (fitting == 0) return sameValue == 1 ? BomCheckReason::Unverified : BomCheckReason::Ambiguous;
     // Accepted only when value and package both match (score 90).
     // Score 70 (package unknown) needs confirming.
     return match.candidates.front().score >= 90 ? BomCheckReason::None : BomCheckReason::Unverified;
@@ -364,6 +395,29 @@ string bomItemFingerprint(const InventoryItem& item) {
   return hex;
 }
 
+namespace {
+
+constexpr const char* kRefused = "@no";
+
+// The item ids behind "@no", each after a unit separator.
+vector<string> refusedBomItems(const string& saved) {
+  vector<string> ids;
+  if (saved.rfind(kRefused, 0) != 0) return ids;
+  for (size_t at = saved.find('\x1f'); at != string::npos; at = saved.find('\x1f', at + 1)) {
+    ids.push_back(saved.substr(at + 1, saved.find('\x1f', at + 1) - at - 1));
+  }
+  return ids;
+}
+
+}  // namespace
+
+string refuseBomItem(const string& saved, const string& itemId) {
+  const auto ids = refusedBomItems(saved);
+  auto refused = ids.empty() ? string(kRefused) : saved;
+  if (find(ids.begin(), ids.end(), itemId) == ids.end()) refused += '\x1f' + itemId;
+  return refused;
+}
+
 string encodeBomConfirmation(const BomConfirmation& confirmation) {
   return confirmation.itemId + '\x1e' + confirmation.fingerprint;
 }
@@ -410,14 +464,15 @@ BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& ite
 
     const auto bomPackage = packageFromFootprint(line.footprint);
     ValueKind bomKind = ValueKind::None;
-    const auto bomValue = parseElectricalValue(line.designation, bomKind);
+    const auto bomValue = parseElectricalValue(splitRatings(line.designation).value, bomKind);
+    const auto asked = bomLineRatings(line);
 
     for (size_t itemIndex = 0; itemIndex < items.size(); ++itemIndex) {
       const auto& item = items[itemIndex];
-      const auto scored = scoreItem(item, line, bomPackage, bomValue, bomKind, itemCaches[itemIndex]);
+      const auto scored = scoreItem(item, line, bomPackage, bomValue, bomKind, asked, itemCaches[itemIndex]);
       if (scored.score >= kBomMatchThreshold) {
-        match.candidates.push_back(
-            {item.id, scored.score, scored.identity, scored.valueDifference, true, scored.similarNumber});
+        match.candidates.push_back({item.id, scored.score, scored.identity, scored.valueDifference, true,
+                                    scored.similarNumber, scored.ratings});
       }
     }
 
@@ -446,18 +501,34 @@ BomAnalysis analyzeBom(const KicadBomFile& bom, const vector<InventoryItem>& ite
                 });
 
     const auto key = bomLineKey(line);
+    const auto saved = confirmations.find(key);
+    const auto refused = saved == confirmations.end() ? vector<string>() : refusedBomItems(saved->second);
+    const auto offered = match.candidates.size();
+    match.candidates.erase(remove_if(match.candidates.begin(), match.candidates.end(),
+                                     [&](const BomMatchCandidate& entry) {
+                                       return find(refused.begin(), refused.end(), entry.itemId) != refused.end();
+                                     }),
+                           match.candidates.end());
+
     bool confirmed = false;
     size_t chosen = 0;
     BomCheckReason reason = automaticReason(match, line);
+    // After a no, whatever else is offered waits for a yes.
+    if (match.candidates.size() < offered && reason == BomCheckReason::None && !match.candidates.empty())
+      reason = BomCheckReason::OtherRefused;
 
     // A saved confirmation holds only for the same item and fingerprint. Otherwise it is reported
     // lost, and the line falls back unconfirmed rather than being replaced silently.
-    const auto saved = confirmations.find(key);
+    const bool answered = saved != confirmations.end() && refused.empty();
+    const auto confirmation = answered ? decodeBomConfirmation(saved->second) : nullopt;
+    // A yes never makes a lower rated part count, whenever it was given. The line is matched as without it.
+    const auto yesTo = confirmation ? itemIndexById.find(confirmation->itemId) : itemIndexById.end();
+    const bool ratedTooLow = yesTo != itemIndexById.end() &&
+                             compareRatings(asked, itemCaches[yesTo->second].ratings) == RatingFit::VoltageTooLow;
     if (saved != confirmations.end() && saved->second == kBomNotInStock) {
       match.candidates.clear();
       reason = BomCheckReason::None;
-    } else if (saved != confirmations.end()) {
-      const auto confirmation = decodeBomConfirmation(saved->second);
+    } else if (answered && !ratedTooLow) {
       // A part the user confirmed counts even when the matcher would not list it, such as a part received
       // for this line: the fingerprint still guards against a later change.
       if (confirmation) {

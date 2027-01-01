@@ -20,6 +20,7 @@ struct BomLine {
   string footprint;            // "C_0603_1608Metric"
   string designation;          // "1uF", "ESP32-S3-WROOM-1"
   int quantityPerBoard = 0;
+  string ratings;  // from the file's voltage, tolerance and dielectric columns: "25V 1% X7R"
   string supplierRef;
   // Identity columns of EasyEDA and Altium exports. Empty for KiCad BOMs.
   string supplier;               // "LCSC", "DigiKey"

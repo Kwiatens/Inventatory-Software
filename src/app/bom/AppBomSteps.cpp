@@ -389,18 +389,19 @@ void App::useBomConfirmCandidate() {
   advanceBomStep(true);
 }
 
-void App::markBomLineNotInStock() {
+void App::refuseBomCandidate() {
   auto* project = activeBomProject();
   if (project == nullptr || projects_.stepPosition >= projects_.stepKeys.size()) return;
   const auto key = projects_.stepKeys[projects_.stepPosition];
   const auto index = bomMatchIndex(key);
   if (index == string::npos) return;
-  const auto line = lineName(projects_.analysis.lines[projects_.analysis.matches[index].lineIndex]);
-  project->overrides[key] = kBomNotInStock;
+  const auto& match = projects_.analysis.matches[index];
+  if (projects_.confirmSelection >= match.candidates.size()) return;
+  project->overrides[key] = refuseBomItem(project->overrides[key], match.candidates[projects_.confirmSelection].itemId);
   projects_.suggestions.erase(key);
   refreshBomAnalysis();
-  saveBomProject(project->id);
-  setMessage(line + " goes to the parts to buy", 3);
+  if (!saveBomProject(project->id))
+    setMessage("The answer isn't saved yet. Press R to try again", 5, UiMessageSeverity::Error);
   advanceBomStep(true);
 }
 
@@ -595,7 +596,8 @@ string App::applyBomReceipt(InventoryStore& store, map<string, string>& override
     InventoryItem created;
     const auto* project = activeBomProject();
     created.id = sanitizeIdPart(purchase.part.empty() ? line.designation : purchase.part) + "-" + makeId().substr(0, 8);
-    created.partName = trim(line.designation + " " + packageFromFootprint(line.footprint));
+    // Without the ratings the board asks for: what arrived may be rated differently.
+    created.partName = trim(splitRatings(line.designation).value + " " + packageFromFootprint(line.footprint));
     created.manufacturer = purchase.offer.has_value() && !trim(purchase.offer->manufacturer).empty()
                                ? trim(purchase.offer->manufacturer)
                                : string("Unknown");

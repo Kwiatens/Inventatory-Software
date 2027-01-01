@@ -704,6 +704,10 @@ void testDigiKeyCsvOrderDownload() {
   const string list = "Line,Quantity,DigiKey Part Number,Manufacturer Part Number,Description" + row;
   assert(detectCsvFormat(list) != CsvFormat::DigiKeyOrder);
   assert(!parseDigiKeyCsvText(list, {}).ok);
+  // Makers and their numbers are in any parts list, so they don't make an order.
+  const string makers = "Manufacturer Part Number,Manufacturer,Description,Quantity\nRC0603FR-0710KL,YAGEO,RES 10K,2\n";
+  assert(detectCsvFormat(makers) != CsvFormat::DigiKeyOrder);
+  assert(!parseDigiKeyCsvText(makers, {}).ok);
 
   // A row that cannot be read is still counted, and a file that has the column still needs it filled in.
   assert(parseDigiKeyCsvText(csv + "4,,,LOOSE PART,,1,0,,\n", {}).warnings.size() == 1);
@@ -796,9 +800,9 @@ void testDigiKeyCsvMergesDuplicateRows() {
 
 void testDigiKeyCsvMergesRowsWithoutDigiKeyNumber() {
   const string csv =
-      "Manufacturer Part Number,Manufacturer,Description,Quantity\n"
-      "ABC-456,Acme,Fallback part,2\n"
-      "ABC-456,Acme,Fallback part,4\n";
+      "Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
+      ",ABC-456,Acme,Fallback part,2\n"
+      ",ABC-456,Acme,Fallback part,4\n";
   const auto result = parseDigiKeyCsvText(csv, {});
   assert(result.ok);
   assert(result.candidates.size() == 1);

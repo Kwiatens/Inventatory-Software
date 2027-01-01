@@ -992,3 +992,39 @@ old = '''
 new = '''
 '''
 run = "app"
+
+[[break]]
+id = "bom-lower-voltage-is-not-stock"
+decision = "A part rated lower than the board asks is never counted as in stock"
+loss = "A board is built with a capacitor that fails"
+file = "src/core/bom/BomMatchHelpers.cpp"
+old = "if (scored.ratings == RatingFit::VoltageTooLow) return {};"
+new = "if (scored.ratings == RatingFit::VoltageTooLow) scored.ratings = RatingFit::Fits;"
+run = "bom"
+
+[[break]]
+id = "bom-no-refuses-one-part"
+decision = "A no refuses the part on screen and no other"
+loss = "Parts in stock are bought again"
+file = "src/app/bom/AppBomSteps.cpp"
+old = "project->overrides[key] = refuseBomItem(project->overrides[key], match.candidates[projects_.confirmSelection].itemId);"
+new = "project->overrides[key] = kBomNotInStock;"
+run = "app"
+
+[[break]]
+id = "bom-yes-never-lowers-the-voltage"
+decision = "A saved yes doesn't make a part with a lower rating count"
+loss = "A board is built with a capacitor that fails"
+file = "src/core/bom/BomMatch.cpp"
+old = "} else if (answered && !ratedTooLow) {"
+new = "} else if (answered) {"
+run = "bom"
+
+[[break]]
+id = "bom-saved-answers-move-with-the-key"
+decision = "Answers and orders saved under an earlier key are still there"
+loss = "An ordered part is bought a second time"
+file = "src/core/bom/BomProjectStore.cpp"
+old = "    moveEntries(project.enrichment, before, *keys.begin());"
+new = "    project.enrichment.erase(before);"
+run = "bom"

@@ -268,6 +268,42 @@ void testUsesAPartThatTheUserHas() {
   assert(projectsOnDisk(folder).front().overrides.count(lineKey("100nF")) == 0);
 }
 
+// A no is for the part on screen, and the next one is asked about.
+void testANoToOnePartOffersTheNext() {
+  AppFolder folder("look-refuse");
+  folder.save({resistor("r10", "10k", 20), resistor("r11", "10k", 7)});
+  Project project;
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("3");
+  app.press(KeyType::Enter);
+  app.press("x");
+  assert(app.shows("Here is another one"));
+  assert(app.shows("You said no to another part"));
+  app.press("x");
+  assert(app.shows("is a part to buy now"));
+  const auto answer = projectsOnDisk(folder).front().overrides.at(lineKey("10K"));
+  assert(answer.find("r10") != string::npos && answer.find("r11") != string::npos);
+}
+
+// "I have this one" with a part that is rated too low is refused, with the reason.
+void testAnOwnPartWithALowerVoltageIsRefused() {
+  AppFolder folder("look-have-low");
+  auto low = mergeTestItem("odd", "Odd bag", 30);
+  low.parameters = {{"Voltage - Rated", "10V"}};
+  folder.save({low});
+  Project project;
+  project.saved.bomText = "Reference,Value,Footprint,Quantity\nC1,100nF 25V,C_0603_1608Metric,1\n";
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("3");
+  app.press(KeyType::Enter);
+  app.press("i");
+  app.press(KeyType::Enter);
+  assert(app.shows("is rated 10 V and the board asks for 25 V"));
+  assert(projectsOnDisk(folder).front().overrides.empty());
+}
+
 void testChoosesAPartToBuy() {
   AppFolder folder("look-choose");
   folder.save({mergeTestItem("led", "Red LED", 5), resistor("r10", "10k", 20)});
@@ -1080,6 +1116,8 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "CollectingCanEndWithoutTaking", testCollectingCanEndWithoutTaking);
   tests.add("app", "AnswersAProject", testAnswersAProject);
   tests.add("app", "UsesAPartThatTheUserHas", testUsesAPartThatTheUserHas);
+  tests.add("app", "ANoToOnePartOffersTheNext", testANoToOnePartOffersTheNext);
+  tests.add("app", "AnOwnPartWithALowerVoltageIsRefused", testAnOwnPartWithALowerVoltageIsRefused);
   tests.add("app", "ChoosesAPartToBuy", testChoosesAPartToBuy);
   tests.add("app", "OrdersAndReceives", testOrdersAndReceives);
   tests.add("app", "OpensSettingsLikeAPage", testOpensSettingsLikeAPage);

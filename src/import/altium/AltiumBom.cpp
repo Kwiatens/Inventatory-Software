@@ -94,7 +94,7 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
   }
 
   // A designator may appear once per export; a repeat would count one part twice.
-  const auto fit = findBomFitColumns(rows.front());
+  const auto shared = findBomPartColumns(rows.front());
   unordered_map<string, size_t> designatorRows;
   const auto columnCount = rows.front().size();
   for (size_t rowIndex = 1; rowIndex < rows.size(); ++rowIndex) {
@@ -156,7 +156,8 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
 
     if (!claimBomDesignators(line, designatorRows, bom)) return bom;
 
-    if (isNotFitted(row, fit, line.designation)) {
+    line.ratings = bomRatingCells(row, shared);
+    if (isNotFitted(row, shared, line.designation)) {
       bom.notBought.push_back(rowLabel + join(line.designators, ',') + " is not fitted");
       continue;
     }

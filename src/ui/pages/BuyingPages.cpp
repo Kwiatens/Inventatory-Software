@@ -6,6 +6,7 @@
 #include "App.h"
 
 #include "core/inventory/VendorProvider.h"
+#include "core/parts/DecimalParse.h"
 #include "core/text/Voice.h"
 #include "import/bom/BomImport.h"
 #include "ui/shared/NumericPrompt.h"
@@ -149,7 +150,16 @@ void App::useOwnPart() {
   if (parts.empty() || project == nullptr || index == string::npos) return;
   const auto& item = store_.items()[parts[ownPartAt(parts)]];
   const auto name = look::partFacts(item).name();
-  const auto line = projects_.analysis.lines[projects_.analysis.matches[index].lineIndex].designation;
+  const auto& bomLine = projects_.analysis.lines[projects_.analysis.matches[index].lineIndex];
+  const auto line = bomLine.designation;
+  const auto asked = bomLineRatings(bomLine);
+  const auto has = itemRatings(item);
+  if (compareRatings(asked, has) == RatingFit::VoltageTooLow) {
+    setMessage(name + " is rated " + formatClassicDecimal(*has.volts, 4) + " V and the board asks for " +
+                   formatClassicDecimal(*asked.volts, 4) + " V",
+               6, UiMessageSeverity::Warning);
+    return;
+  }
   project->overrides[ui_.buying.lineKey] = encodeBomConfirmation({item.id, bomItemFingerprint(item)});
   projects_.suggestions.erase(ui_.buying.lineKey);
   ui_.mode = PageState::Mode::Browse;

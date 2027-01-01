@@ -4,10 +4,10 @@ decision = "A parts list with a designator column is never read as a supplier or
 loss = "Stock appears for parts that were never bought"
 file = "src/import/csv/CsvFormat.cpp"
 old = '''
-  return !designator && (manufacturer || backorder);
+  return !designator && (backorder || (manufacturer && hasDigiKeyPartColumn(headers)));
 '''
 new = '''
-  return manufacturer || backorder;
+  return backorder || manufacturer;
 '''
 run = "import,bom"
 

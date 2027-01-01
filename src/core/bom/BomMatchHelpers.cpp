@@ -181,7 +181,7 @@ optional<double> itemValueFor(const InventoryItem& item, ValueKind kind) {
 
   if (text) {
     ValueKind parsedKind = ValueKind::None;
-    if (const auto value = parseElectricalValue(*text, parsedKind); value && parsedKind == kind) {
+    if (const auto value = parseElectricalValue(splitRatings(*text).value, parsedKind); value && parsedKind == kind) {
       return value;
     }
   }
@@ -215,6 +215,7 @@ ItemValueCache precomputeItemValues(const InventoryItem& item) {
   cache.resistance = itemValueFor(item, ValueKind::Resistance);
   cache.inductance = itemValueFor(item, ValueKind::Inductance);
   cache.frequency = itemValueFor(item, ValueKind::Frequency);
+  cache.ratings = itemRatings(item);
   return cache;
 }
 
@@ -279,8 +280,10 @@ constexpr double kNearValue = 0.01;
 //    90  same value, same package
 //    70  same value, one of the packages unknown or without a size ("Axial")
 //    69  the same part number with another ending, unless the packages differ
+//    69  same value, but a rating is unknown or worse, so it is asked
 //    68  near value, same package
 //    62  near value, one of the packages unknown
+//    61  near value, and a rating unknown or worse
 //    30  another package, so it is not listed
 
 CandidateScore evaluateScoredCandidate(const InventoryItem& item, const string& bomPackage, optional<double> bomValue,
@@ -340,10 +343,20 @@ bool similarPartNumber(const InventoryItem& item, const string& number) {
 
 bool isDigiKeySupplier(const BomLine& line) { return normalizeKey(line.supplier) == "digikey"; }
 
+// A value match with the ratings taken into account. A part number match is not rated: the number says it all.
+CandidateScore rated(CandidateScore scored, const PartRatings& asked, const PartRatings& part) {
+  if (scored.score < kBomMatchThreshold) return scored;
+  scored.ratings = compareRatings(asked, part);
+  if (scored.ratings == RatingFit::VoltageTooLow) return {};
+  if (scored.ratings != RatingFit::Fits) scored.score = min(scored.score, scored.valueDifference == 0.0 ? 69 : 61);
+  return scored;
+}
+
 }  // namespace
 
 CandidateScore scoreItem(const InventoryItem& item, const BomLine& line, const string& bomPackage,
-                         optional<double> bomValue, ValueKind bomKind, const ItemValueCache& cache) {
+                         optional<double> bomValue, ValueKind bomKind, const PartRatings& asked,
+                         const ItemValueCache& cache) {
   // Identifier matches decide alone, each against its named field. A part number is never a value.
   if (samePartNumber(line.designation, item.sku) || samePartNumber(line.designation, item.digikeyPartNumber)) {
     return {100, true};
@@ -386,7 +399,7 @@ CandidateScore scoreItem(const InventoryItem& item, const BomLine& line, const s
   if (!bomValue) {
     return {0, false};
   }
-  return evaluateScoredCandidate(item, bomPackage, bomValue, cache.valueFor(bomKind));
+  return rated(evaluateScoredCandidate(item, bomPackage, bomValue, cache.valueFor(bomKind)), asked, cache.ratings);
 }
 
 int saturatingAdd(int lhs, int rhs) {

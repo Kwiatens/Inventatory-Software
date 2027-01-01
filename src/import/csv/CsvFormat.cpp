@@ -45,14 +45,17 @@ bool hasBomHeadersWithoutValue(const vector<string>& headers) {
   return designator && footprint && !hasEasyEdaHeaders(headers);
 }
 
+bool hasDigiKeyPartColumn(const vector<string>& headers) {
+  return findColumn(headers, {"Digi-Key Part Number", "DigiKey Part Number", "DigiKey Part", "Nr kat. DigiKey",
+                              "Digi-Key Part #"}) >= 0;
+}
+
 bool hasDigiKeyHeaders(const vector<string>& headers) {
-  const bool digikeyPart = findColumn(headers, {"Digi-Key Part Number", "DigiKey Part Number", "DigiKey Part",
-                                                "Nr kat. DigiKey", "Digi-Key Part #"}) >= 0;
   const bool manufacturerPart = findColumn(headers, {"Manufacturer Part Number", "Mfr Part Number",
                                                      "Manufacturer Part #", "Nr producenta"}) >= 0;
   const bool description = findColumn(headers, {"Description", "Opis", "Product Description"}) >= 0;
   const bool quantity = findColumn(headers, {"Quantity", "Qty", "Ilość", "Ilosc"}) >= 0;
-  return digikeyPart && manufacturerPart && description && quantity && canBeSupplierOrder(headers);
+  return hasDigiKeyPartColumn(headers) && manufacturerPart && description && quantity && canBeSupplierOrder(headers);
 }
 
 }  // namespace
@@ -67,7 +70,7 @@ bool canBeSupplierOrder(const vector<string>& headers) {
   const bool manufacturer = findColumn(headers, {"Manufacturer", "Producent", "Mfr"}) >= 0;
   const bool backorder = findColumn(headers, {"Backorder", "Backorder Quantity", "Niezrealizowana pozycja zamówienia",
                                               "Niezrealizowana pozycja zamowienia"}) >= 0;
-  return !designator && (manufacturer || backorder);
+  return !designator && (backorder || (manufacturer && hasDigiKeyPartColumn(headers)));
 }
 
 // Altium BOM headers overlap KiCad's, so a file is Altium only with a header KiCad does not

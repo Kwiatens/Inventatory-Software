@@ -16,6 +16,7 @@
 #include "core/inventory/Inventory.h"
 #include "core/inventory/VendorProvider.h"
 #include "core/storage/InventorySqlite.h"
+#include "import/bom/BomImport.h"
 #include "import/kicad/KicadBom.h"
 
 using namespace inventatory;
@@ -629,9 +630,40 @@ void testADatabaseWithDamagedProjectDataIsNotAccepted() {
   }
 }
 
+// "4.7k" and "47k" used to share a key. What was saved moves to the new key, unless two lines shared it.
+void testAnswersSavedUnderEarlierKeysAreKept() {
+  const auto directory = filesystem::temp_directory_path() / "inventatory-bom-earlier-keys";
+  filesystem::remove_all(directory);
+  filesystem::create_directories(directory);
+  const auto path = directory / "inventory.db";
+  BomProject project;
+  project.id = project.name = "old";
+  project.bomText = "Reference,Value,Footprint,Quantity\nU1,3.3V,SOT-23,1\nR1,4.7k,R_0603,1\nR2,47k,R_0603,1\n";
+  const auto lines = parseBomText(project.bomText, "old").lines;
+  const auto alone = earlierBomLineKey(lines[0]);
+  const auto shared = earlierBomLineKey(lines[1]);
+  assert(alone != bomLineKey(lines[0]) && shared == earlierBomLineKey(lines[2]));
+  assert(bomLineKey(lines[1]) != bomLineKey(lines[2]));
+  project.overrides = {{alone, "yes"}, {shared, "whose"}};
+  project.enrichment = {{alone, "chosen"}, {bomOrderKey(alone), "ordered"}, {"@received:7:" + alone, "got"}};
+  assert(InventoryStore().save(path));
+  assert(saveBomProjects(path, {project}, {project.id}));
+
+  vector<BomProject> loaded;
+  assert(loadBomProjects(path, loaded));
+  const auto now = bomLineKey(lines[0]);
+  assert(loaded.front().overrides.at(now) == "yes" && loaded.front().overrides.count(alone) == 0);
+  assert(loaded.front().enrichment.at(now) == "chosen");
+  assert(loaded.front().enrichment.at(bomOrderKey(now)) == "ordered");
+  assert(loaded.front().enrichment.at("@received:7:" + now) == "got");
+  assert(loaded.front().overrides.at(shared) == "whose");
+  filesystem::remove_all(directory);
+}
+
 }  // namespace
 
 void inventatory_test::registerBomProjectTests(TestList& tests) {
+  tests.add("bom", "AnswersSavedUnderEarlierKeysAreKept", testAnswersSavedUnderEarlierKeysAreKept);
   tests.add("bom", "BomPickCommitsAndProblems", testBomPickCommitsAndProblems);
   tests.add("bom", "BomUnconfirmedLinesAreNeverPicked", testBomUnconfirmedLinesAreNeverPicked);
   tests.add("bom", "ProjectStorePersistence", testProjectStorePersistence);

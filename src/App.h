@@ -1068,7 +1068,7 @@ class App {
   void showBomStepLine();
   void advanceBomStep(bool done);
   void useBomConfirmCandidate();
-  void markBomLineNotInStock();
+  void refuseBomCandidate();
   std::string bomProjectStore() const;
   void cycleBomStore();
   std::vector<const BomPurchase*> bomPurchasesIn(BomLineState state) const;

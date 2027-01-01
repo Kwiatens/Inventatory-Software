@@ -326,7 +326,7 @@ string describeBomAnalysis(const BomAnalysis& analysis) {
 }
 
 void testKicadBomCharacterisation() {
-  // KiCad lines have no supplier identity, so this snapshot must stay byte-identical.
+  // KiCad lines have no supplier identity, so a change here loses saved answers unless the store brings them along.
   // Intended changes: the 100nF line now needs confirmation (two equal parts), and "esp32-module"
   // is not a candidate, since a part number matches a whole word, not a substring of "...-N16R8".
   const auto bom = parseKicadBomText(kicadBom, "Astro Arrow");
@@ -334,10 +334,10 @@ void testKicadBomCharacterisation() {
   const string expected =
       R"SNAP(1uf|c06031608metric | needed 6 | available 1 | sufficient no | chosen cap-1uf-0603 | cap-1uf-0603:90
 100nf|c06031608metric | needed 2 | available 340 | sufficient no | chosen cap-100nf-0603 | cap-100nf-0603:90 cap-100nf-unknown:70
-001uf|c06031608metric | needed 1 | available 0 | sufficient no | chosen  |
+0.01uf|c06031608metric | needed 1 | available 0 | sufficient no | chosen  |
 100uf|cpradiald50mmp250mm | needed 2 | available 0 | sufficient no | chosen  |
 10k|r06031608metric | needed 1 | available 0 | sufficient no | chosen  |
-213epaper|jstphb8bphk1x08p200mmvertical | needed 1 | available 0 | sufficient no | chosen  |
+2.13epaper|jstphb8bphk1x08p200mmvertical | needed 1 | available 0 | sufficient no | chosen  |
 esp32s3wroom1|esp32s3wroom1 | needed 1 | available 1 | sufficient yes | chosen esp32-exact | esp32-exact:100
 ready 1 short 5 pieces 14
 )SNAP";
@@ -1044,8 +1044,8 @@ void testNotFittedPartsAreLeftOut() {
   assert(altium.ok);
   assert(designators(altium) == vector<string>{"R1"});
 
-  const auto easyeda = parseEasyEdaBomText(
-      "Designator,Name,Footprint,Quantity,DNP\nR1,10k,R0603,1,\nR2,1k,R0603,1,yes\n", "e");
+  const auto easyeda =
+      parseEasyEdaBomText("Designator,Name,Footprint,Quantity,DNP\nR1,10k,R0603,1,\nR2,1k,R0603,1,yes\n", "e");
   assert(easyeda.ok);
   assert(designators(easyeda) == vector<string>{"R1"});
 }

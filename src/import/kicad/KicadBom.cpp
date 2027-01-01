@@ -99,7 +99,7 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
     columns.quantity = layout.quantity;
   }
 
-  const auto fit = findBomFitColumns(rows.front());
+  const auto shared = findBomPartColumns(rows.front());
   unordered_map<string, size_t> designatorRows;
   for (size_t rowIndex = 1; rowIndex < rows.size(); ++rowIndex) {
     const auto& row = rows[rowIndex];
@@ -128,7 +128,8 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
       continue;
     }
 
-    if (isNotFitted(row, fit, line.designation)) {
+    line.ratings = bomRatingCells(row, shared);
+    if (isNotFitted(row, shared, line.designation)) {
       bom.notBought.push_back("Row " + to_string(sourceRow) + ": " + join(line.designators, ',') + " is not fitted");
       continue;
     }
