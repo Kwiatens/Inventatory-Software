@@ -343,7 +343,7 @@ string placeText(const InventoryItem& item, const vector<InventatoryRack>& racks
                             [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
   if (rack != racks.end() && !item.rackSlot.empty()) return rackTitle(*rack) + ", " + item.rackSlot;
   const auto place = storageLocation(item, racks);
-  return place.empty() ? "No slot yet" : place;
+  return place.empty() ? "No location" : place;
 }
 
 }  // namespace inventatory::look

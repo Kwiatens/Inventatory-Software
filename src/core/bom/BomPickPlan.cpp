@@ -64,7 +64,7 @@ BomPickPlan planBomPicks(const BomAnalysis& analysis, const InventoryStore& stor
                         any_of(store.racks().begin(), store.racks().end(),
                                [&](const InventatoryRack& rack) { return rack.id == item->rackId; });
     if (!racked) {
-      pick.slot = isPlaceholderLocation(item->location) ? string("No slot yet") : trim(item->location);
+      pick.slot = isPlaceholderLocation(item->location) ? string("No location") : trim(item->location);
       loose.picks.push_back(move(pick));
       continue;
     }

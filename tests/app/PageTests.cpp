@@ -903,7 +903,7 @@ void testAddsAnOrder() {
   AppDriver app(folder);
   app.openFile(orderFile(folder));
   assert(app.shows("order.csv"));
-  assert(app.shows("You have these"));
+  assert(app.shows("Already in stock"));
   assert(app.shows("+ 50 pcs"));
   // The other pages wait, and nothing has changed yet.
   app.press("2");
@@ -990,7 +990,7 @@ void testAddsAnOwnPartsList() {
   for (int step = 0; step < 20 && !app.shows("See the parts"); ++step) app.press(KeyType::Right);
   assert(app.shows("Count"));
   app.press(KeyType::Enter);
-  assert(app.shows("You have these"));
+  assert(app.shows("Already in stock"));
   assert(app.shows("Skipped row 3"));
   assert(folder.count("cap") == 7);
   app.press(KeyType::Enter);
@@ -1026,7 +1026,7 @@ void testAListKeepsTheLocationOfAPartYouHave() {
   app.press(KeyType::Down);
   for (int step = 0; step < 20 && !app.shows("See the parts"); ++step) app.press(KeyType::Right);
   app.press(KeyType::Enter);
-  assert(app.shows("You have these"));
+  assert(app.shows("Already in stock"));
   app.press(KeyType::Enter);
   const auto after = folder.load();
   assert(after.findById("drawn")->quantity == 15 && after.findById("drawn")->location == "Drawer 2");

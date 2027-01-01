@@ -257,7 +257,7 @@ void testMovesToATypedPlace() {
   assert(placeOf(folder, "r10") == "Drawer 3");
 
   app.press("2me");
-  typeOver(app, "No slot yet");
+  typeOver(app, "No location");
   app.press(KeyType::Enter);
   assert(placeOf(folder, "r22").empty());
   assert(folder.count("r22") == 9);

@@ -489,7 +489,7 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
       if (const auto threshold = parseStockQuantity(reorder)) {
         item.reorderThreshold = *threshold;
       } else {
-        candidate.warnings.push_back("Low at isn't a whole number, so the setting for all parts counts");
+        candidate.warnings.push_back("The low stock warning isn't a whole number, so the setting for all parts counts");
       }
     }
     item.syncStatus = hasVendorRecord(item) ? "needs_metadata" : kManualSyncStatus;

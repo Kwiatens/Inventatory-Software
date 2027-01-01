@@ -25,9 +25,10 @@ using look::Ink;
 
 namespace {
 
-constexpr const char* kNoPlace = "No slot yet";
+constexpr const char* kNoPlace = "No location";
 constexpr int kNarrowField = 20;
-constexpr int kWideField = 34;
+constexpr int kWideField = 30;
+constexpr int kFieldColumn = 29;  // room for the longest label, "Low stock warning"
 constexpr size_t kSuggestions = 8;
 
 bool sameText(const string& lhs, const string& rhs) { return toLower(trim(lhs)) == toLower(trim(rhs)); }
@@ -84,7 +85,7 @@ PageState::Form::Field App::formField(size_t option) const {
     case EditField::Notes:
     case EditField::Tags:
     case EditField::LabelOverride: field.wide = true; break;
-    case EditField::Category: field.label = "Kind"; break;
+    case EditField::Category: field.label = "Type"; break;
     case EditField::TypeParameter:
       if (isMainValue(choice.parameterNames)) field.label = "Value";
       break;
@@ -105,7 +106,7 @@ PageState::Form::Field App::formField(size_t option) const {
       value = "Fill in the rest from a store";
       break;
     case EditField::ReorderThreshold:
-      field.label = "Low at";
+      field.label = "Low stock warning";
       if (value == "0") value.clear();
       break;
     case EditField::Parameters:
@@ -684,7 +685,7 @@ void App::drawFormSide(look::PageCanvas& page, int top, int bottom, const Invent
 
   if (suggestions.empty()) return;
   const bool places = menuOptions_[ui_.form.fields[ui_.form.active].option].field == EditField::Storage;
-  canvas.put(left + 1, y, places ? "Your locations" : "Kinds", Ink::Muted);
+  canvas.put(left + 1, y, places ? "Your locations" : "Types", Ink::Muted);
   y += page.small ? 1 : 2;
   for (size_t index = 0; index < suggestions.size() && y <= bottom; ++index, ++y) {
     const bool chosen = static_cast<int>(index) == ui_.form.suggestion;
@@ -812,7 +813,7 @@ void App::drawFormField(look::PageCanvas& page, int y, size_t index, const Inven
   const auto& field = ui_.form.fields[index];
   const bool here = index == ui_.form.active;
   const int label = page.text + 11;
-  const int fieldAt = page.text + 24;
+  const int fieldAt = page.text + kFieldColumn;
   const int columns = field.wide ? kWideField : kNarrowField;
   const string id = "field." + to_string(index);
   if (field.button) {
@@ -825,7 +826,7 @@ void App::drawFormField(look::PageCanvas& page, int y, size_t index, const Inven
     canvas.put(label, y, field.label, here ? Ink::Text : canvas.hovered(id) ? Ink::Second : Ink::Muted, here);
     page.editField(fieldAt, y, columns, field.edit, here && !ui_.form.asking);
   }
-  canvas.click(label, y, columns + 13, 1, id, [self, index] { self->clickField(index); });
+  canvas.click(label, y, columns + kFieldColumn - 11, 1, id, [self, index] { self->clickField(index); });
 
   const auto hint = fieldHint(field, here, item);
   if (hint.words.empty()) return;
@@ -854,7 +855,7 @@ void App::drawForm(look::PageCanvas& page, look::FrameText& about) const {
 
   constexpr int kLabelRows = 13;  // beside the fields
   const int details = page.text + 11;
-  const int lastColumn = page.text + 24 + kWideField - 1;
+  const int lastColumn = page.text + kFieldColumn + kWideField - 1;
   const int first = page.top + (page.small ? 0 : 1);
   const int firstField = first + (page.small ? 2 : 3);
   // Two rows for each field, and at the end the buttons with an empty row above them.

@@ -37,7 +37,7 @@ const char* fieldWords(StockCsvField field) {
     case StockCsvField::Manufacturer: return "Maker";
     case StockCsvField::ManufacturerPart: return "Part number";
     case StockCsvField::Sku: return "SKU";
-    case StockCsvField::Category: return "Kind";
+    case StockCsvField::Category: return "Type";
     case StockCsvField::Value: return "Value";
     case StockCsvField::Package: return "Package";
     case StockCsvField::Location: return "Location";
@@ -49,7 +49,7 @@ const char* fieldWords(StockCsvField field) {
     case StockCsvField::Notes: return "Notes";
     case StockCsvField::DatasheetUrl: return "Datasheet";
     case StockCsvField::ProductUrl: return "Shop page";
-    case StockCsvField::ReorderAt: return "Low at";
+    case StockCsvField::ReorderAt: return "Low stock warning";
     case StockCsvField::InventatoryId: return "Inventatory ID";
     case StockCsvField::Skip: break;
   }
@@ -399,7 +399,7 @@ void App::drawImportRows(look::PageCanvas& page, look::FrameText& about) const {
     about.keys.insert(about.keys.begin() + 2, {"g", rows[cursor].hasConflict ? "keep apart" : "put together"});
   }
 
-  constexpr const char* kGroups[] = {"To check", "You have these", "New"};
+  constexpr const char* kGroups[] = {"Problems found", "Already in stock", "New"};
   look::Flow flow;
   int group = -1;
   for (size_t index = 0; index < rows.size(); ++index) {

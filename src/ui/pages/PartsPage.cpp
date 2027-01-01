@@ -469,7 +469,7 @@ void App::drawPartPlace(look::PageCanvas& page, int y, const InventoryItem& item
     face.name = look::placeText(item, store_.racks());
     look::placePicture(page, y, face, {});
   } else {
-    page.canvas.put(page.text + 67, y, "No slot yet", Ink::Dim);
+    page.canvas.put(page.text + 67, y, "No location", Ink::Dim);
   }
 }
 
