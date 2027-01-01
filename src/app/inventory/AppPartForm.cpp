@@ -198,7 +198,7 @@ bool App::setPartField(InventoryItem& item, const FieldOption& option, const str
       if (trimmed.empty()) {
         item.perSlot = 0;
       } else if (!parseIntegerInRange(trimmed, 0, (numeric_limits<int>::max)(), item.perSlot)) {
-        error = "Per slot is a whole number.";
+        error = "Pieces per slot has to be a whole number.";
         return false;
       }
       break;

@@ -343,7 +343,7 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
       ++compatibleRows;
       auto candidate = candidateFromRow(row, columns, rowIndex + 1, index);
       if (candidate.item.quantity > 0 || candidate.backordered > 0) result.candidates.push_back(move(candidate));
-      else result.warnings.push_back("Skipped row " + to_string(rowIndex + 1) + ": it has no count");
+      else result.warnings.push_back("Skipped row " + to_string(rowIndex + 1) + " because it has no quantity");
     } else if (!isTotalRow(row, columns)) {
       result.warnings.push_back("Skipped row " + to_string(rowIndex + 1) + ": it's no part of an order");
     }

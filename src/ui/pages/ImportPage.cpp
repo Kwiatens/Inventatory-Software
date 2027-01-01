@@ -286,7 +286,7 @@ void App::handleImportKey(const KeyEvent& key) {
     moveImportSelection(key.type == KeyType::Down ? 1 : -1);
   } else if (import_.lookup != ImportReview::Lookup::Done && (key.type == KeyType::Enter || ch == 'e')) {
     // The answers still go into the rows, so they are not added or typed over yet.
-    setMessage("Still asking your stores. Press s to go on without the rest", 4);
+    setMessage("Still getting the part details. Press s to skip the rest", 4);
   } else if (ch == 's' && import_.lookup != ImportReview::Lookup::Done) {
     takeImportLookup();
     stopImportLookup();
@@ -349,7 +349,8 @@ void App::drawArrivals(look::PageCanvas& page, look::FrameText& about) const {
 
   const int waiting = import_.piecesOnTheWay;
   canvas.put(page.text, footer,
-             waiting > 0 ? to_string(waiting) + " pcs are still on the way." : string("They are in your stock now."),
+             waiting > 0 ? to_string(waiting) + " pcs are on backorder, so they aren't in your stock yet."
+                         : string("They are in your stock now."),
              Ink::Muted);
   page.buttonsRight(footer, {{"Done", "Enter", look::ButtonKind::Main}});
 }
@@ -406,11 +407,11 @@ void App::drawImportRows(look::PageCanvas& page, look::FrameText& about) const {
   }
 
   if (cursor < rows.size() && rows[cursor].backordered > 0) {
-    about.keys.insert(about.keys.begin() + 2, rows[cursor].item.onTheWay > 0 ? look::KeyHint{"+", "count backorder"}
-                                                                             : look::KeyHint{"-", "wait for it"});
+    about.keys.insert(about.keys.begin() + 2, rows[cursor].item.onTheWay > 0 ? look::KeyHint{"+", "already here"}
+                                                                             : look::KeyHint{"-", "not here yet"});
   }
-  if (import_.lookup != ImportReview::Lookup::Done) about.keys.insert(about.keys.begin() + 1, {"s", "stop asking"});
-  else if (!import_.notFound.empty()) about.keys.insert(about.keys.begin() + 1, {"R", "ask again"});
+  if (import_.lookup != ImportReview::Lookup::Done) about.keys.insert(about.keys.begin() + 1, {"s", "skip the rest"});
+  else if (!import_.notFound.empty()) about.keys.insert(about.keys.begin() + 1, {"R", "try again"});
 
   constexpr const char* kGroups[] = {"Problems found", "Already in stock", "New"};
   look::Flow flow;
@@ -447,8 +448,10 @@ void App::drawImportRows(look::PageCanvas& page, look::FrameText& about) const {
 
 // What the chosen row says below itself. The most important thing wins.
 string App::importRowNote(const CsvImportCandidate& row) const {
-  if (row.item.onTheWay > 0) return to_string(row.item.onTheWay) + " more are on backorder. + counts them in now";
-  if (row.backordered > 0) return to_string(row.backordered) + " from the backorder are counted. - takes them out";
+  if (row.item.onTheWay > 0)
+    return to_string(row.item.onTheWay) + " more are on backorder. Press + if you already have them";
+  if (row.backordered > 0)
+    return "Includes the " + to_string(row.backordered) + " on backorder. Press - if they aren't here yet";
   if (!row.warnings.empty()) return row.warnings.front();
   if (row.hasConflict) return "You have " + to_string(row.existingQuantity) + " of " + row.existingPartName;
   const auto facts = look::partFacts(row.item);
@@ -484,18 +487,18 @@ void App::drawImportRow(look::PageCanvas& page, int y, int height, size_t index,
 void App::drawImportFoot(look::PageCanvas& page) const {
   const auto& unread = import_.unreadRows;
   const auto missed = static_cast<int>(import_.notFound.size());
-  const auto leftOut = voiceCount(static_cast<int>(unread.size()), "row", "rows") + " left out. ";
+  const auto leftOut = voiceCount(static_cast<int>(unread.size()), "row", "rows") + " skipped. ";
   if (import_.lookup != ImportReview::Lookup::Done) {
     const auto answered = import_.asked - min(import_.asked, import_.waitingFor.size());
     page.canvas.put(page.text, page.bottom,
                     import_.lookup == ImportReview::Lookup::Waiting
-                        ? string("Asking your stores.")
-                        : "Asking your stores, " + to_string(answered) + " of " + to_string(import_.asked) + ".",
+                        ? string("Getting the part details.")
+                        : "Getting the part details, " + to_string(answered) + " of " + to_string(import_.asked) + ".",
                     Ink::Muted);
   } else if (missed > 0) {
     const auto parts = voiceCount(missed, "part", "parts");
-    const auto words = (import_.unanswered ? "No answer about " + parts : "Your stores had nothing about " + parts) +
-                       ". R asks again.";
+    const auto words = (import_.unanswered ? "Couldn't get details for " : "No store has details for ") + parts +
+                       ", press R to retry";
     page.canvas.put(page.text, page.bottom, look::fit(unread.empty() ? words : leftOut + words, 70), Ink::Warn);
   } else if (unread.empty()) {
     const auto& racks = ui_.arrivalRacks;

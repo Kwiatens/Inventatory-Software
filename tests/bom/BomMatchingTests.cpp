@@ -919,10 +919,8 @@ void testAYesNeverMakesALowerVoltageCount() {
 }
 
 void testRatingsAreReadHoweverTheyAreWritten() {
-  for (const char* text : {"22uF 25V", "22 uF 25 Volt", "22uF DC25V",
-                           "22uF \xE2\x89\xA5"
-                           "25V",
-                           "22uF 25VDC", "22uF 25V ceramic", "22uF/25V MLCC SMD"}) {
+  for (const char* text : {"22uF 25V", "22 uF 25 Volt", "22uF DC25V", "22uF ≥25V", "22uF 25VDC", "22uF 25V ceramic",
+                           "22uF/25V MLCC SMD"}) {
     const auto split = splitRatings(text);
     assert(split.ratings.volts == 25.0);
     assert(split.value == "22uF");

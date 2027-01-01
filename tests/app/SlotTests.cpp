@@ -40,7 +40,7 @@ void testALargeCountTakesMoreSlots() {
   app.setCount(6000);
   app.tick();
   assert(onDisk(folder).moreSlots.size() == 2);
-  assert(app.shows("takes 3 slots now"));
+  assert(app.shows("is in 3 slots now"));
   app.setCount(100);
   assert(onDisk(folder).moreSlots.empty());
 }
@@ -169,7 +169,7 @@ void testAnOrderPrintsALabelForEveryTube() {
                                  "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,20000,0.01,200.00\n";
   AppDriver app(folder);
   app.openFile(path);
-  assert(app.waitUntil([&] { return !app.shows("Asking your stores"); }));
+  assert(app.waitUntil([&] { return !app.shows("Getting the part details"); }));
   app.press(KeyType::Enter, 2);
   const auto store = folder.load();
   assert(store.racks().size() == 2);
@@ -207,7 +207,7 @@ void testAnOrganizerKeepsItsSlotSize() {
   app.press("30");
   // Half a size is not saved.
   app.press(KeyType::Enter);
-  assert(app.shows("All three in mm, or none"));
+  assert(app.shows("Fill in all three, in mm"));
   app.press(KeyType::Tab);
   app.press("20");
   app.press(KeyType::Tab);

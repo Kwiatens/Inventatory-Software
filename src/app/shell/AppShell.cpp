@@ -253,7 +253,7 @@ void App::runInteractiveLoop() {
     // A path with a drive letter is never a row of shortcuts, also when there is no file there.
     const auto path = parseDroppedPath(text);
     if (keys.size() >= 4 && path && isWindowsPath(path->u8string())) {
-      setMessage("There is no file to open at that path", 6, UiMessageSeverity::Warning);
+      setMessage("Can't find that file", 6, UiMessageSeverity::Warning);
       return;
     }
     for (const auto& key : keys) handleKey(key);

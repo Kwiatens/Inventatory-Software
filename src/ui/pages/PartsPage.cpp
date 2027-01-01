@@ -310,7 +310,7 @@ void App::drawOpenPart(look::PageCanvas& page, int y, const InventoryItem& item)
     drawAmount(page, details, buttonRow, false);
   } else if (ui_.mode == PageState::Mode::Receiving) {
     const int at = canvas.put(page.small ? page.text : details, buttonRow,
-                              "Did the " + to_string(item.onTheWay) + " arrive?", Ink::Text, true) +
+                              "Did all " + to_string(item.onTheWay) + " arrive?", Ink::Text, true) +
                    2;
     page.buttons(at, buttonRow, {{"Yes", "y", look::ButtonKind::Main}, {"Not yet", "x"}, {"Not coming", "Del"}});
   } else {
@@ -773,7 +773,7 @@ void App::drawAmount(look::PageCanvas& page, int x, int y, bool buttonRight) con
   }
   // With nothing to set there is no button, which also leaves the room for the hint.
   if (result == item->quantity) {
-    canvas.put(at, y, ui_.amountUntouched ? "+5 adds, -5 takes" : "same as before", Ink::Muted);
+    canvas.put(at, y, ui_.amountUntouched ? "Type +5 to add or -5 to take out" : "same as before", Ink::Muted);
     return;
   }
   at = canvas.put(at, y, to_string(item->quantity) + " to ", Ink::Muted);
@@ -849,7 +849,7 @@ void App::handleReceiveKey(const KeyEvent& key) {
   if (ch != 'y' && !gone) return;
   auto* item = store_.findById(ui_.amountFor);
   if (item == nullptr || item->onTheWay == 0) {
-    setMessage("That part isn't here any more, so nothing was changed", 5, UiMessageSeverity::Warning);
+    setMessage("Nothing is on the way for this part any more", 5, UiMessageSeverity::Warning);
     return;
   }
   const auto name = look::partFacts(*item).name();
@@ -861,9 +861,9 @@ void App::handleReceiveKey(const KeyEvent& key) {
       min<long long>(static_cast<long long>(item->quantity) + arrived, numeric_limits<int>::max()));
   const auto itemId = item->id;
   const bool saved = saveCountOf(itemId, count,
-                                 gone ? name + ": nothing on the way now"
-                                      : "Added " + pieces + " of " + name + ", " + to_string(count) + " now",
-                                 gone ? name + ": " + pieces + " no longer on the way"
+                                 gone ? name + " isn't on the way any more"
+                                      : "Added " + pieces + " of " + name + ", you have " + to_string(count) + " now",
+                                 gone ? pieces + " of " + name + " aren't coming"
                                       : "Received " + pieces + " of " + name);
   // With none before, the part has no label yet.
   if (saved && !gone && hadNone && settings_.autoPrintScannedLabels && printerService_.hasConfiguredPrinter())

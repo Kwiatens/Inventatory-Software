@@ -736,6 +736,7 @@ class App {
                     std::size_t chosen) const;
   void drawClosedLine(look::PageCanvas& page, int y, const BomMatch& match, const std::string& key, bool confirm) const;
   void drawLineToChoose(look::PageCanvas& page, int y, int height, const BomMatch& match) const;
+  std::vector<std::string> whyToConfirm(const BomMatch& match) const;
   void drawLineToConfirm(look::PageCanvas& page, int y, int height, const BomMatch& match) const;
   void drawCollect(look::PageCanvas& page, look::FrameText& about) const;
   void drawLooseStop(look::PageCanvas& page, const BomPickStop& stop, bool last) const;

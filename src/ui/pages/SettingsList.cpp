@@ -358,9 +358,8 @@ void App::addPrinterSettings(vector<SettingRow>& rows) const {
                                  else self->setMessage("The printer is still busy, try again in a moment", 4);
                                }});
   } else {
-    printer.facts.push_back({"", printerQueues_.empty()
-                                     ? "No printer was found. Connect one to this computer, then look again."
-                                     : "Which one prints your labels?"});
+    printer.facts.push_back({"", printerQueues_.empty() ? "No printer found. Connect one and look again."
+                                                        : "Which one prints your labels?"});
   }
   for (const auto& each : printerQueues_) {
     // Each keeps its place, or a second Enter would switch back to the one from before.
@@ -376,7 +375,8 @@ void App::addPrinterSettings(vector<SettingRow>& rows) const {
   }
   printer.buttons.push_back({"Look again", [self] { self->refreshPrinterState(); }});
   printer.buttons.push_back({"Help \u2197", [self] { self->openHelp("printer"); }});
-  addToggle(rows, "Devices", "autolabel", "Print labels after scans and orders", &AppSettings::autoPrintScannedLabels);
+  addToggle(rows, "Devices", "autolabel", "Auto-print labels for scans and orders",
+            &AppSettings::autoPrintScannedLabels);
   auto& symbols = addRow(rows, "Devices", "symbols", "Symbols on rack labels",
                          symbolStandardLabel(settings_.symbolStandard), Ink::Text);
   symbols.change = [self](int) {

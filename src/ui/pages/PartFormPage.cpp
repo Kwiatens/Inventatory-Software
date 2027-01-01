@@ -109,7 +109,7 @@ PageState::Form::Field App::formField(size_t option) const {
       field.label = "Low stock warning";
       if (value == "0") value.clear();
       break;
-    case EditField::PerSlot: field.label = "Fits in one slot"; break;
+    case EditField::PerSlot: field.label = "Pieces per slot"; break;
     case EditField::Parameters:
       field.label = "All specs";
       field.wide = true;
@@ -789,7 +789,7 @@ App::FieldHint App::fieldHint(const PageState::Form::Field& field, bool here, co
   if (!here) return {};
   switch (option.field) {
     case EditField::Storage: {
-      if (trim(field.edit.text).empty()) return {"Empty: the app finds a slot", Ink::Muted};
+      if (trim(field.edit.text).empty()) return {"Leave empty for a free slot", Ink::Muted};
       StorageChoice choice;
       string error;
       if (sameText(field.edit.text, kNoPlace) ||
@@ -798,7 +798,7 @@ App::FieldHint App::fieldHint(const PageState::Form::Field& field, bool here, co
       return {error, Ink::Warn};
     }
     case EditField::ReorderThreshold: return {"Yellow at this count", Ink::Muted};
-    case EditField::PerSlot: return {"Empty: the app guesses", Ink::Muted};
+    case EditField::PerSlot: return {"Leave empty for an estimate", Ink::Muted};
     case EditField::Tags: return {"Put commas between them", Ink::Muted};
     case EditField::Parameters: return {"Like Height=2 mm; Color=red", Ink::Muted};
     default: return {};

@@ -241,7 +241,7 @@ void App::drawMoveHere(look::PageCanvas& page, int y, const InventoryItem& movin
     const bool placed = look::hasPlace(moving, store_.racks());
     canvas.put(words, y, warning.empty() ? string("Free slot") : look::fit(warning, 68),
                warning.empty() ? Ink::Text : Ink::Warn, true);
-    if (!warning.empty()) canvas.put(words, y + 1, "Press Enter again to move it.", Ink::Warn);
+    if (!warning.empty()) canvas.put(words, y + 1, "Press Enter again if you still want it here.", Ink::Warn);
     else
       canvas.put(words, y + 1, placed ? look::fit("Moves here from " + from + ".", 60) : string("Gets this slot."),
                  Ink::Muted);
@@ -412,7 +412,7 @@ void App::finishMove() {
   if (other == item) return;
   if (ui_.movingIndex > item->moreSlots.size()) {
     leaveMove();
-    setMessage("That tube is empty by now, so nothing was moved", 5, UiMessageSeverity::Warning);
+    setMessage("That tube is empty now, so there's nothing to move", 5, UiMessageSeverity::Warning);
     return;
   }
   const bool later = ui_.movingIndex > 0;

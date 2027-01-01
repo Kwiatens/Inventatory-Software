@@ -182,7 +182,7 @@ string App::backgroundWork() const {
   if (mouserRefresh_.total > 0 && mouserRefresh_.running()) return asking(mouserRefresh_, "Mouser");
   if (import_.lookup == ImportReview::Lookup::Asking) {
     const auto answered = import_.asked - min(import_.asked, import_.waitingFor.size());
-    return "Asking your stores about the parts, " + to_string(answered) + " of " + to_string(import_.asked);
+    return "Getting the part details, " + to_string(answered) + " of " + to_string(import_.asked);
   }
   return {};
 }

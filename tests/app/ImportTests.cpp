@@ -121,7 +121,7 @@ void testAnOrderKeepsWhatThePartSays() {
       web().answer = capacitorDetails;
       AppDriver app(folder);
       openOrderFile(app, folder);
-      assert(app.waitUntil([&] { return app.shows("No answer about 1 part"); }));
+      assert(app.waitUntil([&] { return app.shows("Couldn't get details for 1 part"); }));
       const auto type = [&](const string& text) {
         app.press("e");
         for (int step = 0; step < 20 && !app.shows("Voltage"); ++step) app.press(KeyType::Tab);
@@ -189,7 +189,7 @@ void testACorrectedNumberDropsTheAnswer() {
   app.press(KeyType::CtrlBackspace, 12);
   app.press("GRM188R61H105KAALD");
   app.press(KeyType::Enter);
-  assert(app.waitUntil([&] { return app.shows("Your stores had nothing about 1 part"); }));
+  assert(app.waitUntil([&] { return app.shows("No store has details for 1 part"); }));
   app.press(KeyType::Enter, 2);
   const auto store = folder.load();
   assert(store.items().size() == 1);
@@ -223,7 +223,7 @@ void testTypedValuesFollowACorrectedNumber() {
     AppDriver app(folder);
     app.openFile(path);
     app.press(KeyType::Enter);  // past the columns of the list
-    const auto answered = [&] { return !app.shows("Asking your stores"); };
+    const auto answered = [&] { return !app.shows("Getting the part details"); };
     assert(app.waitUntil(answered));
     const auto type = [&](const string& field, const string& text) {
       app.press("e");
@@ -269,7 +269,7 @@ void testAnOwnListAsksByTheMakersNumber() {
   AppDriver app(folder);
   app.openFile(path);
   app.press(KeyType::Enter);
-  assert(app.waitUntil([&] { return app.shows("Your stores had nothing about 1 part"); }));
+  assert(app.waitUntil([&] { return app.shows("No store has details for 1 part"); }));
   app.press(KeyType::Enter, 2);
   const lock_guard<mutex> guard(*lock);
   const auto any = [&](const string& text) {
@@ -291,7 +291,7 @@ void testAnImportOnlyAsksAStoreThatIsOn() {
     if (keys) folder.setUpStores(false);
     AppDriver app(folder);
     openOrderFile(app, folder);
-    assert(!app.shows("Asking your stores"));
+    assert(!app.shows("Getting the part details"));
     app.press(KeyType::Enter);
     assert(app.shows("Where they go"));
     app.press(KeyType::Enter);
@@ -315,13 +315,13 @@ void testAnOpenedOrderAsksTheStore() {
   };
   AppDriver app(folder);
   openOrderFile(app, folder);
-  assert(app.shows("Asking your stores, 0 of 2."));
+  assert(app.shows("Getting the part details, 0 of 2."));
   // Not added while the answers are still coming.
   app.press(KeyType::Enter);
-  assert(app.shows("Still asking your stores"));
+  assert(app.shows("Still getting the part details"));
   assert(folder.load().items().empty());
   released->store(true);
-  assert(app.waitUntil([&] { return app.shows("No answer about 1 part"); }));
+  assert(app.waitUntil([&] { return app.shows("Couldn't get details for 1 part"); }));
   assert(app.shows("16 V"));
   app.press(KeyType::Enter);
   const auto store = folder.load();
@@ -342,10 +342,10 @@ void testTheStoresCanBeAskedAgainOrNotWaitedFor() {
   };
   AppDriver app(folder);
   openOrderFile(app, folder);
-  assert(app.waitUntil([&] { return app.shows("No answer about 2 parts"); }));
+  assert(app.waitUntil([&] { return app.shows("Couldn't get details for 2 parts"); }));
   working->store(true);
   app.press("R");
-  assert(app.waitUntil([&] { return app.shows("No answer about 1 part"); }));
+  assert(app.waitUntil([&] { return app.shows("Couldn't get details for 1 part"); }));
   app.press(KeyType::Enter);
   assert(folder.load().items().size() == 2);
 }
@@ -362,9 +362,9 @@ void testTheAnswersSoFarStayWhenTheRestIsNotWaitedFor() {
   };
   AppDriver app(folder);
   openOrderFile(app, folder);
-  assert(app.waitUntil([&] { return app.shows("Asking your stores, 1 of 2."); }));
+  assert(app.waitUntil([&] { return app.shows("Getting the part details, 1 of 2."); }));
   app.press("s");
-  assert(app.shows("No answer about 1 part. R asks again."));
+  assert(app.shows("Couldn't get details for 1 part, press R to retry"));
   app.press(KeyType::Enter);
   released->store(true);
   assert(stockOnDisk(folder) == make_pair(57, 20));
@@ -397,7 +397,7 @@ void testAnAnswerForADroppedOrderIsNotUsed() {
                                  "1,311-RES-ND,RC0603FR-0710KL,RES 10K OHM 1% 0603,,30,0,0.01,0.30\n";
   app.openFile(next);
   released->store(true);
-  assert(app.waitUntil([&] { return app.shows("No answer about 1 part"); }));
+  assert(app.waitUntil([&] { return app.shows("Couldn't get details for 1 part"); }));
   app.press(KeyType::Enter);
   const auto store = folder.load();
   assert(store.items().size() == 1);
@@ -463,7 +463,7 @@ void testBackorderedPiecesAreOnTheWay() {
   app.openFile(path);
   assert(app.shows("10 more are on backorder") || app.shows("20 more are on backorder"));
   app.press(KeyType::Enter);
-  assert(app.shows("30 pcs are still on the way."));
+  assert(app.shows("30 pcs are on backorder, so they aren't in your stock yet."));
   app.press(KeyType::Enter);
   assert(stockOnDisk(folder) == make_pair(47, 0));
   assert(onTheWay(folder, "399-CAP-ND") == 10 && onTheWay(folder, "160-LED-ND") == 20);
@@ -490,7 +490,7 @@ void testPiecesOnTheWayAreReceivedOnThePart() {
   app.press(KeyType::Enter);
   assert(app.shows("20 on the way"));
   app.press("r");
-  assert(app.shows("Did the 20 arrive?"));
+  assert(app.shows("Did all 20 arrive?"));
   app.press("x");
   assert(onTheWay(folder, "160-LED-ND") == 20 && stockOnDisk(folder) == make_pair(47, 0));
   app.press("r");
@@ -513,11 +513,11 @@ void testABackorderCanBeCountedIn() {
   const auto path = writeBackorder(folder, "10", "0");
   AppDriver app(folder);
   app.openFile(path);
-  assert(app.shows("10 more are on backorder. + counts them in now"));
+  assert(app.shows("10 more are on backorder. Press + if you already have them"));
   app.press("+");
-  assert(app.shows("10 from the backorder are counted. - takes them out"));
+  assert(app.shows("Includes the 10 on backorder. Press - if they aren't here yet"));
   app.press("-");
-  assert(app.shows("+ counts them in now"));
+  assert(app.shows("Press + if you already have them"));
   app.press("+");
   app.press(KeyType::Enter, 2);
   assert(stockOnDisk(folder) == make_pair(57, 20));

@@ -281,7 +281,7 @@ void App::drawCountLine(look::PageCanvas& page, int x, int y, const InventoryIte
                                                      : item.quantity;
   // The number is for the whole part, wherever its pieces are.
   const auto words = item.moreSlots.empty() ? string("You count")
-                                            : "You count in " + to_string(item.moreSlots.size() + 1) + " slots";
+                                            : "Total in " + to_string(item.moreSlots.size() + 1) + " slots";
   int at = canvas.put(x, y, words, Ink::Text, true) + 1;
   look::TextEdit number;
   number.set(to_string(shown), counting.typed.empty());

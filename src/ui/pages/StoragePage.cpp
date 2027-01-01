@@ -118,7 +118,7 @@ string App::storageProblem(int field) const {
   if (isSize(field) && form.organizer) {
     const auto size = slotSize(form);
     const bool empty = trim(form.width.text).empty() && trim(form.depth.text).empty() && trim(form.height.text).empty();
-    if (!empty && (size[0] <= 0 || size[1] <= 0 || size[2] <= 0)) return "All three in mm, or none";
+    if (!empty && (size[0] <= 0 || size[1] <= 0 || size[2] <= 0)) return "Fill in all three, in mm";
   }
   return {};
 }
@@ -407,7 +407,7 @@ void App::drawStorageFields(look::PageCanvas& page, int y) const {
       if (field != kTall) canvas.put(x + 7, y, "by", Ink::Muted);
       x += 10;
     }
-    drawStorageHint(page, hintAt, y, kWidth, "Inside, in mm, can stay empty");
+    drawStorageHint(page, hintAt, y, kWidth, "Inner size in mm, optional");
     y += 2;
   }
   drawStorageLabel(page, page.text, y, kFor, "For");

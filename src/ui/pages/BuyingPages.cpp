@@ -155,8 +155,8 @@ void App::useOwnPart() {
   const auto asked = bomLineRatings(bomLine);
   const auto has = itemRatings(item);
   if (compareRatings(asked, has) == RatingFit::VoltageTooLow) {
-    setMessage(name + " is rated " + formatClassicDecimal(*has.volts, 4) + " V and the board asks for " +
-                   formatClassicDecimal(*asked.volts, 4) + " V",
+    setMessage("The design says part should be " + formatClassicDecimal(*asked.volts, 4) + "V rated, but this one is " +
+                   formatClassicDecimal(*has.volts, 4) + "V",
                6, UiMessageSeverity::Warning);
     return;
   }
@@ -385,7 +385,7 @@ void App::dropOrder(const string& lineKey) {
   refreshBomProgress();
   const bool saved = saveBomProject(project->id);
   if (bomPurchasesIn(BomLineState::Ordered).empty()) openBomOverview();
-  if (saved) sayDone(name + " isn't on the way", false);
+  if (saved) sayDone(name + " is back in the parts to order", false);
   else setMessage("The answer isn't saved yet. Press R to try again", 6, UiMessageSeverity::Error);
 }
 
@@ -711,7 +711,7 @@ void App::drawReceive(look::PageCanvas& page, look::FrameText& about) const {
                           ? string()
                           : projects_.analysis.lines[projects_.analysis.matches[index].lineIndex].designation;
     top += drawYesNo(page, top, "You didn't order " + look::fit(name, 40) + "?",
-                     "It stays chosen, so you can order it again.", "Yes, take it off the way");
+                     "It goes back to the parts you still have to order.", "Yes, I didn't order it");
   }
   look::Flow flow;
   const auto cursor = counting ? arrivingRow().value_or(rows.size())

@@ -51,7 +51,7 @@ void testTheCountBoxAddsTakesAndSets() {
   };
   app.press(KeyType::Enter);
   app.press("a");
-  assert(app.shows("+5 adds, -5 takes"));
+  assert(app.shows("Type +5 to add or -5 to take out"));
   app.press(KeyType::Escape);
   type("+20");
   assert(folder.count("led") == 25);
@@ -387,7 +387,7 @@ void testAPartMovesToAnotherRack() {
   app.press(KeyType::Down);
   // The other rack is for the other kind of part, so the first Enter only says so.
   app.press(KeyType::Enter);
-  assert(app.shows(" is for ") && app.shows("Press Enter again to move it."));
+  assert(app.shows(" is for ") && app.shows("Press Enter again if you still want it here."));
   assert(folder.load().items().front().rackId != folder.load().items().back().rackId);
   app.press(KeyType::Enter);
   const auto after = folder.load();

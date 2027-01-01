@@ -477,7 +477,7 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
       if (const auto threshold = parseStockQuantity(reorder)) {
         item.reorderThreshold = *threshold;
       } else {
-        candidate.warnings.push_back("The low stock warning isn't a whole number, so the setting for all parts counts");
+        candidate.warnings.push_back("Can't read the low stock warning, so this part uses the one from Settings");
       }
     }
     // Pieces ordered but not here yet, as in Inventatory's own export.

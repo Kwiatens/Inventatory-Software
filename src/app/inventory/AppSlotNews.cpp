@@ -49,7 +49,7 @@ void App::noteSlotChanges(const unordered_map<string, SlotState>& before) {
     if (rack != store_.racks().end() && mightNotFit(item, *rack)) {
       news.push_back(name + " might not fit in " + look::placeText(item, store_.racks()));
     } else if (added > 0) {
-      news.push_back(name + " takes " + to_string(slots.size()) + " slots now");
+      news.push_back(name + " is in " + to_string(slots.size()) + " slots now");
     }
   }
   if (news.empty()) return;

@@ -158,7 +158,7 @@ KicadBomFile parseAltiumBomText(const string& text, const string& projectName) {
 
     line.ratings = bomRatingCells(row, shared);
     if (isNotFitted(row, shared, line.designation)) {
-      bom.notBought.push_back(rowLabel + join(line.designators, ',') + " is not fitted");
+      bom.notBought.push_back(rowLabel + join(line.designators, ',') + " is marked DNP");
       continue;
     }
 

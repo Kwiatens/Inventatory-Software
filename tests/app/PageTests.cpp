@@ -279,12 +279,49 @@ void testANoToOnePartOffersTheNext() {
   app.press("3");
   app.press(KeyType::Enter);
   app.press("x");
-  assert(app.shows("Here is another one"));
-  assert(app.shows("You said no to another part"));
+  assert(app.shows("Here's another part that could fit"));
+  assert(app.shows("you said no to a similar part"));
   app.press("x");
   assert(app.shows("is a part to buy now"));
   const auto answer = projectsOnDisk(folder).front().overrides.at(lineKey("10K"));
   assert(answer.find("r10") != string::npos && answer.find("r11") != string::npos);
+}
+
+void testALineToConfirmNamesTheVoltageWithItsUnit() {
+  AppFolder folder("look-confirm-volts");
+  auto cap = mergeTestItem("cap", "CAP CER 10UF 25V X5R 0805", 30);
+  cap.category = "Capacitors";
+  cap.parameters = {{"Capacitance", "10 µF"},
+                    {"Voltage - Rated", "25V"},
+                    {"Temperature Coefficient", "X5R"},
+                    {"Package / Case", "0805"}};
+  folder.save({cap});
+  Project project;
+  project.saved.bomText = "Reference,Value,Footprint,Quantity\nC1,10uF 25V X7R,C_0805_2012Metric,1\n";
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("3");
+  app.press(KeyType::Enter);
+  assert(app.shows("10 µF 25V 0805"));
+  assert(app.shows("The design says part should be X7R and this one is X5R"));
+}
+
+// Its reason needs two rows, and the buttons stay below both.
+void testALineWithoutAVoltageSaysItAll() {
+  AppFolder folder("look-confirm-no-volts");
+  auto cap = mergeTestItem("cap", "CAP CER 100NF X7R 0603", 30);
+  cap.category = "Capacitors";
+  cap.parameters = {{"Capacitance", "0.1 µF"}, {"Package / Case", "0603"}};
+  folder.save({cap});
+  Project project;
+  project.saved.bomText = "Reference,Value,Footprint,Quantity\nC1,100nF 25V,C_0603_1608Metric,1\n";
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("3");
+  app.press(KeyType::Enter);
+  assert(app.shows("The design says part should be 25V rated, but this one doesn't have that"));
+  assert(app.shows("parameter. Please verify"));
+  assert(app.shows("Use it"));
 }
 
 // "I have this one" with a part that is rated too low is refused, with the reason.
@@ -301,7 +338,7 @@ void testAnOwnPartWithALowerVoltageIsRefused() {
   app.press(KeyType::Enter);
   app.press("i");
   app.press(KeyType::Enter);
-  assert(app.shows("is rated 10 V and the board asks for 25 V"));
+  assert(app.shows("The design says part should be 25V rated, but this one is 10V"));
   assert(projectsOnDisk(folder).front().overrides.empty());
 }
 
@@ -346,7 +383,7 @@ void testAnOrderCanBeTakenBack() {
   app.press("x");
   assert(orderOnDisk(folder, "10K").has_value());
   app.press("xy");
-  assert(app.shows("isn't on the way"));
+  assert(app.shows("is back in the parts to order"));
   assert(!orderOnDisk(folder, "10K").has_value());
   assert(projectsOnDisk(folder).front().enrichment.count(lineKey("10K")) == 1);
 }
@@ -364,7 +401,7 @@ void testASecondCollectSaysWhenTheFirstWas() {
   app.press("y");
   assert(folder.count("r10") == 17);
   walkToTheEndOfTheBuild(app);
-  assert(app.shows("You took the parts for this board out today already."));
+  assert(app.shows("You already collected this board today."));
   app.press("x");
   assert(folder.count("r10") == 17);
   assert(!app.shows("add a project"));
@@ -1239,6 +1276,8 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "AnswersAProject", testAnswersAProject);
   tests.add("app", "UsesAPartThatTheUserHas", testUsesAPartThatTheUserHas);
   tests.add("app", "ANoToOnePartOffersTheNext", testANoToOnePartOffersTheNext);
+  tests.add("app", "ALineWithoutAVoltageSaysItAll", testALineWithoutAVoltageSaysItAll);
+  tests.add("app", "ALineToConfirmNamesTheVoltageWithItsUnit", testALineToConfirmNamesTheVoltageWithItsUnit);
   tests.add("app", "AnOwnPartWithALowerVoltageIsRefused", testAnOwnPartWithALowerVoltageIsRefused);
   tests.add("app", "ChoosesAPartToBuy", testChoosesAPartToBuy);
   tests.add("app", "OrdersAndReceives", testOrdersAndReceives);

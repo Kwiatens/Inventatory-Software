@@ -33,9 +33,13 @@ string joinedDesignators(const vector<string>& designators) {
 string firstWord(const string& text) { return text.substr(0, text.find(' ')); }
 
 // "499k 1% 0603"
-string shortWords(const look::PartFacts& facts) {
+string shortWords(const look::PartFacts& facts, int columns) {
   if (!facts.measured) return look::shortNumber(facts.number.empty() ? facts.value : facts.number, 15);
-  return trim(trim(facts.value + " " + firstWord(facts.rating)) + " " + facts.package);
+  auto rating = firstWord(facts.rating);
+  if (facts.rating.rfind(rating + " V", 0) == 0) rating += "V";
+  const auto words = trim(facts.value + " " + rating);
+  const auto all = trim(words + " " + facts.package);
+  return displayWidth(all) > static_cast<size_t>(columns) ? words : all;
 }
 
 string parts(int count) { return voiceCount(count, "part", "parts"); }
@@ -64,18 +68,28 @@ void lineHead(look::PageCanvas& page, int y, const BomLine& line) {
   page.canvas.put(page.text + 11, y, look::shortNumber(packageFromFootprint(line.footprint), 13), Ink::Second);
 }
 
+// The words with a number in them are the values, like "25V" and "X7R".
+void putBoldValues(look::Canvas& canvas, int x, int y, const string& words, Ink ink) {
+  istringstream in(words);
+  for (string word; in >> word;) {
+    const bool value = word.find_first_of("0123456789") != string::npos;
+    x = canvas.put(x, y, word, ink, value) + 1;
+  }
+}
+
 string ratingWhy(const BomLine& line, const InventoryItem& item, RatingFit fit) {
   const auto asked = bomLineRatings(line);
   const auto has = itemRatings(item);
   const auto percent = [](double value) { return formatClassicDecimal(value, 4) + "%"; };
   switch (fit) {
     case RatingFit::VoltageUnknown:
-      return "The board asks for " + formatClassicDecimal(asked.volts.value_or(0), 4) + " V, this part doesn't say";
+      return "The design says part should be " + formatClassicDecimal(asked.volts.value_or(0), 4) +
+             "V rated, but this one doesn't have that parameter. Please verify";
     case RatingFit::WorseTolerance:
-      return "The board asks for " + percent(asked.tolerance.value_or(0)) + ", this one is " +
+      return "The design says part should be " + percent(asked.tolerance.value_or(0)) + " and this one is " +
              percent(has.tolerance.value_or(0));
     case RatingFit::OtherDielectric:
-      return "The board asks for " + asked.dielectric + ", this one is " + has.dielectric;
+      return "The design says part should be " + asked.dielectric + " and this one is " + has.dielectric;
     case RatingFit::Fits:
     case RatingFit::VoltageTooLow: break;
   }
@@ -104,7 +118,7 @@ string whyAsk(const BomMatch& match, const BomLine& line, const BomMatchCandidat
     case BomCheckReason::NearValue: return "Not exactly the value the board asks for";
     case BomCheckReason::Unverified: return "Same value, but check the package";
     case BomCheckReason::OverrideLost: return "You said yes to a part here, but it has changed since";
-    case BomCheckReason::OtherRefused: return "You said no to another part, so check this one";
+    case BomCheckReason::OtherRefused: return "This one fits too, but you said no to a similar part";
     case BomCheckReason::None: break;
   }
   return {};
@@ -432,7 +446,8 @@ void App::addOpenLines(look::PageCanvas& page, look::Flow& flow, const vector<st
       continue;
     }
     const bool underHeading = index == 0 || index == toConfirm;
-    const int height = confirm ? (page.small ? 4 : 6) : (page.small ? 2 : 5);
+    const int whyRows = confirm ? max(1, static_cast<int>(whyToConfirm(match).size())) : 0;
+    const int height = confirm ? (page.small ? 3 : 5) + whyRows : (page.small ? 2 : 5);
     if (!underHeading) flow.gap(lead);
     flow.cursorInNext(underHeading ? -(lead + 1) : 0, height - 1);
     flow.add(height, [this, &page, &match, height, confirm](int y) {
@@ -455,7 +470,8 @@ void App::drawClosedLine(look::PageCanvas& page, int y, const BomMatch& match, c
   if (confirm && match.chosenCandidate() != nullptr) {
     const auto* item = store_.findById(match.chosenItemId());
     canvas.put(page.text + 34, y, "You have", Ink::Muted);
-    if (item != nullptr) canvas.put(page.text + 43, y, look::fit(shortWords(look::partFacts(*item)), 24), Ink::Second);
+    if (item != nullptr)
+      canvas.put(page.text + 43, y, look::fit(shortWords(look::partFacts(*item), 24), 24), Ink::Second);
   }
   page.pieces(y, match.needed, Ink::Text);
   canvas.click(page.left, y, look::kColumnWidth, 1, id, [self, key] {
@@ -475,6 +491,20 @@ void App::drawLineToChoose(look::PageCanvas& page, int y, int height, const BomM
                {{"Choose a part to buy", "Enter", look::ButtonKind::Main}, {"I have this one", "i"}, {"Later", "s"}});
 }
 
+// Why this line asks about the part that is shown, in rows that fit below it.
+vector<string> App::whyToConfirm(const BomMatch& match) const {
+  if (match.candidates.empty()) return {};
+  const auto& candidate = match.candidates[candidateAt(match)];
+  const auto* item = store_.findById(candidate.itemId);
+  if (item == nullptr) return {};
+  auto why = whyAsk(match, projects_.analysis.lines[match.lineIndex], candidate, look::partFacts(*item), *item);
+  if (item->quantity < match.needed) {
+    if (!why.empty()) why += ". ";
+    why += "The board needs " + to_string(match.needed);
+  }
+  return wrapText(why, 76);
+}
+
 void App::drawLineToConfirm(look::PageCanvas& page, int y, int height, const BomMatch& match) const {
   auto& canvas = page.canvas;
   const auto& line = projects_.analysis.lines[match.lineIndex];
@@ -488,13 +518,16 @@ void App::drawLineToConfirm(look::PageCanvas& page, int y, int height, const Bom
   if (item != nullptr) {
     const auto facts = look::partFacts(*item);
     canvas.put(page.text + 34, first, "You have", Ink::Muted);
-    canvas.put(page.text + 43, first, look::fit(shortWords(facts), 15), Ink::Text, true);
+    canvas.put(page.text + 43, first, look::fit(shortWords(facts, 15), 15), Ink::Text, true);
     canvas.put(page.text + 59, first, look::fitPlace(look::placeText(*item, store_.racks()), 18));
     page.pieces(first, item->quantity, item->quantity < match.needed ? Ink::Warn : Ink::Text, false);
-    auto why = whyAsk(match, line, match.candidates[at], facts, *item);
-    if (item->quantity < match.needed)
-      why += string(why.empty() ? "" : ". ") + "The board needs " + to_string(match.needed);
-    canvas.put(page.text + 11, first + 1, look::fit(why, 76), Ink::Muted);
+    const auto ink = match.candidates[at].ratings == RatingFit::Fits ? Ink::Muted : Ink::Warn;
+    int row = first;
+    for (const auto& words : whyToConfirm(match)) {
+      ++row;
+      if (ink == Ink::Warn) putBoldValues(canvas, page.text + 11, row, words, ink);
+      else canvas.put(page.text + 11, row, words, ink);
+    }
   }
   const int end = page.buttons(page.text + 11, last,
                                {{"Use it", "Enter", look::ButtonKind::Main}, {"No", "x"}, {"Later", "s"}});
@@ -653,7 +686,7 @@ void App::answerLine(bool useIt) {
   ui_.candidateId.clear();
   if (messageSeverity_ == UiMessageSeverity::Error) return;
   if (useIt) sayDone(name + " is used for " + line, false);
-  else sayDone(another ? "Not " + name + ". Here is another one" : line + " is a part to buy now", false);
+  else sayDone(another ? string("Here's another part that could fit") : line + " is a part to buy now", false);
 }
 
 void App::beginCollect() {
@@ -832,9 +865,7 @@ void App::drawCollected(look::PageCanvas& page, look::FrameText& about) const {
   if (built) {
     const auto day = dayText(*last);
     canvas.put(page.text, page.top + lead + 2,
-               "You took the parts for this board out " + (day == "Today" ? string("today") : "on " + day) +
-                   " already.",
-               Ink::Warn);
+               "You already collected this board " + (day == "Today" ? string("today") : "on " + day) + ".", Ink::Warn);
   }
   page.buttons(page.text, page.top + lead + 3 + (built ? 1 : 0),
                {{"Yes, take them out", "y", look::ButtonKind::Main}, {"No, leave my stock", "x"}});

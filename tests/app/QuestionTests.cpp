@@ -1196,7 +1196,7 @@ void testAnImportWarnsAboutNothingWhenAllIsFound() {
   AppDriver app(folder);
   app.openFile(order);
   assert(app.waitUntil([&] { return app.shows("Nothing changes until you add them."); }));
-  assert(!app.shows("had nothing about"));
+  assert(!app.shows("No store has details"));
 }
 
 // A scan has put a part into the rack while the question was open.
