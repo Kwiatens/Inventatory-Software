@@ -191,7 +191,7 @@ void App::processBackgroundWork() {
   processMouserRefresh();
   processOfferRefresh();
   processVendorNotices();
-  processImportSync();
+  processImportLookup();
   processVendorLookup();
   processBomPartPicker();
   processPrinterWork();

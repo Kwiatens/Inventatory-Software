@@ -931,10 +931,10 @@ decision = "A label waits until the printer is free"
 loss = "One of two bags gets no label"
 file = "src/app/labels/AppPrinting.cpp"
 old = '''
-  if (scanLabels_.empty() || printerJobs_.running()) return;
+  if (printerJobs_.running()) return;
 '''
 new = '''
-  if (scanLabels_.empty()) return;
+  
 '''
 run = "app"
 

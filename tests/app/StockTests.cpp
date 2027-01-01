@@ -387,7 +387,7 @@ void testAPartMovesToAnotherRack() {
   app.press(KeyType::Down);
   // The other rack is for the other kind of part, so the first Enter only says so.
   app.press(KeyType::Enter);
-  assert(app.shows(". Press Enter again to move it."));
+  assert(app.shows(" is for ") && app.shows("Press Enter again to move it."));
   assert(folder.load().items().front().rackId != folder.load().items().back().rackId);
   app.press(KeyType::Enter);
   const auto after = folder.load();

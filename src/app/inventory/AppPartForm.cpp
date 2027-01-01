@@ -308,7 +308,11 @@ void App::beginEditImportCandidate() {
 void App::saveWorkingCopy() {
   if (workingCopy_.importRow.has_value()) {
     if (*workingCopy_.importRow < import_.candidates.size()) {
-      import_.candidates[*workingCopy_.importRow].item = workingCopy_.item;
+      auto& row = import_.candidates[*workingCopy_.importRow];
+      // What a store said was about the numbers the row had before.
+      if (row.item.sku != workingCopy_.item.sku || row.item.digikeyPartNumber != workingCopy_.item.digikeyPartNumber)
+        import_.found.erase(row.sourceRow);
+      row.item = workingCopy_.item;
       ++import_.changes;
     }
     dirty_ = true;

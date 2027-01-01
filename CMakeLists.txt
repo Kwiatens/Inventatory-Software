@@ -155,6 +155,7 @@ add_library(inventatory_app OBJECT
   src/app/mouser/AppMouserActions.cpp
   src/app/vendor/AppVendorOffers.cpp
   src/app/import/AppImportActions.cpp
+  src/app/import/AppImportLookup.cpp
   src/app/shell/AppPathPrompt.cpp
   src/app/bom/AppBomPartPicker.cpp
   src/app/bom/AppBomSteps.cpp

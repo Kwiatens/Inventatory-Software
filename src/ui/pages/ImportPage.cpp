@@ -62,8 +62,8 @@ const char* fieldWords(StockCsvField field) {
 const vector<string>& App::placesForArrivals() const {
   string stamp;
   for (const auto& row : import_.candidates) {
-    stamp += row.item.id + '\x1f' + row.item.category + '\x1f' + row.item.rackId + row.item.rackSlot +
-             row.item.location + (row.hasConflict ? "+" : "-") + '\x1e';
+    stamp += row.item.id + '\x1f' + row.item.category + '\x1f' + to_string(row.item.parameters.size()) + '\x1f' +
+             row.item.rackId + row.item.rackSlot + row.item.location + (row.hasConflict ? "+" : "-") + '\x1e';
   }
   if (stamp == ui_.arrivalsFor && ui_.arrivalPlaces.size() == import_.candidates.size()) return ui_.arrivalPlaces;
   ui_.arrivalsFor = stamp;
@@ -210,21 +210,18 @@ void App::addImport() {
 
 void App::endImport() {
   const auto parts = static_cast<int>(ui_.arrived.size());
-  const bool failed = import_.syncFailedCount > 0;
   const auto backorder = backorderText();
   const auto commitId = import_.commitId;
-  finishCsvImport(false);
+  finishCsvImport();
   if (page_ != Page::Stock) return;
   ui_.arrived.clear();
   message_.clear();
   if (parts > 0) {
     sayDone("Added " + voiceCount(parts, "part", "parts"));
-    // DigiKey or a scan can have changed something since then.
+    // A scan can have changed something since then.
     ui_.resultCommit = commitId;
   }
   if (!backorder.empty()) setMessage(backorder, 8, UiMessageSeverity::Warning);
-  else if (failed)
-    setMessage("Some of them couldn't be filled in. You can edit them by hand", 8, UiMessageSeverity::Warning);
 }
 
 void App::handleImportKey(const KeyEvent& key) {
@@ -235,13 +232,6 @@ void App::handleImportKey(const KeyEvent& key) {
   }
   const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)))
                                                  : '\0';
-  if (importSyncRunning_) {
-    if (key.type != KeyType::Escape) return;
-    if (importSyncCancelFlag_) importSyncCancelFlag_->store(true);
-    importSyncCancelRequested_ = true;
-    setMessage("Stopping after the part it is asking for now", 4);
-    return;
-  }
   if (import_.commitPending) {
     if (key.type == KeyType::Character && key.ch == 'R') finishImportReview();
     else if (key.type == KeyType::Escape) leaveCancelledImport();
@@ -255,7 +245,7 @@ void App::handleImportKey(const KeyEvent& key) {
     if (page_ == Page::Import) sortImport();
     return;
   }
-  if (import_.syncPrompt) {
+  if (import_.showArrivals) {
     if (key.type == KeyType::Up || key.type == KeyType::Down) {
       const auto last = ui_.arrived.empty() ? 0 : ui_.arrived.size() - 1;
       if (key.type == KeyType::Down) ui_.arrivedCursor = min(ui_.arrivedCursor + 1, last);
@@ -265,11 +255,6 @@ void App::handleImportKey(const KeyEvent& key) {
         printLabelForItem(*item, "Printed label for ", false);
     } else if (ch == 'f' && !import_.newRackIds.empty()) {
       printNewRackLabels();
-    } else if (key.type == KeyType::Enter && digiKeyReady() && !import_.syncHasRun) {
-      finishCsvImport(true);
-    } else if (key.type == KeyType::Character && key.ch == 'R' && import_.syncHasRun &&
-               !import_.syncFailedItemIds.empty()) {
-      retryImportSync();
     } else if (key.type == KeyType::Escape || key.type == KeyType::Enter) {
       endImport();
     }
@@ -282,6 +267,17 @@ void App::handleImportKey(const KeyEvent& key) {
 
   if (key.type == KeyType::Up || key.type == KeyType::Down) {
     moveImportSelection(key.type == KeyType::Down ? 1 : -1);
+  } else if (import_.lookup != ImportReview::Lookup::Done && (key.type == KeyType::Enter || ch == 'e')) {
+    // The answers still go into the rows, so they are not added or typed over yet.
+    setMessage("Still asking your stores. Press s to go on without the rest", 4);
+  } else if (ch == 's' && import_.lookup != ImportReview::Lookup::Done) {
+    takeImportLookup();
+    stopImportLookup();
+    finishImportLookup();
+    message_.clear();
+  } else if (key.type == KeyType::Character && key.ch == 'R' && !import_.notFound.empty() &&
+             import_.lookup == ImportReview::Lookup::Done) {
+    beginImportLookup();
   } else if (key.type == KeyType::Enter) {
     addImport();
   } else if (key.type == KeyType::Delete || key.type == KeyType::Backspace) {
@@ -303,13 +299,9 @@ void App::drawArrivals(look::PageCanvas& page, look::FrameText& about) const {
   auto* self = const_cast<App*>(this);
   auto& canvas = page.canvas;
   const auto& arrived = ui_.arrived;
-  const bool ask = digiKeyReady() && !import_.syncHasRun && !importSyncRunning_;
   about.text = "Added " + voiceCount(static_cast<int>(arrived.size()), "part", "parts");
   about.note = importFileName(import_.reference);
-  if (importSyncRunning_) about.keys = {{"Esc", "stop asking DigiKey"}};
-  else if (ask)
-    about.keys = {{"Enter", "fill in the details"}, {"Up/Down", "choose"}, {"p", "print its label"}, {"Esc", "done"}};
-  else about.keys = {{"Up/Down", "choose"}, {"p", "print its label"}, {"Enter", "done"}};
+  about.keys = {{"Up/Down", "choose"}, {"p", "print its label"}, {"Enter", "done"}};
 
   const int footer = page.bottom - 1;
   page.heading(page.top, "Where they go");
@@ -336,20 +328,8 @@ void App::drawArrivals(look::PageCanvas& page, look::FrameText& about) const {
     });
   }
 
-  if (importSyncRunning_) {
-    canvas.put(page.text, footer, "Asking DigiKey for their names and specs...", Ink::Muted);
-  } else if (ask) {
-    canvas.put(page.text, footer, "DigiKey can fill in their names and specs.", Ink::Muted);
-    page.buttonsRight(footer, {{"Fill them in", "Enter", look::ButtonKind::Main}, {"Done", "Esc"}});
-  } else {
-    if (import_.syncHasRun) {
-      string words = to_string(import_.syncedCount) + " filled in from DigiKey";
-      if (import_.syncFailedCount > 0)
-        words += ", " + to_string(import_.syncFailedCount) + " not. Press R to try those again";
-      canvas.put(page.text, footer, words, import_.syncFailedCount > 0 ? Ink::Warn : Ink::Good);
-    }
-    page.buttonsRight(footer, {{"Done", "Enter", look::ButtonKind::Main}});
-  }
+  canvas.put(page.text, footer, "They are in your stock now.", Ink::Muted);
+  page.buttonsRight(footer, {{"Done", "Enter", look::ButtonKind::Main}});
 }
 
 void App::drawImport(look::PageCanvas& page, look::FrameText& about) const {
@@ -361,7 +341,7 @@ void App::drawImport(look::PageCanvas& page, look::FrameText& about) const {
   about.text = import_.sourcePath.filename().u8string();
   if (import_.commitPending) drawUnsavedImport(page, about);
   else if (import_.repeatPrompt) drawRepeatedImport(page, about);
-  else if (importSyncRunning_ || import_.syncPrompt) drawArrivals(page, about);
+  else if (import_.showArrivals) drawArrivals(page, about);
   else drawImportRows(page, about);
 }
 
@@ -402,6 +382,9 @@ void App::drawImportRows(look::PageCanvas& page, look::FrameText& about) const {
   if (cursor < rows.size() && !rows[cursor].existingItemId.empty()) {
     about.keys.insert(about.keys.begin() + 2, {"g", rows[cursor].hasConflict ? "keep apart" : "put together"});
   }
+
+  if (import_.lookup != ImportReview::Lookup::Done) about.keys.insert(about.keys.begin() + 1, {"s", "stop asking"});
+  else if (!import_.notFound.empty()) about.keys.insert(about.keys.begin() + 1, {"R", "ask again"});
 
   constexpr const char* kGroups[] = {"Problems found", "Already in stock", "New"};
   look::Flow flow;
@@ -471,17 +454,28 @@ void App::drawImportRow(look::PageCanvas& page, int y, int height, size_t index,
 
 void App::drawImportFoot(look::PageCanvas& page) const {
   const auto& unread = import_.unreadRows;
-  if (unread.empty()) {
+  const auto missed = static_cast<int>(import_.notFound.size());
+  const auto leftOut = voiceCount(static_cast<int>(unread.size()), "row", "rows") + " left out. ";
+  if (import_.lookup != ImportReview::Lookup::Done) {
+    const auto answered = import_.asked - min(import_.asked, import_.waitingFor.size());
+    page.canvas.put(page.text, page.bottom,
+                    import_.lookup == ImportReview::Lookup::Waiting
+                        ? string("Asking your stores.")
+                        : "Asking your stores, " + to_string(answered) + " of " + to_string(import_.asked) + ".",
+                    Ink::Muted);
+  } else if (missed > 0) {
+    const auto parts = voiceCount(missed, "part", "parts");
+    const auto words = (import_.unanswered ? "No answer about " + parts : "Your stores had nothing about " + parts) +
+                       ". R asks again.";
+    page.canvas.put(page.text, page.bottom, look::fit(unread.empty() ? words : leftOut + words, 70), Ink::Warn);
+  } else if (unread.empty()) {
     const auto& racks = ui_.arrivalRacks;
     const auto added = racks.empty()       ? string()
                        : racks.size() == 1 ? " " + racks.front() + " will be new."
                                            : " " + to_string(racks.size()) + " racks will be new.";
     page.canvas.put(page.text, page.bottom, "Nothing changes until you add them." + added, Ink::Muted);
   } else {
-    const auto words = (unread.size() == 1
-                            ? string()
-                            : voiceCount(static_cast<int>(unread.size()), "row", "rows") + " left out. ") +
-                       unread.front();
+    const auto words = (unread.size() == 1 ? string() : leftOut) + unread.front();
     page.canvas.put(page.text, page.bottom, look::fit(words, 70), Ink::Warn);
   }
   const auto count = import_.candidates.size();

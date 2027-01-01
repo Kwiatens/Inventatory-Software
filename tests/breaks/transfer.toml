@@ -1000,9 +1000,11 @@ loss = "The parts of the wrong file are added"
 file = "src/app/import/AppImportActions.cpp"
 old = '''
   ui_.columns = {};
+  stopImportLookup();
   import_ = {};
 '''
 new = '''
+  stopImportLookup();
   import_ = {};
 '''
 run = "app"
@@ -1030,20 +1032,6 @@ old = '''
 '''
 new = '''
                                      string(),
-'''
-run = "app"
-
-[[break]]
-id = "import-says-it-is-done"
-decision = "When DigiKey has filled in every part, the page says so"
-loss = "The user looks for parts that failed, and there are none"
-file = "src/app/import/AppImportActions.cpp"
-old = '''
-    const auto message = import_.syncFailedItemIds.empty()
-                             ? "DigiKey filled in " + voiceCount(import_.syncedCount, "part", "parts")
-'''
-new = '''
-    const auto message = false       ? string()
 '''
 run = "app"
 
@@ -1085,10 +1073,23 @@ new = ""
 run = "app"
 
 [[break]]
-id = "import-keeps-the-location"
-decision = "A list never moves a part that has a location"
-loss = "Parts you have lose their slot and can't be found"
-file = "src/app/import/AppImportActions.cpp"
-old = "if (!placed && row.item.rackAssignment != RackAssignmentMode::Automatic) {"
-new = "if (row.item.rackAssignment != RackAssignmentMode::Automatic) {"
+id = "answers-of-a-left-order-are-dropped"
+decision = "What the stores say about an order that was left is not used for the next one"
+loss = "A part gets the specs of another order, and the next one is never asked about"
+file = "src/app/import/AppImportLookup.cpp"
+old = '''
+  if (importLookupFeed_->review != import_.number || !import_.stageActive ||
+      import_.lookup != ImportReview::Lookup::Asking || !workspaceIsCurrent(importLookupFeed_->workspaceGeneration))
+    return;
+'''
+new = ""
+run = "app"
+
+[[break]]
+id = "an-order-waits-for-its-specs"
+decision = "An order is not added while the stores are still being asked"
+loss = "Parts are added before their specs could be checked"
+file = "src/ui/pages/ImportPage.cpp"
+old = "import_.lookup != ImportReview::Lookup::Done && (key.type == KeyType::Enter"
+new = "false && (key.type == KeyType::Enter"
 run = "app"

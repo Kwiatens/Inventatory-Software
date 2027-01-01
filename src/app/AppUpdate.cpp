@@ -365,7 +365,7 @@ bool App::prepareUpdateHandoff() {
     updateError_ = "The downloaded update is gone. Download it again";
     return false;
   }
-  if (importSyncRunning_ || hasPendingPersistence() || !ui_.counting.counts.empty()) {
+  if (hasPendingPersistence() || !ui_.counting.counts.empty()) {
     updateStep_ = UpdateWizardStep::Failed;
     updateError_ = "Something isn't saved yet. Save it first, then try again";
     discardUpdateDownload();

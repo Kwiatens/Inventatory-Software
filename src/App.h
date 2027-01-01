@@ -315,11 +315,29 @@ class App {
     WorkspaceGeneration workspaceGeneration = 0;
   };
 
-  struct ImportSyncBatchResult {
-    std::vector<std::pair<std::string, std::optional<DigiKeyProductDetails>>> results;
-    std::vector<std::string> failedItemIds;
+  // What to ask about one row of an order. Exactly one of the three is set.
+  struct ImportLookupRequest {
+    std::size_t sourceRow = 0;
+    std::string digiKeyNumber;
+    TmeIdentifier tme;
+    MouserRefreshRequest mouser;
+  };
+
+  struct ImportLookupAnswer {
+    std::size_t sourceRow = 0;
+    std::optional<DigiKeyProductDetails> digiKey;
+    std::optional<TmeProductDetails> tme;
+    std::optional<MouserProductDetails> mouser;
+    bool failed = true;  // the store didn't answer, or couldn't be asked
+  };
+
+  // Shared with the worker thread, which adds each answer as it comes.
+  struct ImportLookupFeed {
+    std::mutex lock;
+    std::vector<ImportLookupAnswer> answers;  // not taken by the main loop yet
+    std::atomic<bool> cancel{false};
+    std::uint64_t review = 0;
     WorkspaceGeneration workspaceGeneration = 0;
-    std::string unavailableReason;  // set when the worker could not start (no DigiKey credentials)
   };
 
   // Vendor answers for a hand-added part; the user picks one as its origin.
@@ -872,12 +890,14 @@ class App {
   bool enqueuePrinterProbe(const std::string& printerName);
   std::optional<PrinterJob> beginPrinterJob(PrinterJobKind kind);
   bool queuePrinterJob(PrinterJob job);
+  bool keepsWarning(const PrinterJob& job) const;
   void refreshInventoryMovements();
   // afterOwnSave: skip re-validating history; only the newest commit is checked.
   void refreshInventoryCommits(bool afterOwnSave = false);
   void openPrinterSetup();
   bool printWireLabel(const std::string& text);
-  bool printLabelForItem(const InventoryItem& item, const std::string& successPrefix, bool openSetupOnMissingPrinter);
+  bool printLabelForItem(const InventoryItem& item, const std::string& successPrefix, bool openSetupOnMissingPrinter,
+                         bool byItself = false);
   // Labels for new parts print after the supplier lookup settles, so they carry merged details.
   void queueScanAutoPrint(const std::string& itemId);
   void finishScanAutoPrint(const std::string& itemId, bool detailsFound);
@@ -971,7 +991,7 @@ class App {
   bool addOrganizer(const std::string& name, int across, int down, const std::string& type);
   void deleteRack(const std::string& id);
   bool printSelectedRackLabel();
-  bool printRackLabel(const InventatoryRack& rack);
+  bool printRackLabel(const InventatoryRack& rack, bool byItself = false);
   void beginNewPart();
   void beginEditPart(const InventoryItem& item);
   void beginCopyOfPart(const InventoryItem& source);
@@ -1011,16 +1031,20 @@ class App {
   void finishImportReview();
   void queueImportLabels();
   void printNewRackLabels();
-  void finishCsvImport(bool syncWithDigiKey);
-  void beginImportSync(bool retryFailed = false);
-  void processImportSync();
+  void finishCsvImport();
+  std::optional<ImportLookupRequest> lookupFor(const CsvImportCandidate& row) const;
+  void beginImportLookup();
+  static void askStores(const std::vector<ImportLookupRequest>& requests, ImportLookupFeed& feed);
+  void processImportLookup();
+  void takeImportLookup();
+  void finishImportLookup();
+  void stopImportLookup();
   void beginVendorLookup();
   std::string storeQuery() const;
   // Shows the answers that are here already, else asks the stores.
   void openStoreAnswers();
   void processVendorLookup();
   void chooseVendorCandidate(size_t index);
-  void retryImportSync();
   CsvImportCandidate* currentImportCandidate();
   const CsvImportCandidate* currentImportCandidate() const;
   std::string importCompletionMessage() const;
@@ -1199,7 +1223,9 @@ class App {
   ScannerRetryState deviceSyncRetry_;
   bool dirty_ = true;  // UI thread only: something on screen changed, draw it on the next tick
   WorkingCopy workingCopy_;
-  std::future<ImportSyncBatchResult> importSyncFuture_;
+  std::future<void> importLookupFuture_;
+  std::shared_ptr<ImportLookupFeed> importLookupFeed_;
+  std::uint64_t importReviews_ = 0;  // how many orders were opened
   std::future<VendorLookupBatch> vendorLookupFuture_;
   std::future<OfferRefreshResult> offerRefreshFuture_;
   // Saved offers of the opened part, read when another one is opened or a check finishes. UI thread only.
@@ -1211,10 +1237,6 @@ class App {
   std::vector<std::string> vendorLookupNotes_;
   std::string vendorLookupQuery_;
   size_t vendorCandidateIndex_ = 0;
-  std::shared_ptr<std::atomic<bool>> importSyncCancelFlag_;
-  bool importSyncRunning_ = false;
-  bool importSyncCancelRequested_ = false;
-  WorkspaceGeneration importSyncGeneration_ = 0;
   // The saved projects, loaded with the inventory. What the page shows of them is in projects_.
   std::vector<BomProject> bomProjects_;
   std::set<std::string> unsavedBomProjects_;  // ids whose last save failed; R saves them again
@@ -1226,7 +1248,7 @@ class App {
   std::vector<std::string> scanAutoPrintPending_;
   // Labels that wait for the printer: bags can be scanned, and an order added, faster than it prints.
   std::vector<std::string> waitingLabels_;  // part ids
-  std::vector<std::string> waitingRackLabels_;  // rack ids
+  std::vector<std::pair<std::string, bool>> waitingRackLabels_;  // rack id, and whether it prints by itself
   // Inventory-wide supplier refreshes. A DigiKey refresh never changes stock counts; it counts each
   // failed lookup as an error.
   SupplierRefresh<DigiKeyApiClient, std::string, DigiKeyRefreshResult> digiKeyRefresh_;

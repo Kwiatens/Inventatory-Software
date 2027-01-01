@@ -84,17 +84,33 @@ void testAProjectThatIsNotSavedStopsTheClosing() {
   assert(app.shows("Close without it"));
 }
 
-// DigiKey can fill in the new parts, but not when the user has turned it off or never connected it.
-void testAnImportOnlyOffersAStoreThatIsOn() {
+// What DigiKey says about one part: a capacitor with its voltage.
+string capacitorDetails(const string& url, const string&) {
+  if (url.find("oauth2/token") != string::npos) return R"({"access_token":"token","expires_in":600})";
+  if (url.find("399-CAP-ND") == string::npos) return {};
+  return R"j({"Product":{"Description":{"ProductDescription":"CAP CER 1UF 16V X7R 0603"},
+    "Manufacturer":{"Name":"KEMET"},"ManufacturerProductNumber":"C0603C105K4RACTU","ProductVariations":[],
+    "DatasheetUrl":"https://example.com/capacitor.pdf",
+    "Parameters":[{"ParameterText":"Voltage - Rated","ValueText":"16V"}]}})j";
+}
+
+const Parameter* ratedVoltage(const InventoryItem& item) {
+  for (const auto& parameter : item.parameters)
+    if (parameter.name == "Voltage - Rated") return &parameter;
+  return nullptr;
+}
+
+// A store that is off or was never connected is not asked.
+void testAnImportOnlyAsksAStoreThatIsOn() {
   for (const bool keys : {true, false}) {
     AppFolder folder("import-store-off");
     folder.save(stockWithCapacitor());
     if (keys) folder.setUpStores(false);
     AppDriver app(folder);
     openOrderFile(app, folder);
+    assert(!app.shows("Asking your stores"));
     app.press(KeyType::Enter);
     assert(app.shows("Where they go"));
-    assert(!app.shows("Fill them in"));
     app.press(KeyType::Enter);
     assert(app.shows("Added 2 parts"));
     for (int tick = 0; tick < 50; ++tick) app.tick();
@@ -104,17 +120,102 @@ void testAnImportOnlyOffersAStoreThatIsOn() {
   }
 }
 
-void testAnImportWithKeysOffersDigiKey() {
+// The stores are asked when the order is opened, so the specs can be checked before anything is added.
+void testAnOpenedOrderAsksTheStore() {
   AppFolder folder("import-keys");
-  folder.save(stockWithCapacitor());
+  folder.save({});
   folder.setUpStores(true);
+  const auto released = make_shared<atomic<bool>>(false);
+  web().answer = [released](const string& url, const string& body) {
+    while (!released->load()) this_thread::sleep_for(chrono::milliseconds(1));
+    return capacitorDetails(url, body);
+  };
   AppDriver app(folder);
   openOrderFile(app, folder);
+  assert(app.shows("Asking your stores, 0 of 2."));
+  // Not added while the answers are still coming.
   app.press(KeyType::Enter);
-  assert(app.shows("Fill them in"));
-  assert(webRequests() == 0);
+  assert(app.shows("Still asking your stores"));
+  assert(folder.load().items().empty());
+  released->store(true);
+  assert(app.waitUntil([&] { return app.shows("No answer about 1 part"); }));
+  assert(app.shows("16 V"));
   app.press(KeyType::Enter);
-  assert(app.waitUntil([] { return webRequests() > 0; }));
+  const auto store = folder.load();
+  assert(store.items().size() == 2);
+  for (const auto& item : store.items())
+    if (item.digikeyPartNumber == "399-CAP-ND") assert(ratedVoltage(item) != nullptr);
+}
+
+// s adds the order without waiting for the rest, and R asks again about what is missing.
+void testTheStoresCanBeAskedAgainOrNotWaitedFor() {
+  AppFolder folder("import-again");
+  folder.save({});
+  folder.setUpStores(true);
+  const auto working = make_shared<atomic<bool>>(false);
+  web().answer = [working](const string& url, const string& body) {
+    if (url.find("oauth2/token") == string::npos && !working->load()) return string();
+    return capacitorDetails(url, body);
+  };
+  AppDriver app(folder);
+  openOrderFile(app, folder);
+  assert(app.waitUntil([&] { return app.shows("No answer about 2 parts"); }));
+  working->store(true);
+  app.press("R");
+  assert(app.waitUntil([&] { return app.shows("No answer about 1 part"); }));
+  app.press(KeyType::Enter);
+  assert(folder.load().items().size() == 2);
+}
+
+// What the store has said by then is kept, and a part you already have gets it too.
+void testTheAnswersSoFarStayWhenTheRestIsNotWaitedFor() {
+  AppFolder folder("import-stop");
+  folder.save(stockWithCapacitor());
+  folder.setUpStores(true);
+  const auto released = make_shared<atomic<bool>>(false);
+  web().answer = [released](const string& url, const string& body) {
+    while (url.find("160-LED-ND") != string::npos && !released->load()) this_thread::sleep_for(chrono::milliseconds(1));
+    return capacitorDetails(url, body);
+  };
+  AppDriver app(folder);
+  openOrderFile(app, folder);
+  assert(app.waitUntil([&] { return app.shows("Asking your stores, 1 of 2."); }));
+  app.press("s");
+  assert(app.shows("No answer about 1 part. R asks again."));
+  app.press(KeyType::Enter);
+  released->store(true);
+  assert(stockOnDisk(folder) == make_pair(57, 20));
+  const auto store = folder.load();
+  for (const auto& item : store.items())
+    if (item.digikeyPartNumber == "399-CAP-ND") assert(item.datasheetUrl == "https://example.com/capacitor.pdf");
+}
+
+// Leaving the order while its stores are still busy leaves nothing behind for the next one.
+void testAnAnswerForADroppedOrderIsNotUsed() {
+  AppFolder folder("import-dropped-lookup");
+  folder.save({});
+  folder.setUpStores(true);
+  const auto released = make_shared<atomic<bool>>(false);
+  web().answer = [released](const string& url, const string& body) {
+    while (!released->load()) this_thread::sleep_for(chrono::milliseconds(1));
+    return capacitorDetails(url, body);
+  };
+  AppDriver app(folder);
+  openOrderFile(app, folder);
+  app.press(KeyType::Escape);
+  assert(folder.load().items().empty());
+  // The next order has a resistor in the row where the one before had the capacitor.
+  const auto next = folder.root() / "next.csv";
+  ofstream(next, ios::binary) << "Index,DigiKey Part #,Manufacturer Part Number,Description,Customer Reference,"
+                                 "Quantity,Backorder,Unit Price,Extended Price\n"
+                                 "1,311-RES-ND,RC0603FR-0710KL,RES 10K OHM 1% 0603,,30,0,0.01,0.30\n";
+  app.openFile(next);
+  released->store(true);
+  assert(app.waitUntil([&] { return app.shows("No answer about 1 part"); }));
+  app.press(KeyType::Enter);
+  const auto store = folder.load();
+  assert(store.items().size() == 1);
+  assert(ratedVoltage(store.items().front()) == nullptr);
 }
 
 // The browser names the second download "order (1).csv".
@@ -332,8 +433,11 @@ void testAChangedReviewIsNotDroppedByAccident() {
 void inventatory_test::registerAppImportTests(TestList& tests) {
   tests.add("app", "CancellingAnUnsavedImportTakesItBack", testCancellingAnUnsavedImportTakesItBack);
   tests.add("app", "AProjectThatIsNotSavedStopsTheClosing", testAProjectThatIsNotSavedStopsTheClosing);
-  tests.add("app", "AnImportOnlyOffersAStoreThatIsOn", testAnImportOnlyOffersAStoreThatIsOn);
-  tests.add("app", "AnImportWithKeysOffersDigiKey", testAnImportWithKeysOffersDigiKey);
+  tests.add("app", "AnImportOnlyAsksAStoreThatIsOn", testAnImportOnlyAsksAStoreThatIsOn);
+  tests.add("app", "AnOpenedOrderAsksTheStore", testAnOpenedOrderAsksTheStore);
+  tests.add("app", "TheStoresCanBeAskedAgainOrNotWaitedFor", testTheStoresCanBeAskedAgainOrNotWaitedFor);
+  tests.add("app", "TheAnswersSoFarStayWhenTheRestIsNotWaitedFor", testTheAnswersSoFarStayWhenTheRestIsNotWaitedFor);
+  tests.add("app", "AnAnswerForADroppedOrderIsNotUsed", testAnAnswerForADroppedOrderIsNotUsed);
   tests.add("app", "TheSameOrderTwiceAsksFirst", testTheSameOrderTwiceAsksFirst);
   tests.add("app", "BackorderedPiecesStayOut", testBackorderedPiecesStayOut);
   tests.add("app", "AScanDuringAnImportStays", testAScanDuringAnImportStays);

@@ -1180,7 +1180,7 @@ void testAPartsListOpensOverAnOrder() {
 }
 #endif
 
-void testAnImportSaysThatAllIsFilledIn() {
+void testAnImportWarnsAboutNothingWhenAllIsFound() {
   AppFolder folder("ask-import-filled");
   folder.save({resistor("r10", "10k", 20)});
   const auto order = folder.root() / "order.csv";
@@ -1195,10 +1195,8 @@ void testAnImportSaysThatAllIsFilledIn() {
   };
   AppDriver app(folder);
   app.openFile(order);
-  app.press(KeyType::Enter);
-  app.press(KeyType::Enter);
-  assert(app.waitUntil([&] { return app.shows("DigiKey filled in 1 part"); }));
-  assert(!app.shows("didn't answer"));
+  assert(app.waitUntil([&] { return app.shows("Nothing changes until you add them."); }));
+  assert(!app.shows("had nothing about"));
 }
 
 // A scan has put a part into the rack while the question was open.
@@ -1409,7 +1407,7 @@ void inventatory_test::registerAppQuestionTests(TestList& tests) {
   tests.add("app", "ADroppedFileThatCantBeUsedChangesNothing", testADroppedFileThatCantBeUsedChangesNothing);
   tests.add("app", "APartsListOpensOverAnOrder", testAPartsListOpensOverAnOrder);
 #endif
-  tests.add("app", "AnImportSaysThatAllIsFilledIn", testAnImportSaysThatAllIsFilledIn);
+  tests.add("app", "AnImportWarnsAboutNothingWhenAllIsFound", testAnImportWarnsAboutNothingWhenAllIsFound);
   tests.add("app", "ARackThatFillsUpIsNotDeleted", testARackThatFillsUpIsNotDeleted);
   tests.add("app", "ACountNeverGoesBelowZero", testACountNeverGoesBelowZero);
   tests.add("app", "ClosingWithoutSavingSavesNothing", testClosingWithoutSavingSavesNothing);

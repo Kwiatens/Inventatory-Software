@@ -76,16 +76,14 @@ bool App::stopWorkspaceBoundWorkUntil(optional<chrono::steady_clock::time_point>
   scanAutoPrintPending_.clear();  // Their lookups are dropped, so these labels would never settle.
   waitingLabels_.clear();
   waitingRackLabels_.clear();
-  if (importSyncCancelFlag_ != nullptr) {
-    importSyncCancelFlag_->store(true);
-  }
+  stopImportLookup();
 
   // Workers hold raw pointers into the clients, so reset nothing until every worker has finished.
   bool allFinished = true;
   allFinished = finishWorker(digiKeyRefresh_.future, deadline) && allFinished;
   allFinished = finishWorker(tmeRefresh_.future, deadline) && allFinished;
   allFinished = finishWorker(mouserRefresh_.future, deadline) && allFinished;
-  allFinished = finishWorker(importSyncFuture_, deadline) && allFinished;
+  allFinished = finishWorker(importLookupFuture_, deadline) && allFinished;
   allFinished = finishWorker(vendorLookupFuture_, deadline) && allFinished;
   allFinished = finishWorker(scanDigiKeyEnrichmentFuture_, deadline) && allFinished;
   allFinished = finishWorker(bomPickerFuture_, deadline) && allFinished;
@@ -97,14 +95,11 @@ bool App::stopWorkspaceBoundWorkUntil(optional<chrono::steady_clock::time_point>
     tmeRefresh_.stop();
     mouserRefresh_.stop();
 
-    importSyncFuture_ = {};
+    importLookupFuture_ = {};
     vendorLookupFuture_ = {};
     offerRefreshFuture_ = {};
     offerCacheValid_ = false;
-    importSyncCancelFlag_.reset();
-    importSyncRunning_ = false;
-    importSyncCancelRequested_ = false;
-    importSyncGeneration_ = 0;
+    importLookupFeed_.reset();
 
     scanDigiKeyEnrichmentFuture_ = {};
 
@@ -137,10 +132,6 @@ bool App::stopUpdateWorkUntil(chrono::steady_clock::time_point deadline) {
 }
 
 void App::requestUserExit() {
-  if (importSyncRunning_) {
-    setMessage("DigiKey is still filling in an order. Wait for it or stop it first", 4);
-    return;
-  }
   // If the disk doesn't take what the stores have sent, the user is asked before the app closes.
   if (!hasPendingPersistence()) writeStoreAnswers();
   if (hasPendingPersistence()) {

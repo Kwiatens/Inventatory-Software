@@ -221,20 +221,19 @@ void App::drawMoveHere(look::PageCanvas& page, int y, const InventoryItem& movin
     canvas.put(words, y + 1, "Choose another slot.", Ink::Muted);
   } else if (item == nullptr) {
     const bool placed = look::hasPlace(moving, store_.racks());
-    canvas.put(words, y, "Free slot", Ink::Text, true);
-    if (warning.empty()) {
+    canvas.put(words, y, warning.empty() ? string("Free slot") : look::fit(warning, 68),
+               warning.empty() ? Ink::Text : Ink::Warn, true);
+    if (!warning.empty()) canvas.put(words, y + 1, "Press Enter again to move it.", Ink::Warn);
+    else
       canvas.put(words, y + 1, placed ? look::fit("Moves here from " + from + ".", 60) : string("Gets this slot."),
                  Ink::Muted);
-    } else {
-      canvas.put(words, y + 1, look::fit(warning + ". Press Enter again to move it.", 68), Ink::Warn);
-    }
     page.buttonsRight(y + 1, {{"Move here", "Enter", look::ButtonKind::Main}});
   } else {
     canvas.put(words, y, look::fit(described(factsOf(item->id, item->partName)), 68), Ink::Text, true);
     if (slotOf(moving)) {
       if (warning.empty()) canvas.put(words, y + 1, look::fit("This one goes to " + from + ".", 60), Ink::Muted);
-      else canvas.put(words, y + 1, look::fit(warning + ". Press Enter again to swap.", 68), Ink::Warn);
-      page.buttonsRight(y + 1, {{"Swap the two", "Enter", look::ButtonKind::Main}});
+      else canvas.put(words, y + 1, look::fit(warning, 56), Ink::Warn);
+      page.buttonsRight(y + 1, {{warning.empty() ? "Swap the two" : "Swap anyway", "Enter", look::ButtonKind::Main}});
     } else {
       canvas.put(words, y + 1, "This slot is taken. Choose a free one.", Ink::Warn);
     }

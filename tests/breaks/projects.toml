@@ -273,8 +273,8 @@ id = "stock-quantity-not-negative"
 decision = "Taking more than there is does not work"
 loss = "Stock becomes negative"
 file = "src/ui/pages/PartsPage.cpp"
-old = "  valid = result >= 0 && result <="
-new = "  valid = result <="
+old = "  valid = digits && result >= 0 && result <="
+new = "  valid = digits && result <="
 run = "app"
 
 [[break]]
@@ -450,7 +450,7 @@ decision = "When several parts have the right value the user picks"
 loss = "The wrong one of two similar parts is used"
 file = "src/core/bom/BomMatch.cpp"
 old = '''
-    if (sameValue != 1) return BomCheckReason::Ambiguous;
+    if (fitting > 1) return BomCheckReason::Ambiguous;
 '''
 new = ""
 run = "bom"
@@ -703,9 +703,9 @@ decision = "Confirming a line uses the stock part under the cursor"
 loss = "A build takes another part out of stock"
 file = "src/app/bom/AppBomSteps.cpp"
 old = '''
-match.candidates[projects_.confirmSelection].itemId'''
+const auto* item = store_.findById(match.candidates[projects_.confirmSelection].itemId);'''
 new = '''
-match.candidates[match.chosen].itemId'''
+const auto* item = store_.findById(match.candidates[match.chosen].itemId);'''
 run = "app"
 
 [[break]]

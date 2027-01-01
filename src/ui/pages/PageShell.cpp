@@ -180,9 +180,9 @@ string App::backgroundWork() const {
   if (digiKeyRefresh_.total > 0 && digiKeyRefresh_.running()) return asking(digiKeyRefresh_, "DigiKey");
   if (tmeRefresh_.total > 0 && tmeRefresh_.running()) return asking(tmeRefresh_, "TME");
   if (mouserRefresh_.total > 0 && mouserRefresh_.running()) return asking(mouserRefresh_, "Mouser");
-  if (importSyncRunning_) {
-    return "DigiKey is filling in the new parts, " + to_string(min(import_.syncCompleted, import_.syncTotal)) + " of " +
-           to_string(import_.syncTotal);
+  if (import_.lookup == ImportReview::Lookup::Asking) {
+    const auto answered = import_.asked - min(import_.asked, import_.waitingFor.size());
+    return "Asking your stores about the parts, " + to_string(answered) + " of " + to_string(import_.asked);
   }
   return {};
 }
@@ -204,12 +204,7 @@ bool App::pagesAreBusy() {
     leaveCount();
     return false;
   }
-  if (page_ == Page::Import && importSyncRunning_) {
-    setMessage("DigiKey is still filling in the details. Press Esc to stop it", 5, UiMessageSeverity::Warning);
-    dirty_ = true;
-    return true;
-  }
-  if (page_ == Page::Import && import_.syncPrompt) {
+  if (page_ == Page::Import && import_.showArrivals) {
     endImport();  // they are in stock already
     return page_ == Page::Import;
   }
@@ -367,7 +362,8 @@ void App::handlePageKey(const KeyEvent& key) {
   }
   if (handleModeKey(key)) return;
   if (page_ == Page::Import) {
-    if (retry && !import_.commitPending && !importSyncRunning_) retrySaveState();
+    // On the review of an order, R asks the stores again about the parts left without details.
+    if (retry && !import_.commitPending && import_.notFound.empty()) retrySaveState();
     else handleImportKey(key);
     return;
   }
