@@ -74,7 +74,8 @@ bool App::stopWorkspaceBoundWorkUntil(optional<chrono::steady_clock::time_point>
   mouserRefresh_.queue.clear();
   scanDigiKeyEnrichmentQueue_.clear();
   scanAutoPrintPending_.clear();  // Their lookups are dropped, so these labels would never settle.
-  scanLabels_.clear();
+  waitingLabels_.clear();
+  waitingRackLabels_.clear();
   if (importSyncCancelFlag_ != nullptr) {
     importSyncCancelFlag_->store(true);
   }

@@ -98,6 +98,7 @@ void App::beginCsvImportFile(const filesystem::path& selectedPath) {
     return;
   }
   startImportReview(result, selectedPath);
+  import_.supplierOrder = true;
 }
 
 void App::startImportReview(const CsvImportResult& result, const filesystem::path& selectedPath) {
@@ -256,6 +257,7 @@ bool App::commitImportStage() {
   import_.commitPending = false;
   import_.before.reset();
   if (!inventoryCommits_.empty()) import_.commitId = inventoryCommits_.front().id;
+  queueImportLabels();
   if (!import_.mergeNotices.empty()) {
     for (const auto& notice : import_.mergeNotices) logActivity("import conflict", notice);
     setMessage("Saved. " + import_.mergeNotices.front() +
@@ -266,6 +268,35 @@ bool App::commitImportStage() {
     import_.mergeNotices.clear();
   }
   return true;
+}
+
+// With labels set to print by themselves, an order prints one for each of its parts and each rack it started.
+void App::queueImportLabels() {
+  const auto& racksBefore = import_.originalStore.racks();
+  vector<string> parts;
+  import_.newRackIds.clear();
+  for (const auto& itemId : import_.acceptedItemIds) {
+    const auto* item = store_.findById(itemId);
+    if (item == nullptr || find(parts.begin(), parts.end(), itemId) != parts.end()) continue;
+    parts.push_back(itemId);
+    const auto& rackId = item->rackId;
+    const bool known = rackId.empty() ||
+                       find(import_.newRackIds.begin(), import_.newRackIds.end(), rackId) != import_.newRackIds.end() ||
+                       any_of(racksBefore.begin(), racksBefore.end(),
+                              [&](const InventatoryRack& rack) { return rack.id == rackId; });
+    if (!known) import_.newRackIds.push_back(rackId);
+  }
+  if (!import_.supplierOrder || !settings_.autoPrintScannedLabels || !printerService_.hasConfiguredPrinter()) return;
+  waitingRackLabels_.insert(waitingRackLabels_.end(), import_.newRackIds.begin(), import_.newRackIds.end());
+  waitingLabels_.insert(waitingLabels_.end(), parts.begin(), parts.end());
+}
+
+void App::printNewRackLabels() {
+  if (!printerService_.hasConfiguredPrinter()) {
+    openPrinterSetup();
+    return;
+  }
+  waitingRackLabels_ = import_.newRackIds;
 }
 
 CsvImportCandidate* App::currentImportCandidate() {

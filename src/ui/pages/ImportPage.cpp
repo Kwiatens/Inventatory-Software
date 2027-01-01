@@ -263,6 +263,8 @@ void App::handleImportKey(const KeyEvent& key) {
     } else if (ch == 'p' && ui_.arrivedCursor < ui_.arrived.size()) {
       if (const auto* item = store_.findById(ui_.arrived[ui_.arrivedCursor].first))
         printLabelForItem(*item, "Printed label for ", false);
+    } else if (ch == 'f' && !import_.newRackIds.empty()) {
+      printNewRackLabels();
     } else if (key.type == KeyType::Enter && digiKeyReady() && !import_.syncHasRun) {
       finishCsvImport(true);
     } else if (key.type == KeyType::Character && key.ch == 'R' && import_.syncHasRun &&
@@ -311,6 +313,8 @@ void App::drawArrivals(look::PageCanvas& page, look::FrameText& about) const {
 
   const int footer = page.bottom - 1;
   page.heading(page.top, "Where they go");
+  if (const auto racks = static_cast<int>(import_.newRackIds.size()); racks > 0)
+    page.buttonsRight(page.top, {{racks == 1 ? "Print the new rack's label" : "Print the new racks' labels", "f"}});
   const int top = page.top + (page.small ? 1 : 2);
   const int rows = footer - 1 - top;
   const int count = static_cast<int>(arrived.size());

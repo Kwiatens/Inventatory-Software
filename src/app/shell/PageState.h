@@ -113,6 +113,7 @@ struct PageState {
 
   std::string movingId;
   bool movingFromParts = false;
+  std::string movingWarned;  // the slot where Enter moves a part although the rack is for another kind
 
   std::string actionText;
   std::size_t actionCursor = 0;
@@ -193,7 +194,7 @@ struct PageState {
   Settings settings;
 
   struct Buying {
-    enum class Asking { None, Words, Own, Ordered, Arrived, AllArrived };
+    enum class Asking { None, Words, Own, Ordered, Arrived, AllArrived, NotOrdered };
     Asking asking = Asking::None;
     std::string words;    // the search, or how many pieces arrived
     std::string problem;  // with the count that was typed

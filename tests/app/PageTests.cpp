@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -341,6 +342,10 @@ void testAnOrderCanBeTakenBack() {
   app.press(KeyType::Enter);
   app.press("r");
   app.press("x");
+  assert(app.shows("You didn't order 10K?"));
+  app.press("x");
+  assert(orderOnDisk(folder, "10K").has_value());
+  app.press("xy");
   assert(app.shows("isn't on the way"));
   assert(!orderOnDisk(folder, "10K").has_value());
   assert(projectsOnDisk(folder).front().enrichment.count(lineKey("10K")) == 1);
@@ -957,6 +962,20 @@ void testAddsAnOrder() {
   assert(folder.count("cap") == 7 && otherPieces(folder) == 0);
 }
 
+// With a printer set up, an order prints its labels by itself, and one for each rack it starts.
+void testAnOrderPrintsItsLabels() {
+  AppFolder folder("look-order-labels");
+  folder.save({orderedCapacitor()});
+  ofstream(folder.data() / "printer.conf") << quoted(string(kTestPrinterName)) << '\n';
+  AppDriver app(folder);
+  app.openFile(orderFile(folder));
+  app.press(KeyType::Enter);
+  // Two parts, and the LEDs start a rack.
+  assert(app.waitUntil([&] { return printedLabels().size() == 3; }));
+  app.press("f");
+  assert(app.waitUntil([&] { return printedLabels().size() == 4; }));
+}
+
 void testOrderRowsCanBeChanged() {
   AppFolder folder("look-order-rows");
   folder.save({orderedCapacitor()});
@@ -1233,6 +1252,7 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "CountAndAScan", testCountAndAScan);
   tests.add("app", "CountsPartsOutsideRacks", testCountsPartsOutsideRacks);
   tests.add("app", "AddsAnOrder", testAddsAnOrder);
+  tests.add("app", "AnOrderPrintsItsLabels", testAnOrderPrintsItsLabels);
   tests.add("app", "OrderRowsCanBeChanged", testOrderRowsCanBeChanged);
   tests.add("app", "LeavesAnOrderOut", testLeavesAnOrderOut);
   tests.add("app", "OrderIsNotAddedTwice", testOrderIsNotAddedTwice);

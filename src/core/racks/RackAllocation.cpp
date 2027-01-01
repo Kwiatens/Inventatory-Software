@@ -126,7 +126,8 @@ bool hasPlaceholderCategory(const InventoryItem& item) {
   return category.empty() || category == "unsorted" || category == "unknown" || category == "scanned digikey item";
 }
 
-optional<string> componentTypeFor(const InventoryItem& item) {
+// `smdOnly` leaves out through-hole passives, LEDs, diodes and crystals, which don't go into a rack by themselves.
+optional<string> componentTypeFor(const InventoryItem& item, bool smdOnly = true) {
   const auto text = classificationText(item);
   if (containsAny(text, {"fuse", "fuses"})) return "Fuses";
   if (containsAny(text, {"connector", "connectors"})) return "Connectors";
@@ -138,7 +139,7 @@ optional<string> componentTypeFor(const InventoryItem& item) {
                          "switching regulator", "buck", "boost", "step-down", "step-up", "pmic"})) {
     return "Integrated Circuits";
   }
-  if (!isSmdRackEligible(text)) return nullopt;
+  if (smdOnly && !isSmdRackEligible(text)) return nullopt;
   if (containsAny(text, {"resistor", "resistors"})) return "Resistors";
   if (containsAny(text, {"capacitor", "capacitors"})) return "Capacitors";
   if (containsAny(text, {"inductor", "inductors", "choke", "coil"})) return "Inductors";
@@ -415,6 +416,11 @@ const InventoryItem* itemAtRackSlot(const InventoryStore& store, const string& r
     return item.rackId == rackId && toUpper(trim(item.rackSlot)) == toUpper(normalizedSlot);
   });
   return it == store.items().end() ? nullptr : &*it;
+}
+
+bool rackIsForAnotherKind(const InventatoryRack& rack, const InventoryItem& item) {
+  const auto kind = componentTypeFor(item, false);
+  return kind && !trim(rack.componentType).empty() && !sameRackType(rack.componentType, *kind);
 }
 
 bool moveItemToRackSlot(InventoryStore& store, InventoryItem& item, const InventatoryRack& rack, const string& slot,

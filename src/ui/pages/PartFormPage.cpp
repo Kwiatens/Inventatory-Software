@@ -771,6 +771,17 @@ App::FieldHint App::fieldHint(const PageState::Form::Field& field, bool here, co
     if (other != items.end()) return {"You have this one already: " + piecesAndPlace(*other), Ink::Warn};
   }
   const auto was = partFieldValue(workingCopy_.original, option);
+  if (option.field == EditField::Storage && (isNew || now != was)) {
+    // A typed slot is not asked about again, so say it while the form is still open.
+    StorageChoice choice;
+    string error;
+    if (resolveStorageInput(store_, workingCopy_.item, field.edit.text, choice, error) &&
+        choice.kind == StorageChoice::Kind::Slot) {
+      for (const auto& rack : store_.racks())
+        if (rack.id == choice.rackId && rackIsForAnotherKind(rack, item))
+          return {rackTitle(rack) + " is for " + toLower(rack.componentType), Ink::Warn};
+    }
+  }
   if (!isNew && now != was && option.field != EditField::Parameters)
     return {was.empty() ? "was empty" : "was " + was, Ink::Warn};
 

@@ -90,11 +90,12 @@ vector<look::KeyHint> App::racksKeys(bool otherRacks) const {
   if (ui_.mode == Mode::Deleting) return {{"Enter", "delete it"}, {"Esc", "keep it"}};
   if (ui_.mode == Mode::Moving && store_.findById(ui_.movingId) != nullptr) {
     const bool free = item == nullptr || item->id == ui_.movingId;
-    return {{"Arrows", "choose"},
-            {"[ ]", "other rack"},
-            {"Enter", free ? "move here" : "swap"},
-            {"e", "type a location"},
-            {"Esc", "cancel"}};
+    vector<look::KeyHint> keys = {{"Arrows", "choose"}, {"[ ]", "other rack"}};
+    // A part that has no slot of its own has nowhere to send the other one.
+    if (free || slotOf(*store_.findById(ui_.movingId))) keys.push_back({"Enter", free ? "move here" : "swap"});
+    keys.push_back({"e", "type a location"});
+    keys.push_back({"Esc", "cancel"});
+    return keys;
   }
   if (ui_.mode == Mode::Amount) {
     return {{"Up/Down", "more or less"},
@@ -196,24 +197,43 @@ void App::drawRacks(look::PageCanvas& page, look::FrameText& about) const {
   else drawChosenSlot(page, y);
 }
 
+// Which rack of this move is for another kind of part than the one that would go in, if any.
+string App::wrongKindOfRack(const InventatoryRack& target, const InventoryItem& moving,
+                            const InventoryItem* other) const {
+  const InventatoryRack* wrong = rackIsForAnotherKind(target, moving) ? &target : nullptr;
+  if (wrong == nullptr && other != nullptr) {
+    for (const auto& rack : store_.racks())
+      if (rack.id == moving.rackId && rackIsForAnotherKind(rack, *other)) wrong = &rack;
+  }
+  return wrong == nullptr ? string() : rackTitle(*wrong) + " is for " + toLower(wrong->componentType);
+}
+
 void App::drawMoveHere(look::PageCanvas& page, int y, const InventoryItem& moving) const {
   auto& canvas = page.canvas;
   const int words = page.text + 4;
   const auto* item = selectedRackItem();
   const auto from = look::placeText(moving, store_.racks());
+  const auto* rack = selectedRack();
+  const bool warned = rack != nullptr && ui_.movingWarned == rack->id + " " + look::slotName({rackRow_, rackColumn_});
+  const auto warning = warned ? wrongKindOfRack(*rack, moving, item) : string();
   if (item == &moving) {
     canvas.put(words, y, "It is here now", Ink::Text, true);
     canvas.put(words, y + 1, "Choose another slot.", Ink::Muted);
   } else if (item == nullptr) {
     const bool placed = look::hasPlace(moving, store_.racks());
     canvas.put(words, y, "Free slot", Ink::Text, true);
-    canvas.put(words, y + 1, placed ? look::fit("Moves here from " + from + ".", 60) : string("Gets this slot."),
-               Ink::Muted);
+    if (warning.empty()) {
+      canvas.put(words, y + 1, placed ? look::fit("Moves here from " + from + ".", 60) : string("Gets this slot."),
+                 Ink::Muted);
+    } else {
+      canvas.put(words, y + 1, look::fit(warning + ". Press Enter again to move it.", 68), Ink::Warn);
+    }
     page.buttonsRight(y + 1, {{"Move here", "Enter", look::ButtonKind::Main}});
   } else {
     canvas.put(words, y, look::fit(described(factsOf(item->id, item->partName)), 68), Ink::Text, true);
     if (slotOf(moving)) {
-      canvas.put(words, y + 1, look::fit("This one goes to " + from + ".", 60), Ink::Muted);
+      if (warning.empty()) canvas.put(words, y + 1, look::fit("This one goes to " + from + ".", 60), Ink::Muted);
+      else canvas.put(words, y + 1, look::fit(warning + ". Press Enter again to swap.", 68), Ink::Warn);
       page.buttonsRight(y + 1, {{"Swap the two", "Enter", look::ButtonKind::Main}});
     } else {
       canvas.put(words, y + 1, "This slot is taken. Choose a free one.", Ink::Warn);
@@ -334,6 +354,7 @@ void App::beginMove(bool fromParts) {
   }
   ui_.movingId = itemId;
   ui_.movingFromParts = fromParts;
+  ui_.movingWarned.clear();
   ui_.mode = PageState::Mode::Moving;
   message_.clear();
 }
@@ -362,6 +383,16 @@ void App::finishMove() {
   const auto slot = look::slotName({rackRow_, rackColumn_});
   auto* other = itemAtRackSlot(store_, rack->id, slot);
   if (other == item) return;
+  if (other != nullptr && !slotOf(*item)) {
+    setMessage("This slot is taken. Choose a free one", 5, UiMessageSeverity::Warning);
+    return;
+  }
+  const auto asked = rack->id + " " + slot;
+  if (ui_.movingWarned != asked && !wrongKindOfRack(*rack, *item, other).empty()) {
+    ui_.movingWarned = asked;
+    dirty_ = true;
+    return;
+  }
   const auto from = look::placeText(*item, store_.racks());
   const bool hadPlace = look::hasPlace(*item, store_.racks());
   const auto itemBefore = *item;
@@ -375,7 +406,7 @@ void App::finishMove() {
     const auto& racks = store_.racks();
     const auto oldRack = find_if(racks.begin(), racks.end(),
                                  [&](const InventatoryRack& each) { return each.id == itemBefore.rackId; });
-    if (oldRack == racks.end() || !slotOf(itemBefore)) {
+    if (oldRack == racks.end()) {
       setMessage("This slot is taken. Choose a free one", 5, UiMessageSeverity::Warning);
       return;
     }

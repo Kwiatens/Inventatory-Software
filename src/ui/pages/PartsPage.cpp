@@ -709,15 +709,24 @@ void App::beginAmount(PageState::Amount kind) {
   message_.clear();
 }
 
+namespace {
+
+// "+20" and "-10" in the count box change the count, a plain number replaces it.
+bool isChange(const string& typed) { return !typed.empty() && (typed.front() == '+' || typed.front() == '-'); }
+
+}  // namespace
+
 int App::amountResult(bool& valid) const {
   const auto* item = chosenPart();
   valid = false;
   if (item == nullptr || ui_.amountText.empty()) return 0;
   const long long typed = atoll(ui_.amountText.c_str());
-  // The user has counted what was there. What a scan has added or taken since then is not in that number.
+  // A plain number is a count of what was there. What a scan has added or taken since then is not in it.
   const long long result = ui_.amountKind == PageState::Amount::Take ? item->quantity - typed
+                           : isChange(ui_.amountText)                ? item->quantity + typed
                                                                      : typed + item->quantity - ui_.amountFrom;
-  valid = result >= 0 && result <= numeric_limits<int>::max() &&
+  const bool digits = ui_.amountText.find_first_of("0123456789") != string::npos;
+  valid = digits && result >= 0 && result <= numeric_limits<int>::max() &&
           (ui_.amountKind == PageState::Amount::Count || typed > 0);
   return valid ? static_cast<int>(result) : 0;
 }
@@ -729,20 +738,22 @@ void App::drawAmount(look::PageCanvas& page, int x, int y, bool buttonRight) con
   const bool take = ui_.amountKind == PageState::Amount::Take;
   bool valid = false;
   const int result = amountResult(valid);
-  int at = canvas.put(x, y, take ? "Take" : "You count", Ink::Text, true) + 1;
+  int at = canvas.put(x, y, take ? "Take" : "Count", Ink::Text, true) + 1;
   page.field(at, y, 9, ui_.amountText, true);
   at += 11;
   if (!valid) {
-    const bool tooMany = take && atoll(ui_.amountText.c_str()) > item->quantity;
+    const long long typed = atoll(ui_.amountText.c_str());
+    const bool tooMany = take ? typed > item->quantity : -typed > item->quantity;
     canvas.put(at, y, tooMany ? "There are only " + to_string(item->quantity) : string("Type how many"), Ink::Warn);
     return;
   }
-  if (result != item->quantity) {
-    at = canvas.put(at, y, to_string(item->quantity) + " to ", Ink::Muted);
-    at = canvas.put(at, y, to_string(result), Ink::Accent, true);
-  } else {
-    at = canvas.put(at, y, "same as before", Ink::Muted);
+  // With nothing to set there is no button, which also leaves the room for the hint.
+  if (result == item->quantity) {
+    canvas.put(at, y, ui_.amountUntouched ? "+5 adds, -5 takes" : "same as before", Ink::Muted);
+    return;
   }
+  at = canvas.put(at, y, to_string(item->quantity) + " to ", Ink::Muted);
+  at = canvas.put(at, y, to_string(result), Ink::Accent, true);
   const vector<look::Button> done{
       {take ? "Take " + ui_.amountText : "Set to " + to_string(result), "Enter", look::ButtonKind::Main}};
   if (buttonRight) page.buttonsRight(y, done);
@@ -761,10 +772,20 @@ void App::handleAmountKey(const KeyEvent& key) {
     return;
   }
   auto& typed = ui_.amountText;
+  const bool take = ui_.amountKind == PageState::Amount::Take;
   if (key.type == KeyType::Up || key.type == KeyType::Down) {
-    const bool take = ui_.amountKind == PageState::Amount::Take;
-    const long long most = take ? item->quantity : numeric_limits<int>::max();
-    typed = to_string(clamp<long long>(atoll(typed.c_str()) + (key.type == KeyType::Up ? 1 : -1), take ? 1 : 0, most));
+    const long long next = atoll(typed.c_str()) + (key.type == KeyType::Up ? 1 : -1);
+    if (isChange(typed)) {
+      typed = (next < 0 ? "" : "+") + to_string(next);
+    } else {
+      const long long most = take ? item->quantity : numeric_limits<int>::max();
+      typed = to_string(clamp<long long>(next, take ? 1 : 0, most));
+    }
+    ui_.amountUntouched = false;
+  } else if (!take && key.type == KeyType::Character && (key.ch == '+' || key.ch == '-')) {
+    // A sign starts the number over, or swaps the sign that is there.
+    if (ui_.amountUntouched || !isChange(typed)) typed = string(1, key.ch);
+    else typed.front() = key.ch;
     ui_.amountUntouched = false;
   } else if (key.type == KeyType::Backspace) {
     eraseLastCharacter(typed);
@@ -773,7 +794,7 @@ void App::handleAmountKey(const KeyEvent& key) {
     if (ui_.amountUntouched) typed.clear();
     ui_.amountUntouched = false;
     if (typed == "0") typed.clear();
-    if (typed.size() < 7) typed += key.ch;
+    if (typed.size() < (isChange(typed) ? 8u : 7u)) typed += key.ch;
   } else if (key.type == KeyType::Enter) {
     bool valid = false;
     const int result = amountResult(valid);

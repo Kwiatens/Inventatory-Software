@@ -336,6 +336,8 @@ string rackSlotLabel(int row, int column);
 size_t rackOccupiedSlotCount(const InventoryStore& store, const InventatoryRack& rack);
 InventoryItem* itemAtRackSlot(InventoryStore& store, const string& rackId, const string& slot);
 const InventoryItem* itemAtRackSlot(const InventoryStore& store, const string& rackId, const string& slot);
+// False when the app can't tell what kind the part is, or the storage takes all kinds.
+bool rackIsForAnotherKind(const InventatoryRack& rack, const InventoryItem& item);
 bool moveItemToRackSlot(InventoryStore& store, InventoryItem& item, const InventatoryRack& rack, const string& slot,
                         string& error);
 bool unassignItemFromRack(InventoryItem& item);

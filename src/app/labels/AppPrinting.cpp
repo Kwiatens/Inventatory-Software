@@ -49,10 +49,14 @@ bool App::printSelectedRackLabel() {
     openPrinterSetup();
     return false;
   }
+  return printRackLabel(*rack);
+}
 
+// The caller has checked that a printer is configured.
+bool App::printRackLabel(const InventatoryRack& rack) {
   auto job = beginPrinterJob(PrinterJobKind::PrintRack);
   if (!job) return false;
-  job->rack = *rack;
+  job->rack = rack;
   job->symbolStandard = settings_.symbolStandard;
   return queuePrinterJob(move(*job));
 }
@@ -137,12 +141,18 @@ void App::processPrinterWork() {
   if (const auto finished = printerJobs_.takeFinished()) finishPrinterJob(*finished);
   const auto context = currentWorkspaceContext();
   printerJobs_.startNext(context == nullptr ? 0 : context->generation);
-  // Two bags can be scanned faster than one label is printed.
-  if (scanLabels_.empty() || printerJobs_.running()) return;
-  const auto itemId = scanLabels_.front();
-  scanLabels_.erase(scanLabels_.begin());
-  if (const auto* item = store_.findById(itemId); item != nullptr && settings_.autoPrintScannedLabels) {
-    printLabelForItem(*item, "Auto-printed label for ", false);
+  if (printerJobs_.running()) return;
+  if (!waitingRackLabels_.empty()) {
+    const auto rackId = waitingRackLabels_.front();
+    waitingRackLabels_.erase(waitingRackLabels_.begin());
+    for (const auto& rack : store_.racks())
+      if (rack.id == rackId) printRackLabel(rack);
+  } else if (!waitingLabels_.empty()) {
+    const auto itemId = waitingLabels_.front();
+    waitingLabels_.erase(waitingLabels_.begin());
+    if (const auto* item = store_.findById(itemId); item != nullptr && settings_.autoPrintScannedLabels) {
+      printLabelForItem(*item, "Auto-printed label for ", false);
+    }
   }
 }
 

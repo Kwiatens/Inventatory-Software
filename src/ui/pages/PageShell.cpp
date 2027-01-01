@@ -290,7 +290,10 @@ void App::goToPage(int number) {
   static constexpr Page kPages[] = {Page::Stock, Page::Racks, Page::Projects, Page::History};
   const auto next = kPages[clamp(number, 0, 3)];
   // The key of the page you are on leads back to its list.
-  if (next == Page::Projects && page_ == Page::Projects) projects_.view = BomView::List;
+  if (next == Page::Projects && page_ == Page::Projects) {
+    closeBomPartPicker();
+    projects_.view = BomView::List;
+  }
   ui_.mode = PageState::Mode::Browse;
   ui_.cameFromRacks = false;
   changePage(next);

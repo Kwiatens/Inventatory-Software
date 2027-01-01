@@ -35,6 +35,7 @@ struct ImportReview {
   int piecesNotImportedThen = 0;
   std::vector<std::string> onBackorder;  // left out, nothing of them has arrived
   std::vector<std::string> unreadRows;   // why each row that could not be read is not here
+  bool supplierOrder = false;  // a supplier's order file, not a list of your own
   bool stageActive = false;
   std::vector<CsvImportCandidate> candidates;
   std::size_t selection = 0;
@@ -53,6 +54,7 @@ struct ImportReview {
   int createdCount = 0;
   int mergedCount = 0;
   int skippedCount = 0;
+  std::vector<std::string> newRackIds;  // racks that the added parts are the first in
 
   // The DigiKey sync question and the last sync's result
   bool syncPrompt = false;

@@ -260,6 +260,14 @@ void App::handleBuyingAnswer(const KeyEvent& key) {
       buying = {};
       if (yes) markBomOrdered(true);
       return;
+    case Asking::NotOrdered: {
+      if (!yes && !no) return;
+      const auto line = buying.lineKey;
+      ui_.mode = PageState::Mode::Browse;
+      buying = {};
+      if (yes) dropOrder(line);
+      return;
+    }
     case Asking::AllArrived: {
       if (!yes && !no) return;
       ui_.mode = PageState::Mode::Browse;
@@ -361,18 +369,19 @@ void App::handleBuyingKey(const KeyEvent& key) {
   } else if (ch == 'f') {
     askBuying(Asking::AllArrived);
   } else if (ch == 'x') {
-    dropOrder();
+    const auto lineKey = rows[min(projects_.receiveSelection, rows.size() - 1)]->lineKey;
+    askBuying(Asking::NotOrdered);
+    ui_.buying.lineKey = lineKey;
   }
 }
 
 // It wasn't ordered after all. The part stays chosen, ready to order.
-void App::dropOrder() {
-  const auto rows = bomPurchasesIn(BomLineState::Ordered);
+void App::dropOrder(const string& lineKey) {
+  const auto index = bomMatchIndex(lineKey);
   auto* project = activeBomProject();
-  if (rows.empty() || project == nullptr) return;
-  const auto& row = *rows[min(projects_.receiveSelection, rows.size() - 1)];
-  const auto name = projects_.analysis.lines[projects_.analysis.matches[row.matchIndex].lineIndex].designation;
-  project->enrichment.erase(bomOrderKey(row.lineKey));
+  if (index == string::npos || project == nullptr) return;
+  const auto name = projects_.analysis.lines[projects_.analysis.matches[index].lineIndex].designation;
+  if (project->enrichment.erase(bomOrderKey(lineKey)) == 0) return;
   refreshBomProgress();
   const bool saved = saveBomProject(project->id);
   if (bomPurchasesIn(BomLineState::Ordered).empty()) openBomOverview();
@@ -655,18 +664,30 @@ void App::drawOrder(look::PageCanvas& page, look::FrameText& about) const {
   }
 }
 
+// A yellow question above the list. Returns the rows it takes.
+int App::drawYesNo(look::PageCanvas& page, int top, const string& question, const string& more,
+                   const string& yes) const {
+  const int lead = page.small ? 0 : 1;
+  page.opened(top, 4 + lead * 2, Ink::Warn);
+  page.canvas.put(page.text, top + lead, question, Ink::Text, true);
+  page.canvas.put(page.text, top + lead + 1, more, Ink::Muted);
+  page.buttons(page.text, top + lead + 3, {{yes, "y", look::ButtonKind::Main}, {"No", "x"}});
+  return 5 + lead * 2;
+}
+
 void App::drawReceive(look::PageCanvas& page, look::FrameText& about) const {
   auto* self = const_cast<App*>(this);
   auto& canvas = page.canvas;
   const auto rows = bomPurchasesIn(BomLineState::Ordered);
   const bool counting = ui_.mode == PageState::Mode::Buying && ui_.buying.asking == Asking::Arrived;
   const bool all = ui_.mode == PageState::Mode::Buying && ui_.buying.asking == Asking::AllArrived;
+  const bool notOrdered = ui_.mode == PageState::Mode::Buying && ui_.buying.asking == Asking::NotOrdered;
   const auto count = static_cast<int>(rows.size());
   about.text = "On the way for " + activeBomProject()->name;
   about.searchable = false;
   about.note = voiceCount(count, "part", "parts");
   if (counting) about.keys = {{"0-9", "how many"}, {"Enter", "put them in stock"}, {"Esc", "cancel"}};
-  else if (all) about.keys = {{"y", "yes"}, {"x", "no"}};
+  else if (all || notOrdered) about.keys = {{"y", "yes"}, {"x", "no"}};
   else
     about.keys = {{"Enter", "it arrived"},
                   {"Up/Down", "choose"},
@@ -677,17 +698,20 @@ void App::drawReceive(look::PageCanvas& page, look::FrameText& about) const {
   const int lead = page.small ? 0 : 1;
   int top = page.top;
   if (all) {
-    page.opened(top, 4 + lead * 2, Ink::Warn);
-    canvas.put(page.text, top + lead,
-               count == 1 ? "Put this part into your stock?"
-                          : "Put all " + to_string(count) + " parts into your stock?",
-               Ink::Text, true);
-    canvas.put(page.text, top + lead + 1,
-               count == 1 ? "It goes to the slot below, with the count you ordered."
-                          : "They go to the slots below, with the counts you ordered.",
-               Ink::Muted);
-    page.buttons(page.text, top + lead + 3, {{"Yes, all of it is here", "y", look::ButtonKind::Main}, {"No", "x"}});
-    top += 5 + lead * 2;
+    top += drawYesNo(page, top,
+                     count == 1 ? "Put this part into your stock?"
+                                : "Put all " + to_string(count) + " parts into your stock?",
+                     count == 1 ? "It goes to the slot below, with the count you ordered."
+                                : "They go to the slots below, with the counts you ordered.",
+                     "Yes, all of it is here");
+  }
+  if (notOrdered) {
+    const auto index = bomMatchIndex(ui_.buying.lineKey);
+    const auto name = index == string::npos
+                          ? string()
+                          : projects_.analysis.lines[projects_.analysis.matches[index].lineIndex].designation;
+    top += drawYesNo(page, top, "You didn't order " + look::fit(name, 40) + "?",
+                     "It stays chosen, so you can order it again.", "Yes, take it off the way");
   }
   look::Flow flow;
   const auto cursor = counting ? arrivingRow().value_or(rows.size())

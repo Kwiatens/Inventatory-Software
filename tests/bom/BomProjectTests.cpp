@@ -661,13 +661,17 @@ void testAnswersSavedUnderEarlierKeysAreKept() {
 }
 
 void testAnUndoneCollectIsForgotten() {
-  const auto commit = [](const char* id, const char* source, time_t when, const char* reverted = "") {
+  uint64_t sequence = 0;
+  const auto commit = [&](const char* id, const char* source, time_t when, const char* reverted = "",
+                          const char* message = "") {
     InventoryCommit entry;
     entry.id = id;
+    entry.sequence = ++sequence;
     entry.source = source;
     entry.reference = string(source) == "bom_build" ? "psu" : "";
     entry.timestamp = when;
     entry.revertedCommitId = reverted;
+    entry.message = message;
     return entry;
   };
   const auto first = commit("1", "bom_build", 100);
@@ -675,10 +679,17 @@ void testAnUndoneCollectIsForgotten() {
   assert(!lastCollectedFor({}, "psu"));
   assert(!lastCollectedFor({first}, "other"));
   assert(lastCollectedFor({second, first}, "psu") == 200);
-  assert(lastCollectedFor({commit("3", "undo", 300, "2"), second, first}, "psu") == 100);
-  assert(!lastCollectedFor({commit("3", "undo", 300, "1"), first}, "psu"));
-  // Undoing the undo puts the parts out again.
-  assert(lastCollectedFor({commit("4", "undo", 400, "3"), commit("3", "undo", 300, "1"), first}, "psu") == 100);
+  const auto undoSecond = commit("3", "undo", 300, "2");
+  assert(lastCollectedFor({undoSecond, second, first}, "psu") == 100);
+  // Undoing the undo takes the parts out again.
+  assert(lastCollectedFor({commit("4", "undo", 400, "3"), undoSecond, second, first}, "psu") == 200);
+  // Going back to a collect keeps that one, and everything after it is gone.
+  assert(lastCollectedFor({commit("5", "revert", 500, "1", "Restored snapshot from commit #1"), second, first},
+                          "psu") == 100);
+  const auto added = commit("6", "manual", 600);
+  assert(!lastCollectedFor({commit("7", "revert", 700, "6", "Restored snapshot from commit #6"),
+                            commit("8", "bom_build", 650), added},
+                           "psu"));
 }
 
 }  // namespace

@@ -373,7 +373,7 @@ void App::addPrinterSettings(vector<SettingRow>& rows) const {
                                }});
   }
   printer.buttons.push_back({"Look again", [self] { self->refreshPrinterState(); }});
-  addToggle(rows, "Devices", "autolabel", "Print a label after each scan", &AppSettings::autoPrintScannedLabels);
+  addToggle(rows, "Devices", "autolabel", "Print labels after scans and orders", &AppSettings::autoPrintScannedLabels);
   auto& symbols = addRow(rows, "Devices", "symbols", "Symbols on rack labels",
                          symbolStandardLabel(settings_.symbolStandard), Ink::Text);
   symbols.change = [self](int) {

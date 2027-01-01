@@ -573,7 +573,7 @@ class App {
   void receiveOrder();
   void sayReceived(const std::string& what, const std::string& where);
   void dropChoice();
-  void dropOrder();
+  void dropOrder(const std::string& lineKey);
   void handleBuyingAnswer(const KeyEvent& key);
   void handleBuyingKey(const KeyEvent& key);
   void handleLinesKey(const KeyEvent& key);
@@ -586,6 +586,8 @@ class App {
   void drawWaysOut(look::PageCanvas& page, int y, std::vector<look::Button> first) const;
   void drawOwnPart(look::PageCanvas& page, look::FrameText& about) const;
   void drawOrder(look::PageCanvas& page, look::FrameText& about) const;
+  int drawYesNo(look::PageCanvas& page, int top, const std::string& question, const std::string& more,
+                const std::string& yes) const;
   void drawReceive(look::PageCanvas& page, look::FrameText& about) const;
   void drawLines(look::PageCanvas& page, look::FrameText& about) const;
   // The settings, in SettingsPage.cpp, and the list of them in SettingsList.cpp.
@@ -676,6 +678,8 @@ class App {
   std::vector<look::StoreFace> storeFaces(bool withHits) const;
   void drawRacks(look::PageCanvas& page, look::FrameText& about) const;
   std::vector<look::KeyHint> racksKeys(bool otherRacks) const;
+  std::string wrongKindOfRack(const InventatoryRack& target, const InventoryItem& moving,
+                              const InventoryItem* other) const;
   void drawMoveHere(look::PageCanvas& page, int y, const InventoryItem& moving) const;
   void drawChosenSlot(look::PageCanvas& page, int y) const;
   bool leaveSlotQuestion();
@@ -967,6 +971,7 @@ class App {
   bool addOrganizer(const std::string& name, int across, int down, const std::string& type);
   void deleteRack(const std::string& id);
   bool printSelectedRackLabel();
+  bool printRackLabel(const InventatoryRack& rack);
   void beginNewPart();
   void beginEditPart(const InventoryItem& item);
   void beginCopyOfPart(const InventoryItem& source);
@@ -1004,6 +1009,8 @@ class App {
   void acceptImportCandidate();
   void skipImportCandidate();
   void finishImportReview();
+  void queueImportLabels();
+  void printNewRackLabels();
   void finishCsvImport(bool syncWithDigiKey);
   void beginImportSync(bool retryFailed = false);
   void processImportSync();
@@ -1217,7 +1224,9 @@ class App {
   std::future<ScanDigiKeyEnrichmentResult> scanDigiKeyEnrichmentFuture_;
   // UI thread only: scans whose automatic label waits for their supplier lookup.
   std::vector<std::string> scanAutoPrintPending_;
-  std::vector<std::string> scanLabels_;  // parts whose label is printed as soon as the printer is free
+  // Labels that wait for the printer: bags can be scanned, and an order added, faster than it prints.
+  std::vector<std::string> waitingLabels_;  // part ids
+  std::vector<std::string> waitingRackLabels_;  // rack ids
   // Inventory-wide supplier refreshes. A DigiKey refresh never changes stock counts; it counts each
   // failed lookup as an error.
   SupplierRefresh<DigiKeyApiClient, std::string, DigiKeyRefreshResult> digiKeyRefresh_;
