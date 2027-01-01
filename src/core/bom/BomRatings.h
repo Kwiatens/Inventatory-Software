@@ -1,8 +1,7 @@
-// Inventatory
-// The ratings a part is bought by besides its value and package: voltage, tolerance and dielectric.
-//
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
+
+// The ratings a part is bought by besides its value and package: voltage, tolerance and dielectric.
 
 #pragma once
 
@@ -42,6 +41,9 @@ PartRatings ratingsIn(const string& text);
 PartRatings bomLineRatings(const BomLine& line);
 // From the part's parameters, or else read out of its name. Notes are free text, "for the 50V rail".
 PartRatings itemRatings(const InventoryItem& item);
+// Where `kept` states a voltage or a dielectric, drops the other names for it from `parameters`, which could
+// otherwise be the one that is read.
+void keepRatingNames(const vector<Parameter>& kept, vector<Parameter>& parameters);
 
 // What stands between a part and the line's ratings. Only a lower voltage rules the part out.
 enum class RatingFit { Fits, VoltageTooLow, VoltageUnknown, WorseTolerance, OtherDielectric };

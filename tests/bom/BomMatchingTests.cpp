@@ -884,6 +884,16 @@ void testRatingColumnsOfABomCount() {
   assert(ratings.volts == 25.0 && ratings.tolerance == 10.0);
   const auto low = capacitor("low", {{"Voltage", "16 V"}});
   assert(analyzeBom(bom, {low}, 1, {}).matches.front().candidates.empty());
+  // On a chip, the voltage column says what it puts out, and rules nothing out.
+  const auto chips = parseKicadBomText("Reference,Value,Footprint,Quantity,Voltage\nU1,LDO_3V3,SOT-223,1,15\n", "ldo");
+  assert(chips.ok && !bomLineRatings(chips.lines.front()).volts);
+  // A chip's number reads as ohms, and an oscillator's frequency is a value too.
+  for (const auto* line : {"U1,4017,DIP-16,1,5", "CR1,4148,SOD-123,1,100", "Y1,16MHz,Crystal,1,3.3"}) {
+    const auto other = parseKicadBomText(string("Reference,Value,Footprint,Quantity,Voltage\n") + line + "\n", "x");
+    assert(other.ok && !bomLineRatings(other.lines.front()).volts);
+  }
+  const auto bare = parseKicadBomText("Reference,Value,Footprint,Quantity,Voltage\nR1,4700,R_0402,1,50\n", "r");
+  assert(bare.ok && bomLineRatings(bare.lines.front()).volts == 50.0);
   // What is left beside the ratings has to be a value, or the text stays whole.
   assert(splitRatings("LM7805 5V").value == "LM7805 5V");
   assert(!splitRatings("LM7805 5V").ratings.volts);

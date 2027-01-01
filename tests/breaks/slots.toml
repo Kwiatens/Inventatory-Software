@@ -71,3 +71,30 @@ file = "src/core/inventory/InventoryMerge.cpp"
 old = "      if (!held.slot.empty()) occupiedSlots.insert(slotKey(held.rackId, held.slot));"
 new = "      if (held.slot == item.rackSlot) occupiedSlots.insert(slotKey(held.rackId, held.slot));"
 run = "inventory"
+
+[[break]]
+id = "slots-order-labels-every-tube"
+decision = "An order prints a label for every slot of a new part"
+loss = "Tubes stand in the rack with nothing written on them"
+file = "src/app/import/AppImportActions.cpp"
+old = "    if (old == nullptr || old->rackId.empty()) queueSlotLabels(item);\n"
+new = "    if (old == nullptr || old->rackId.empty()) waitingLabels_.push_back({itemId});\n"
+run = "app"
+
+[[break]]
+id = "slots-order-labels-every-rack"
+decision = "A rack started for later slots gets its label"
+loss = "A new rack is filled with nothing to say which one it is"
+file = "src/app/import/AppImportActions.cpp"
+old = "      const auto& rackId = held.rackId;\n"
+new = "      const auto& rackId = held.rackId;\n      if (rackId != item->rackId) continue;\n"
+run = "app"
+
+[[break]]
+id = "slots-no-labels-for-an-own-list"
+decision = "Later slots print by themselves only after the first one"
+loss = "A list of your own prints half a set of labels"
+file = "src/app/inventory/AppSlotNews.cpp"
+old = "if (prints && !old.empty())"
+new = "if (prints)"
+run = "app"

@@ -178,7 +178,8 @@ bool isNotFitted(const vector<string>& row, const BomPartColumns& columns, const
   const auto isNo = [](const string& value) {
     return value == "no" || value == "n" || value == "false" || value == "0" || value == "not fitted";
   };
-  if (const auto mark = cell(columns.notFitted); !mark.empty() && !isNo(mark) && mark != "fitted") return true;
+  if (const auto mark = cell(columns.notFitted); !mark.empty() && mark != "-" && !isNo(mark) && mark != "fitted")
+    return true;
   if (const auto mark = cell(columns.fitted); isNo(mark) || isDnpMark(mark)) return true;
   string word;
   for (const char ch : toLower(designation) + ' ') {

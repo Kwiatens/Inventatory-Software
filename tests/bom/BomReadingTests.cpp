@@ -1033,10 +1033,10 @@ void testNotFittedPartsAreLeftOut() {
   const auto kicad = parseKicadBomText(
       "Reference,Value,Footprint,Quantity,DNP\n"
       "R1,10k,R_0603,1,\nR2,1k,R_0603,1,DNP\nR3,47R,R_0603,1,no\nR4,100R DNP,R_0603,1,\n"
-      "MK1,ICS-43434,Sensor_Audio:InvenSense_ICS-43434,1,\n",
+      "MK1,ICS-43434,Sensor_Audio:InvenSense_ICS-43434,1,\nR5,2k,R_0603,1,-\n",
       "k");
   assert(kicad.ok);
-  assert(designators(kicad) == (vector<string>{"R1", "R3", "MK1"}));
+  assert(designators(kicad) == (vector<string>{"R1", "R3", "MK1", "R5"}));
   assert(kicad.notBought.size() == 2);
 
   const auto altium = parseAltiumBomText(

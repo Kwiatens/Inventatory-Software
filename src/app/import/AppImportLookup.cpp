@@ -7,6 +7,7 @@
 
 #include "App.h"
 #include "app/common/AppActionSupport.h"
+#include "core/bom/BomRatings.h"
 #include "core/inventory/VendorBagCode.h"
 #include "core/inventory/VendorProvider.h"
 #include "core/vendor/VendorRateLimits.h"
@@ -50,13 +51,38 @@ unique_ptr<Client> clientFor(bool wanted, Config (*load)()) {
   return config.valid() ? make_unique<Client>(config) : nullptr;
 }
 
+// What DigiKey is asked about a part. The maker's number goes before the SKU, which can be the user's own code.
+string digiKeyQuestion(const InventoryItem& item) {
+  for (const auto& number : {item.digikeyPartNumber, item.vendorMetadata.manufacturerPartNumber, item.sku}) {
+    if (!trim(number).empty()) return trim(number);
+  }
+  return {};
+}
+
+bool isDigiKeyNumber(const string& asked) {
+  return asked.size() > 3 && toLower(asked.substr(asked.size() - 3)) == "-nd";
+}
+
+// A DigiKey number ends in "-ND" and means one product. Asked with anything else, only a record with that maker's
+// number is this part.
+bool answersFor(const InventoryItem& item, const DigiKeyProductDetails& details) {
+  const auto asked = digiKeyQuestion(item);
+  return !trim(item.digikeyPartNumber).empty() || isDigiKeyNumber(asked) ||
+         normalizeKey(details.manufacturerPartNumber) == normalizeKey(asked);
+}
+
 // Puts the record a store sent into a part. A record with another value is another part that happens to share the
 // number, so it says false and leaves the part alone.
 template <typename Answer>
 function<bool(InventoryItem&)> storeRecord(const Answer& answer) {
   if (answer.digiKey) {
     return [details = *answer.digiKey](InventoryItem& item) {
+      if (!answersFor(item, details)) return false;
+      const auto number = item.digikeyPartNumber;
+      const bool askedByNumber = isDigiKeyNumber(digiKeyQuestion(item));
       mergeDigiKeyMetadata(item, details);
+      // The merge files whatever was asked as the DigiKey number, which a maker's number isn't.
+      if (!askedByNumber) item.digikeyPartNumber = number;
       return true;
     };
   }
@@ -93,7 +119,7 @@ optional<App::ImportLookupRequest> App::lookupFor(const CsvImportCandidate& row)
                       trim(item.manufacturer) == "Unknown" ? string() : trim(item.manufacturer)};
     if (!request.mouser.partNumber.empty()) return request;
   } else if ((origin.empty() || origin == kVendorProviderDigiKey) && storeConnected(kVendorProviderDigiKey)) {
-    request.digiKeyNumber = trim(item.digikeyPartNumber).empty() ? trim(item.sku) : trim(item.digikeyPartNumber);
+    request.digiKeyNumber = digiKeyQuestion(item);
     if (!request.digiKeyNumber.empty()) return request;
   }
   return nullopt;
@@ -213,7 +239,11 @@ void App::takeImportLookup() {
                              [&](const CsvImportCandidate& each) { return each.sourceRow == answer.sourceRow; });
     if (row == import_.candidates.end()) continue;
     auto record = storeRecord(answer);
+    const auto unanswered = row->item;
     if (record && record(row->item)) {
+      row->unanswered = unanswered;
+      for (const auto& value : row->typed) upsertParameter(row->item.parameters, value.name, value.value);
+      keepRatingNames(row->typed, row->item.parameters);
       import_.found[answer.sourceRow] = move(record);
     } else {
       import_.notFound.push_back(answer.sourceRow);
@@ -221,6 +251,16 @@ void App::takeImportLookup() {
     }
     dirty_ = true;
   }
+}
+
+// The row's number changed, so what a store said was about another one. A row can't be edited while they are asked.
+void App::askAboutRowAgain(CsvImportCandidate& row) {
+  row.unanswered.reset();
+  import_.found.erase(row.sourceRow);
+  if (!lookupFor(row)) return;
+  auto& missed = import_.notFound;
+  if (find(missed.begin(), missed.end(), row.sourceRow) == missed.end()) missed.push_back(row.sourceRow);
+  beginImportLookup();
 }
 
 // Goes on without the answers that are still out.

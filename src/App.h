@@ -908,6 +908,8 @@ class App {
   bool printWireLabel(const std::string& text);
   bool printLabelForItem(const InventoryItem& item, const std::string& successPrefix, bool openSetupOnMissingPrinter,
                          bool byItself = false, std::size_t slot = 0);
+  // The same by itself, for a part that gets its first labels.
+  void queueSlotLabels(const InventoryItem& item);
   // One label for each slot the part has.
   void printAllLabels(const InventoryItem& item, bool openSetupOnMissingPrinter);
   // Labels for new parts print after the supplier lookup settles, so they carry merged details.
@@ -1051,6 +1053,7 @@ class App {
   void processImportLookup();
   void takeImportLookup();
   void finishImportLookup();
+  void askAboutRowAgain(CsvImportCandidate& row);
   void stopImportLookup();
   void beginVendorLookup();
   std::string storeQuery() const;

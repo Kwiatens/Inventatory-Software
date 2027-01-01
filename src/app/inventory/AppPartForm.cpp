@@ -320,17 +320,52 @@ void App::saveWorkingCopy() {
   if (workingCopy_.importRow.has_value()) {
     if (*workingCopy_.importRow < import_.candidates.size()) {
       auto& row = import_.candidates[*workingCopy_.importRow];
-      // What a store said was about the numbers the row had before.
-      if (row.item.sku != workingCopy_.item.sku || row.item.digikeyPartNumber != workingCopy_.item.digikeyPartNumber)
-        import_.found.erase(row.sourceRow);
+      // The maker's number is only asked about when there is no DigiKey number.
+      const bool renumbered = row.item.sku != workingCopy_.item.sku ||
+                              row.item.digikeyPartNumber != workingCopy_.item.digikeyPartNumber ||
+                              (trim(workingCopy_.item.digikeyPartNumber).empty() &&
+                               row.item.vendorMetadata.manufacturerPartNumber !=
+                                   workingCopy_.item.vendorMetadata.manufacturerPartNumber);
       // A typed count has the last word: what it adds came off the backorder, and + and - must not move it again.
       const int added = workingCopy_.item.quantity - row.item.quantity;
       if (added != 0) {
         workingCopy_.item.onTheWay = max(0, workingCopy_.item.onTheWay - max(0, added));
         row.backordered = workingCopy_.item.onTheWay;
       }
+      for (const auto& value : workingCopy_.item.parameters) {
+        if (find_if(row.item.parameters.begin(), row.item.parameters.end(), [&](const Parameter& was) {
+              return was.name == value.name && was.value == value.value;
+            }) == row.item.parameters.end())
+          upsertParameter(row.typed, value.name, value.value);
+      }
+      // A value cleared again is no longer a typed one.
+      const auto cleared = [&](const Parameter& typed) {
+        return none_of(workingCopy_.item.parameters.begin(), workingCopy_.item.parameters.end(),
+                       [&](const Parameter& value) { return value.name == typed.name; });
+      };
+      row.typed.erase(remove_if(row.typed.begin(), row.typed.end(), cleared), row.typed.end());
+      // Every edit is made to the row without a store's answer too, which is what's left when the numbers change.
+      if (row.unanswered) {
+        auto plain = mergeEditedItem(workingCopy_.original, workingCopy_.item, *row.unanswered,
+                                     QuantityMerge::PreferEdited);
+        plain.parameters = row.unanswered->parameters;
+        const auto removed = [&](const Parameter& had) {
+          const auto named = [&](const Parameter& value) { return value.name == had.name; };
+          return any_of(row.item.parameters.begin(), row.item.parameters.end(), named) &&
+                 none_of(workingCopy_.item.parameters.begin(), workingCopy_.item.parameters.end(), named);
+        };
+        plain.parameters.erase(remove_if(plain.parameters.begin(), plain.parameters.end(), removed),
+                               plain.parameters.end());
+        for (const auto& value : row.typed) upsertParameter(plain.parameters, value.name, value.value);
+        // + and - change these in the review without touching that copy.
+        plain.quantity = workingCopy_.item.quantity;
+        plain.onTheWay = workingCopy_.item.onTheWay;
+        row.unanswered = move(plain);
+      }
+      if (renumbered && row.unanswered) workingCopy_.item = *row.unanswered;
       row.item = workingCopy_.item;
       ++import_.changes;
+      if (renumbered) askAboutRowAgain(row);
     }
     dirty_ = true;
     return;

@@ -1,8 +1,7 @@
-// Inventatory
-// Reading voltage, tolerance and dielectric from a BOM line or a stock part, and comparing the two.
-//
 // SPDX-FileCopyrightText: 2026 Paweł Kwiatkowski
 // SPDX-License-Identifier: GPL-3.0-only
+
+// Reading voltage, tolerance and dielectric from a BOM line or a stock part, and comparing the two.
 
 #include "core/bom/BomRatings.h"
 
@@ -14,6 +13,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <initializer_list>
 #include <regex>
 #include <vector>
 
@@ -25,6 +25,11 @@ namespace {
 
 // Descriptions are cut here, which bounds the work on an oversized one.
 constexpr size_t kMaximumRatedText = 512;
+
+// The names a part's parameters can state these ratings under, the one read first in front.
+const initializer_list<const char*> kVoltageNames = {"Voltage - Rated",     "Rated Voltage", "Voltage Rating",
+                                                     "Voltage Rating - DC", "Voltage",       "Operating Voltage"};
+const initializer_list<const char*> kDielectricNames = {"Temperature Coefficient", "Dielectric"};
 
 bool isDigitAt(const string& text, size_t index) {
   return index < text.size() && isdigit(static_cast<unsigned char>(text[index])) != 0;
@@ -134,7 +139,15 @@ RatedValue splitRatings(const string& text) {
 }
 
 PartRatings bomLineRatings(const BomLine& line) {
-  auto ratings = splitRatings(line.designation).ratings;
+  const auto split = splitRatings(line.designation);
+  // Only for a resistor, capacitor or inductor. Elsewhere a voltage is mostly what the chip puts out. A bare
+  // number reads as ohms, so "4017" only counts as one on a reference that starts with R.
+  ValueKind kind = ValueKind::None;
+  parseElectricalValue(split.value, kind);
+  if (kind != ValueKind::Resistance && kind != ValueKind::Capacitance && kind != ValueKind::Inductance) return {};
+  const bool bare = split.value.find_first_not_of("0123456789.,") == string::npos;
+  if (bare && !line.designators.empty() && toUpper(line.designators.front()).rfind('R', 0) != 0) return {};
+  auto ratings = split.ratings;
   addRatings(line.ratings, ratings);
   return ratings;
 }
@@ -142,17 +155,31 @@ PartRatings bomLineRatings(const BomLine& line) {
 PartRatings itemRatings(const InventoryItem& item) {
   PartRatings ratings;
   // The parameter that is named for a rating counts first, then what is written along with the value.
-  addRatings(parameterValue(item, {"Voltage - Rated", "Rated Voltage", "Voltage Rating", "Voltage Rating - DC",
-                                   "Voltage", "Operating Voltage"})
-                 .value_or(string()),
-             ratings);
+  addRatings(parameterValue(item, kVoltageNames).value_or(string()), ratings);
   addRatings(parameterValue(item, {"Tolerance"}).value_or(string()), ratings);
-  addRatings(parameterValue(item, {"Temperature Coefficient", "Dielectric"}).value_or(string()), ratings);
+  addRatings(parameterValue(item, kDielectricNames).value_or(string()), ratings);
   for (const auto* name : {"Capacitance", "Resistance", "Inductance", "Value"}) {
     addRatings(parameterValue(item, {name}).value_or(string()), ratings);
   }
   addRatings(item.partName, ratings);
   return ratings;
+}
+
+void keepRatingNames(const vector<Parameter>& kept, vector<Parameter>& parameters) {
+  for (const auto& names : {kVoltageNames, kDielectricNames}) {
+    const auto isOne = [&](const Parameter& each) {
+      return any_of(names.begin(), names.end(),
+                    [&](const char* name) { return normalizeKey(each.name) == normalizeKey(name); });
+    };
+    if (none_of(kept.begin(), kept.end(), [&](const Parameter& own) { return isOne(own) && !trim(own.value).empty(); }))
+      continue;
+    const auto secondName = [&](const Parameter& each) {
+      return isOne(each) && none_of(kept.begin(), kept.end(), [&](const Parameter& own) {
+               return normalizeKey(own.name) == normalizeKey(each.name);
+             });
+    };
+    parameters.erase(remove_if(parameters.begin(), parameters.end(), secondName), parameters.end());
+  }
 }
 
 RatingFit compareRatings(const PartRatings& asked, const PartRatings& part) {

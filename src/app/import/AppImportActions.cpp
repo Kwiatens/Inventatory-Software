@@ -3,6 +3,7 @@
 
 #include "App.h"
 #include "app/common/AppActionSupport.h"
+#include "core/bom/BomRatings.h"
 
 #include "core/inventory/InventoryMerge.h"
 #include "core/text/Voice.h"
@@ -270,18 +271,26 @@ void App::queueImportLabels() {
     const auto* item = store_.findById(itemId);
     if (item == nullptr || find(parts.begin(), parts.end(), itemId) != parts.end()) continue;
     parts.push_back(itemId);
-    const auto& rackId = item->rackId;
-    const bool known = rackId.empty() ||
-                       find(import_.newRackIds.begin(), import_.newRackIds.end(), rackId) != import_.newRackIds.end() ||
-                       any_of(racksBefore.begin(), racksBefore.end(),
-                              [&](const InventatoryRack& rack) { return rack.id == rackId; });
-    if (!known) import_.newRackIds.push_back(rackId);
+    for (const auto& held : heldSlots(*item)) {
+      const auto& rackId = held.rackId;
+      const bool known = find(import_.newRackIds.begin(), import_.newRackIds.end(), rackId) !=
+                             import_.newRackIds.end() ||
+                         any_of(racksBefore.begin(), racksBefore.end(),
+                                [&](const InventatoryRack& rack) { return rack.id == rackId; });
+      if (!known) import_.newRackIds.push_back(rackId);
+    }
   }
   if (!import_.supplierOrder || !settings_.autoPrintScannedLabels || !printerService_.hasConfiguredPrinter()) return;
   for (const auto& rackId : import_.newRackIds) waitingRackLabels_.emplace_back(rackId, true);
   // A part with all of it still on the way gets its label when it arrives.
-  for (const auto& itemId : parts)
-    if (store_.findById(itemId)->quantity > 0) waitingLabels_.push_back({itemId});
+  for (const auto& itemId : parts) {
+    const auto& item = *store_.findById(itemId);
+    if (item.quantity <= 0) continue;
+    // Later slots of a part that had one before are already queued, as new ones.
+    const auto* old = import_.originalStore.findById(itemId);
+    if (old == nullptr || old->rackId.empty()) queueSlotLabels(item);
+    else waitingLabels_.push_back({itemId});
+  }
 }
 
 void App::printNewRackLabels() {
@@ -340,9 +349,21 @@ string App::putImportRow(InventoryStore& store, const CsvImportCandidate& row, b
       // A part that has a location stays there, whatever the list says. One without takes the list's.
       const bool placed = !storageLocation(*existing, store.racks()).empty();
       const auto location = existing->location;
-      mergeImportedMetadata(*existing, row.item);
-      // The line above only fills blanks, so the part gets the store's record itself as well.
-      if (const auto found = import_.found.find(row.sourceRow); found != import_.found.end()) found->second(*existing);
+      const auto own = existing->parameters;
+      // A list can call another product by the same SKU. Then only its pieces and what was typed are added.
+      const auto ownNumber = normalizeKey(existing->vendorMetadata.manufacturerPartNumber);
+      const auto rowNumber = normalizeKey(row.item.vendorMetadata.manufacturerPartNumber);
+      if (ownNumber.empty() || rowNumber.empty() || ownNumber == rowNumber) {
+        mergeImportedMetadata(*existing, row.item);
+        // The line above only fills blanks, so the part gets the store's record itself as well.
+        if (const auto found = import_.found.find(row.sourceRow); found != import_.found.end())
+          found->second(*existing);
+      }
+      // What the part already says stays, and what was typed in the review beats the part and the store.
+      for (const auto* values : {&own, &row.typed}) {
+        for (const auto& value : *values) upsertParameter(existing->parameters, value.name, value.value);
+        keepRatingNames(*values, existing->parameters);
+      }
       existing->location = location;
       if (!placed && row.item.rackAssignment != RackAssignmentMode::Automatic) {
         existing->rackId = row.item.rackId;

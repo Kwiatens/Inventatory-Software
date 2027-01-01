@@ -147,6 +147,17 @@ void testStockCsvVendorNumbersAndMatches() {
   assert(result.candidates[2].warnings.front().find("doesn't exist") != string::npos);
 }
 
+void testStockCsvSameRowsAddUpWhatIsOnTheWay() {
+  const string csv = "MPN,Qty,On the way\nRC0603FR-074K7L,5,20\nRC0603FR-074K7L,5,30\n";
+  StockCsvColumns columns;
+  string error;
+  assert(readStockCsvColumns(csv, columns, error));
+  const auto result = parseStockCsvText(csv, guessStockCsvMapping(columns.headers), stockCsvTestStore());
+  assert(result.ok && result.candidates.size() == 1);
+  const auto& row = result.candidates.front();
+  assert(row.item.quantity == 10 && row.item.onTheWay == 50 && row.backordered == 50);
+}
+
 void testStockCsvRoundTripsExport() {
   auto store = stockCsvTestStore();
   InventoryItem part;
@@ -327,6 +338,7 @@ void inventatory_test::registerStockCsvTests(TestList& tests) {
   tests.add("import", "StockCsvReadsRowsAndQuantities", testStockCsvReadsRowsAndQuantities);
   tests.add("import", "StockCsvVendorNumbersAndMatches", testStockCsvVendorNumbersAndMatches);
   tests.add("import", "StockCsvRoundTripsExport", testStockCsvRoundTripsExport);
+  tests.add("import", "StockCsvSameRowsAddUpWhatIsOnTheWay", testStockCsvSameRowsAddUpWhatIsOnTheWay);
   tests.add("import", "StockCsvReadsValueAndPackage", testStockCsvReadsValueAndPackage);
   tests.add("import", "StockCsvReadsRealVendorLayouts", testStockCsvReadsRealVendorLayouts);
 }

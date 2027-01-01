@@ -174,6 +174,10 @@ void App::printAllLabels(const InventoryItem& item, bool openSetupOnMissingPrint
   for (size_t slot = 1; slot <= item.moreSlots.size(); ++slot) waitingLabels_.push_back({item.id, slot, false});
 }
 
+void App::queueSlotLabels(const InventoryItem& item) {
+  for (size_t slot = 0; slot <= item.moreSlots.size(); ++slot) waitingLabels_.push_back({item.id, slot});
+}
+
 void App::openPrinterSetup() {
   openSettings("printer");
   setMessage("Choose your label printer first", 5, UiMessageSeverity::Warning);

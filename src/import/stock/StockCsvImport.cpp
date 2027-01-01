@@ -513,9 +513,12 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
     const auto key = duplicateKey(fileId, item, manufacturerPart);
     if (const auto existing = key.empty() ? byKey.end() : byKey.find(key); existing != byKey.end()) {
       auto& merged = candidates[existing->second];
-      merged.item.quantity = merged.item.quantity > numeric_limits<int>::max() - item.quantity
-                                 ? numeric_limits<int>::max()
-                                 : merged.item.quantity + item.quantity;
+      const auto added = [](int left, int right) {
+        return left > numeric_limits<int>::max() - right ? numeric_limits<int>::max() : left + right;
+      };
+      merged.item.quantity = added(merged.item.quantity, item.quantity);
+      merged.item.onTheWay = added(merged.item.onTheWay, item.onTheWay);
+      merged.backordered = merged.item.onTheWay;
       merged.warnings.push_back("Merged duplicate part from row " + to_string(sourceRow));
       continue;
     }

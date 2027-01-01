@@ -6,6 +6,7 @@
 #include "core/inventory/Inventory.h"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@ namespace inventatory {
 
 namespace filesystem = std::filesystem;
 using std::filesystem::path;
+using std::optional;
 using std::string;
 using std::vector;
 
@@ -25,6 +27,8 @@ struct CsvImportCandidate {
   string matchedField;
   int existingQuantity = 0;
   int backordered = 0;  // ordered as well, but not in the bag. The review can count them in.
+  vector<Parameter> typed;  // specs the user changed in the review, which beat what a store says
+  optional<InventoryItem> unanswered;  // the row without a store's answer, once it has one
   vector<string> warnings;
 };
 

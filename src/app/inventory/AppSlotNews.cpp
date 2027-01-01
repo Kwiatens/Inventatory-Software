@@ -40,7 +40,8 @@ void App::noteSlotChanges(const unordered_map<string, SlotState>& before) {
     for (size_t index = 1; index < slots.size() && slots.size() > old.size(); ++index) {
       if (find(old.begin(), old.end(), slots[index]) != old.end()) continue;
       ++added;
-      if (prints) waitingLabels_.push_back({item.id, index, true});
+      // A part with no slot before gets its labels from whatever made it, together with the first one.
+      if (prints && !old.empty()) waitingLabels_.push_back({item.id, index, true});
     }
     const auto name = look::partFacts(item).name();
     const auto rack = find_if(store_.racks().begin(), store_.racks().end(),

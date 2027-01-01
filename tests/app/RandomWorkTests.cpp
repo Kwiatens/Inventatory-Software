@@ -102,6 +102,9 @@ class RandomWork {
     auto capacitor = stockPart("cap", "A capacitor", 30, "CAP-100N");
     auto led = mergeTestItem("led", "B LED", 20);
     auto resistor = stockPart("res", "C resistor", 10, "RES-10K");
+    // A few pieces to a slot, so that saving, undo and restoring also move parts with several.
+    capacitor.perSlot = 7;
+    resistor.perSlot = 3;
     folder_.save({capacitor, led, resistor});
     model_.history = {{{"cap", 30}, {"led", 20}, {"res", 10}}};
     Project project;

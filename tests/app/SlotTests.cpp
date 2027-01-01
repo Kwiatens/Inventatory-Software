@@ -7,8 +7,12 @@
 #include "support/TestSupport.h"
 #include "app/AppDriver.h"
 #include "app/ProjectFixtures.h"
+#include "app/StandIns.h"
 #include "support/InventoryFixtures.h"
 #include "support/TestRegistry.h"
+
+#include <fstream>
+#include <iomanip>
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -144,6 +148,54 @@ void testARackWithOnlyLaterTubesCanBeCounted() {
   assert(!app.shows("There is nothing in here to count"));
 }
 
+// With a printer set up: 20000 capacitors are five tubes. One still fits the rack, the others start a new one.
+void testAnOrderPrintsALabelForEveryTube() {
+  AppFolder folder("slots-order-labels");
+  vector<InventoryItem> stock;
+  for (int index = 0; index < 24; ++index) {
+    stock.push_back(capacitor("cap" + to_string(index), to_string(index + 1) + " nF", 5));
+  }
+  folder.save(stock);
+  folder.setUpStores(true);
+  web().answer = [](const string& url, const string&) {
+    if (url.find("oauth2/token") != string::npos) return string(R"({"access_token":"token","expires_in":600})");
+    return string(R"j({"Product":{"ManufacturerProductNumber":"C0603C105K4RACTU","ProductVariations":[],
+      "Parameters":[{"ParameterText":"Package / Case","ValueText":"0603 (1608 Metric)"}]}})j");
+  };
+  ofstream(folder.data() / "printer.conf") << quoted(string(kTestPrinterName)) << '\n';
+  const auto path = folder.root() / "order.csv";
+  ofstream(path, ios::binary) << "Index,Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,"
+                                 "Quantity,Unit Price,Extended Price\n"
+                                 "1,399-CAP-ND,C0603C105K4RACTU,KEMET,CAP CER 1UF 16V X7R 0603,20000,0.01,200.00\n";
+  AppDriver app(folder);
+  app.openFile(path);
+  assert(app.waitUntil([&] { return !app.shows("Asking your stores"); }));
+  app.press(KeyType::Enter, 2);
+  const auto store = folder.load();
+  assert(store.racks().size() == 2);
+  // Five tubes and the new rack.
+  assert(app.waitUntil([&] { return printedLabels().size() == 6; }));
+  for (int tick = 0; tick < 100; ++tick) app.tick();
+  assert(printedLabels().size() == 6);
+}
+
+// A list of one's own prints no labels by itself, so its later tubes get none either.
+void testAnOwnListPrintsNoLabelsByItself() {
+  AppFolder folder("slots-own-labels");
+  folder.save({});
+  ofstream(folder.data() / "printer.conf") << quoted(string(kTestPrinterName)) << '\n';
+  const auto path = folder.root() / "own.csv";
+  ofstream(path, ios::binary) << "Part name,Quantity,Value,Package,Type\nMine,6000,10k,0603,Resistors\n";
+  AppDriver app(folder);
+  app.openFile(path);
+  app.press(KeyType::Enter);
+  app.press(KeyType::Enter, 2);
+  const auto store = folder.load();
+  assert(store.items().size() == 1 && !store.items().front().moreSlots.empty());
+  for (int tick = 0; tick < 100; ++tick) app.tick();
+  assert(printedLabels().empty());
+}
+
 void testAnOrganizerKeepsItsSlotSize() {
   AppFolder folder("slots-organizer");
   folder.save({chipResistor(100)});
@@ -176,5 +228,7 @@ void inventatory_test::registerAppSlotTests(TestList& tests) {
   tests.add("app", "ASwapLeavesTheOtherSlotsWhereTheyAre", testASwapLeavesTheOtherSlotsWhereTheyAre);
   tests.add("app", "AnOrganizerKeepsItsSlotSize", testAnOrganizerKeepsItsSlotSize);
   tests.add("app", "CollectingNamesEveryTubeItNeeds", testCollectingNamesEveryTubeItNeeds);
+  tests.add("app", "AnOrderPrintsALabelForEveryTube", testAnOrderPrintsALabelForEveryTube);
+  tests.add("app", "AnOwnListPrintsNoLabelsByItself", testAnOwnListPrintsNoLabelsByItself);
   tests.add("app", "ARackWithOnlyLaterTubesCanBeCounted", testARackWithOnlyLaterTubesCanBeCounted);
 }
