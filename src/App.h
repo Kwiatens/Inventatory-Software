@@ -1013,6 +1013,7 @@ class App {
   void beginNewPartInRack();
   void beginEditImportCandidate();
   void saveWorkingCopy();
+  void saveImportRow(CsvImportCandidate& row);
   void leavePartFormPage(const InventoryItem* shown);
   bool undoLastInventoryChange();
   // True if the change is so old that the first Ctrl+Z only asks.
