@@ -217,6 +217,7 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
     return false;
   }
   const BomProjectChanges projects{bomProjects_, unsavedBomProjects_};
+  const auto slotsBefore = slotStates();
   const auto step = inventorySaver_.save(inventoryPath_, store_, draft, chrono::steady_clock::now(), &projects);
   if (step.projectsSaved) unsavedBomProjects_.clear();
   vector<string> saveFailures;
@@ -232,6 +233,7 @@ bool App::saveInventoryState(const InventoryCommitDraft& draft) {
       refreshInventoryMovements();
       refreshInventoryCommits(true);
     }
+    noteSlotChanges(slotsBefore);
     // Scanner events are held back while unsaved inventory changes exist; look again now.
     scannerLink_.inboxHint().store(true);
   }

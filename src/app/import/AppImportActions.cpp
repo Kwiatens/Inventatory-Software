@@ -107,8 +107,9 @@ void App::startImportReview(const CsvImportResult& result, const filesystem::pat
   import_.candidates = result.candidates;
   if (const auto earlier = earlierImports(inventoryCommits_, import_.reference); !earlier.empty()) {
     const auto pieces = [](const vector<CsvImportCandidate>& rows) {
-      return accumulate(rows.begin(), rows.end(), 0,
-                        [](int sum, const CsvImportCandidate& row) { return sum + row.item.quantity; });
+      return accumulate(rows.begin(), rows.end(), 0, [](int sum, const CsvImportCandidate& row) {
+        return sum + row.item.quantity + row.item.onTheWay;
+      });
     };
     import_.repeatPrompt = true;
     import_.earlierImport = importFileName(earlier.front()->reference) + ", " +
@@ -280,7 +281,7 @@ void App::queueImportLabels() {
   for (const auto& rackId : import_.newRackIds) waitingRackLabels_.emplace_back(rackId, true);
   // A part with all of it still on the way gets its label when it arrives.
   for (const auto& itemId : parts)
-    if (store_.findById(itemId)->quantity > 0) waitingLabels_.push_back(itemId);
+    if (store_.findById(itemId)->quantity > 0) waitingLabels_.push_back({itemId});
 }
 
 void App::printNewRackLabels() {

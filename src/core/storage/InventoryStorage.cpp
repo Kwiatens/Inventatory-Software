@@ -85,7 +85,9 @@ bool InventoryStore::load(const filesystem::path& path, bool* normalized) {
   const auto storedItems = normalized != nullptr ? loadedStore.items() : vector<InventoryItem>();
   const auto storedRacks = normalized != nullptr ? loadedStore.racks() : vector<InventatoryRack>();
   ensureInventoryIdentifiers(loadedStore.items());
-  reconcileRackAssignments(loadedStore);
+  // Against itself: a file from before tubes keeps its parts where they are.
+  const InventoryStore asStored = loadedStore;
+  reconcileRackAssignments(loadedStore, &asStored);
   if (normalized != nullptr) {
     *normalized = storeContentChanged(storedItems, storedRacks, loadedStore.items(), loadedStore.racks());
   }

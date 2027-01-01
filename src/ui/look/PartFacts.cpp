@@ -341,7 +341,10 @@ bool hasPlace(const InventoryItem& item, const vector<InventatoryRack>& racks) {
 string placeText(const InventoryItem& item, const vector<InventatoryRack>& racks) {
   const auto rack = find_if(racks.begin(), racks.end(),
                             [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
-  if (rack != racks.end() && !item.rackSlot.empty()) return rackTitle(*rack) + ", " + item.rackSlot;
+  if (rack != racks.end() && !item.rackSlot.empty()) {
+    const auto more = item.moreSlots.empty() ? string() : " +" + to_string(item.moreSlots.size());
+    return rackTitle(*rack) + ", " + item.rackSlot + more;
+  }
   const auto place = storageLocation(item, racks);
   return place.empty() ? "No location" : place;
 }

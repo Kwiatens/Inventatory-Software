@@ -232,6 +232,7 @@ void App::addStore(vector<SettingRow>& rows, const StoreSetting& store) const {
          self->changeSetting([enabled, on](AppSettings& draft) { draft.*enabled = !on; },
                              text + (on ? " is off" : " is on"));
        }});
+  setting.buttons.push_back({"Help \u2197", [self] { self->openHelp("vendors"); }});
 }
 
 void App::addPriceSettings(vector<SettingRow>& rows) const {
@@ -324,7 +325,8 @@ void App::addScannerSettings(vector<SettingRow>& rows) const {
                        {"Restart the link", [self] { self->restartDeviceService(); }},
                        {"Copy its token", [self] { self->copyInventatoryScanToken(); }},
                        {"New token", [self] { self->regenerateInventatoryScanToken(); }},
-                       {"Load an update file", [self] { self->loadScanFirmwareFile(); }}};
+                       {"Load an update file", [self] { self->loadScanFirmwareFile(); }},
+                       {"Help \u2197", [self] { self->openHelp("scanner"); }}};
   }
   auto& port = addRow(rows, "Devices", "port", "Port for the scanner", to_string(settings_.deviceServicePort));
   port.text = to_string(settings_.deviceServicePort);
@@ -373,6 +375,7 @@ void App::addPrinterSettings(vector<SettingRow>& rows) const {
                                }});
   }
   printer.buttons.push_back({"Look again", [self] { self->refreshPrinterState(); }});
+  printer.buttons.push_back({"Help \u2197", [self] { self->openHelp("printer"); }});
   addToggle(rows, "Devices", "autolabel", "Print labels after scans and orders", &AppSettings::autoPrintScannedLabels);
   auto& symbols = addRow(rows, "Devices", "symbols", "Symbols on rack labels",
                          symbolStandardLabel(settings_.symbolStandard), Ink::Text);

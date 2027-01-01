@@ -69,6 +69,14 @@ class FailingStatement final {
   bool happened() const;
 };
 
+inline void dropVersion4Columns(inventatory::SqliteConnection& connection) {
+  using namespace inventatory;
+  for (const char* column : {"on_the_way", "per_slot", "more_slots"})
+    assert(execSql(connection, std::string("ALTER TABLE inventatory_items DROP COLUMN ") + column));
+  for (const char* column : {"slot_width", "slot_depth", "slot_height"})
+    assert(execSql(connection, std::string("ALTER TABLE inventatory_racks DROP COLUMN ") + column));
+}
+
 // Turns a database back into schema version 2, which kept every part again in every commit.
 inline void storeAsFullSnapshots(const std::filesystem::path& path) {
   using namespace inventatory;
@@ -91,7 +99,7 @@ inline void storeAsFullSnapshots(const std::filesystem::path& path) {
                        "AND n.sequence<=c.sequence) WHERE r.entity_data IS NOT NULL"));
   }
   assert(execSql(connection, "DROP TABLE inventatory_history_rows"));
-  assert(execSql(connection, "ALTER TABLE inventatory_items DROP COLUMN on_the_way"));  // new in version 4
+  dropVersion4Columns(connection);
   assert(execSql(connection, "PRAGMA user_version = 2"));
 }
 

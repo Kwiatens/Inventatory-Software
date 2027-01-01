@@ -195,6 +195,7 @@ void App::processBackgroundWork() {
   processVendorLookup();
   processBomPartPicker();
   processPrinterWork();
+  showSlotNews();
 }
 
 void App::runBackgroundLoop() {

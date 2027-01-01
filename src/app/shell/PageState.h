@@ -114,6 +114,7 @@ struct PageState {
 
   std::string movingId;
   bool movingFromParts = false;
+  size_t movingIndex = 0;  // which of the part's slots moves, 0 being the first
   std::string movingWarned;  // the slot where Enter moves a part although the rack is for another kind
 
   std::string actionText;
@@ -141,6 +142,9 @@ struct PageState {
     look::TextEdit across;
     look::TextEdit down;
     look::TextEdit type;
+    look::TextEdit width;  // inside of one slot of an organizer, in mm
+    look::TextEdit depth;
+    look::TextEdit height;
     int active = 0;
     int suggestion = -1;
     std::string suggestedFor;

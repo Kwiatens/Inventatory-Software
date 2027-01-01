@@ -6,6 +6,7 @@
 #include "App.h"
 
 #include "core/parts/DecimalParse.h"
+#include "core/racks/SlotFit.h"
 #include "core/text/Voice.h"
 #include "import/bom/BomImport.h"
 #include "ui/shared/AppUiShared.h"
@@ -775,8 +776,24 @@ void App::drawSlotToCollect(look::PageCanvas& page, const BomPickStop& stop, con
         if (look::slotAt(pick.slot) == slot) below += (below.empty() ? "" : " ") + joinedDesignators(pick.designators);
       }
     }
+    // A part in several slots has only its share in each of them.
+    int there = item->quantity;
+    const auto held = heldSlots(*item);
+    for (size_t index = 0; index < held.size(); ++index) {
+      if (held[index].rackId != stop.rackId || held[index].slot != look::slotName(slot)) continue;
+      there = piecesInSlot(*item, index);
+      // What this tube doesn't cover comes from the ones before it.
+      string rest;
+      int missing = take - there;
+      for (size_t earlier = index; earlier > 0 && missing > 0; --earlier) {
+        const int from = min(missing, piecesInSlot(*item, earlier - 1));
+        rest += "Then " + to_string(from) + " from " + rackLocationAt(*item, store_.racks(), earlier - 1) + ", ";
+        missing -= from;
+      }
+      below = rest + below;
+    }
     canvas.put(at, y, look::fit(take > 0 ? "Take " + to_string(take) + " of " + words : words, 66), Ink::Text, true);
-    canvas.putRight(page.right, y, to_string(item->quantity) + " pcs there", Ink::Muted);
+    canvas.putRight(page.right, y, to_string(there) + " pcs there", Ink::Muted);
     canvas.put(at, y + 1, look::fit(below, 64), Ink::Muted);
   } else {
     canvas.put(at, y, "Empty slot", Ink::Text, true);

@@ -19,7 +19,7 @@ bool loadRacks(SqliteConnection& connection, vector<InventatoryRack>& racks) {
   SqliteStatement statement;
   if (sqliteApi().prepare_v2(
           connection.db,
-          "SELECT id, code, component_type, rows_count, columns_count, created_at FROM inventatory_racks ORDER BY created_at, code",
+          "SELECT id, code, component_type, rows_count, columns_count, created_at, slot_width, slot_depth, slot_height FROM inventatory_racks ORDER BY created_at, code",
           -1, &statement.stmt, nullptr) != SQLITE_OK)
     return false;
   int stepResult = SQLITE_OK;
@@ -29,8 +29,9 @@ bool loadRacks(SqliteConnection& connection, vector<InventatoryRack>& racks) {
     rack.code = sqliteText(statement.stmt, 1);
     rack.componentType = sqliteText(statement.stmt, 2);
     if (!sqliteInt32(statement.stmt, 3, rack.rows) || !sqliteInt32(statement.stmt, 4, rack.columns) ||
-        !sqliteTime(statement.stmt, 5, rack.createdAt) || rack.rows <= 0 || rack.columns <= 0 || rack.rows > 10000 ||
-        rack.columns > 10000) {
+        !sqliteTime(statement.stmt, 5, rack.createdAt) || !sqliteInt32(statement.stmt, 6, rack.slotWidth) ||
+        !sqliteInt32(statement.stmt, 7, rack.slotDepth) || !sqliteInt32(statement.stmt, 8, rack.slotHeight) ||
+        rack.rows <= 0 || rack.columns <= 0 || rack.rows > 10000 || rack.columns > 10000) {
       return false;
     }
     racks.push_back(move(rack));
@@ -47,7 +48,7 @@ bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<Inventor
            rack_id, rack_slot, rack_assignment,
            label_override, vendor_provider, vendor_product_number, vendor_manufacturer_part_number,
            vendor_category_id, vendor_category_path, vendor_title, vendor_detailed_description,
-           vendor_parameters, vendor_product_url, vendor_locale, vendor_sources, on_the_way
+           vendor_parameters, vendor_product_url, vendor_locale, vendor_sources, on_the_way, per_slot, more_slots
     FROM inventatory_items WHERE ?1='' OR id=?1 OR trim(part_name) COLLATE NOCASE=
       (SELECT trim(part_name) FROM inventatory_items WHERE id=?1)
     ORDER BY part_name COLLATE NOCASE ASC, created_at, id
@@ -96,7 +97,9 @@ bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<Inventor
     item.vendorMetadata.productUrl = sqliteText(statement.stmt, 31);
     item.vendorMetadata.locale = sqliteText(statement.stmt, 32);
     item.vendorSources = deserializeVendorSourcesFromStorage(sqliteText(statement.stmt, 33));
-    if (!sqliteInt32(statement.stmt, 34, item.onTheWay)) return false;
+    if (!sqliteInt32(statement.stmt, 34, item.onTheWay) || !sqliteInt32(statement.stmt, 35, item.perSlot) ||
+        !deserializeExtraSlotsFromStorage(sqliteText(statement.stmt, 36), item.moreSlots))
+      return false;
     items.push_back(move(item));
   }
 
@@ -246,7 +249,7 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
   {
     SqliteStatement rackStatement;
     const char* rackSql =
-        "INSERT INTO inventatory_racks (id, code, component_type, rows_count, columns_count, created_at) VALUES (?, ?, ?, ?, ?, ?)";
+        "INSERT INTO inventatory_racks (id, code, component_type, rows_count, columns_count, created_at, slot_width, slot_depth, slot_height) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
     if (sqliteApi().prepare_v2(connection.db, rackSql, -1, &rackStatement.stmt, nullptr) != SQLITE_OK) {
       return rollback();
     }
@@ -258,6 +261,9 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
       sqliteApi().bind_int(rackStatement.stmt, 4, rack.rows);
       sqliteApi().bind_int(rackStatement.stmt, 5, rack.columns);
       sqliteApi().bind_int64(rackStatement.stmt, 6, static_cast<sqlite3_int64>(rack.createdAt));
+      sqliteApi().bind_int(rackStatement.stmt, 7, rack.slotWidth);
+      sqliteApi().bind_int(rackStatement.stmt, 8, rack.slotDepth);
+      sqliteApi().bind_int(rackStatement.stmt, 9, rack.slotHeight);
       if (sqliteApi().step(rackStatement.stmt) != SQLITE_DONE) {
         return rollback();
       }
@@ -275,8 +281,8 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
       rack_id, rack_slot, rack_assignment,
       label_override, vendor_provider, vendor_product_number, vendor_manufacturer_part_number,
       vendor_category_id, vendor_category_path, vendor_title, vendor_detailed_description,
-      vendor_parameters, vendor_product_url, vendor_locale, vendor_sources, on_the_way
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      vendor_parameters, vendor_product_url, vendor_locale, vendor_sources, on_the_way, per_slot, more_slots
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   )SQL";
 
   if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) {
@@ -352,6 +358,9 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
     sqliteApi().bind_text(statement.stmt, 34, vendorSources.c_str(), static_cast<int>(vendorSources.size()),
                           SQLITE_TRANSIENT);
     sqliteApi().bind_int(statement.stmt, 35, item.onTheWay);
+    sqliteApi().bind_int(statement.stmt, 36, item.perSlot);
+    const auto moreSlots = serializeExtraSlotsForStorage(item.moreSlots);
+    sqliteApi().bind_text(statement.stmt, 37, moreSlots.c_str(), static_cast<int>(moreSlots.size()), SQLITE_TRANSIENT);
 
     if (sqliteApi().step(statement.stmt) != SQLITE_DONE) {
       return rollback();

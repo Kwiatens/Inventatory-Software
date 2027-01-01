@@ -61,10 +61,14 @@ ScannerEventPlan planScannerEvent(const DeviceSyncEvent& event, const InventoryS
       result.status = "completed";
       result.code.clear();
       result.message = "Quantity updated";
-      if (const auto* item = candidate.findByMachineCode(event.code)) {
+      if (auto* item = candidate.findByMachineCode(event.code)) {
         followUp.itemId = item->id;
         result.existing = true;
-        result.location = rackLocation(*item, candidate.racks());
+        // Pieces come out of the slot that was the last one before, and go into the one that is the last now.
+        const auto* old = live.findById(item->id);
+        const auto from = handSlotLocation(old != nullptr ? *old : *item, live.racks());
+        if (old != nullptr) reconcileExtraSlots(candidate, *item, *old);
+        result.location = event.value < 0 ? from : handSlotLocation(*item, candidate.racks());
         if (result.location.empty()) result.location = item->location;
       }
     } else {
@@ -103,8 +107,10 @@ ScannerEventPlan planScannerEvent(const DeviceSyncEvent& event, const InventoryS
         }
       }
       reconcileRackAssignment(candidate, *item);
+      const auto* old = live.findById(item->id);
+      reconcileExtraSlots(candidate, *item, old != nullptr ? *old : InventoryItem{});
       result.itemName = deviceItemName(*item, sameNameDetail(*item, candidate.items(), candidate.racks()));
-      result.location = rackLocation(*item, candidate.racks());
+      result.location = handSlotLocation(*item, candidate.racks());
       if (result.location.empty()) result.location = item->location.empty() ? "UNASSIGNED" : item->location;
       // Supplier lookups run after the commit, so a receive is complete here. A later lookup
       // failure is reported by its own handler, not in this result.

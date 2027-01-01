@@ -70,6 +70,21 @@ bool requireColumns(SqliteConnection& connection, const string& table, const vec
 }  // namespace
 
 namespace {
+
+// What version 4 added. None of it is released yet, so it all shares the number.
+struct AddedColumn {
+  const char* table;
+  const char* column;
+  const char* type;
+};
+constexpr AddedColumn kVersion4Columns[] = {
+    {"inventatory_items", "on_the_way", "INTEGER NOT NULL DEFAULT 0"},
+    {"inventatory_items", "per_slot", "INTEGER NOT NULL DEFAULT 0"},
+    {"inventatory_items", "more_slots", "TEXT NOT NULL DEFAULT ''"},
+    {"inventatory_racks", "slot_width", "INTEGER NOT NULL DEFAULT 0"},
+    {"inventatory_racks", "slot_depth", "INTEGER NOT NULL DEFAULT 0"},
+    {"inventatory_racks", "slot_height", "INTEGER NOT NULL DEFAULT 0"},
+};
 // One row per part or rack a commit changed; see InventoryVersionRows.h.
 bool createHistoryRows(SqliteConnection& connection) {
   return execSql(connection, R"SQL(
@@ -100,14 +115,16 @@ bool createSchemaObjects(SqliteConnection& connection, string* error) {
           inventatory_id TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT 0,
           machine_code TEXT NOT NULL DEFAULT '', rack_id TEXT NOT NULL DEFAULT '', rack_slot TEXT NOT NULL DEFAULT '',
           rack_assignment TEXT NOT NULL DEFAULT 'automatic', vendor_sources TEXT NOT NULL DEFAULT '',
-          on_the_way INTEGER NOT NULL DEFAULT 0
+          on_the_way INTEGER NOT NULL DEFAULT 0, per_slot INTEGER NOT NULL DEFAULT 0,
+          more_slots TEXT NOT NULL DEFAULT ''
         )
       )SQL",
       R"SQL(
         CREATE TABLE IF NOT EXISTS inventatory_racks (
           id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, component_type TEXT NOT NULL,
           rows_count INTEGER NOT NULL DEFAULT 5, columns_count INTEGER NOT NULL DEFAULT 5,
-          created_at INTEGER NOT NULL DEFAULT 0
+          created_at INTEGER NOT NULL DEFAULT 0, slot_width INTEGER NOT NULL DEFAULT 0,
+          slot_depth INTEGER NOT NULL DEFAULT 0, slot_height INTEGER NOT NULL DEFAULT 0
         )
       )SQL",
       R"SQL(
@@ -362,17 +379,20 @@ bool validateCurrentSchema(SqliteConnection& connection, string* error, int sche
     setSqlError(connection, error, "Incomplete Inventatory SQLite item schema");
     return false;
   }
-  if (schemaVersion >= kInventoryOnTheWaySchemaVersion &&
-      !tableColumnExists(connection, "inventatory_items", "on_the_way")) {
-    setSqlError(connection, error, "Incomplete Inventatory SQLite item schema");
-    return false;
+  if (schemaVersion >= kInventoryStockColumnsSchemaVersion) {
+    for (const auto& [table, column, type] : kVersion4Columns) {
+      if (!tableColumnExists(connection, table, column)) {
+        setSqlError(connection, error, "Incomplete Inventatory SQLite item schema");
+        return false;
+      }
+    }
   }
   return true;
 }
 
 // Upgrades an older database in place, in one transaction; on failure it rolls back and the file
 // stays as it was. Version 2 added vendor_sources. Version 3 keeps only what each commit changed. Version 4 added
-// on_the_way.
+// the pieces on the way, extra slots and slot sizes.
 bool upgradeSchema(SqliteConnection& connection, int version, string* error) {
   if (!execSql(connection, "BEGIN IMMEDIATE TRANSACTION")) {
     setSqlError(connection, error, "Unable to begin the Inventatory SQLite schema upgrade");
@@ -404,9 +424,11 @@ bool upgradeSchema(SqliteConnection& connection, int version, string* error) {
     setSqlError(connection, error, "Unable to upgrade the Inventatory SQLite history");
     return fail();
   }
-  if (!execSql(connection, "ALTER TABLE inventatory_items ADD COLUMN on_the_way INTEGER NOT NULL DEFAULT 0")) {
-    setSqlError(connection, error, "Unable to upgrade the Inventatory SQLite item schema");
-    return fail();
+  for (const auto& [table, column, type] : kVersion4Columns) {
+    if (!execSql(connection, string("ALTER TABLE ") + table + " ADD COLUMN " + column + " " + type)) {
+      setSqlError(connection, error, "Unable to upgrade the Inventatory SQLite item schema");
+      return fail();
+    }
   }
   // An older build cannot open the result, so it is kept only if this one can.
   InventoryStore upgraded;

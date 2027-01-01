@@ -52,6 +52,7 @@ const char* fieldWords(StockCsvField field) {
     case StockCsvField::ProductUrl: return "Shop page";
     case StockCsvField::ReorderAt: return "Low stock warning";
     case StockCsvField::InventatoryId: return "Inventatory ID";
+    case StockCsvField::OnTheWay: return "On the way";
     case StockCsvField::Skip: break;
   }
   return "Left out";
@@ -268,8 +269,7 @@ void App::handleImportKey(const KeyEvent& key) {
       if (key.type == KeyType::Down) ui_.arrivedCursor = min(ui_.arrivedCursor + 1, last);
       else if (ui_.arrivedCursor > 0) --ui_.arrivedCursor;
     } else if (ch == 'p' && ui_.arrivedCursor < ui_.arrived.size()) {
-      if (const auto* item = store_.findById(ui_.arrived[ui_.arrivedCursor].first))
-        printLabelForItem(*item, "Printed label for ", false);
+      if (const auto* item = store_.findById(ui_.arrived[ui_.arrivedCursor].first)) printAllLabels(*item, false);
     } else if (ch == 'f' && !import_.newRackIds.empty()) {
       printNewRackLabels();
     } else if (key.type == KeyType::Escape || key.type == KeyType::Enter) {
@@ -447,9 +447,9 @@ void App::drawImportRows(look::PageCanvas& page, look::FrameText& about) const {
 
 // What the chosen row says below itself. The most important thing wins.
 string App::importRowNote(const CsvImportCandidate& row) const {
-  if (!row.warnings.empty()) return row.warnings.front();
   if (row.item.onTheWay > 0) return to_string(row.item.onTheWay) + " more are on backorder. + counts them in now";
   if (row.backordered > 0) return to_string(row.backordered) + " from the backorder are counted. - takes them out";
+  if (!row.warnings.empty()) return row.warnings.front();
   if (row.hasConflict) return "You have " + to_string(row.existingQuantity) + " of " + row.existingPartName;
   const auto facts = look::partFacts(row.item);
   return trim((facts.maker == "Unknown" ? string() : facts.maker) + "  " + facts.number);

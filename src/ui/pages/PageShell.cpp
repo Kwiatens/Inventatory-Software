@@ -252,7 +252,10 @@ void App::updatePages() {
     ui_.open = false;  // or the next part in the list would be open, and Enter would take from that one
     dirty_ = true;
   }
-  const auto fills = [&](const InventoryItem& item) { return item.rackId == ui_.deleting; };
+  const auto fills = [&](const InventoryItem& item) {
+    const auto held = heldSlots(item);
+    return any_of(held.begin(), held.end(), [&](const ExtraSlot& slot) { return slot.rackId == ui_.deleting; });
+  };
   if (ui_.mode == PageState::Mode::Deleting && page_ == Page::Racks &&
       any_of(store_.items().begin(), store_.items().end(), fills)) {
     ui_.mode = PageState::Mode::Browse;

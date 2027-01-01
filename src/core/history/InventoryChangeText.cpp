@@ -84,7 +84,7 @@ string inventoryChangeText(const vector<InventoryFieldChange>& changes) {
     } else if (change.field == "rack ID" || change.field == "rack slot" || change.field == "rack assignment" ||
                change.field == "location") {
       part.moved = true;
-    } else if (change.field != "on the way") {  // With a new count, the count says it.
+    } else if (change.field != "on the way" && change.field != "more slots") {  // With a new count, the count says it.
       part.other = true;
     }
   }

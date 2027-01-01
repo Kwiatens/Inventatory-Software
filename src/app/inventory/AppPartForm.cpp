@@ -113,6 +113,7 @@ vector<App::FieldOption> App::fieldOptions() const {
   options.push_back({"Manufacturer", EditField::Manufacturer});
   options.push_back({"Part number", EditField::PartNumber});
   options.push_back({"Reorder at", EditField::ReorderThreshold});
+  options.push_back({"Per slot", EditField::PerSlot});
   options.push_back({"Vendor", EditField::VendorSource});
   options.push_back({"Parameters", EditField::Parameters});
   options.push_back({"Tags", EditField::Tags});
@@ -134,6 +135,7 @@ string App::partFieldValue(const InventoryItem& item, const FieldOption& option)
     case EditField::Category: return item.category;
     case EditField::Quantity: return to_string(item.quantity);
     case EditField::ReorderThreshold: return to_string(item.reorderThreshold);
+    case EditField::PerSlot: return item.perSlot > 0 ? to_string(item.perSlot) : string();
     case EditField::Location: return item.location;
     case EditField::Tags: return join(item.tags, ',');
     case EditField::Parameters: {
@@ -189,6 +191,14 @@ bool App::setPartField(InventoryItem& item, const FieldOption& option, const str
         item.reorderThreshold = 0;
       } else if (!parseIntegerInRange(trimmed, 0, (numeric_limits<int>::max)(), item.reorderThreshold)) {
         error = "Reorder at is a whole number.";
+        return false;
+      }
+      break;
+    case EditField::PerSlot:
+      if (trimmed.empty()) {
+        item.perSlot = 0;
+      } else if (!parseIntegerInRange(trimmed, 0, (numeric_limits<int>::max)(), item.perSlot)) {
+        error = "Per slot is a whole number.";
         return false;
       }
       break;
@@ -290,6 +300,7 @@ void App::beginCopyOfPart(const InventoryItem& source) {
   item.tags = source.tags;
   item.parameters = source.parameters;
   item.notes = source.notes;
+  item.perSlot = source.perSlot;
   if (source.rackId.empty() && !isPlaceholderLocation(source.location)) item.location = source.location;
   workingCopy_.copiedFrom = source.partName;
   beginPartForm();
@@ -312,6 +323,12 @@ void App::saveWorkingCopy() {
       // What a store said was about the numbers the row had before.
       if (row.item.sku != workingCopy_.item.sku || row.item.digikeyPartNumber != workingCopy_.item.digikeyPartNumber)
         import_.found.erase(row.sourceRow);
+      // A typed count has the last word: what it adds came off the backorder, and + and - must not move it again.
+      const int added = workingCopy_.item.quantity - row.item.quantity;
+      if (added != 0) {
+        workingCopy_.item.onTheWay = max(0, workingCopy_.item.onTheWay - max(0, added));
+        row.backordered = workingCopy_.item.onTheWay;
+      }
       row.item = workingCopy_.item;
       ++import_.changes;
     }

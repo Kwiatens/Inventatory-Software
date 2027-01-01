@@ -947,3 +947,21 @@ file = "src/import/digikey/DigiKeyCsvImport.cpp"
 old = "const auto quantity = ordered - candidate.backordered;"
 new = "const auto quantity = ordered;"
 run = "import"
+
+[[break]]
+id = "a-typed-count-comes-off-the-backorder"
+decision = "Pieces typed into a review row are no longer expected"
+loss = "The same pieces are counted again when they are received"
+file = "src/app/inventory/AppPartForm.cpp"
+old = "workingCopy_.item.onTheWay = max(0, workingCopy_.item.onTheWay - max(0, added));"
+new = ""
+run = "app"
+
+[[break]]
+id = "the-rest-counts-what-is-on-the-way"
+decision = "A row of which everything is on backorder can still be added later"
+loss = "Only adding the whole order again is offered, which counts everything twice"
+file = "src/app/import/AppImportActions.cpp"
+old = "return sum + row.item.quantity + row.item.onTheWay;"
+new = "return sum + row.item.quantity;"
+run = "app"

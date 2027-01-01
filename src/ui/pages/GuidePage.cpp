@@ -249,7 +249,7 @@ App::GuidePage App::storeGuide() const {
                         : "Ask for a Search API key in your Mouser account and copy it.",
                     Ink::Second},
                    {"It is free. The key stays on this computer, in its password store.", Ink::Muted}};
-    guide.buttons = {{"I have it", "Enter", Main::Main}};
+    guide.buttons = {{"I have it", "Enter", Main::Main}, {"How to get it \u2197", "h"}};
     return guide;
   }
   if (vendorSetupStep_ <= count) {

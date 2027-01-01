@@ -26,6 +26,13 @@ string rackLocationForExport(const InventoryItem& item, const InventoryStore& st
   const auto location = rackLocation(item, store.racks());
   return location.empty() ? item.location : location;
 }
+
+string laterSlotsForExport(const InventoryItem& item, const InventoryStore& store) {
+  string slots;
+  for (size_t index = 1; index <= item.moreSlots.size(); ++index)
+    slots += (slots.empty() ? "" : " ") + rackLocationAt(item, store.racks(), index);
+  return slots;
+}
 }  // namespace
 
 using namespace inventory_transfer_detail;
@@ -35,7 +42,7 @@ bool exportInventoryCsv(const InventoryStore& store, const filesystem::path& pat
   ostringstream output;
   output << "ID,Part name,Manufacturer,Category,Quantity,Location,SKU,Machine code,"
             "DigiKey part,Sync status,Tags,Parameters,Notes,Datasheet URL,Product URL,Last updated,"
-            "Manufacturer part number,TME part,Mouser part\r\n";
+            "Manufacturer part number,TME part,Mouser part,On the way,More slots\r\n";
   for (const auto& item : store.items()) {
     output << csvTextCell(item.id) << ',' << csvTextCell(item.partName) << ',' << csvTextCell(item.manufacturer) << ','
            << csvTextCell(item.category) << ',' << item.quantity << ','
@@ -46,7 +53,8 @@ bool exportInventoryCsv(const InventoryStore& store, const filesystem::path& pat
            << csvTextCell(item.datasheetUrl) << ',' << csvTextCell(item.productUrl) << ','
            << csvTextCell(nowTimestampString(item.lastUpdated)) << ','
            << csvTextCell(item.vendorMetadata.manufacturerPartNumber) << ',' << csvTextCell(tmeProductSymbol(item))
-           << ',' << csvTextCell(mouserPartNumberOf(item)) << "\r\n";
+           << ',' << csvTextCell(mouserPartNumberOf(item)) << ',' << item.onTheWay << ','
+           << csvTextCell(laterSlotsForExport(item, store)) << "\r\n";
   }
 
   string writeError;

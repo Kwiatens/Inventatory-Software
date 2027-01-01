@@ -298,7 +298,9 @@ void App::useSavedSettings() {
   settings_ = settingsDraft_;
   // Labels that still wait to print by themselves are dropped with the setting.
   if (!settings_.autoPrintScannedLabels) {
-    waitingLabels_.clear();
+    waitingLabels_.erase(remove_if(waitingLabels_.begin(), waitingLabels_.end(),
+                                   [](const WaitingLabel& label) { return label.byItself; }),
+                         waitingLabels_.end());
     waitingRackLabels_.erase(remove_if(waitingRackLabels_.begin(), waitingRackLabels_.end(),
                                        [](const auto& each) { return each.second; }),
                              waitingRackLabels_.end());

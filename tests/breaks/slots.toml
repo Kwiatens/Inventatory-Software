@@ -1,0 +1,73 @@
+# A part with more pieces than one slot holds, and the slots after the first one.
+
+[[break]]
+id = "slots-extra-never-takes-anothers"
+decision = "A later slot of a part is given up when another part holds it"
+loss = "Two parts are shown in one tube, and one of them is taken for the other"
+file = "src/core/racks/RackAllocation.cpp"
+old = "        !slots.occupied(slot.rackId, slot.slot, nullptr))"
+new = "        true)"
+run = "inventory"
+
+[[break]]
+id = "slots-collect-from-the-last"
+decision = "Collecting sends you to the last slot of a part"
+loss = "The first tube is emptied while the app still counts it as full"
+file = "src/core/bom/BomPickPlan.cpp"
+old = "const auto hand = heldSlots(*item).back();"
+new = "const auto hand = heldSlots(*item).front();"
+run = "bom"
+
+[[break]]
+id = "slots-swap-keeps-the-others"
+decision = "Swapping a part leaves its later slots where they are"
+loss = "The app looks for tubes in slots they were never put into"
+file = "src/ui/pages/RacksPage.cpp"
+old = "    other->moreSlots = otherBefore.moreSlots;\n"
+new = ""
+run = "app"
+
+[[break]]
+id = "slots-move-the-chosen-one"
+decision = "Moving a later slot moves that slot and not the first one"
+loss = "The first tube is recorded somewhere it isn't"
+file = "src/ui/pages/RacksPage.cpp"
+old = "item->moreSlots[ui_.movingIndex - 1] = {rack->id, slot};"
+new = "item->rackSlot = slot;"
+run = "app"
+
+[[break]]
+id = "slots-typed-place-is-taken"
+decision = "A later slot of a part is taken for everyone else who types it"
+loss = "Two parts end up in one tube"
+file = "src/core/racks/StorageLocation.cpp"
+old = "return holdsSlot(candidate, rackId, normalized);"
+new = "return candidate.rackId == rackId && toUpper(trim(candidate.rackSlot)) == normalized;"
+run = "inventory"
+
+[[break]]
+id = "slots-old-file-gets-none"
+decision = "Opening an inventory adds no slots to its parts"
+loss = "The app counts on tubes that were never filled, and collecting sends you to an empty one"
+file = "src/core/racks/RackAllocation.cpp"
+old = "  return held;\n}"
+new = "  return needed;\n}"
+run = "inventory"
+
+[[break]]
+id = "slots-organizer-keeps-the-tubes"
+decision = "Moving a first slot into an organizer leaves the later slots"
+loss = "The app forgets where the other tubes are and puts another part there"
+file = "src/core/racks/RackAllocation.cpp"
+old = "  if (before == nullptr || item.quantity < before->quantity) return min(needed, held);"
+new = "  if (isOrganizer(*first)) return 0;\n  if (before == nullptr || item.quantity < before->quantity) return min(needed, held);"
+run = "inventory"
+
+[[break]]
+id = "slots-merge-sees-later-slots"
+decision = "A merge counts the later slots of a part as taken"
+loss = "A new part goes into a slot where another part's tube already stands"
+file = "src/core/inventory/InventoryMerge.cpp"
+old = "      if (!held.slot.empty()) occupiedSlots.insert(slotKey(held.rackId, held.slot));"
+new = "      if (held.slot == item.rackSlot) occupiedSlots.insert(slotKey(held.rackId, held.slot));"
+run = "inventory"

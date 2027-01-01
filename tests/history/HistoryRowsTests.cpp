@@ -263,7 +263,7 @@ void testAnUpgradeFromVersionThreeAddsNoChanges() {
   {
     SqliteConnection connection;
     assert(openDatabase(workspace.path, connection));
-    assert(execSql(connection, "ALTER TABLE inventatory_items DROP COLUMN on_the_way"));
+    dropVersion4Columns(connection);
     assert(execSql(connection, "PRAGMA user_version = 3"));
   }
   InventoryStore opened;

@@ -21,7 +21,7 @@ namespace inventatory {
 using namespace std;
 
 bool App::printLabelForItem(const InventoryItem& item, const string& successPrefix, bool openSetupOnMissingPrinter,
-                            bool byItself) {
+                            bool byItself, size_t slot) {
   if (!printerService_.hasConfiguredPrinter()) {
     setMessage("Choose your label printer first", 3);
     if (openSetupOnMissingPrinter) {
@@ -33,7 +33,7 @@ bool App::printLabelForItem(const InventoryItem& item, const string& successPref
   auto job = beginPrinterJob(PrinterJobKind::PrintItem);
   if (!job) return false;
   job->item = item;
-  job->rackLocation = rackLocation(item, store_.racks());
+  job->rackLocation = rackLocationAt(item, store_.racks(), slot);
   job->successPrefix = successPrefix;
   job->byItself = byItself;
   return queuePrinterJob(move(*job));
@@ -158,12 +158,20 @@ void App::processPrinterWork() {
     for (const auto& rack : store_.racks())
       if (rack.id == rackId) printRackLabel(rack, byItself);
   } else if (!waitingLabels_.empty()) {
-    const auto itemId = waitingLabels_.front();
+    const auto next = waitingLabels_.front();
     waitingLabels_.erase(waitingLabels_.begin());
-    if (const auto* item = store_.findById(itemId); item != nullptr && settings_.autoPrintScannedLabels) {
-      printLabelForItem(*item, "Auto-printed label for ", false, true);
+    const auto* item = store_.findById(next.partId);
+    if (item != nullptr && (!next.byItself || settings_.autoPrintScannedLabels)) {
+      printLabelForItem(*item, next.byItself ? "Auto-printed label for " : "Printed label for ", false, next.byItself,
+                        next.slot);
     }
   }
+}
+
+void App::printAllLabels(const InventoryItem& item, bool openSetupOnMissingPrinter) {
+  if (!printLabelForItem(item, "Printed label for ", openSetupOnMissingPrinter)) return;
+  // The others wait until the printer is free again.
+  for (size_t slot = 1; slot <= item.moreSlots.size(); ++slot) waitingLabels_.push_back({item.id, slot, false});
 }
 
 void App::openPrinterSetup() {

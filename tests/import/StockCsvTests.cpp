@@ -65,7 +65,7 @@ void testStockCsvMappingRules() {
   assert(stockCsvMappingProblem(mapping).empty());
   mapping[0] = StockCsvField::Notes;
   assert(stockCsvMappingProblem(mapping) == "Choose a Part name or part number column");
-  assert(stockCsvFields().size() == 20);
+  assert(stockCsvFields().size() == 21);
 }
 
 void testStockCsvReadsRowsAndQuantities() {
@@ -167,6 +167,8 @@ void testStockCsvRoundTripsExport() {
   part.rackId = "sc-rack";
   part.rackSlot = "B2";
   part.rackAssignment = RackAssignmentMode::Manual;
+  part.moreSlots = {{"sc-rack", "B3"}};
+  part.onTheWay = 30;
   store.items().push_back(part);
 
   const auto path = testTempRoot() / "inventatory-stock-csv-roundtrip.csv";
@@ -207,6 +209,7 @@ void testStockCsvRoundTripsExport() {
   assert(item.sku == "RC0603FR-074K7L");
   assert(item.rackSlot == "B2");
   assert(item.rackId == "sc-rack");
+  assert(item.onTheWay == 30 && fresh.candidates[0].backordered == 30);
 }
 
 // The header rows below copy real vendor exports; the part rows are made up.

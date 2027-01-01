@@ -46,6 +46,9 @@ string serializeRackSnapshot(const InventatoryRack& rack) {
   ostringstream out;
   out << quoted(rack.id) << '\t' << quoted(rack.code) << '\t' << quoted(rack.componentType) << '\t' << rack.rows << '\t'
       << rack.columns << '\t' << rack.createdAt;
+  // Left out when unset, so records from before these fields stay the same text.
+  if (rack.slotWidth != 0 || rack.slotDepth != 0 || rack.slotHeight != 0)
+    out << '\t' << rack.slotWidth << '\t' << rack.slotDepth << '\t' << rack.slotHeight;
   return out.str();
 }
 
@@ -68,6 +71,8 @@ vector<pair<string, string>> itemFields(const InventoryItem& item) {
       {"category", item.category},
       {"quantity", to_string(item.quantity)},
       {"on the way", to_string(item.onTheWay)},
+      {"per slot", to_string(item.perSlot)},
+      {"more slots", serializeExtraSlotsForStorage(item.moreSlots)},
       {"reorder threshold", to_string(item.reorderThreshold)},
       {"location", item.location},
       {"tags", joinTags(item.tags)},
@@ -107,6 +112,9 @@ vector<pair<string, string>> rackFields(const InventatoryRack& rack) {
       {"rows", to_string(rack.rows)},
       {"columns", to_string(rack.columns)},
       {"created at", to_string(rack.createdAt)},
+      {"slot width", to_string(rack.slotWidth)},
+      {"slot depth", to_string(rack.slotDepth)},
+      {"slot height", to_string(rack.slotHeight)},
   };
 }
 

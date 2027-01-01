@@ -649,6 +649,14 @@ void testBomPickPlanRoute() {
   auto bare = pickPlanAnalysis({{"ESP32", "", 1, {"U1"}}});
   recomputeBomTotals(bare, store.items());
   assert(planBomPicks(bare, store).empty());
+
+  // A part in several slots is taken from its last one, so that one is empty first.
+  store.findById("cap-100n")->moreSlots = {{"rack-4", "B2"}};
+  const auto split = planBomPicks(analysis, store);
+  const auto& stop = split.stops[1];
+  assert(stop.rackId == "rack-4");
+  assert(any_of(stop.picks.begin(), stop.picks.end(),
+                [](const BomPick& pick) { return pick.itemId == "cap-100n" && pick.slot == "B2"; }));
 }
 
 void testMatchingIgnoresPackageCodesAndPinCounts() {

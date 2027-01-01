@@ -20,12 +20,31 @@ using look::Ink;
 
 namespace {
 
-enum StorageField : int { kWhat, kName, kAcross, kDown, kFor };
+enum StorageField : int { kWhat, kName, kAcross, kDown, kFor, kWidth, kDeep, kTall };
 
 int numberIn(const look::TextEdit& edit) {
   const auto text = trim(edit.text);
   if (text.empty() || text.size() > 4 || text.find_first_not_of("0123456789") != string::npos) return 0;
   return atoi(text.c_str());
+}
+
+bool isSize(int field) { return field == kWidth || field == kDeep || field == kTall; }
+
+look::TextEdit& editOf(PageState::Storage& form, int field) {
+  switch (field) {
+    case kAcross: return form.across;
+    case kDown: return form.down;
+    case kFor: return form.type;
+    case kWidth: return form.width;
+    case kDeep: return form.depth;
+    case kTall: return form.height;
+    default: return form.name;
+  }
+}
+
+// All zero when the three are empty: then there is no estimate for this organizer.
+array<int, 3> slotSize(const PageState::Storage& form) {
+  return {numberIn(form.width), numberIn(form.depth), numberIn(form.height)};
 }
 
 }  // namespace
@@ -45,6 +64,10 @@ void App::beginStorage(const InventatoryRack* existing) {
     form.across.set(to_string(storageGridRows(*existing)));
     form.down.set(to_string(storageGridColumns(*existing)));
     form.type.set(existing->componentType);
+    const auto millimetres = [](int value) { return value > 0 ? to_string(value) : string(); };
+    form.width.set(millimetres(existing->slotWidth));
+    form.depth.set(millimetres(existing->slotDepth));
+    form.height.set(millimetres(existing->slotHeight));
     form.active = kName;
   } else {
     form.across.set("6");
@@ -58,9 +81,10 @@ void App::beginStorage(const InventatoryRack* existing) {
 
 vector<int> App::storageFields() const {
   const auto& form = ui_.storage;
-  if (!form.rackId.empty()) return {kName, kFor};
+  if (!form.rackId.empty() && !form.organizer) return {kName, kFor};
+  if (!form.rackId.empty()) return {kName, kWidth, kDeep, kTall, kFor};
   if (!form.organizer) return {kWhat, kFor};
-  return {kWhat, kName, kAcross, kDown, kFor};
+  return {kWhat, kName, kAcross, kDown, kWidth, kDeep, kTall, kFor};
 }
 
 // Empty when it can be saved. The words stand beside the field they are about.
@@ -91,6 +115,11 @@ string App::storageProblem(int field) const {
     return down >= 1 && down <= kOrganizerMaxColumns ? string() : "1 to " + to_string(kOrganizerMaxColumns);
   }
   if (field == kFor && !form.organizer && trim(form.type.text).empty()) return "Every rack is for one kind of part";
+  if (isSize(field) && form.organizer) {
+    const auto size = slotSize(form);
+    const bool empty = trim(form.width.text).empty() && trim(form.depth.text).empty() && trim(form.height.text).empty();
+    if (!empty && (size[0] <= 0 || size[1] <= 0 || size[2] <= 0)) return "All three in mm, or none";
+  }
   return {};
 }
 
@@ -105,9 +134,9 @@ void App::saveStorage() {
   const auto type = trim(form.type.text);
   ui_.mode = PageState::Mode::Browse;
   if (form.rackId.empty()) {
-    const bool added = form.organizer
-                           ? addOrganizer(trim(form.name.text), numberIn(form.across), numberIn(form.down), type)
-                           : addPrintedRack(type);
+    const bool added = form.organizer ? addOrganizer(trim(form.name.text), numberIn(form.across), numberIn(form.down),
+                                                     type, slotSize(form))
+                                      : addPrintedRack(type);
     if (!added) return;
     if (const auto* rack = selectedRack(); rack != nullptr && inventorySaver_.status() == InventorySaveStatus::Quiet) {
       sayDone("Added " + rackTitle(*rack) + ", " + to_string(storageGridRows(*rack) * storageGridColumns(*rack)) +
@@ -121,15 +150,22 @@ void App::saveStorage() {
                             [&](const InventatoryRack& each) { return each.id == form.rackId; });
   if (rack == racks.end()) return;
   const auto code = form.organizer ? trim(form.name.text) : toUpper(trim(form.name.text));
-  if (rack->code == code && rack->componentType == type) return;
+  const auto size = form.organizer ? slotSize(form) : array<int, 3>{};
+  const bool resized = size != array<int, 3>{rack->slotWidth, rack->slotDepth, rack->slotHeight};
+  if (rack->code == code && rack->componentType == type && !resized) return;
   const auto before = rackTitle(*rack);
   const bool renamed = rack->code != code;
+  const bool kind = rack->componentType != type;
   rack->code = code;
   rack->componentType = type;
+  rack->slotWidth = size[0];
+  rack->slotDepth = size[1];
+  rack->slotHeight = size[2];
   const auto after = rackTitle(*rack);
   InventoryCommitDraft draft;
   draft.message = renamed ? "Renamed " + before + " to " + after
-                          : after + " is for " + (type.empty() ? string("anything") : type) + " now";
+                  : kind  ? after + " is for " + (type.empty() ? string("anything") : type) + " now"
+                          : "Changed the slot size of " + after;
   logActivity("rack", draft.message);
   const auto rackId = form.rackId;
   const bool saved = saveInventoryState(draft);
@@ -148,11 +184,9 @@ void App::handleStorageKey(const KeyEvent& key) {
   const auto go = [&](int delta) {
     form.active = fields[static_cast<size_t>(clamp(position + delta, 0, static_cast<int>(fields.size()) - 1))];
     form.suggestion = -1;
-    auto* edit = form.active == kName     ? &form.name
-                 : form.active == kAcross ? &form.across
-                 : form.active == kDown   ? &form.down
-                                          : &form.type;
-    if (form.active != kWhat) edit->set(edit->text, form.active != kName);
+    if (form.active == kWhat) return;
+    auto& edit = editOf(form, form.active);
+    edit.set(edit.text, form.active != kName);
   };
   switch (key.type) {
     case KeyType::Escape: ui_.mode = PageState::Mode::Browse; return;
@@ -197,6 +231,11 @@ void App::handleStorageKey(const KeyEvent& key) {
     go(step);
     return;
   }
+  if (isSize(form.active)) {
+    if (key.type != KeyType::Character || (key.ch >= '0' && key.ch <= '9'))
+      look::editText(editOf(form, form.active), key, 4);
+    return;
+  }
   form.suggestion = -1;
   look::editText(form.active == kName ? form.name : form.type, key, 60);
 }
@@ -237,7 +276,7 @@ void App::drawStorage(look::PageCanvas& page, look::FrameText& about) const {
   about.note = size ? to_string(size->first * size->second) + " slots" : "";
   about.keys = storageKeys();
 
-  const int height = page.small ? 8 : 9;
+  const int height = (page.small ? 8 : 9) + (ui_.storage.organizer ? 2 : 0);
   // In a tall window the form stays near the picture.
   const int y = min(page.bottom - height + 1, page.top + 22);
   drawStoragePicture(page, y);
@@ -296,7 +335,8 @@ void App::drawStorageLabel(look::PageCanvas& page, int x, int y, int field, cons
 // The words beside a field, or what is wrong with it once something is typed.
 void App::drawStorageHint(look::PageCanvas& page, int x, int y, int field, const string& words) const {
   const auto& form = ui_.storage;
-  const bool untouched = field == kName && trim(form.name.text).empty();
+  // Half a slot size is only a problem once Enter was pressed.
+  const bool untouched = (field == kName && trim(form.name.text).empty()) || isSize(field);
   const auto problem = form.asked || !untouched ? storageProblem(field) : string();
   page.canvas.put(x, y, look::fit(problem.empty() ? words : problem, page.right - x + 1),
                   problem.empty() ? Ink::Muted : Ink::Warn);
@@ -358,6 +398,18 @@ void App::drawStorageFields(look::PageCanvas& page, int y) const {
                     size ? "Slots A1 to " + look::slotName({size->first - 1, size->second - 1}) : string());
     y += 2;
   }
+  if (form.organizer) {
+    drawStorageLabel(page, page.text, y, isSize(form.active) ? form.active : kWidth, "Slot size");
+    int x = fieldAt;
+    for (const int field : {kWidth, kDeep, kTall}) {
+      auto& edit = field == kWidth ? form.width : field == kDeep ? form.depth : form.height;
+      page.editField(x, y, 6, edit, form.active == field);
+      if (field != kTall) canvas.put(x + 7, y, "by", Ink::Muted);
+      x += 10;
+    }
+    drawStorageHint(page, hintAt, y, kWidth, "Inside, in mm, can stay empty");
+    y += 2;
+  }
   drawStorageLabel(page, page.text, y, kFor, "For");
   page.editField(fieldAt, y, 28, form.type, form.active == kFor);
   if (form.organizer && form.active != kFor && trim(form.type.text).empty())
@@ -368,7 +420,8 @@ void App::drawStorageFields(look::PageCanvas& page, int y) const {
 void App::drawStorageButtons(look::PageCanvas& page, int y) const {
   const auto& form = ui_.storage;
   const bool wrongKind = form.asked && !storageProblem(kFor).empty();
-  if (wrongKind || !storageProblem(kAcross).empty() || !storageProblem(kDown).empty()) {
+  const bool wrongSize = form.asked && !storageProblem(kWidth).empty();
+  if (wrongKind || wrongSize || !storageProblem(kAcross).empty() || !storageProblem(kDown).empty()) {
     page.buttonsRight(y, {{"Cancel", "Esc"}});
     return;
   }

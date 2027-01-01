@@ -85,6 +85,7 @@ string App::contentStamp() const {
     mix(stamp, hashed(item.partName));
     mix(stamp, hashed(item.rackId));
     mix(stamp, hashed(item.rackSlot));
+    for (const auto& held : item.moreSlots) mix(stamp, hashed(held.rackId + held.slot));
     mix(stamp, hashed(item.location));
     mix(stamp, item.parameters.size());
   }
@@ -457,8 +458,13 @@ optional<look::StoreFace> App::rackOf(const InventoryItem& item) const {
   face.across = storageGridRows(*rack);
   face.down = storageGridColumns(*rack);
   for (const auto& other : store_.items()) {
-    if (other.rackId != rack->id) continue;
-    if (const auto slot = look::slotAt(other.rackSlot)) face.slots[*slot] = {};
+    for (const auto& held : heldSlots(other)) {
+      if (held.rackId != rack->id) continue;
+      const auto slot = look::slotAt(held.slot);
+      if (!slot) continue;
+      face.slots[*slot] = {};
+      if (other.id == item.id) face.lit.insert(*slot);
+    }
   }
   return face;
 }
@@ -697,7 +703,7 @@ bool App::handlePartKey(const KeyEvent& key) {
       ui_.amountFor = itemId;
       return true;
     case 'p':
-    case 'P': printLabelForItem(*item, "Printed label for ", true); return true;
+    case 'P': printAllLabels(*item, true); return true;
     case 'e':
     case 'E': {
       const bool fromRacks = page_ == Page::Racks;
@@ -861,7 +867,7 @@ void App::handleReceiveKey(const KeyEvent& key) {
                                       : "Received " + pieces + " of " + name);
   // With none before, the part has no label yet.
   if (saved && !gone && hadNone && settings_.autoPrintScannedLabels && printerService_.hasConfiguredPrinter())
-    waitingLabels_.push_back(itemId);
+    waitingLabels_.push_back({itemId});
 }
 
 bool App::saveCountOf(const string& itemId, int count, const string& said, const string& forHistory) {

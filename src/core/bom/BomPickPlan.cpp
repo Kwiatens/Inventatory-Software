@@ -68,9 +68,11 @@ BomPickPlan planBomPicks(const BomAnalysis& analysis, const InventoryStore& stor
       loose.picks.push_back(move(pick));
       continue;
     }
-    pick.slot = item->rackSlot;
-    auto& stop = rackStops[item->rackId];
-    stop.rackId = item->rackId;
+    // Pieces are taken from the last slot, so that one is empty first.
+    const auto hand = heldSlots(*item).back();
+    pick.slot = hand.slot;
+    auto& stop = rackStops[hand.rackId];
+    stop.rackId = hand.rackId;
     stop.picks.push_back(move(pick));
   }
 

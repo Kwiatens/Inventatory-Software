@@ -33,7 +33,6 @@ struct CsvImportResult {
   string error;
   vector<string> warnings;
   vector<CsvImportCandidate> candidates;
-  // Parts of which nothing has arrived yet. They are not among the candidates.
   // The same for the same order, also when the file is downloaded again after the backorder has arrived.
   string fingerprint;
 };

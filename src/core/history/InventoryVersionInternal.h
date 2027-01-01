@@ -13,8 +13,8 @@ namespace inventatory {
 
 std::string serializeRackSnapshot(const InventatoryRack& rack);
 using RacksByKey = std::unordered_map<std::string, const InventatoryRack*>;  // lowercase, trimmed rack ID
-// The rack slot an item takes, or empty when it has none.
-std::string rackSlotKey(const InventoryItem& item);
+// The rack slots an item takes.
+std::vector<std::string> rackSlotKeys(const InventoryItem& item);
 // What is wrong with one item of a snapshot on its own (timestamps, rack slot), or nullptr.
 const char* snapshotItemProblem(const InventoryItem& item, const RacksByKey& racks);
 // True when history validation accepts the snapshot: valid identifiers and timestamps, and rack

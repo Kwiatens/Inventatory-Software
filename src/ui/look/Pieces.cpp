@@ -431,7 +431,15 @@ void placePicture(PageCanvas& page, int y, const StoreFace& store, const SlotAt&
   const int point = wide ? 3 : 1;
   const int step = tall ? 2 : 1;
 
-  const auto slot = somewhere ? slotName(here) : string();
+  // A part with several slots names them all while there is room, then says how many more.
+  auto slot = somewhere ? slotName(here) : string();
+  int unnamed = 0;
+  for (const auto& more : store.lit) {
+    if (!somewhere || more == here) continue;
+    if (slot.size() < 9) slot += " " + slotName(more);
+    else ++unnamed;
+  }
+  if (unnamed > 0) slot += " +" + to_string(unnamed);
   const int slotWidth = somewhere ? static_cast<int>(slot.size()) + 2 : 0;
   const auto name = fit(store.name, width - slotWidth);
   const int nameWidth = ftxui::string_width(name);
@@ -456,7 +464,8 @@ void placePicture(PageCanvas& page, int y, const StoreFace& store, const SlotAt&
     canvas.putRight(x - 3, at, to_string(number + 1), active ? Ink::Accent : Ink::Dim, active);
     for (int across = 0; across < store.across; ++across) {
       const SlotAt place{across, number};
-      const auto ink = place == here ? Ink::Accent : store.slots.count(place) != 0 ? Ink::Used : Ink::Empty;
+      const bool own = place == here || store.lit.count(place) != 0;
+      const auto ink = own ? Ink::Accent : store.slots.count(place) != 0 ? Ink::Used : Ink::Empty;
       const int column = x + across * (point + 1);
       if (tall) canvas.fill(column, at, point, 1, ink);
       for (int more = 0; more < point; ++more) canvas.put(column + more, at + step - 1, kUpperHalf, ink);

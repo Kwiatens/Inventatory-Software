@@ -346,11 +346,11 @@ loss = "The place where the user put a part is lost"
 file = "src/core/racks/RackAllocation.cpp"
 old = '''
   if (item.rackAssignment != RackAssignmentMode::Automatic) return false;
-  const auto componentType = componentTypeFor(item);
+  const auto componentType = autoRackType(store, item);
 '''
 new = '''
   if (item.rackAssignment == RackAssignmentMode::Unassigned) return false;
-  const auto componentType = componentTypeFor(item);
+  const auto componentType = autoRackType(store, item);
 '''
 run = "inventory"
 

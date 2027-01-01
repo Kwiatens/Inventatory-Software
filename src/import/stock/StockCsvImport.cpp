@@ -40,6 +40,7 @@ const vector<FieldAliases>& fieldAliases() {
       {StockCsvField::Quantity,
        {"Quantity", "Qty", "Qty.", "Order Qty", "Order Qty.", "Ordered Qty", "Quantity Ordered", "Shipped Qty", "Stock",
         "On hand", "Count", "Amount", "Ilosc", "Ilość"}},
+      {StockCsvField::OnTheWay, {"On the way"}},
       {StockCsvField::Manufacturer, {"Manufacturer", "Mfr", "Mfr.", "Maker", "Brand", "Producent"}},
       // "Mfr. #:" (Mouser) reads as "mfr number", so it never falls to the Manufacturer name above.
       // "Manufacture Part Number" is LCSC's spelling.
@@ -274,26 +275,13 @@ string duplicateKey(const string& fileId, const InventoryItem& item, const strin
 
 const vector<StockCsvField>& stockCsvFields() {
   static const vector<StockCsvField> fields = {
-      StockCsvField::Skip,
-      StockCsvField::PartName,
-      StockCsvField::Quantity,
-      StockCsvField::Manufacturer,
-      StockCsvField::ManufacturerPart,
-      StockCsvField::Sku,
-      StockCsvField::Category,
-      StockCsvField::Value,
-      StockCsvField::Package,
-      StockCsvField::Location,
-      StockCsvField::DigiKeyPart,
-      StockCsvField::TmePart,
-      StockCsvField::MouserPart,
-      StockCsvField::Tags,
-      StockCsvField::Parameters,
-      StockCsvField::Notes,
-      StockCsvField::DatasheetUrl,
-      StockCsvField::ProductUrl,
-      StockCsvField::ReorderAt,
-      StockCsvField::InventatoryId,
+      StockCsvField::Skip,       StockCsvField::PartName,     StockCsvField::Quantity,
+      StockCsvField::OnTheWay,   StockCsvField::Manufacturer, StockCsvField::ManufacturerPart,
+      StockCsvField::Sku,        StockCsvField::Category,     StockCsvField::Value,
+      StockCsvField::Package,    StockCsvField::Location,     StockCsvField::DigiKeyPart,
+      StockCsvField::TmePart,    StockCsvField::MouserPart,   StockCsvField::Tags,
+      StockCsvField::Parameters, StockCsvField::Notes,        StockCsvField::DatasheetUrl,
+      StockCsvField::ProductUrl, StockCsvField::ReorderAt,    StockCsvField::InventatoryId,
   };
   return fields;
 }
@@ -492,6 +480,9 @@ CsvImportResult parseStockCsvText(const string& text, const vector<StockCsvField
         candidate.warnings.push_back("The low stock warning isn't a whole number, so the setting for all parts counts");
       }
     }
+    // Pieces ordered but not here yet, as in Inventatory's own export.
+    item.onTheWay = parseStockQuantity(cell(row, StockCsvField::OnTheWay)).value_or(0);
+    candidate.backordered = item.onTheWay;
     item.syncStatus = hasVendorRecord(item) ? "needs_metadata" : kManualSyncStatus;
     item.lastUpdated = now;
     item.createdAt = now;

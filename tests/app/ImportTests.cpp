@@ -341,6 +341,32 @@ void testABackorderCanBeCountedIn() {
   assert(onTheWay(folder, "399-CAP-ND") == 0);
 }
 
+// A count typed in the review has the last word over the backorder. A row that was left out while all of it was on
+// backorder can still be added later.
+void testATypedCountAndASkippedBackorder() {
+  AppFolder folder("import-typed-count");
+  folder.save(stockWithCapacitor());
+  const auto path = writeBackorder(folder, "10", "20");
+  AppDriver app(folder);
+  app.openFile(path);
+  app.press("e");  // the capacitors: all 50 are in the bag
+  for (int step = 0; step < 20 && !app.shows("Count"); ++step) app.press(KeyType::Tab);
+  app.click("Count");
+  app.press(KeyType::CtrlBackspace, 12);
+  app.press("50");
+  app.press(KeyType::Enter);
+  assert(!app.shows("backorder"));
+  app.press(KeyType::Down);
+  app.press(KeyType::Delete);  // the LEDs
+  app.press(KeyType::Enter, 2);
+  assert(stockOnDisk(folder).first == 57 && onTheWay(folder, "399-CAP-ND") == 0);
+
+  app.openFile(path);
+  assert(app.shows("20 pieces were missing then"));
+  app.press(KeyType::Enter, 3);
+  assert(stockOnDisk(folder).first == 57 && onTheWay(folder, "160-LED-ND") == 20);
+}
+
 // Something was corrected during the review: the bag had 28 LEDs in it and not 20, or the part got another number.
 void testARowCorrectedInTheReviewIsNotCountedTwice() {
   for (const bool number : {false, true}) {
@@ -496,6 +522,7 @@ void inventatory_test::registerAppImportTests(TestList& tests) {
   tests.add("app", "BackorderedPiecesAreOnTheWay", testBackorderedPiecesAreOnTheWay);
   tests.add("app", "PiecesOnTheWayAreReceivedOnThePart", testPiecesOnTheWayAreReceivedOnThePart);
   tests.add("app", "ABackorderCanBeCountedIn", testABackorderCanBeCountedIn);
+  tests.add("app", "ATypedCountAndASkippedBackorder", testATypedCountAndASkippedBackorder);
   tests.add("app", "AScanDuringAnImportStays", testAScanDuringAnImportStays);
   tests.add("app", "AnImportLeavesThePartInItsPlace", testAnImportLeavesThePartInItsPlace);
   tests.add("app", "ARowCorrectedInTheReviewIsNotCountedTwice", testARowCorrectedInTheReviewIsNotCountedTwice);

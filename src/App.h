@@ -245,6 +245,7 @@ class App {
     Storage,
     PartNumber,
     TypeParameter,  // a parameter the category asks for, such as Resistance
+    PerSlot,        // the user's own limit for one slot
   };
 
   struct FieldOption {
@@ -379,6 +380,13 @@ class App {
   bool saveState(const std::string& movementSource = "manual", const std::string& movementReference = {},
                  const std::string& commitMessage = {});
   bool saveInventoryState(const InventoryCommitDraft& draft);
+  struct SlotState {
+    int quantity = 0;
+    std::vector<ExtraSlot> slots;
+  };
+  std::unordered_map<std::string, SlotState> slotStates() const;
+  void noteSlotChanges(const std::unordered_map<std::string, SlotState>& before);
+  void showSlotNews();
   // Saves what is not on disk yet, before the app quits, updates, or opens or restores an inventory. A change
   // that waits keeps its kind: an undo saved as an ordinary edit would be undone by the next Ctrl+Z.
   bool saveWhatWaits();
@@ -899,7 +907,9 @@ class App {
   void openPrinterSetup();
   bool printWireLabel(const std::string& text);
   bool printLabelForItem(const InventoryItem& item, const std::string& successPrefix, bool openSetupOnMissingPrinter,
-                         bool byItself = false);
+                         bool byItself = false, std::size_t slot = 0);
+  // One label for each slot the part has.
+  void printAllLabels(const InventoryItem& item, bool openSetupOnMissingPrinter);
   // Labels for new parts print after the supplier lookup settles, so they carry merged details.
   void queueScanAutoPrint(const std::string& itemId);
   void finishScanAutoPrint(const std::string& itemId, bool detailsFound);
@@ -990,7 +1000,8 @@ class App {
   void jumpToRackSlot(int letter, int number);
   void selectRackById(const std::string& id);
   bool addPrintedRack(const std::string& type);
-  bool addOrganizer(const std::string& name, int across, int down, const std::string& type);
+  bool addOrganizer(const std::string& name, int across, int down, const std::string& type,
+                    const std::array<int, 3>& slotSize);
   void deleteRack(const std::string& id);
   bool printSelectedRackLabel();
   bool printRackLabel(const InventatoryRack& rack, bool byItself = false);
@@ -1127,6 +1138,8 @@ class App {
   const BomProject* activeBomProject() const;
 
   void openCurrentUrl(const std::string& url, const std::string& label);
+  // The website answers these short addresses for every released app, so a topic is never renamed.
+  void openHelp(const std::string& topic);
   std::string currentFieldValue(const FieldOption& option) const;
   std::string partFieldValue(const InventoryItem& item, const FieldOption& option) const;
   bool setPartField(InventoryItem& item, const FieldOption& option, const std::string& value, std::string& error,
@@ -1172,6 +1185,7 @@ class App {
   std::string message_;
   UiMessageSeverity messageSeverity_ = UiMessageSeverity::Info;
   std::string persistenceError_;
+  std::string slotNews_;  // waits for showSlotNews()
   bool discardOnExit_ = false;
   bool inventoryRecoveryRequired_ = false;
   std::string inventoryRecoveryDetail_;
@@ -1248,7 +1262,12 @@ class App {
   // UI thread only: scans whose automatic label waits for their supplier lookup.
   std::vector<std::string> scanAutoPrintPending_;
   // Labels that wait for the printer: bags can be scanned, and an order added, faster than it prints.
-  std::vector<std::string> waitingLabels_;  // part ids
+  struct WaitingLabel {
+    std::string partId;
+    std::size_t slot = 0;  // which of the part's slots the label names, 0 being the first
+    bool byItself = true;  // dropped when labels no longer print by themselves
+  };
+  std::vector<WaitingLabel> waitingLabels_;
   std::vector<std::pair<std::string, bool>> waitingRackLabels_;  // rack id, and whether it prints by itself
   // Inventory-wide supplier refreshes. A DigiKey refresh never changes stock counts; it counts each
   // failed lookup as an error.

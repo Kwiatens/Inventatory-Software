@@ -338,6 +338,26 @@ bool deserializeVendorSourcesFromStorageStrict(const string& value, vector<Vendo
   return true;
 }
 
+// The rack and the slot take turns in one list.
+string serializeExtraSlotsForStorage(const vector<ExtraSlot>& slots) {
+  if (slots.empty()) return {};
+  vector<string> fields;
+  for (const auto& held : slots) {
+    fields.push_back(held.rackId);
+    fields.push_back(held.slot);
+  }
+  return serializeTagsForStorage(fields);
+}
+
+bool deserializeExtraSlotsFromStorage(const string& value, vector<ExtraSlot>& slots) {
+  vector<string> fields;
+  if (!value.empty() && !deserializeTagsFromStorageStrict(value, fields)) return false;
+  if (fields.size() % 2 != 0) return false;
+  slots.clear();
+  for (size_t index = 0; index < fields.size(); index += 2) slots.push_back({fields[index], fields[index + 1]});
+  return true;
+}
+
 string serializeItem(const InventoryItem& item) {
   string record;
   addField(record, item.id);
@@ -374,8 +394,13 @@ string serializeItem(const InventoryItem& item) {
   addField(record, item.vendorMetadata.productUrl);
   addField(record, item.vendorMetadata.locale);
   addField(record, serializeVendorSourcesForStorage(item.vendorSources));
-  // Left out at 0, so records from before this field stay the same text and don't count as changed.
-  if (item.onTheWay != 0) addField(record, item.onTheWay);
+  // Left out when unset, so records from before these fields stay the same text and don't count as changed.
+  const bool hasTubes = item.perSlot != 0 || !item.moreSlots.empty();
+  if (item.onTheWay != 0 || hasTubes) addField(record, item.onTheWay);
+  if (hasTubes) {
+    addField(record, item.perSlot);
+    addField(record, serializeExtraSlotsForStorage(item.moreSlots));
+  }
   return record;
 }
 
@@ -408,11 +433,11 @@ bool sameItemFields(const InventoryItem& lhs, const InventoryItem& rhs) {
   const auto& [id1, partName1, manufacturer1, category1, quantity1, reorderThreshold1, location1, tags1, parameters1,
                notes1, digikeyPartNumber1, datasheetUrl1, productUrl1, syncStatus1, sku1, lastUpdated1, inventatoryId1,
                createdAt1, machineCode1, rackId1, rackSlot1, rackAssignment1, labelOverride1, vendorMetadata1,
-               vendorSources1, onTheWay1] = lhs;
+               vendorSources1, onTheWay1, perSlot1, moreSlots1] = lhs;
   const auto& [id2, partName2, manufacturer2, category2, quantity2, reorderThreshold2, location2, tags2, parameters2,
                notes2, digikeyPartNumber2, datasheetUrl2, productUrl2, syncStatus2, sku2, lastUpdated2, inventatoryId2,
                createdAt2, machineCode2, rackId2, rackSlot2, rackAssignment2, labelOverride2, vendorMetadata2,
-               vendorSources2, onTheWay2] = rhs;
+               vendorSources2, onTheWay2, perSlot2, moreSlots2] = rhs;
   return id1 == id2 && partName1 == partName2 && manufacturer1 == manufacturer2 && category1 == category2 &&
          quantity1 == quantity2 && reorderThreshold1 == reorderThreshold2 && location1 == location2 && tags1 == tags2 &&
          sameParameters(parameters1, parameters2) && notes1 == notes2 && digikeyPartNumber1 == digikeyPartNumber2 &&
@@ -420,7 +445,7 @@ bool sameItemFields(const InventoryItem& lhs, const InventoryItem& rhs) {
          lastUpdated1 == lastUpdated2 && inventatoryId1 == inventatoryId2 && createdAt1 == createdAt2 &&
          machineCode1 == machineCode2 && rackId1 == rackId2 && rackSlot1 == rackSlot2 &&
          rackAssignment1 == rackAssignment2 && labelOverride1 == labelOverride2 && onTheWay1 == onTheWay2 &&
-         sameVendorRecord(vendorMetadata1, vendorMetadata2) &&
+         perSlot1 == perSlot2 && moreSlots1 == moreSlots2 && sameVendorRecord(vendorMetadata1, vendorMetadata2) &&
          equal(vendorSources1.begin(), vendorSources1.end(), vendorSources2.begin(), vendorSources2.end(),
                sameVendorRecord);
 }
@@ -430,10 +455,10 @@ bool sameItemRecord(const InventoryItem& lhs, const InventoryItem& rhs) {
 }
 
 bool sameRackRecord(const InventatoryRack& lhs, const InventatoryRack& rhs) {
-  const auto& [id1, code1, componentType1, rows1, columns1, createdAt1] = lhs;
-  const auto& [id2, code2, componentType2, rows2, columns2, createdAt2] = rhs;
+  const auto& [id1, code1, componentType1, rows1, columns1, createdAt1, width1, depth1, height1] = lhs;
+  const auto& [id2, code2, componentType2, rows2, columns2, createdAt2, width2, depth2, height2] = rhs;
   return id1 == id2 && code1 == code2 && componentType1 == componentType2 && rows1 == rows2 && columns1 == columns2 &&
-         createdAt1 == createdAt2;
+         createdAt1 == createdAt2 && width1 == width2 && depth1 == depth2 && height1 == height2;
 }
 
 bool deserializeItemStrict(const string& line, InventoryItem& item) {
@@ -478,7 +503,10 @@ bool deserializeItemStrict(const string& line, InventoryItem& item) {
   input >> ws;
   if (!input.eof() && !(input >> parsed.onTheWay)) return false;
   input >> ws;
-  if (!input.eof()) return false;
+  string moreSlots;
+  if (!input.eof() && !(input >> parsed.perSlot >> quoted(moreSlots))) return false;
+  input >> ws;
+  if (!input.eof() || !deserializeExtraSlotsFromStorage(moreSlots, parsed.moreSlots)) return false;
   if (!deserializeVendorSourcesFromStorageStrict(vendorSources, parsed.vendorSources)) return false;
   item = move(parsed);
   return true;

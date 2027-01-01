@@ -776,6 +776,20 @@ void testReadsTheNameOfANewPart() {
 }
 
 // "Cabinet" is new, so the form asks if it has slots, and then the part goes into the first one.
+// The addresses are inside every released app, and the website has to keep answering them.
+void testTheHelpButtonsOpenTheirPages() {
+  AppFolder folder("help-buttons");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  app.openSetting("printer");
+  app.click("Help");
+  assert(desktop().openedPages.back() == "https://inventatory.kwiatens.com/help/printer");
+  app.press(KeyType::Escape);
+  app.openSetting("digikey");
+  app.press("h");
+  assert(desktop().openedPages.back() == "https://inventatory.kwiatens.com/help/vendors");
+}
+
 void testMakesAnOrganizerFromTheForm() {
   AppFolder folder("look-form-organizer");
   folder.save({resistor("r10", "10k", 20)});
@@ -1244,6 +1258,7 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "AddsANewPartByHand", testAddsANewPartByHand);
   tests.add("app", "TheFirstPartAddedByHandGetsARack", testTheFirstPartAddedByHandGetsARack);
   tests.add("app", "ReadsTheNameOfANewPart", testReadsTheNameOfANewPart);
+  tests.add("app", "TheHelpButtonsOpenTheirPages", testTheHelpButtonsOpenTheirPages);
   tests.add("app", "MakesAnOrganizerFromTheForm", testMakesAnOrganizerFromTheForm);
   tests.add("app", "FormRefusesATakenSlot", testFormRefusesATakenSlot);
   tests.add("app", "CountsARack", testCountsARack);

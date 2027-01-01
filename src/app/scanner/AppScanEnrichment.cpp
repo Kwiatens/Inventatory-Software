@@ -68,7 +68,7 @@ void App::finishScanAutoPrint(const string& itemId, bool detailsFound) {
     dirty_ = true;
     return;
   }
-  waitingLabels_.push_back(itemId);
+  waitingLabels_.push_back({itemId});
 }
 
 void App::processScanDigiKeyEnrichment() {

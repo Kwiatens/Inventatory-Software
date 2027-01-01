@@ -61,8 +61,8 @@ vector<App::FieldOption> App::formOptions() const {
     wanted.insert(wanted.end(), {EditField::Manufacturer, EditField::PartNumber});
     if (anyStoreConnected() && originProvider(workingCopy_.item).empty()) wanted.push_back(EditField::VendorSource);
     wanted.insert(wanted.end(), {EditField::ReorderThreshold, EditField::Notes, EditField::Parameters, EditField::Tags,
-                                 EditField::LabelOverride, EditField::DigiKeyPart, EditField::TmeSymbol,
-                                 EditField::DatasheetUrl, EditField::ProductUrl, EditField::Sku});
+                                 EditField::LabelOverride, EditField::PerSlot, EditField::DigiKeyPart,
+                                 EditField::TmeSymbol, EditField::DatasheetUrl, EditField::ProductUrl, EditField::Sku});
   }
   const auto all = fieldOptions();
   vector<FieldOption> options;
@@ -109,6 +109,7 @@ PageState::Form::Field App::formField(size_t option) const {
       field.label = "Low stock warning";
       if (value == "0") value.clear();
       break;
+    case EditField::PerSlot: field.label = "Fits in one slot"; break;
     case EditField::Parameters:
       field.label = "All specs";
       field.wide = true;
@@ -409,9 +410,9 @@ bool App::leaveField() {
   string error;
   string notice;
   if (!setPartField(item, option, text, error, notice)) {
-    field.problem = option.field == EditField::Quantity || option.field == EditField::ReorderThreshold
-                        ? "Only digits, like 12"
-                        : error;
+    const bool counts = option.field == EditField::Quantity || option.field == EditField::ReorderThreshold ||
+                        option.field == EditField::PerSlot;
+    field.problem = counts ? "Only digits, like 12" : error;
     return false;
   }
   if (option.field == EditField::Quantity) form.counted = true;
@@ -435,8 +436,8 @@ void App::enterField(size_t index) {
   bool replace = false;
   if (!field.button && field.option != PageState::Form::kSlots) {
     const auto kind = menuOptions_[field.option].field;
-    replace = kind == EditField::Quantity || kind == EditField::ReorderThreshold || kind == EditField::Category ||
-              kind == EditField::Storage;
+    replace = kind == EditField::Quantity || kind == EditField::ReorderThreshold || kind == EditField::PerSlot ||
+              kind == EditField::Category || kind == EditField::Storage;
   }
   field.edit.set(field.edit.text, replace);
   dirty_ = true;
@@ -797,6 +798,7 @@ App::FieldHint App::fieldHint(const PageState::Form::Field& field, bool here, co
       return {error, Ink::Warn};
     }
     case EditField::ReorderThreshold: return {"Yellow at this count", Ink::Muted};
+    case EditField::PerSlot: return {"Empty: the app guesses", Ink::Muted};
     case EditField::Tags: return {"Put commas between them", Ink::Muted};
     case EditField::Parameters: return {"Like Height=2 mm; Color=red", Ink::Muted};
     default: return {};
