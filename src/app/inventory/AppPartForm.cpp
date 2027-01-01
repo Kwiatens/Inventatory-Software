@@ -225,12 +225,12 @@ bool App::setPartField(InventoryItem& item, const FieldOption& option, const str
 
 namespace {
 
-InventoryItem blankManualPart(const InventoryStore& store) {
+InventoryItem blankManualPart() {
   InventoryItem item;
   item.id = makeId();
   item.syncStatus = kManualSyncStatus;
-  // With racks set up, a new part may go to one by itself; without racks there is nothing to pick.
-  item.rackAssignment = store.racks().empty() ? RackAssignmentMode::Unassigned : RackAssignmentMode::Automatic;
+  // It goes to a slot by itself if it is the kind of part racks are for, and the first rack is made for it.
+  item.rackAssignment = RackAssignmentMode::Automatic;
   item.lastUpdated = time(nullptr);
   item.createdAt = item.lastUpdated;
   return item;
@@ -241,7 +241,7 @@ InventoryItem blankManualPart(const InventoryStore& store) {
 void App::beginNewPart() {
   workingCopy_ = {};
   workingCopy_.isNew = true;
-  workingCopy_.item = blankManualPart(store_);
+  workingCopy_.item = blankManualPart();
   beginPartForm();
 }
 
@@ -256,7 +256,7 @@ void App::beginEditPart(const InventoryItem& item) {
 void App::beginNewPartInRack() {
   workingCopy_ = {};
   workingCopy_.isNew = true;
-  workingCopy_.item = blankManualPart(store_);
+  workingCopy_.item = blankManualPart();
   if (const auto* rack = selectedRack()) {
     const auto slot = rackSlotLabel(rackRow_, rackColumn_);
     const auto where = itemAtRackSlot(store_, rack->id, slot) == nullptr ? rack->code + " " + slot : rack->code;
@@ -283,7 +283,7 @@ void App::leavePartFormPage(const InventoryItem* shown) {
 void App::beginCopyOfPart(const InventoryItem& source) {
   workingCopy_ = {};
   workingCopy_.isNew = true;
-  auto& item = workingCopy_.item = blankManualPart(store_);
+  auto& item = workingCopy_.item = blankManualPart();
   item.partName = source.partName;
   item.manufacturer = source.manufacturer;
   item.category = source.category;

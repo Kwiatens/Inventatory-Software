@@ -1000,6 +1000,22 @@ void testAddsAnOwnPartsList() {
   assert(added != nullptr && added->quantity == 120 && added->location == "Drawer 4");
 }
 
+void testTheFirstPartAddedByHandGetsARack() {
+  AppFolder folder("look-first-rack");
+  folder.save({});
+  AppDriver app(folder);
+  app.press("/BC547");
+  app.press(KeyType::Enter);
+  assert(app.shows("New part"));
+  app.press("Transistors");
+  app.press(KeyType::Enter);
+  app.press("20");
+  app.press(KeyType::Enter);
+  const auto store = folder.load();
+  assert(store.items().size() == 1 && store.racks().size() == 1);
+  assert(!store.items().front().rackSlot.empty());
+}
+
 // A list adds pieces to parts you have. It moves only those that have no location.
 void testAListKeepsTheLocationOfAPartYouHave() {
   AppFolder folder("look-list-location");
@@ -1166,6 +1182,7 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "FormAsksBeforeItDropsWork", testFormAsksBeforeItDropsWork);
   tests.add("app", "FormKeepsAWrongNumberInItsField", testFormKeepsAWrongNumberInItsField);
   tests.add("app", "AddsANewPartByHand", testAddsANewPartByHand);
+  tests.add("app", "TheFirstPartAddedByHandGetsARack", testTheFirstPartAddedByHandGetsARack);
   tests.add("app", "ReadsTheNameOfANewPart", testReadsTheNameOfANewPart);
   tests.add("app", "MakesAnOrganizerFromTheForm", testMakesAnOrganizerFromTheForm);
   tests.add("app", "FormRefusesATakenSlot", testFormRefusesATakenSlot);

@@ -96,7 +96,7 @@ PageState::Form::Field App::formField(size_t option) const {
     case EditField::Storage:
       field.label = "Location";
       if (value == "AUTO") value.clear();
-      else if (value.empty()) value = store_.racks().empty() ? string() : string(kNoPlace);
+      else if (value.empty()) value = kNoPlace;
       break;
     case EditField::Manufacturer: field.label = "Maker"; break;
     case EditField::VendorSource:
@@ -777,8 +777,7 @@ App::FieldHint App::fieldHint(const PageState::Form::Field& field, bool here, co
   if (!here) return {};
   switch (option.field) {
     case EditField::Storage: {
-      if (trim(field.edit.text).empty())
-        return {store_.racks().empty() ? "" : "Empty: the app finds a slot", Ink::Muted};
+      if (trim(field.edit.text).empty()) return {"Empty: the app finds a slot", Ink::Muted};
       StorageChoice choice;
       string error;
       if (sameText(field.edit.text, kNoPlace) ||
