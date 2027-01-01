@@ -24,7 +24,7 @@ struct CsvImportCandidate {
   string existingPartName;
   string matchedField;
   int existingQuantity = 0;
-  int backordered = 0;  // ordered as well, but not in the bag
+  int backordered = 0;  // ordered as well, but not in the bag. The review can count them in.
   vector<string> warnings;
 };
 
@@ -34,7 +34,6 @@ struct CsvImportResult {
   vector<string> warnings;
   vector<CsvImportCandidate> candidates;
   // Parts of which nothing has arrived yet. They are not among the candidates.
-  vector<string> onBackorder;
   // The same for the same order, also when the file is downloaded again after the backorder has arrived.
   string fingerprint;
 };

@@ -75,6 +75,8 @@ A letter means the same on every page.
 
 - While the cursor is in a text field, letters and digits are text.
 - The count box behind `a` takes `37` to set the count, `+20` to add and `-10` to take.
+- Backordered pieces are "on the way" and not in stock. In an order review `+` counts them in and `-` leaves them.
+  On the part, `r` asks whether they arrived.
 - `/` selects the old search, so the first letter starts a new one and `Right` goes on with the old one.
 - Every key is visible on a button, in the last row or in the list behind Space (`App::pageActions()`), and everything
   you can click has a key. `PageCanvas::press()` makes a button do what its key does, so the two can't drift apart.

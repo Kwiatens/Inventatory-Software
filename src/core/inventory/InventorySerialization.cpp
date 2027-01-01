@@ -374,6 +374,8 @@ string serializeItem(const InventoryItem& item) {
   addField(record, item.vendorMetadata.productUrl);
   addField(record, item.vendorMetadata.locale);
   addField(record, serializeVendorSourcesForStorage(item.vendorSources));
+  // Left out at 0, so records from before this field stay the same text and don't count as changed.
+  if (item.onTheWay != 0) addField(record, item.onTheWay);
   return record;
 }
 
@@ -406,18 +408,18 @@ bool sameItemFields(const InventoryItem& lhs, const InventoryItem& rhs) {
   const auto& [id1, partName1, manufacturer1, category1, quantity1, reorderThreshold1, location1, tags1, parameters1,
                notes1, digikeyPartNumber1, datasheetUrl1, productUrl1, syncStatus1, sku1, lastUpdated1, inventatoryId1,
                createdAt1, machineCode1, rackId1, rackSlot1, rackAssignment1, labelOverride1, vendorMetadata1,
-               vendorSources1] = lhs;
+               vendorSources1, onTheWay1] = lhs;
   const auto& [id2, partName2, manufacturer2, category2, quantity2, reorderThreshold2, location2, tags2, parameters2,
                notes2, digikeyPartNumber2, datasheetUrl2, productUrl2, syncStatus2, sku2, lastUpdated2, inventatoryId2,
                createdAt2, machineCode2, rackId2, rackSlot2, rackAssignment2, labelOverride2, vendorMetadata2,
-               vendorSources2] = rhs;
+               vendorSources2, onTheWay2] = rhs;
   return id1 == id2 && partName1 == partName2 && manufacturer1 == manufacturer2 && category1 == category2 &&
          quantity1 == quantity2 && reorderThreshold1 == reorderThreshold2 && location1 == location2 && tags1 == tags2 &&
          sameParameters(parameters1, parameters2) && notes1 == notes2 && digikeyPartNumber1 == digikeyPartNumber2 &&
          datasheetUrl1 == datasheetUrl2 && productUrl1 == productUrl2 && syncStatus1 == syncStatus2 && sku1 == sku2 &&
          lastUpdated1 == lastUpdated2 && inventatoryId1 == inventatoryId2 && createdAt1 == createdAt2 &&
          machineCode1 == machineCode2 && rackId1 == rackId2 && rackSlot1 == rackSlot2 &&
-         rackAssignment1 == rackAssignment2 && labelOverride1 == labelOverride2 &&
+         rackAssignment1 == rackAssignment2 && labelOverride1 == labelOverride2 && onTheWay1 == onTheWay2 &&
          sameVendorRecord(vendorMetadata1, vendorMetadata2) &&
          equal(vendorSources1.begin(), vendorSources1.end(), vendorSources2.begin(), vendorSources2.end(),
                sameVendorRecord);
@@ -469,10 +471,12 @@ bool deserializeItemStrict(const string& line, InventoryItem& item) {
   if (!deserializeTagsFromStorageStrict(categoryPath, parsed.vendorMetadata.categoryPath) ||
       !deserializeParametersFromStorageStrict(vendorParameters, parsed.vendorMetadata.parameters))
     return false;
-  // Records written before vendor sources existed end here.
+  // Older records end here, before vendor sources or before the pieces on the way.
   string vendorSources;
   input >> ws;
   if (!input.eof() && !(input >> quoted(vendorSources))) return false;
+  input >> ws;
+  if (!input.eof() && !(input >> parsed.onTheWay)) return false;
   input >> ws;
   if (!input.eof()) return false;
   if (!deserializeVendorSourcesFromStorageStrict(vendorSources, parsed.vendorSources)) return false;

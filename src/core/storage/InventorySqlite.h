@@ -75,7 +75,8 @@ bool tableColumnExists(SqliteConnection& connection, const string& tableName, co
 constexpr int kInventoryOldestSchemaVersion = 1;
 constexpr int kInventoryVendorSourcesSchemaVersion = 2;
 constexpr int kInventoryHistoryRowsSchemaVersion = 3;
-constexpr int kInventoryDatabaseSchemaVersion = kInventoryHistoryRowsSchemaVersion;
+constexpr int kInventoryOnTheWaySchemaVersion = 4;
+constexpr int kInventoryDatabaseSchemaVersion = kInventoryOnTheWaySchemaVersion;
 // ensureInventoryDatabaseSchema() is the cheap structural check. Row-value checks scan whole
 // tables: validateInventoryDataValues() runs on workspace load, validateInventoryDatabase() on
 // restore, backup or switch.

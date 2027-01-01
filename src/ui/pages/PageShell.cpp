@@ -406,6 +406,7 @@ bool App::handleModeKey(const KeyEvent& key) {
     case Mode::Buying: handleBuyingAnswer(key); return true;
     case Mode::TakingBack: handleTakeBackKey(key); return true;
     case Mode::Naming: handleCheckpointKey(key); return true;
+    case Mode::Receiving: handleReceiveKey(key); return true;
     default: return false;
   }
 }
@@ -530,7 +531,7 @@ void App::moveCursor(int delta) {
   }
   if (ui_.mode == PageState::Mode::Amount || ui_.mode == PageState::Mode::Adding || ui_.mode == PageState::Mode::Form ||
       ui_.mode == PageState::Mode::Storage || ui_.mode == PageState::Mode::Deleting ||
-      ui_.mode == PageState::Mode::Naming) {
+      ui_.mode == PageState::Mode::Naming || ui_.mode == PageState::Mode::Receiving) {
     return;
   }
   const auto step = [delta](size_t current, size_t count) {
@@ -628,6 +629,8 @@ void App::addPartActions(vector<PageAction>& actions, const InventoryItem& item)
   const auto name = look::fit(trim(facts.name() + " " + facts.rating), 18);
   actions.push_back({name, "Take", "t", pressing("t")});
   actions.push_back({name, "Set count", "a", pressing("a")});
+  if (item.onTheWay > 0)
+    actions.push_back({name, "Receive the " + to_string(item.onTheWay) + " on the way", "r", pressing("r")});
   actions.push_back({name, "Move it somewhere else", "m", pressing("m")});
   actions.push_back({name, "Print a label", "p", pressing("p")});
   actions.push_back({name, "Edit", "e", pressing("e")});

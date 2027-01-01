@@ -36,7 +36,6 @@ struct ImportReview {
   // What that import did not bring: pieces that were on backorder then, and rows that were skipped.
   std::vector<CsvImportCandidate> notImportedThen;
   int piecesNotImportedThen = 0;
-  std::vector<std::string> onBackorder;  // left out, nothing of them has arrived
   std::vector<std::string> unreadRows;   // why each row that could not be read is not here
   bool supplierOrder = false;  // a supplier's order file, not a list of your own
   bool stageActive = false;
@@ -57,6 +56,7 @@ struct ImportReview {
   int createdCount = 0;
   int mergedCount = 0;
   int skippedCount = 0;
+  int piecesOnTheWay = 0;  // on backorder and left that way
   std::vector<std::string> newRackIds;  // racks that the added parts are the first in
 
   bool showArrivals = false;  // everything is added, and the screen says where it went

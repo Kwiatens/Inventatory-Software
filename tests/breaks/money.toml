@@ -853,11 +853,11 @@ run = "app"
 
 [[break]]
 id = "import-only-the-rest"
-decision = "When a backorder arrives only the missing pieces are added"
+decision = "An order added again brings only the pieces that are not there or on the way"
 loss = "The pieces of the first delivery are counted twice"
 file = "src/app/import/AppImportActions.cpp"
 old = '''
-        row.item.quantity -= known;
+        row.item.quantity -= inBag;
 '''
 new = ""
 run = "app"
@@ -920,3 +920,30 @@ old = '''  if (bomLineOrder(enrichment, lineKey).has_value()) return BomLineStat
 new = '''  if (!match.needsConfirmation() && bomLineOrder(enrichment, lineKey).has_value()) return BomLineState::Ordered;
   // A part'''
 run = "bom"
+
+[[break]]
+id = "on-the-way-counts-as-brought"
+decision = "Pieces on the way are not brought again by a later download of the same order"
+loss = "The backordered pieces are counted twice"
+file = "src/app/import/AppImportActions.cpp"
+old = "const int pieces = item.quantity + item.onTheWay - before[item.id];"
+new = "const int pieces = item.quantity - before[item.id];"
+run = "app"
+
+[[break]]
+id = "receiving-asks-for-a-yes"
+decision = "Pieces on the way are added only on a yes"
+loss = "Stock that never arrived is counted"
+file = "src/ui/pages/PartsPage.cpp"
+old = "if (ch != 'y' && !gone) return;"
+new = "if (ch != 'y' && ch != 'x' && !gone) return;"
+run = "app"
+
+[[break]]
+id = "backorder-is-not-in-stock"
+decision = "Backordered pieces are not counted as stock unless the user says so"
+loss = "Stock that has not arrived is counted"
+file = "src/import/digikey/DigiKeyCsvImport.cpp"
+old = "const auto quantity = ordered - candidate.backordered;"
+new = "const auto quantity = ordered;"
+run = "import"

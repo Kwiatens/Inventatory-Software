@@ -10,6 +10,7 @@
 #include "ui/shared/AppUiShared.h"
 
 #include <algorithm>
+#include <limits>
 #include <functional>
 
 namespace inventatory {
@@ -210,18 +211,34 @@ void App::addImport() {
 
 void App::endImport() {
   const auto parts = static_cast<int>(ui_.arrived.size());
-  const auto backorder = backorderText();
+  const int waiting = import_.piecesOnTheWay;
   const auto commitId = import_.commitId;
   finishCsvImport();
   if (page_ != Page::Stock) return;
   ui_.arrived.clear();
   message_.clear();
   if (parts > 0) {
-    sayDone("Added " + voiceCount(parts, "part", "parts"));
+    sayDone("Added " + voiceCount(parts, "part", "parts") +
+            (waiting > 0 ? ", " + to_string(waiting) + " pcs on the way" : string()));
     // A scan can have changed something since then.
     ui_.resultCommit = commitId;
   }
-  if (!backorder.empty()) setMessage(backorder, 8, UiMessageSeverity::Warning);
+}
+
+// The file says they are on backorder, and the bag can know better.
+void App::countBackorder(bool in) {
+  auto* row = currentImportCandidate();
+  if (row == nullptr || row->backordered == 0 || in != (row->item.onTheWay > 0)) return;
+  auto& item = row->item;
+  if (in) {
+    item.quantity = static_cast<int>(
+        min<long long>(static_cast<long long>(item.quantity) + item.onTheWay, numeric_limits<int>::max()));
+    item.onTheWay = 0;
+  } else {
+    item.onTheWay = row->backordered;
+    item.quantity = max(0, item.quantity - row->backordered);
+  }
+  ++import_.changes;
 }
 
 void App::handleImportKey(const KeyEvent& key) {
@@ -287,6 +304,8 @@ void App::handleImportKey(const KeyEvent& key) {
     requestImportDiscard();
   } else if (ch == 'e') {
     beginEditImportCandidate();
+  } else if (ch == '+' || ch == '=' || ch == '-') {
+    countBackorder(ch != '-');
   } else if (ch == 'g') {
     auto* row = currentImportCandidate();
     if (row == nullptr || row->existingItemId.empty()) return;
@@ -328,7 +347,10 @@ void App::drawArrivals(look::PageCanvas& page, look::FrameText& about) const {
     });
   }
 
-  canvas.put(page.text, footer, "They are in your stock now.", Ink::Muted);
+  const int waiting = import_.piecesOnTheWay;
+  canvas.put(page.text, footer,
+             waiting > 0 ? to_string(waiting) + " pcs are still on the way." : string("They are in your stock now."),
+             Ink::Muted);
   page.buttonsRight(footer, {{"Done", "Enter", look::ButtonKind::Main}});
 }
 
@@ -383,6 +405,10 @@ void App::drawImportRows(look::PageCanvas& page, look::FrameText& about) const {
     about.keys.insert(about.keys.begin() + 2, {"g", rows[cursor].hasConflict ? "keep apart" : "put together"});
   }
 
+  if (cursor < rows.size() && rows[cursor].backordered > 0) {
+    about.keys.insert(about.keys.begin() + 2, rows[cursor].item.onTheWay > 0 ? look::KeyHint{"+", "count backorder"}
+                                                                             : look::KeyHint{"-", "wait for it"});
+  }
   if (import_.lookup != ImportReview::Lookup::Done) about.keys.insert(about.keys.begin() + 1, {"s", "stop asking"});
   else if (!import_.notFound.empty()) about.keys.insert(about.keys.begin() + 1, {"R", "ask again"});
 
@@ -422,7 +448,8 @@ void App::drawImportRows(look::PageCanvas& page, look::FrameText& about) const {
 // What the chosen row says below itself. The most important thing wins.
 string App::importRowNote(const CsvImportCandidate& row) const {
   if (!row.warnings.empty()) return row.warnings.front();
-  if (row.backordered > 0) return to_string(row.backordered) + " more are on backorder and not counted here";
+  if (row.item.onTheWay > 0) return to_string(row.item.onTheWay) + " more are on backorder. + counts them in now";
+  if (row.backordered > 0) return to_string(row.backordered) + " from the backorder are counted. - takes them out";
   if (row.hasConflict) return "You have " + to_string(row.existingQuantity) + " of " + row.existingPartName;
   const auto facts = look::partFacts(row.item);
   return trim((facts.maker == "Unknown" ? string() : facts.maker) + "  " + facts.number);
@@ -443,7 +470,9 @@ void App::drawImportRow(look::PageCanvas& page, int y, int height, size_t index,
   canvas.put(page.text + 25, line, look::fit(facts.package, 8), ink);
   canvas.put(page.text + 34, line, look::fit(facts.rating, 24), ink);
   canvas.put(page.text + 59, line, look::fitPlace(place, 16), ink);
-  canvas.putRight(page.right, line, "+ " + to_string(row.item.quantity) + " pcs", Ink::Text, true);
+  if (row.item.quantity == 0 && row.item.onTheWay > 0)
+    canvas.putRight(page.right, line, to_string(row.item.onTheWay) + " on the way", Ink::Muted);
+  else canvas.putRight(page.right, line, "+ " + to_string(row.item.quantity) + " pcs", Ink::Text, true);
   if (!note.empty())
     canvas.put(page.text + 11, line + 1, look::fit(note, 76), groupOf(row) == 0 ? Ink::Warn : Ink::Muted);
   canvas.click(page.left, y, look::kColumnWidth, height, "row." + to_string(index), [self, index] {

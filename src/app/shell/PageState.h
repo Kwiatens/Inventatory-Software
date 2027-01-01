@@ -40,6 +40,7 @@ struct PageState {
     Buying,    // text or an answer on one of the pages where a project gets its parts
     TakingBack,  // asking about a change of many parts, with the list of what that would do
     Naming,      // the name of a new checkpoint is being typed
+    Receiving,   // asking whether the pieces on the way of `amountFor` have arrived
   };
   enum class Amount { Take, Count };
 

@@ -91,6 +91,7 @@ inline void storeAsFullSnapshots(const std::filesystem::path& path) {
                        "AND n.sequence<=c.sequence) WHERE r.entity_data IS NOT NULL"));
   }
   assert(execSql(connection, "DROP TABLE inventatory_history_rows"));
+  assert(execSql(connection, "ALTER TABLE inventatory_items DROP COLUMN on_the_way"));  // new in version 4
   assert(execSql(connection, "PRAGMA user_version = 2"));
 }
 

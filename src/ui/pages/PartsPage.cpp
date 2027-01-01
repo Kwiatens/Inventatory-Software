@@ -278,6 +278,11 @@ void App::drawOpenPart(look::PageCanvas& page, int y, const InventoryItem& item)
   look::partHead(page, first, facts);
   page.pieces(first, item.quantity, countInk(item, settings_.lowStockThreshold));
   canvas.put(details, first + 1, look::fit(makerAndNumber(facts), 56), Ink::Muted);
+  if (item.onTheWay > 0) {
+    const int at = canvas.put(details, first + 2, to_string(item.onTheWay) + " on the way", Ink::Second) + 2;
+    // Beside the number, because the row of buttons below has no room left in a small window.
+    if (ui_.mode == PageState::Mode::Browse) page.buttons(at, first + 2, {{"Receive", "r"}});
+  }
 
   const int tabRow = first + 3;
   drawPartTabs(page, tabRow);
@@ -302,6 +307,11 @@ void App::drawOpenPart(look::PageCanvas& page, int y, const InventoryItem& item)
     page.buttons(at, buttonRow, {{"Delete", "Enter", look::ButtonKind::Main}, {"Keep it", "Esc"}});
   } else if (ui_.mode == PageState::Mode::Amount) {
     drawAmount(page, details, buttonRow, false);
+  } else if (ui_.mode == PageState::Mode::Receiving) {
+    const int at = canvas.put(page.small ? page.text : details, buttonRow,
+                              "Did the " + to_string(item.onTheWay) + " arrive?", Ink::Text, true) +
+                   2;
+    page.buttons(at, buttonRow, {{"Yes", "y", look::ButtonKind::Main}, {"Not yet", "x"}, {"Not coming", "Del"}});
   } else {
     page.buttons(
         details, buttonRow,
@@ -478,6 +488,7 @@ vector<look::KeyHint> App::partsKeys(const InventoryItem* chosen) const {
   const auto& found = searchResult();
   const bool searched = !trim(ui_.query).empty();
   if (ui_.mode == Mode::Deleting) return {{"Enter", "delete it"}, {"Esc", "keep it"}};
+  if (ui_.mode == Mode::Receiving) return {{"y", "add them"}, {"x", "not yet"}, {"Del", "not coming"}};
   if (ui_.mode == Mode::Amount) {
     return {{"Up/Down", "more or less"},
             {"Enter", ui_.amountKind == PageState::Amount::Take ? "take" : "set"},
@@ -678,6 +689,13 @@ bool App::handlePartKey(const KeyEvent& key) {
     case 'A': beginAmount(PageState::Amount::Count); return true;
     case 'm':
     case 'M': beginMove(page_ == Page::Stock); return true;
+    case 'r':
+      if (item->onTheWay == 0) return false;
+      if (page_ != Page::Stock) changePage(Page::Stock);
+      selectPart(itemId, true);
+      ui_.mode = PageState::Mode::Receiving;
+      ui_.amountFor = itemId;
+      return true;
     case 'p':
     case 'P': printLabelForItem(*item, "Printed label for ", true); return true;
     case 'e':
@@ -812,6 +830,38 @@ void App::handleAmountKey(const KeyEvent& key) {
                   "Set " + name + " from " + from + " to " + to_string(result));
     }
   }
+}
+
+// The backordered pieces of one part: they have come, they are still to come, or they never will.
+void App::handleReceiveKey(const KeyEvent& key) {
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)))
+                                                 : '\0';
+  const bool gone = key.type == KeyType::Delete;
+  if (ch != 'y' && ch != 'x' && !gone && key.type != KeyType::Escape) return;
+  ui_.mode = PageState::Mode::Browse;
+  dirty_ = true;
+  if (ch != 'y' && !gone) return;
+  auto* item = store_.findById(ui_.amountFor);
+  if (item == nullptr || item->onTheWay == 0) {
+    setMessage("That part isn't here any more, so nothing was changed", 5, UiMessageSeverity::Warning);
+    return;
+  }
+  const auto name = look::partFacts(*item).name();
+  const auto pieces = to_string(item->onTheWay);
+  const bool hadNone = item->quantity <= 0;
+  const int arrived = gone ? 0 : item->onTheWay;
+  item->onTheWay = 0;
+  const auto count = static_cast<int>(
+      min<long long>(static_cast<long long>(item->quantity) + arrived, numeric_limits<int>::max()));
+  const auto itemId = item->id;
+  const bool saved = saveCountOf(itemId, count,
+                                 gone ? name + ": nothing on the way now"
+                                      : "Added " + pieces + " of " + name + ", " + to_string(count) + " now",
+                                 gone ? name + ": " + pieces + " no longer on the way"
+                                      : "Received " + pieces + " of " + name);
+  // With none before, the part has no label yet.
+  if (saved && !gone && hadNone && settings_.autoPrintScannedLabels && printerService_.hasConfiguredPrinter())
+    waitingLabels_.push_back(itemId);
 }
 
 bool App::saveCountOf(const string& itemId, int count, const string& said, const string& forHistory) {

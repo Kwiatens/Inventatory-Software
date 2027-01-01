@@ -599,7 +599,7 @@ void testDigiKeyCsvPolishHeaders() {
   assert(candidate.item.quantity == 10);
   assert(candidate.item.category == "Inductors");
   assert(candidate.item.reorderThreshold == 0);
-  assert(candidate.item.parameters.size() == 4);
+  assert(candidate.item.parameters.size() == 3);
 }
 
 // The order counts the pieces on backorder too, and they are not in the bag.
@@ -616,16 +616,18 @@ void testBackorderedPiecesAreNotInTheBag() {
   };
   const auto part = order("40", "2");
   assert(part.ok);
-  assert(part.candidates.size() == 1);
+  assert(part.candidates.size() == 2);
   assert(part.candidates.front().item.quantity == 60);
+  assert(part.candidates.front().item.onTheWay == 40);
   assert(part.candidates.front().backordered == 40);
-  assert(part.onBackorder == vector<string>{"KNOB RED PLASTIC"});
+  assert(part.candidates.back().item.quantity == 0);  // all of the knobs are still to come
+  assert(part.candidates.back().item.onTheWay == 2);
   assert(part.warnings.empty());
 
   const auto all = order("0", "");
   assert(all.candidates.size() == 2);
   assert(all.candidates.front().item.quantity == 100);
-  assert(all.onBackorder.empty());
+  assert(all.candidates.back().item.onTheWay == 0);
   assert(all.fingerprint.size() == 16);
   assert(all.fingerprint == part.fingerprint);  // the same order, downloaded again later
 
@@ -638,8 +640,9 @@ void testBackorderedPiecesAreNotInTheBag() {
   assert(order("-", "").candidates.size() == 2);
 
   const auto nothing = order("100", "5");  // more than ordered makes no sense, but never a negative count
-  assert(!nothing.ok);
-  assert(nothing.error.find("backorder") != string::npos);
+  assert(nothing.ok);
+  assert(nothing.candidates.front().item.quantity == 0 && nothing.candidates.front().item.onTheWay == 100);
+  assert(nothing.candidates.back().item.quantity == 0 && nothing.candidates.back().item.onTheWay == 2);
 }
 
 void testAnotherOrderHasAnotherFingerprint() {

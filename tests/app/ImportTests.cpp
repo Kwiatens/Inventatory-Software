@@ -196,12 +196,15 @@ void testAnAnswerForADroppedOrderIsNotUsed() {
   folder.save({});
   folder.setUpStores(true);
   const auto released = make_shared<atomic<bool>>(false);
-  web().answer = [released](const string& url, const string& body) {
+  const auto asked = make_shared<atomic<bool>>(false);
+  web().answer = [released, asked](const string& url, const string& body) {
+    asked->store(true);
     while (!released->load()) this_thread::sleep_for(chrono::milliseconds(1));
     return capacitorDetails(url, body);
   };
   AppDriver app(folder);
   openOrderFile(app, folder);
+  assert(app.waitUntil([&] { return asked->load(); }));  // the answer has to be on its way when the order is left
   app.press(KeyType::Escape);
   assert(folder.load().items().empty());
   // The next order has a resistor in the row where the one before had the capacitor.
@@ -249,42 +252,93 @@ void testTheSameOrderTwiceAsksFirst() {
   assert(!app.shows("You have added this order before"));
 }
 
-void testBackorderedPiecesStayOut() {
+// A DigiKey order with capacitors and LEDs, some of them on backorder.
+filesystem::path writeBackorder(const AppFolder& folder, const string& capacitors, const string& leds) {
+  const auto path = folder.root() / "order.csv";
+  ofstream(path, ios::binary) << "Index,DigiKey Part #,Manufacturer Part Number,Description,Customer Reference,"
+                                 "Quantity,Backorder,Unit Price,Extended Price\n"
+                                 "1,399-CAP-ND,C0603C105K4RACTU,CAP CER 1UF 16V X7R 0603,,50,"
+                              << capacitors
+                              << ",0.10,5.00\n"
+                                 "2,160-LED-ND,LTST-C190GKT,LED GREEN CLEAR 0603,,20,"
+                              << leds << ",0.20,4.00\n";
+  return path;
+}
+
+int onTheWay(const AppFolder& folder, const string& digiKeyNumber) {
+  for (const auto& item : folder.load().items())
+    if (item.digikeyPartNumber == digiKeyNumber) return item.onTheWay;
+  assert(false);
+  return -1;
+}
+
+void testBackorderedPiecesAreOnTheWay() {
   AppFolder folder("import-backorder");
   folder.save(stockWithCapacitor());
-  const auto path = folder.root() / "order.csv";
-  const auto write = [&](const string& capacitors, const string& leds) {
-    ofstream(path, ios::binary) << "Index,DigiKey Part #,Manufacturer Part Number,Description,Customer Reference,"
-                                   "Quantity,Backorder,Unit Price,Extended Price\n"
-                                   "1,399-CAP-ND,C0603C105K4RACTU,CAP CER 1UF 16V X7R 0603,,50,"
-                                << capacitors
-                                << ",0.10,5.00\n"
-                                   "2,160-LED-ND,LTST-C190GKT,LED GREEN CLEAR 0603,,20,"
-                                << leds << ",0.20,4.00\n";
-  };
-  write("10", "20");
+  const auto path = writeBackorder(folder, "10", "20");
   AppDriver app(folder);
   app.openFile(path);
-  assert(app.shows("left out: LED GREEN CLEAR 0603"));
-  assert(app.shows("10 more are on backorder"));
-  app.press(KeyType::Enter, 2);
+  assert(app.shows("10 more are on backorder") || app.shows("20 more are on backorder"));
+  app.press(KeyType::Enter);
+  assert(app.shows("30 pcs are still on the way."));
+  app.press(KeyType::Enter);
   assert(stockOnDisk(folder) == make_pair(47, 0));
-  assert(app.shows("On backorder, left out: LED GREEN CLEAR 0603"));
+  assert(onTheWay(folder, "399-CAP-ND") == 10 && onTheWay(folder, "160-LED-ND") == 20);
 
-  // The rest arrives, and the order is downloaded again. It is still the same order.
-  write("0", "0");
-  app.openFile(path);
-  assert(app.shows("You have added this order before"));
-  assert(app.shows("30 pieces were missing then"));
-  app.press(KeyType::Enter, 3);  // only the rest, add them, done
-  assert(stockOnDisk(folder) == make_pair(57, 20));
-
-  // Now all of it is there, from two imports together.
+  // The same order downloaded again after the rest has shipped: the app already has it on the way.
+  writeBackorder(folder, "0", "0");
   app.openFile(path);
   assert(app.shows("You have added this order before"));
   assert(!app.shows("missing then"));
-  app.press(KeyType::Enter);  // Not an answer now.
-  assert(app.shows("You have added this order before"));
+  app.press(KeyType::Escape);
+  assert(stockOnDisk(folder) == make_pair(47, 0));
+}
+
+// r on the part: the second package is there, is still to come, or never comes.
+void testPiecesOnTheWayAreReceivedOnThePart() {
+  AppFolder folder("import-receive");
+  folder.save(stockWithCapacitor());
+  const auto path = writeBackorder(folder, "10", "20");
+  AppDriver app(folder);
+  app.openFile(path);
+  app.press(KeyType::Enter, 2);
+
+  app.press("/LED");
+  app.press(KeyType::Enter);
+  assert(app.shows("20 on the way"));
+  app.press("r");
+  assert(app.shows("Did the 20 arrive?"));
+  app.press("x");
+  assert(onTheWay(folder, "160-LED-ND") == 20 && stockOnDisk(folder) == make_pair(47, 0));
+  app.press("r");
+  app.press(KeyType::Enter);  // Not a yes.
+  assert(stockOnDisk(folder) == make_pair(47, 0));
+  app.press("y");
+  assert(onTheWay(folder, "160-LED-ND") == 0 && stockOnDisk(folder) == make_pair(47, 20));
+  assert(!app.shows("on the way"));
+  app.press("u");
+  assert(onTheWay(folder, "160-LED-ND") == 20 && stockOnDisk(folder) == make_pair(47, 0));
+  app.press("r");
+  app.press(KeyType::Delete);
+  assert(onTheWay(folder, "160-LED-ND") == 0 && stockOnDisk(folder) == make_pair(47, 0));
+}
+
+// + in the review: the bag has the backordered ones in it after all.
+void testABackorderCanBeCountedIn() {
+  AppFolder folder("import-counted-in");
+  folder.save(stockWithCapacitor());
+  const auto path = writeBackorder(folder, "10", "0");
+  AppDriver app(folder);
+  app.openFile(path);
+  assert(app.shows("10 more are on backorder. + counts them in now"));
+  app.press("+");
+  assert(app.shows("10 from the backorder are counted. - takes them out"));
+  app.press("-");
+  assert(app.shows("+ counts them in now"));
+  app.press("+");
+  app.press(KeyType::Enter, 2);
+  assert(stockOnDisk(folder) == make_pair(57, 20));
+  assert(onTheWay(folder, "399-CAP-ND") == 0);
 }
 
 // Something was corrected during the review: the bag had 28 LEDs in it and not 20, or the part got another number.
@@ -324,13 +378,8 @@ void testARowCorrectedInTheReviewIsNotCountedTwice() {
     write("0");
     app.openFile(path);
     assert(app.shows("You have added this order before"));
-    if (number) {
-      assert(!app.shows("missing then"));
-    } else {
-      assert(app.shows("40 pieces were missing then"));
-      app.press(KeyType::Enter, 2);
-      assert(stockOnDisk(folder) == make_pair(0, 5 + leds + 50));
-    }
+    // The 40 capacitors are on the way already, and the row with the other count is not counted again.
+    assert(!app.shows("missing then"));
   }
 }
 
@@ -346,12 +395,17 @@ void testTheRestOfAnOrderKnowsWhatHasArrived() {
                                      "Quantity,Backorder,Unit Price,Extended Price\n"
                                      "1,399-CAP-ND,C0603C105K4RACTU,CAP CER 1UF 16V X7R 0603,,50,0,0.10,5.00\n"
                                      "2,160-LED-ND,LTST-C190GKT,LED GREEN CLEAR 0603,,20,"
-                                  << leds << ",0.20,4.00\n";
+                                  << leds
+                                  << ",0.20,4.00\n"
+                                     "3,311-RES-ND,RC0603FR-0710KL,RES 10K OHM 1% 0603,,30,0,0.01,0.30\n";
     };
     write("15");
     {
       AppDriver app(folder);
       app.openFile(path);
+      app.press(KeyType::Down);
+      app.press(KeyType::Down);
+      app.press(KeyType::Delete);  // the resistors, below the LEDs and the capacitors
       app.press(KeyType::Enter, 2);
       assert(folder.load().items().size() == 3);
       assert(app.quit());
@@ -376,7 +430,7 @@ void testTheRestOfAnOrderKnowsWhatHasArrived() {
     app.openFile(path);
     assert(app.shows("You have added this order before"));
     // Only the file name says that it is the same order, and that is not enough to leave something out.
-    assert(app.shows("15 pieces were missing then") == !fromOlderVersion);
+    assert(app.shows("30 pieces were missing then") == !fromOlderVersion);
   }
 }
 
@@ -439,7 +493,9 @@ void inventatory_test::registerAppImportTests(TestList& tests) {
   tests.add("app", "TheAnswersSoFarStayWhenTheRestIsNotWaitedFor", testTheAnswersSoFarStayWhenTheRestIsNotWaitedFor);
   tests.add("app", "AnAnswerForADroppedOrderIsNotUsed", testAnAnswerForADroppedOrderIsNotUsed);
   tests.add("app", "TheSameOrderTwiceAsksFirst", testTheSameOrderTwiceAsksFirst);
-  tests.add("app", "BackorderedPiecesStayOut", testBackorderedPiecesStayOut);
+  tests.add("app", "BackorderedPiecesAreOnTheWay", testBackorderedPiecesAreOnTheWay);
+  tests.add("app", "PiecesOnTheWayAreReceivedOnThePart", testPiecesOnTheWayAreReceivedOnThePart);
+  tests.add("app", "ABackorderCanBeCountedIn", testABackorderCanBeCountedIn);
   tests.add("app", "AScanDuringAnImportStays", testAScanDuringAnImportStays);
   tests.add("app", "AnImportLeavesThePartInItsPlace", testAnImportLeavesThePartInItsPlace);
   tests.add("app", "ARowCorrectedInTheReviewIsNotCountedTwice", testARowCorrectedInTheReviewIsNotCountedTwice);

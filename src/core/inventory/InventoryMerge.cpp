@@ -44,6 +44,7 @@ const FieldRule kFieldRules[] = {
     INVENTATORY_MERGE_FIELD("manufacturer", manufacturer),
     INVENTATORY_MERGE_FIELD("category", category),
     INVENTATORY_MERGE_FIELD("reorder threshold", reorderThreshold),
+    INVENTATORY_MERGE_FIELD("on the way", onTheWay),
     INVENTATORY_MERGE_FIELD("location", location),
     INVENTATORY_MERGE_FIELD("tags", tags),
     INVENTATORY_MERGE_FIELD("parameters", parameters),

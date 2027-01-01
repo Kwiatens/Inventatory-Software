@@ -67,6 +67,7 @@ vector<pair<string, string>> itemFields(const InventoryItem& item) {
       {"manufacturer", item.manufacturer},
       {"category", item.category},
       {"quantity", to_string(item.quantity)},
+      {"on the way", to_string(item.onTheWay)},
       {"reorder threshold", to_string(item.reorderThreshold)},
       {"location", item.location},
       {"tags", joinTags(item.tags)},

@@ -104,7 +104,6 @@ void App::startImportReview(const CsvImportResult& result, const filesystem::pat
   import_.unreadRows = result.warnings;
   import_.sourcePath = selectedPath;
   import_.reference = importReference(selectedPath.filename().u8string(), result.fingerprint);
-  import_.onBackorder = result.onBackorder;
   import_.candidates = result.candidates;
   if (const auto earlier = earlierImports(inventoryCommits_, import_.reference); !earlier.empty()) {
     const auto pieces = [](const vector<CsvImportCandidate>& rows) {
@@ -128,16 +127,10 @@ void App::startImportReview(const CsvImportResult& result, const filesystem::pat
   inputMode_ = InputMode::None;
   page_ = Page::Import;
 
-  string summary = voiceCount(static_cast<int>(import_.candidates.size()), "part", "parts") + " to look through";
-  if (!result.warnings.empty()) {
-    summary += ". " + voiceCount(static_cast<int>(result.warnings.size()), "row", "rows") + " can't be read";
-  }
-  if (!import_.onBackorder.empty()) summary += ". " + backorderText();
-  setMessage(summary, 6, import_.onBackorder.empty() ? UiMessageSeverity::Info : UiMessageSeverity::Warning);
   ui_.mode = PageState::Mode::Browse;
   ui_.arrived.clear();
   sortImport();
-  if (import_.onBackorder.empty()) message_.clear();
+  message_.clear();
   // Else it waits: for the answer about adding the same order again, or for the stores to finish the order before.
   if (!import_.repeatPrompt) beginImportLookup();
 }
@@ -157,9 +150,10 @@ vector<CsvImportCandidate> App::rowsWithoutPieces(vector<CsvImportCandidate> row
     InventoryCommitDetail detail;
     if (!loadInventoryCommit(inventoryPath_, commit->id, detail)) return {};
     map<string, int> before;
-    for (const auto& item : detail.parentSnapshot.items()) before[item.id] = item.quantity;
+    // Pieces that were left on the way count as brought: they come in on the part itself, not from this file.
+    for (const auto& item : detail.parentSnapshot.items()) before[item.id] = item.quantity + item.onTheWay;
     for (const auto& item : detail.snapshot.items()) {
-      const int pieces = item.quantity - before[item.id];
+      const int pieces = item.quantity + item.onTheWay - before[item.id];
       if (pieces > 0) arrived.push_back({key(item.digikeyPartNumber), key(item.sku), pieces});
     }
   }
@@ -170,9 +164,12 @@ vector<CsvImportCandidate> App::rowsWithoutPieces(vector<CsvImportCandidate> row
       for (auto& part : arrived) {
         if (part.*number != wanted) continue;
         part.hasRow = true;
-        const int known = min(part.pieces, row.item.quantity);
+        const int known = min(part.pieces, row.item.quantity + row.item.onTheWay);
+        const int inBag = min(known, row.item.quantity);
         part.pieces -= known;
-        row.item.quantity -= known;
+        row.item.quantity -= inBag;
+        row.item.onTheWay -= known - inBag;
+        row.backordered = row.item.onTheWay;
       }
     }
   };
@@ -181,16 +178,9 @@ vector<CsvImportCandidate> App::rowsWithoutPieces(vector<CsvImportCandidate> row
   take(&Arrived::manufacturer, &InventoryItem::sku);
   // A number that was typed in during the review. Its row would look as if nothing had arrived.
   if (any_of(arrived.begin(), arrived.end(), [](const Arrived& part) { return !part.hasRow; })) return {};
-  rows.erase(remove_if(rows.begin(), rows.end(), [](const CsvImportCandidate& row) { return row.item.quantity <= 0; }),
-             rows.end());
+  const auto nothingLeft = [](const CsvImportCandidate& row) { return row.item.quantity + row.item.onTheWay <= 0; };
+  rows.erase(remove_if(rows.begin(), rows.end(), nothingLeft), rows.end());
   return rows;
-}
-
-string App::backorderText() const {
-  if (import_.onBackorder.empty()) return {};
-  const auto count = static_cast<int>(import_.onBackorder.size());
-  if (count == 1) return "On backorder, left out: " + ellipsize(import_.onBackorder.front(), 36);
-  return voiceCount(count, "part", "parts") + " on backorder, left out";
 }
 
 bool App::cancelImportSession() {
@@ -288,7 +278,9 @@ void App::queueImportLabels() {
   }
   if (!import_.supplierOrder || !settings_.autoPrintScannedLabels || !printerService_.hasConfiguredPrinter()) return;
   for (const auto& rackId : import_.newRackIds) waitingRackLabels_.emplace_back(rackId, true);
-  waitingLabels_.insert(waitingLabels_.end(), parts.begin(), parts.end());
+  // A part with all of it still on the way gets its label when it arrives.
+  for (const auto& itemId : parts)
+    if (store_.findById(itemId)->quantity > 0) waitingLabels_.push_back(itemId);
 }
 
 void App::printNewRackLabels() {
@@ -341,6 +333,8 @@ string App::putImportRow(InventoryStore& store, const CsvImportCandidate& row, b
       existing->quantity = row.item.quantity > 0 && existing->quantity > numeric_limits<int>::max() - row.item.quantity
                                ? numeric_limits<int>::max()
                                : max(0, existing->quantity + row.item.quantity);
+      existing->onTheWay = static_cast<int>(
+          min<long long>(static_cast<long long>(existing->onTheWay) + row.item.onTheWay, numeric_limits<int>::max()));
       existing->lastUpdated = time(nullptr);
       // A part that has a location stays there, whatever the list says. One without takes the list's.
       const bool placed = !storageLocation(*existing, store.racks()).empty();
@@ -376,6 +370,7 @@ void App::acceptImportCandidate() {
   const auto acceptedId = putImportRow(import_.stagedStore, *candidate, merged);
   if (merged) ++import_.mergedCount;
   else ++import_.createdCount;
+  import_.piecesOnTheWay += candidate->item.onTheWay;
 
   import_.acceptedItemIds.push_back(acceptedId);
   import_.candidates.erase(import_.candidates.begin() + static_cast<ptrdiff_t>(import_.selection));
@@ -429,7 +424,7 @@ void App::finishImportReview() {
 void App::finishCsvImport() {
   const auto summary = importCompletionMessage();
   logActivity("import", summary);
-  const bool missing = !import_.onBackorder.empty();
+  const bool missing = import_.piecesOnTheWay > 0;
   stopImportLookup();
   import_ = {};
   changePage(Page::Stock);
@@ -447,7 +442,7 @@ string App::importCompletionMessage() const {
             (import_.createdCount == 0 ? string("none") : to_string(import_.createdCount)) + " of them new";
   }
   // What is missing from the bag comes first, the end of the line can be cut.
-  if (!import_.onBackorder.empty()) text += ". " + backorderText();
+  if (import_.piecesOnTheWay > 0) text += ". " + to_string(import_.piecesOnTheWay) + " pcs on the way";
   if (import_.skippedCount > 0) text += ". " + to_string(import_.skippedCount) + " skipped";
   return text;
 }

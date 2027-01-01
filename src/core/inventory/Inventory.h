@@ -88,6 +88,8 @@ struct InventoryItem {
   VendorProductMetadata vendorMetadata;
   // Records from other providers. The selected source stays in vendorMetadata.
   vector<VendorProductMetadata> vendorSources;
+  // Ordered and on backorder. They are not in stock until the user says they arrived.
+  int onTheWay = 0;
 
   bool hasMissingMetadata() const;
   string searchableText() const;

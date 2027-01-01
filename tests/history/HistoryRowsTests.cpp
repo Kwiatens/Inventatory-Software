@@ -255,6 +255,31 @@ void testUpgradeKeepsEveryCommit() {
   assert(commits.size() == 8);
 }
 
+// Version 3 has no count of pieces on the way. Its history must not look changed because of the new field.
+void testAnUpgradeFromVersionThreeAddsNoChanges() {
+  const auto workspace = variedHistory("history-upgrade-3");
+  const auto expected = everyCommit(workspace.path);
+  const auto rows = scalar(workspace.path, "SELECT COUNT(*) FROM inventatory_history_rows");
+  {
+    SqliteConnection connection;
+    assert(openDatabase(workspace.path, connection));
+    assert(execSql(connection, "ALTER TABLE inventatory_items DROP COLUMN on_the_way"));
+    assert(execSql(connection, "PRAGMA user_version = 3"));
+  }
+  InventoryStore opened;
+  assert(opened.load(workspace.path));
+  assert(scalar(workspace.path, "PRAGMA user_version") == kInventoryDatabaseSchemaVersion);
+  assert(sameStates(everyCommit(workspace.path), expected));
+
+  auto next = opened;
+  item(next, "p3").onTheWay = 20;
+  assert(next.saveWithCommit(workspace.path, opened, {}));
+  assert(scalar(workspace.path, "SELECT COUNT(*) FROM inventatory_history_rows") == rows + 1);  // only that part
+  InventoryStore reloaded;
+  assert(reloaded.load(workspace.path));
+  assert(item(reloaded, "p3").onTheWay == 20);
+}
+
 void testRefusedUpgradeChangesNothing() {
   const auto workspace = variedHistory("history-upgrade-refused");
   storeAsFullSnapshots(workspace.path);
@@ -434,6 +459,7 @@ void registerHistoryTests(TestList& tests) {
   tests.add("history", "HistoryRebuildsEveryCommit", testHistoryRebuildsEveryCommit);
   tests.add("history", "TwoPartsTradeRackSlots", testTwoPartsTradeRackSlots);
   tests.add("history", "UpgradeKeepsEveryCommit", testUpgradeKeepsEveryCommit);
+  tests.add("history", "AnUpgradeFromVersionThreeAddsNoChanges", testAnUpgradeFromVersionThreeAddsNoChanges);
   tests.add("history", "RefusedUpgradeChangesNothing", testRefusedUpgradeChangesNothing);
   tests.add("history", "OpeningReturnsUnusedSpace", testOpeningReturnsUnusedSpace);
   tests.add("history", "DamagedHistoryRowsAreRefused", testDamagedHistoryRowsAreRefused);

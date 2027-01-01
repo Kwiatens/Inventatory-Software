@@ -99,7 +99,8 @@ bool createSchemaObjects(SqliteConnection& connection, string* error) {
           product_url TEXT NOT NULL, sync_status TEXT NOT NULL, sku TEXT NOT NULL, last_updated INTEGER NOT NULL,
           inventatory_id TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT 0,
           machine_code TEXT NOT NULL DEFAULT '', rack_id TEXT NOT NULL DEFAULT '', rack_slot TEXT NOT NULL DEFAULT '',
-          rack_assignment TEXT NOT NULL DEFAULT 'automatic', vendor_sources TEXT NOT NULL DEFAULT ''
+          rack_assignment TEXT NOT NULL DEFAULT 'automatic', vendor_sources TEXT NOT NULL DEFAULT '',
+          on_the_way INTEGER NOT NULL DEFAULT 0
         )
       )SQL",
       R"SQL(
@@ -361,11 +362,17 @@ bool validateCurrentSchema(SqliteConnection& connection, string* error, int sche
     setSqlError(connection, error, "Incomplete Inventatory SQLite item schema");
     return false;
   }
+  if (schemaVersion >= kInventoryOnTheWaySchemaVersion &&
+      !tableColumnExists(connection, "inventatory_items", "on_the_way")) {
+    setSqlError(connection, error, "Incomplete Inventatory SQLite item schema");
+    return false;
+  }
   return true;
 }
 
 // Upgrades an older database in place, in one transaction; on failure it rolls back and the file
-// stays as it was. Version 2 added vendor_sources. Version 3 keeps only what each commit changed.
+// stays as it was. Version 2 added vendor_sources. Version 3 keeps only what each commit changed. Version 4 added
+// on_the_way.
 bool upgradeSchema(SqliteConnection& connection, int version, string* error) {
   if (!execSql(connection, "BEGIN IMMEDIATE TRANSACTION")) {
     setSqlError(connection, error, "Unable to begin the Inventatory SQLite schema upgrade");
@@ -392,8 +399,13 @@ bool upgradeSchema(SqliteConnection& connection, int version, string* error) {
     setSqlError(connection, error, "Unable to upgrade the Inventatory SQLite item schema");
     return fail();
   }
-  if (!createHistoryRows(connection) || !convertSnapshotsToHistoryRows(connection)) {
+  if (version < kInventoryHistoryRowsSchemaVersion &&
+      (!createHistoryRows(connection) || !convertSnapshotsToHistoryRows(connection))) {
     setSqlError(connection, error, "Unable to upgrade the Inventatory SQLite history");
+    return fail();
+  }
+  if (!execSql(connection, "ALTER TABLE inventatory_items ADD COLUMN on_the_way INTEGER NOT NULL DEFAULT 0")) {
+    setSqlError(connection, error, "Unable to upgrade the Inventatory SQLite item schema");
     return fail();
   }
   // An older build cannot open the result, so it is kept only if this one can.

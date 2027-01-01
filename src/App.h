@@ -493,6 +493,7 @@ class App {
   void beginAmount(PageState::Amount kind);
   int amountResult(bool& valid) const;
   void handleAmountKey(const KeyEvent& key);
+  void handleReceiveKey(const KeyEvent& key);
   bool saveCountOf(const std::string& itemId, int count, const std::string& said, const std::string& forHistory);
   void beginAdd();
   const InventoryItem* partToAddTo() const;
@@ -680,6 +681,7 @@ class App {
   void drawColumns(look::PageCanvas& page, look::FrameText& about) const;
   void addImport();
   void endImport();
+  void countBackorder(bool in);
   void handleImportKey(const KeyEvent& key);
   void drawImport(look::PageCanvas& page, look::FrameText& about) const;
   void drawUnsavedImport(look::PageCanvas& page, look::FrameText& about) const;
@@ -1048,7 +1050,6 @@ class App {
   CsvImportCandidate* currentImportCandidate();
   const CsvImportCandidate* currentImportCandidate() const;
   std::string importCompletionMessage() const;
-  std::string backorderText() const;
   // On, with its keys saved, so a question to DigiKey can be answered.
   bool digiKeyReady() const;
 

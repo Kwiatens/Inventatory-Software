@@ -47,7 +47,7 @@ bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<Inventor
            rack_id, rack_slot, rack_assignment,
            label_override, vendor_provider, vendor_product_number, vendor_manufacturer_part_number,
            vendor_category_id, vendor_category_path, vendor_title, vendor_detailed_description,
-           vendor_parameters, vendor_product_url, vendor_locale, vendor_sources
+           vendor_parameters, vendor_product_url, vendor_locale, vendor_sources, on_the_way
     FROM inventatory_items WHERE ?1='' OR id=?1 OR trim(part_name) COLLATE NOCASE=
       (SELECT trim(part_name) FROM inventatory_items WHERE id=?1)
     ORDER BY part_name COLLATE NOCASE ASC, created_at, id
@@ -96,6 +96,7 @@ bool loadItemsFromInventatoryTable(SqliteConnection& connection, vector<Inventor
     item.vendorMetadata.productUrl = sqliteText(statement.stmt, 31);
     item.vendorMetadata.locale = sqliteText(statement.stmt, 32);
     item.vendorSources = deserializeVendorSourcesFromStorage(sqliteText(statement.stmt, 33));
+    if (!sqliteInt32(statement.stmt, 34, item.onTheWay)) return false;
     items.push_back(move(item));
   }
 
@@ -274,8 +275,8 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
       rack_id, rack_slot, rack_assignment,
       label_override, vendor_provider, vendor_product_number, vendor_manufacturer_part_number,
       vendor_category_id, vendor_category_path, vendor_title, vendor_detailed_description,
-      vendor_parameters, vendor_product_url, vendor_locale, vendor_sources
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      vendor_parameters, vendor_product_url, vendor_locale, vendor_sources, on_the_way
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   )SQL";
 
   if (sqliteApi().prepare_v2(connection.db, sql, -1, &statement.stmt, nullptr) != SQLITE_OK) {
@@ -350,6 +351,7 @@ bool writeItemsToInventatoryTable(SqliteConnection& connection, const vector<Inv
     const auto vendorSources = serializeVendorSourcesForStorage(item.vendorSources);
     sqliteApi().bind_text(statement.stmt, 34, vendorSources.c_str(), static_cast<int>(vendorSources.size()),
                           SQLITE_TRANSIENT);
+    sqliteApi().bind_int(statement.stmt, 35, item.onTheWay);
 
     if (sqliteApi().step(statement.stmt) != SQLITE_DONE) {
       return rollback();
