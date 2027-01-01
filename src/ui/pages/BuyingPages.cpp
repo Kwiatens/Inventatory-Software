@@ -360,7 +360,24 @@ void App::handleBuyingKey(const KeyEvent& key) {
     ui_.buying.untouched = true;
   } else if (ch == 'f') {
     askBuying(Asking::AllArrived);
+  } else if (ch == 'x') {
+    dropOrder();
   }
+}
+
+// It wasn't ordered after all. The part stays chosen, ready to order.
+void App::dropOrder() {
+  const auto rows = bomPurchasesIn(BomLineState::Ordered);
+  auto* project = activeBomProject();
+  if (rows.empty() || project == nullptr) return;
+  const auto& row = *rows[min(projects_.receiveSelection, rows.size() - 1)];
+  const auto name = projects_.analysis.lines[projects_.analysis.matches[row.matchIndex].lineIndex].designation;
+  project->enrichment.erase(bomOrderKey(row.lineKey));
+  refreshBomProgress();
+  const bool saved = saveBomProject(project->id);
+  if (bomPurchasesIn(BomLineState::Ordered).empty()) openBomOverview();
+  if (saved) sayDone(name + " isn't on the way", false);
+  else setMessage("The answer isn't saved yet. Press R to try again", 6, UiMessageSeverity::Error);
 }
 
 // The line goes back to the parts that still need a choice.
@@ -650,7 +667,12 @@ void App::drawReceive(look::PageCanvas& page, look::FrameText& about) const {
   about.note = voiceCount(count, "part", "parts");
   if (counting) about.keys = {{"0-9", "how many"}, {"Enter", "put them in stock"}, {"Esc", "cancel"}};
   else if (all) about.keys = {{"y", "yes"}, {"x", "no"}};
-  else about.keys = {{"Enter", "it arrived"}, {"Up/Down", "choose"}, {"f", "everything arrived"}, {"Esc", "back"}};
+  else
+    about.keys = {{"Enter", "it arrived"},
+                  {"Up/Down", "choose"},
+                  {"f", "everything arrived"},
+                  {"x", "not ordered"},
+                  {"Esc", "back"}};
 
   const int lead = page.small ? 0 : 1;
   int top = page.top;
@@ -709,7 +731,9 @@ void App::drawReceive(look::PageCanvas& page, look::FrameText& about) const {
       const int last = y + height - 1 - lead;
       if (!counting) {
         page.buttons(page.text + 11, last,
-                     {{"It arrived", "Enter", look::ButtonKind::Main}, {"Everything arrived", "f"}});
+                     {{"It arrived", "Enter", look::ButtonKind::Main},
+                      {"Everything arrived", "f"},
+                      {"I didn't order it", "x"}});
         return;
       }
       page.canvas.put(page.text + 11, last, "How many?", Ink::Text, true);

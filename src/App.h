@@ -573,6 +573,7 @@ class App {
   void receiveOrder();
   void sayReceived(const std::string& what, const std::string& where);
   void dropChoice();
+  void dropOrder();
   void handleBuyingAnswer(const KeyEvent& key);
   void handleBuyingKey(const KeyEvent& key);
   void handleLinesKey(const KeyEvent& key);

@@ -660,6 +660,27 @@ void testAnswersSavedUnderEarlierKeysAreKept() {
   filesystem::remove_all(directory);
 }
 
+void testAnUndoneCollectIsForgotten() {
+  const auto commit = [](const char* id, const char* source, time_t when, const char* reverted = "") {
+    InventoryCommit entry;
+    entry.id = id;
+    entry.source = source;
+    entry.reference = string(source) == "bom_build" ? "psu" : "";
+    entry.timestamp = when;
+    entry.revertedCommitId = reverted;
+    return entry;
+  };
+  const auto first = commit("1", "bom_build", 100);
+  const auto second = commit("2", "bom_build", 200);
+  assert(!lastCollectedFor({}, "psu"));
+  assert(!lastCollectedFor({first}, "other"));
+  assert(lastCollectedFor({second, first}, "psu") == 200);
+  assert(lastCollectedFor({commit("3", "undo", 300, "2"), second, first}, "psu") == 100);
+  assert(!lastCollectedFor({commit("3", "undo", 300, "1"), first}, "psu"));
+  // Undoing the undo puts the parts out again.
+  assert(lastCollectedFor({commit("4", "undo", 400, "3"), commit("3", "undo", 300, "1"), first}, "psu") == 100);
+}
+
 }  // namespace
 
 void inventatory_test::registerBomProjectTests(TestList& tests) {
@@ -679,4 +700,5 @@ void inventatory_test::registerBomProjectTests(TestList& tests) {
   tests.add("bom", "ADatabaseWithDamagedProjectDataIsNotAccepted", testADatabaseWithDamagedProjectDataIsNotAccepted);
   tests.add("bom", "TakingDeliveriesBackOpensTheRightOrders", testTakingDeliveriesBackOpensTheRightOrders);
   tests.add("bom", "ASimilarNumberDoesNotHideAnOrder", testASimilarNumberDoesNotHideAnOrder);
+  tests.add("bom", "AnUndoneCollectIsForgotten", testAnUndoneCollectIsForgotten);
 }

@@ -1028,3 +1028,21 @@ file = "src/core/bom/BomProjectStore.cpp"
 old = "    moveEntries(project.enrichment, before, *keys.begin());"
 new = "    project.enrichment.erase(before);"
 run = "bom"
+
+[[break]]
+id = "collect-twice-is-warned"
+decision = "Collecting a project again says its parts were already taken out"
+loss = "The same parts are taken out of the stock twice"
+file = "src/ui/pages/ProjectPages.cpp"
+old = "const bool built = last.has_value();"
+new = "const bool built = false;"
+run = "app"
+
+[[break]]
+id = "collect-warning-skips-an-undone-build"
+decision = "A collect that was undone doesn't count"
+loss = "A warning about parts that are back in the stock"
+file = "src/core/bom/BomProjectProgress.cpp"
+old = "if (!commit.revertedCommitId.empty()) undone.insert(commit.revertedCommitId);"
+new = "if (!commit.revertedCommitId.empty()) continue;"
+run = "bom"

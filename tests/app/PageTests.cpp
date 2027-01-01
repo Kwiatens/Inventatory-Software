@@ -328,6 +328,45 @@ void testChoosesAPartToBuy() {
   assert(projectsOnDisk(folder).front().enrichment.count(lineKey("100nF")) == 0);
 }
 
+// "I ordered them" was a mistake: x takes one back, and the part is chosen again.
+void testAnOrderCanBeTakenBack() {
+  AppFolder folder("look-order-back");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.choose(folder, "10K", "RES-10K", 10);
+  project.order("10K", "RES-10K", 10);
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("3");
+  app.press(KeyType::Enter);
+  app.press("r");
+  app.press("x");
+  assert(app.shows("isn't on the way"));
+  assert(!orderOnDisk(folder, "10K").has_value());
+  assert(projectsOnDisk(folder).front().enrichment.count(lineKey("10K")) == 1);
+}
+
+// Collecting the same project again says when its parts were taken out. 3 leads back to the list.
+void testASecondCollectSaysWhenTheFirstWas() {
+  AppFolder folder("look-collect-twice");
+  folder.save({resistor("r10", "10k", 20)});
+  Project project;
+  project.confirm(folder, "10K", "r10");
+  project.save(folder);
+  AppDriver app(folder);
+  walkToTheEndOfTheBuild(app);
+  assert(!app.shows("already"));
+  app.press("y");
+  assert(folder.count("r10") == 17);
+  walkToTheEndOfTheBuild(app);
+  assert(app.shows("You took the parts for this board out today already."));
+  app.press("x");
+  assert(folder.count("r10") == 17);
+  assert(!app.shows("add a project"));
+  app.press("3");
+  assert(app.shows("add a project"));
+}
+
 void testOrdersAndReceives() {
   AppFolder folder("look-order-receive");
   folder.save({mergeTestItem("led", "Red LED", 5)});
@@ -1170,6 +1209,8 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "AnOwnPartWithALowerVoltageIsRefused", testAnOwnPartWithALowerVoltageIsRefused);
   tests.add("app", "ChoosesAPartToBuy", testChoosesAPartToBuy);
   tests.add("app", "OrdersAndReceives", testOrdersAndReceives);
+  tests.add("app", "AnOrderCanBeTakenBack", testAnOrderCanBeTakenBack);
+  tests.add("app", "ASecondCollectSaysWhenTheFirstWas", testASecondCollectSaysWhenTheFirstWas);
   tests.add("app", "OpensSettingsLikeAPage", testOpensSettingsLikeAPage);
   tests.add("app", "ChangesSettings", testChangesSettings);
   tests.add("app", "KeepsQuickLabels", testKeepsQuickLabels);

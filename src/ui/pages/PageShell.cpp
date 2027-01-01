@@ -289,6 +289,8 @@ void App::goToPage(int number) {
   }
   static constexpr Page kPages[] = {Page::Stock, Page::Racks, Page::Projects, Page::History};
   const auto next = kPages[clamp(number, 0, 3)];
+  // The key of the page you are on leads back to its list.
+  if (next == Page::Projects && page_ == Page::Projects) projects_.view = BomView::List;
   ui_.mode = PageState::Mode::Browse;
   ui_.cameFromRacks = false;
   changePage(next);
@@ -684,9 +686,8 @@ void App::addProjectActions(vector<PageAction>& actions) const {
                          self->dirty_ = true;
                        }});
     actions.push_back({group, "Save the shopping list as a file", {}, [self] { self->exportBomShortages(); }});
-  } else {
-    actions.push_back({group, "Add a project", "n", pressing("n")});
   }
+  actions.push_back({group, "Add a project", "n", pressing("n")});
   if (const auto* project = open ? activeBomProject() : chosenProject()) {
     actions.push_back({group, "Delete " + look::fit(project->name, 30), {}, [self, id = project->id] {
                          self->askProjectDelete(id);

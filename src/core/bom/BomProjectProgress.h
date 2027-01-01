@@ -61,6 +61,10 @@ ReopenedOrders reopenBomOrders(BomProject& project, const std::string& commitBef
 // Returns how many orders are closed by that.
 int closeBomOrdersAgain(BomProject& project, const std::string& commitBefore);
 
+// When parts were last taken out of stock for this project, all of them or some. Nothing when it never happened,
+// or when every time was undone. `commits` is newest first.
+std::optional<std::time_t> lastCollectedFor(const std::vector<InventoryCommit>& commits, const std::string& projectId);
+
 // Pieces to buy for the line: what confirmed stock does not cover.
 std::uint64_t bomQuantityToBuy(const BomMatch& match);
 

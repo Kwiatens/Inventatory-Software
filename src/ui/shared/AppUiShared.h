@@ -12,6 +12,7 @@
 #include <ftxui/screen/box.hpp>
 
 #include <cstddef>
+#include <ctime>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -19,6 +20,12 @@
 namespace inventatory {
 
 bool uiBoxContains(const ftxui::Box& box, int x, int y);
+
+std::tm localTime(std::time_t when);
+// Counts days, to tell whether two moments fall on the same one.
+int dayNumber(std::time_t when);
+// "Today", "3 January" or "3 January 2025".
+std::string dayText(std::time_t when);
 
 std::string displayCategory(const std::string& category);
 // Display width in cells (wide glyphs 2, combining marks 0). Use this, not size(), for columns.

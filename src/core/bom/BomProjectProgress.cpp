@@ -204,4 +204,15 @@ BomProjectProgress bomProjectProgress(const BomAnalysis& analysis, const map<str
   return progress;
 }
 
+optional<time_t> lastCollectedFor(const vector<InventoryCommit>& commits, const string& projectId) {
+  // Newest first, so an undo is seen before what it undid, and an undo of the undo before both.
+  unordered_set<string> undone;
+  for (const auto& commit : commits) {
+    if (undone.count(commit.id) != 0) continue;
+    if (!commit.revertedCommitId.empty()) undone.insert(commit.revertedCommitId);
+    else if (commit.source == "bom_build" && commit.reference == projectId) return commit.timestamp;
+  }
+  return nullopt;
+}
+
 }  // namespace inventatory

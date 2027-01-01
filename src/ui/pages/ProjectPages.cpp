@@ -592,6 +592,8 @@ void App::handleProjectKey(const KeyEvent& key) {
   }
   if (key.type != KeyType::Character) return;
   switch (key.ch) {
+    case 'n':
+    case 'N': beginCsvImport(); return;
     case 'x':
     case 'X':
       if (confirming) answerLine(false);
@@ -802,12 +804,22 @@ void App::drawCollected(look::PageCanvas& page, look::FrameText& about) const {
                 {"Bksp", "back"}, {"Esc", "stop"}};
 
   const int lead = page.small ? 0 : 1;
-  const int height = 4 + lead * 2;
-  page.opened(page.top, height);
+  // A second board is collected the same way as the first, so say when the parts were taken out last.
+  const auto last = project == nullptr ? nullopt : lastCollectedFor(inventoryCommits_, project->id);
+  const bool built = last.has_value();
+  const int height = 4 + lead * 2 + (built ? 1 : 0);
+  page.opened(page.top, height, built ? Ink::Warn : Ink::Accent);
   canvas.put(page.text, page.top + lead, "Take these " + voiceCount(pieces, "piece", "pieces") + " out of your stock?",
              Ink::Text, true);
   canvas.put(page.text, page.top + lead + 1, "If you took fewer of something, change its number below.", Ink::Muted);
-  page.buttons(page.text, page.top + lead + 3,
+  if (built) {
+    const auto day = dayText(*last);
+    canvas.put(page.text, page.top + lead + 2,
+               "You took the parts for this board out " + (day == "Today" ? string("today") : "on " + day) +
+                   " already.",
+               Ink::Warn);
+  }
+  page.buttons(page.text, page.top + lead + 3 + (built ? 1 : 0),
                {{"Yes, take them out", "y", look::ButtonKind::Main}, {"No, leave my stock", "x"}});
 
   // Two lines of a board can use the same part, so its count goes down in steps.
