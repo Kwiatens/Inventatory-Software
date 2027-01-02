@@ -218,6 +218,35 @@ void testParameterQueryMatchesValuesNotSubstrings() {
   assert(idsFor(packages, "param:Package=0603") == vector<string>{"pkg-0603"});
 }
 
+void testANumberFindsTheValueWithoutItsPrefix() {
+  const auto part = [](const char* id, const char* category, const char* name, const char* value) {
+    InventoryItem item;
+    item.id = id;
+    item.partName = id;
+    item.category = category;
+    item.quantity = 1;
+    item.parameters = {{name, value}};
+    return item;
+  };
+  const vector<InventoryItem> items = {part("r4k7", "Resistors", "Resistance", "4.7 kOhms"),
+                                       part("rkm", "Resistors", "Value", "4K7"),
+                                       part("c4n7", "Capacitors", "Capacitance", "4.7nF"),
+                                       part("r47", "Resistors", "Resistance", "47 Ohm"),
+                                       part("comma", "Resistors", "Value", "4,7k")};
+  const auto idsFor = [&](const char* query) {
+    vector<string> ids;
+    for (size_t index : filterItems(items, query)) ids.push_back(items[index].id);
+    return ids;
+  };
+
+  assert(idsFor("4700") == (vector<string>{"r4k7", "rkm", "c4n7", "comma"}));
+  assert(idsFor("4,7k") == (vector<string>{"r4k7", "rkm", "comma"}));
+  assert(idsFor("4.7k") == (vector<string>{"r4k7", "rkm", "comma"}));
+  // A package code is no value, and no other number is found in 47 ohm.
+  assert(idsFor("0470").empty());
+  assert(idsFor("470").empty());
+}
+
 void testLowStockClassification() {
   InventoryItem outOfStock;
   outOfStock.id = "out";
@@ -263,5 +292,6 @@ void inventatory_test::registerInventorySearchTests(TestList& tests) {
   tests.add("inventory", "ParameterQueryMatchesValuesNotSubstrings", testParameterQueryMatchesValuesNotSubstrings);
   tests.add("inventory", "SearchLeavesLinksOut", testSearchLeavesLinksOut);
   tests.add("inventory", "AValueIsFoundWithoutItsUnit", testAValueIsFoundWithoutItsUnit);
+  tests.add("inventory", "ANumberFindsTheValueWithoutItsPrefix", testANumberFindsTheValueWithoutItsPrefix);
   tests.add("inventory", "LowStockClassification", testLowStockClassification);
 }

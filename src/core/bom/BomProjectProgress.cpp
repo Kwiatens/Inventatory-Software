@@ -152,9 +152,11 @@ uint64_t bomQuantityToBuy(const BomMatch& match) {
 
 string bomItemPlace(const InventoryItem& item, const vector<InventatoryRack>& racks) {
   if (rackLocation(item, racks).empty()) return trim(item.location);
+  // The slot the pieces are taken from.
+  const auto hand = heldSlots(item).back();
   const auto rack = find_if(racks.begin(), racks.end(),
-                            [&](const InventatoryRack& candidate) { return candidate.id == item.rackId; });
-  return rackTitle(*rack) + "  " + item.rackSlot;
+                            [&](const InventatoryRack& candidate) { return candidate.id == hand.rackId; });
+  return rack == racks.end() ? trim(item.location) : rackTitle(*rack) + "  " + hand.slot;
 }
 
 BomLineState bomLineState(const BomMatch& match, const string& lineKey, const map<string, string>& enrichment) {
@@ -202,6 +204,14 @@ BomProjectProgress bomProjectProgress(const BomAnalysis& analysis, const map<str
     }
   }
   return progress;
+}
+
+optional<time_t> lastCollectedFor(const vector<InventoryCommit>& commits, const string& projectId) {
+  const auto inEffect = commitsInEffect(commits);
+  for (const auto& commit : commits)  // newest first
+    if (commit.source == "bom_build" && commit.reference == projectId && inEffect.count(commit.id) != 0)
+      return commit.timestamp;
+  return nullopt;
 }
 
 }  // namespace inventatory

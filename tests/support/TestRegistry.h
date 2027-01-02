@@ -47,6 +47,7 @@ void registerAppQuestionTests(TestList& tests);     // app/QuestionTests.cpp
 void registerAppCheckpointTests(TestList& tests);     // app/CheckpointTests.cpp
 void registerAppRandomWorkTests(TestList& tests);   // app/RandomWorkTests.cpp
 void registerAppScanTests(TestList& tests);         // app/ScanTests.cpp
+void registerAppSlotTests(TestList& tests);         // app/SlotTests.cpp
 void registerAppStockTests(TestList& tests);        // app/StockTests.cpp
 void registerStartTests(TestList& tests);           // app/StartTests.cpp
 void registerBomMatchingTests(TestList& tests);     // bom/BomMatchingTests.cpp
@@ -65,6 +66,7 @@ void registerInventorySearchTests(TestList& tests); // inventory/InventorySearch
 void registerInventoryTests(TestList& tests);       // inventory/InventoryTests.cpp
 void registerPhysicalValueTests(TestList& tests);   // inventory/PhysicalValueTests.cpp
 void registerStorageLocationTests(TestList& tests); // inventory/StorageLocationTests.cpp
+void registerSlotFitTests(TestList& tests);        // inventory/SlotFitTests.cpp
 void registerLabelTests(TestList& tests);           // label/LabelTests.cpp
 void registerPartDescriptorTests(TestList& tests);  // label/PartDescriptorTests.cpp
 void registerMouserTests(TestList& tests);          // mouser/MouserTests.cpp

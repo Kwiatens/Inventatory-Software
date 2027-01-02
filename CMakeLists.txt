@@ -144,6 +144,7 @@ add_library(inventatory_app OBJECT
   src/app/workspace/FolderAccess.cpp
   src/app/inventory/AppInventoryEdit.cpp
   src/app/inventory/AppPartForm.cpp
+  src/app/inventory/AppSlotNews.cpp
   src/app/inventory/AppVendorLookup.cpp
   src/app/racks/AppRackActions.cpp
   src/app/racks/AppRackPlacementActions.cpp
@@ -155,6 +156,7 @@ add_library(inventatory_app OBJECT
   src/app/mouser/AppMouserActions.cpp
   src/app/vendor/AppVendorOffers.cpp
   src/app/import/AppImportActions.cpp
+  src/app/import/AppImportLookup.cpp
   src/app/shell/AppPathPrompt.cpp
   src/app/bom/AppBomPartPicker.cpp
   src/app/bom/AppBomSteps.cpp
@@ -266,6 +268,7 @@ add_library(inventatory_shared OBJECT
   src/core/bom/BomProjectProgress.cpp
   src/core/bom/BomMatchHelpers.cpp
   src/core/bom/BomProjectStore.cpp
+  src/core/bom/BomRatings.cpp
   src/core/bom/BomVendorMatch.cpp
   src/ui/shared/AppUiShared.cpp
   src/ui/shared/AppUiItemDetails.cpp
@@ -280,6 +283,7 @@ add_library(inventatory_shared OBJECT
   src/core/query/InventoryQueryMatching.cpp
   src/core/parts/PhysicalValue.cpp
   src/core/racks/RackAllocation.cpp
+  src/core/racks/SlotFit.cpp
   src/core/racks/StorageLocation.cpp
   src/core/inventory/InventorySerialization.cpp
   src/core/history/InventoryVersion.cpp
@@ -398,6 +402,7 @@ add_executable(inventatory_tests
   tests/inventory/InventoryTests.cpp
   tests/inventory/PhysicalValueTests.cpp
   tests/inventory/StorageLocationTests.cpp
+  tests/inventory/SlotFitTests.cpp
   tests/label/LabelTests.cpp
   tests/label/PartDescriptorTests.cpp
   tests/mouser/MouserTests.cpp
@@ -449,6 +454,7 @@ add_executable(inventatory_app_tests
   tests/app/CheckpointTests.cpp
   tests/app/RandomWorkTests.cpp
   tests/app/ScanTests.cpp
+  tests/app/SlotTests.cpp
   tests/app/StandIns.cpp
   tests/app/StockTests.cpp
   tests/app/StartTests.cpp

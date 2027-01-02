@@ -25,7 +25,7 @@ bool slotTaken(const InventoryStore& store, const string& rackId, const string& 
   const auto normalized = toUpper(trim(slot));
   return any_of(store.items().begin(), store.items().end(), [&](const InventoryItem& candidate) {
     if (except != nullptr && candidate.id == except->id) return false;
-    return candidate.rackId == rackId && toUpper(trim(candidate.rackSlot)) == normalized;
+    return holdsSlot(candidate, rackId, normalized);
   });
 }
 
@@ -155,7 +155,8 @@ vector<string> freeStorageSlots(const InventoryStore& store, const string& code,
   unordered_set<string> taken;
   for (const auto& item : store.items()) {
     if (except != nullptr && item.id == except->id) continue;
-    if (item.rackId == rack->id) taken.insert(toUpper(trim(item.rackSlot)));
+    for (const auto& held : heldSlots(item))
+      if (held.rackId == rack->id) taken.insert(toUpper(trim(held.slot)));
   }
   const int rows = storageGridRows(*rack);
   const int columns = storageGridColumns(*rack);
@@ -262,12 +263,14 @@ void applyStorageChoice(InventoryItem& item, const StorageChoice& choice) {
     case StorageChoice::Kind::NotStored:
       item.rackId.clear();
       item.rackSlot.clear();
+      item.moreSlots.clear();
       item.rackAssignment = RackAssignmentMode::Unassigned;
       item.location.clear();
       return;
     case StorageChoice::Kind::Automatic:
       item.rackId.clear();
       item.rackSlot.clear();
+      item.moreSlots.clear();
       item.rackAssignment = RackAssignmentMode::Automatic;
       if (!isPlaceholderLocation(item.location)) item.location.clear();
       return;
@@ -280,6 +283,7 @@ void applyStorageChoice(InventoryItem& item, const StorageChoice& choice) {
     case StorageChoice::Kind::Place:
       item.rackId.clear();
       item.rackSlot.clear();
+      item.moreSlots.clear();
       item.rackAssignment = RackAssignmentMode::Unassigned;
       item.location = choice.place;
       return;

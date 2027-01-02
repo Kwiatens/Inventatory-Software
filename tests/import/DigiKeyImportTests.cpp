@@ -599,7 +599,7 @@ void testDigiKeyCsvPolishHeaders() {
   assert(candidate.item.quantity == 10);
   assert(candidate.item.category == "Inductors");
   assert(candidate.item.reorderThreshold == 0);
-  assert(candidate.item.parameters.size() == 4);
+  assert(candidate.item.parameters.size() == 3);
 }
 
 // The order counts the pieces on backorder too, and they are not in the bag.
@@ -616,16 +616,18 @@ void testBackorderedPiecesAreNotInTheBag() {
   };
   const auto part = order("40", "2");
   assert(part.ok);
-  assert(part.candidates.size() == 1);
+  assert(part.candidates.size() == 2);
   assert(part.candidates.front().item.quantity == 60);
+  assert(part.candidates.front().item.onTheWay == 40);
   assert(part.candidates.front().backordered == 40);
-  assert(part.onBackorder == vector<string>{"KNOB RED PLASTIC"});
+  assert(part.candidates.back().item.quantity == 0);  // all of the knobs are still to come
+  assert(part.candidates.back().item.onTheWay == 2);
   assert(part.warnings.empty());
 
   const auto all = order("0", "");
   assert(all.candidates.size() == 2);
   assert(all.candidates.front().item.quantity == 100);
-  assert(all.onBackorder.empty());
+  assert(all.candidates.back().item.onTheWay == 0);
   assert(all.fingerprint.size() == 16);
   assert(all.fingerprint == part.fingerprint);  // the same order, downloaded again later
 
@@ -638,8 +640,9 @@ void testBackorderedPiecesAreNotInTheBag() {
   assert(order("-", "").candidates.size() == 2);
 
   const auto nothing = order("100", "5");  // more than ordered makes no sense, but never a negative count
-  assert(!nothing.ok);
-  assert(nothing.error.find("backorder") != string::npos);
+  assert(nothing.ok);
+  assert(nothing.candidates.front().item.quantity == 0 && nothing.candidates.front().item.onTheWay == 100);
+  assert(nothing.candidates.back().item.quantity == 0 && nothing.candidates.back().item.onTheWay == 2);
 }
 
 void testAnotherOrderHasAnotherFingerprint() {
@@ -704,6 +707,10 @@ void testDigiKeyCsvOrderDownload() {
   const string list = "Line,Quantity,DigiKey Part Number,Manufacturer Part Number,Description" + row;
   assert(detectCsvFormat(list) != CsvFormat::DigiKeyOrder);
   assert(!parseDigiKeyCsvText(list, {}).ok);
+  // Makers and their numbers are in any parts list, so they don't make an order.
+  const string makers = "Manufacturer Part Number,Manufacturer,Description,Quantity\nRC0603FR-0710KL,YAGEO,RES 10K,2\n";
+  assert(detectCsvFormat(makers) != CsvFormat::DigiKeyOrder);
+  assert(!parseDigiKeyCsvText(makers, {}).ok);
 
   // A row that cannot be read is still counted, and a file that has the column still needs it filled in.
   assert(parseDigiKeyCsvText(csv + "4,,,LOOSE PART,,1,0,,\n", {}).warnings.size() == 1);
@@ -796,9 +803,9 @@ void testDigiKeyCsvMergesDuplicateRows() {
 
 void testDigiKeyCsvMergesRowsWithoutDigiKeyNumber() {
   const string csv =
-      "Manufacturer Part Number,Manufacturer,Description,Quantity\n"
-      "ABC-456,Acme,Fallback part,2\n"
-      "ABC-456,Acme,Fallback part,4\n";
+      "Digi-Key Part Number,Manufacturer Part Number,Manufacturer,Description,Quantity\n"
+      ",ABC-456,Acme,Fallback part,2\n"
+      ",ABC-456,Acme,Fallback part,4\n";
   const auto result = parseDigiKeyCsvText(csv, {});
   assert(result.ok);
   assert(result.candidates.size() == 1);

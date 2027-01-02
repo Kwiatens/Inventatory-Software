@@ -20,7 +20,8 @@ namespace inventatory {
 
 using namespace std;
 
-bool App::printLabelForItem(const InventoryItem& item, const string& successPrefix, bool openSetupOnMissingPrinter) {
+bool App::printLabelForItem(const InventoryItem& item, const string& successPrefix, bool openSetupOnMissingPrinter,
+                            bool byItself, size_t slot) {
   if (!printerService_.hasConfiguredPrinter()) {
     setMessage("Choose your label printer first", 3);
     if (openSetupOnMissingPrinter) {
@@ -32,8 +33,9 @@ bool App::printLabelForItem(const InventoryItem& item, const string& successPref
   auto job = beginPrinterJob(PrinterJobKind::PrintItem);
   if (!job) return false;
   job->item = item;
-  job->rackLocation = rackLocation(item, store_.racks());
+  job->rackLocation = rackLocationAt(item, store_.racks(), slot);
   job->successPrefix = successPrefix;
+  job->byItself = byItself;
   return queuePrinterJob(move(*job));
 }
 
@@ -49,10 +51,15 @@ bool App::printSelectedRackLabel() {
     openPrinterSetup();
     return false;
   }
+  return printRackLabel(*rack);
+}
 
+// The caller has checked that a printer is configured.
+bool App::printRackLabel(const InventatoryRack& rack, bool byItself) {
   auto job = beginPrinterJob(PrinterJobKind::PrintRack);
   if (!job) return false;
-  job->rack = *rack;
+  job->rack = rack;
+  job->byItself = byItself;
   job->symbolStandard = settings_.symbolStandard;
   return queuePrinterJob(move(*job));
 }
@@ -88,12 +95,19 @@ optional<PrinterJob> App::beginPrinterJob(PrinterJobKind kind) {
   return job;
 }
 
+// A label that prints by itself doesn't talk over a warning. The user has not asked about it.
+bool App::keepsWarning(const PrinterJob& job) const {
+  return job.byItself && messageVisible() &&
+         (messageSeverity_ == UiMessageSeverity::Warning || messageSeverity_ == UiMessageSeverity::Error);
+}
+
 bool App::queuePrinterJob(PrinterJob job) {
+  const bool quiet = keepsWarning(job);
   if (!printerJobs_.add(move(job))) {
     setMessage("The printer is still busy, try again in a moment", 4);
     return false;
   }
-  setMessage("Printing...", 3);
+  if (!quiet) setMessage("Printing...", 3);
   return true;
 }
 
@@ -137,13 +151,31 @@ void App::processPrinterWork() {
   if (const auto finished = printerJobs_.takeFinished()) finishPrinterJob(*finished);
   const auto context = currentWorkspaceContext();
   printerJobs_.startNext(context == nullptr ? 0 : context->generation);
-  // Two bags can be scanned faster than one label is printed.
-  if (scanLabels_.empty() || printerJobs_.running()) return;
-  const auto itemId = scanLabels_.front();
-  scanLabels_.erase(scanLabels_.begin());
-  if (const auto* item = store_.findById(itemId); item != nullptr && settings_.autoPrintScannedLabels) {
-    printLabelForItem(*item, "Auto-printed label for ", false);
+  if (printerJobs_.running()) return;
+  if (!waitingRackLabels_.empty()) {
+    const auto [rackId, byItself] = waitingRackLabels_.front();
+    waitingRackLabels_.erase(waitingRackLabels_.begin());
+    for (const auto& rack : store_.racks())
+      if (rack.id == rackId) printRackLabel(rack, byItself);
+  } else if (!waitingLabels_.empty()) {
+    const auto next = waitingLabels_.front();
+    waitingLabels_.erase(waitingLabels_.begin());
+    const auto* item = store_.findById(next.partId);
+    if (item != nullptr && (!next.byItself || settings_.autoPrintScannedLabels)) {
+      printLabelForItem(*item, next.byItself ? "Auto-printed label for " : "Printed label for ", false, next.byItself,
+                        next.slot);
+    }
   }
+}
+
+void App::printAllLabels(const InventoryItem& item, bool openSetupOnMissingPrinter) {
+  if (!printLabelForItem(item, "Printed label for ", openSetupOnMissingPrinter)) return;
+  // The others wait until the printer is free again.
+  for (size_t slot = 1; slot <= item.moreSlots.size(); ++slot) waitingLabels_.push_back({item.id, slot, false});
+}
+
+void App::queueSlotLabels(const InventoryItem& item) {
+  for (size_t slot = 0; slot <= item.moreSlots.size(); ++slot) waitingLabels_.push_back({item.id, slot});
 }
 
 void App::openPrinterSetup() {
@@ -187,6 +219,7 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
       if (result.success) {
         logActivity("print", result.job.item.partName + " label printed");
         const bool saved = saveState();
+        if (saved && keepsWarning(result.job)) break;
         setMessage(saved ? result.job.successPrefix + result.job.item.partName
                          : result.job.successPrefix + result.job.item.partName +
                                ", but it isn't in your history yet. Press R to try again",
@@ -224,6 +257,7 @@ void App::finishPrinterJob(const PrinterJobResult& result) {
       if (result.success) {
         logActivity("print", result.job.rack.code + " rack label printed");
         const bool saved = saveState();
+        if (saved && keepsWarning(result.job)) break;
         const auto message = "Label sent for " + result.job.rack.code;
         setMessage(saved ? message : message + ", but it isn't in your history yet. Press R to try again",
                    saved ? 3 : 6);

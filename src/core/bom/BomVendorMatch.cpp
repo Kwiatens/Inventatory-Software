@@ -556,27 +556,11 @@ BomPartSpec bomPartSpec(const BomLine& line) {
   spec.icPins = ic.pins;
 
   // "100nF/50V X7R", "10k 1%": the value comes first, ratings after it.
-  vector<string> words;
-  {
-    string word;
-    for (const char ch : designation) {
-      if (ch == ' ' || ch == '/' || ch == ',' || ch == ';') {
-        if (!word.empty()) words.push_back(word);
-        word.clear();
-      } else {
-        word.push_back(ch);
-      }
-    }
-    if (!word.empty()) words.push_back(word);
-  }
-  const auto first = words.empty() ? designation : words.front();
-  static const regex volts(R"(^(\d+(?:\.\d+)?)V$)", regex::icase);
-  static const regex dielectric(R"(^(X[5-8][RSTP]|C0G|NP0|COG|NPO|Y5V|Z5U)$)", regex::icase);
-  for (size_t index = 1; index < words.size(); ++index) {
-    smatch m;
-    if (regex_match(words[index], m, volts)) spec.voltage = decimalOf(m[1]);
-    if (regex_match(words[index], dielectric)) spec.dielectric = toUpper(words[index]);
-  }
+  const auto words = ratingWords(trim(line.designation));
+  const auto first = words.empty() ? designation : patternText(words.front());
+  const auto ratings = ratingsIn(line.designation + " " + line.ratings);
+  spec.voltage = ratings.volts;
+  spec.dielectric = ratings.dielectric;
 
   smatch m;
   static const regex diameter(R"(_D(\d+(?:\.\d+)?)mm)");

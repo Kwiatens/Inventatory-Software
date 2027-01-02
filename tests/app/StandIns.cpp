@@ -20,13 +20,13 @@
 
 namespace {
 
-// Printer jobs and price lookups run on threads of their own.
+// Printer jobs and price lookups run on threads that can outlive main(), so nothing here is ever deleted.
 std::mutex& standInMutex() {
-  static std::mutex instance;
+  static auto& instance = *new std::mutex;
   return instance;
 }
 
-std::vector<std::string> labels;
+auto& labels = *new std::vector<std::string>;
 int storeRequests = 0;
 
 }  // namespace
@@ -40,7 +40,7 @@ extern "C" int fsync(int) { return 0; }
 namespace inventatory_test {
 
 Keyring& keyring() {
-  static Keyring instance;
+  static auto& instance = *new Keyring;
   return instance;
 }
 
@@ -50,12 +50,12 @@ std::vector<std::string> printedLabels() {
 }
 
 Desktop& desktop() {
-  static Desktop instance;
+  static auto& instance = *new Desktop;
   return instance;
 }
 
 Web& web() {
-  static Web instance;
+  static auto& instance = *new Web;
   return instance;
 }
 
@@ -65,7 +65,7 @@ int webRequests() {
 }
 
 Bluetooth& bluetooth() {
-  static Bluetooth instance;
+  static auto& instance = *new Bluetooth;
   return instance;
 }
 

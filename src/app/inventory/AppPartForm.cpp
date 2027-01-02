@@ -113,6 +113,7 @@ vector<App::FieldOption> App::fieldOptions() const {
   options.push_back({"Manufacturer", EditField::Manufacturer});
   options.push_back({"Part number", EditField::PartNumber});
   options.push_back({"Reorder at", EditField::ReorderThreshold});
+  options.push_back({"Per slot", EditField::PerSlot});
   options.push_back({"Vendor", EditField::VendorSource});
   options.push_back({"Parameters", EditField::Parameters});
   options.push_back({"Tags", EditField::Tags});
@@ -134,6 +135,7 @@ string App::partFieldValue(const InventoryItem& item, const FieldOption& option)
     case EditField::Category: return item.category;
     case EditField::Quantity: return to_string(item.quantity);
     case EditField::ReorderThreshold: return to_string(item.reorderThreshold);
+    case EditField::PerSlot: return item.perSlot > 0 ? to_string(item.perSlot) : string();
     case EditField::Location: return item.location;
     case EditField::Tags: return join(item.tags, ',');
     case EditField::Parameters: {
@@ -192,6 +194,14 @@ bool App::setPartField(InventoryItem& item, const FieldOption& option, const str
         return false;
       }
       break;
+    case EditField::PerSlot:
+      if (trimmed.empty()) {
+        item.perSlot = 0;
+      } else if (!parseIntegerInRange(trimmed, 0, (numeric_limits<int>::max)(), item.perSlot)) {
+        error = "Pieces per slot has to be a whole number.";
+        return false;
+      }
+      break;
     case EditField::Location: item.location = trimmed; break;
     case EditField::Tags: item.tags = splitFlexible(trimmed); break;
     case EditField::Parameters: item.parameters = parseParameters(trimmed); break;
@@ -225,12 +235,12 @@ bool App::setPartField(InventoryItem& item, const FieldOption& option, const str
 
 namespace {
 
-InventoryItem blankManualPart(const InventoryStore& store) {
+InventoryItem blankManualPart() {
   InventoryItem item;
   item.id = makeId();
   item.syncStatus = kManualSyncStatus;
-  // With racks set up, a new part may go to one by itself; without racks there is nothing to pick.
-  item.rackAssignment = store.racks().empty() ? RackAssignmentMode::Unassigned : RackAssignmentMode::Automatic;
+  // It goes to a slot by itself if it is the kind of part racks are for, and the first rack is made for it.
+  item.rackAssignment = RackAssignmentMode::Automatic;
   item.lastUpdated = time(nullptr);
   item.createdAt = item.lastUpdated;
   return item;
@@ -241,7 +251,7 @@ InventoryItem blankManualPart(const InventoryStore& store) {
 void App::beginNewPart() {
   workingCopy_ = {};
   workingCopy_.isNew = true;
-  workingCopy_.item = blankManualPart(store_);
+  workingCopy_.item = blankManualPart();
   beginPartForm();
 }
 
@@ -256,7 +266,7 @@ void App::beginEditPart(const InventoryItem& item) {
 void App::beginNewPartInRack() {
   workingCopy_ = {};
   workingCopy_.isNew = true;
-  workingCopy_.item = blankManualPart(store_);
+  workingCopy_.item = blankManualPart();
   if (const auto* rack = selectedRack()) {
     const auto slot = rackSlotLabel(rackRow_, rackColumn_);
     const auto where = itemAtRackSlot(store_, rack->id, slot) == nullptr ? rack->code + " " + slot : rack->code;
@@ -283,13 +293,14 @@ void App::leavePartFormPage(const InventoryItem* shown) {
 void App::beginCopyOfPart(const InventoryItem& source) {
   workingCopy_ = {};
   workingCopy_.isNew = true;
-  auto& item = workingCopy_.item = blankManualPart(store_);
+  auto& item = workingCopy_.item = blankManualPart();
   item.partName = source.partName;
   item.manufacturer = source.manufacturer;
   item.category = source.category;
   item.tags = source.tags;
   item.parameters = source.parameters;
   item.notes = source.notes;
+  item.perSlot = source.perSlot;
   if (source.rackId.empty() && !isPlaceholderLocation(source.location)) item.location = source.location;
   workingCopy_.copiedFrom = source.partName;
   beginPartForm();
@@ -305,12 +316,59 @@ void App::beginEditImportCandidate() {
   beginPartForm();
 }
 
+// The form on a row of the import review changes the row, not the stock.
+void App::saveImportRow(CsvImportCandidate& row) {
+  // The maker's number is only asked about when there is no DigiKey number.
+  const bool renumbered = row.item.sku != workingCopy_.item.sku ||
+                          row.item.digikeyPartNumber != workingCopy_.item.digikeyPartNumber ||
+                          (trim(workingCopy_.item.digikeyPartNumber).empty() &&
+                           row.item.vendorMetadata.manufacturerPartNumber !=
+                               workingCopy_.item.vendorMetadata.manufacturerPartNumber);
+  // A typed count has the last word: what it adds came off the backorder, and + and - must not move it again.
+  const int added = workingCopy_.item.quantity - row.item.quantity;
+  if (added != 0) {
+    workingCopy_.item.onTheWay = max(0, workingCopy_.item.onTheWay - max(0, added));
+    row.backordered = workingCopy_.item.onTheWay;
+  }
+  for (const auto& value : workingCopy_.item.parameters) {
+    if (find_if(row.item.parameters.begin(), row.item.parameters.end(), [&](const Parameter& was) {
+          return was.name == value.name && was.value == value.value;
+        }) == row.item.parameters.end())
+      upsertParameter(row.typed, value.name, value.value);
+  }
+  // A value cleared again is no longer a typed one.
+  const auto cleared = [&](const Parameter& typed) {
+    return none_of(workingCopy_.item.parameters.begin(), workingCopy_.item.parameters.end(),
+                   [&](const Parameter& value) { return value.name == typed.name; });
+  };
+  row.typed.erase(remove_if(row.typed.begin(), row.typed.end(), cleared), row.typed.end());
+  // Every edit is made to the row without a store's answer too, which is what's left when the numbers change.
+  if (row.unanswered) {
+    auto plain = mergeEditedItem(workingCopy_.original, workingCopy_.item, *row.unanswered,
+                                 QuantityMerge::PreferEdited);
+    plain.parameters = row.unanswered->parameters;
+    const auto removed = [&](const Parameter& had) {
+      const auto named = [&](const Parameter& value) { return value.name == had.name; };
+      return any_of(row.item.parameters.begin(), row.item.parameters.end(), named) &&
+             none_of(workingCopy_.item.parameters.begin(), workingCopy_.item.parameters.end(), named);
+    };
+    plain.parameters.erase(remove_if(plain.parameters.begin(), plain.parameters.end(), removed),
+                           plain.parameters.end());
+    for (const auto& value : row.typed) upsertParameter(plain.parameters, value.name, value.value);
+    // + and - change these in the review without touching that copy.
+    plain.quantity = workingCopy_.item.quantity;
+    plain.onTheWay = workingCopy_.item.onTheWay;
+    row.unanswered = move(plain);
+  }
+  if (renumbered && row.unanswered) workingCopy_.item = *row.unanswered;
+  row.item = workingCopy_.item;
+  ++import_.changes;
+  if (renumbered) askAboutRowAgain(row);
+}
+
 void App::saveWorkingCopy() {
   if (workingCopy_.importRow.has_value()) {
-    if (*workingCopy_.importRow < import_.candidates.size()) {
-      import_.candidates[*workingCopy_.importRow].item = workingCopy_.item;
-      ++import_.changes;
-    }
+    if (*workingCopy_.importRow < import_.candidates.size()) saveImportRow(import_.candidates[*workingCopy_.importRow]);
     dirty_ = true;
     return;
   }

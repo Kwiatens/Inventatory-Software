@@ -180,9 +180,9 @@ string App::backgroundWork() const {
   if (digiKeyRefresh_.total > 0 && digiKeyRefresh_.running()) return asking(digiKeyRefresh_, "DigiKey");
   if (tmeRefresh_.total > 0 && tmeRefresh_.running()) return asking(tmeRefresh_, "TME");
   if (mouserRefresh_.total > 0 && mouserRefresh_.running()) return asking(mouserRefresh_, "Mouser");
-  if (importSyncRunning_) {
-    return "DigiKey is filling in the new parts, " + to_string(min(import_.syncCompleted, import_.syncTotal)) + " of " +
-           to_string(import_.syncTotal);
+  if (import_.lookup == ImportReview::Lookup::Asking) {
+    const auto answered = import_.asked - min(import_.asked, import_.waitingFor.size());
+    return "Getting the part details, " + to_string(answered) + " of " + to_string(import_.asked);
   }
   return {};
 }
@@ -204,12 +204,7 @@ bool App::pagesAreBusy() {
     leaveCount();
     return false;
   }
-  if (page_ == Page::Import && importSyncRunning_) {
-    setMessage("DigiKey is still filling in the details. Press Esc to stop it", 5, UiMessageSeverity::Warning);
-    dirty_ = true;
-    return true;
-  }
-  if (page_ == Page::Import && import_.syncPrompt) {
+  if (page_ == Page::Import && import_.showArrivals) {
     endImport();  // they are in stock already
     return page_ == Page::Import;
   }
@@ -257,7 +252,10 @@ void App::updatePages() {
     ui_.open = false;  // or the next part in the list would be open, and Enter would take from that one
     dirty_ = true;
   }
-  const auto fills = [&](const InventoryItem& item) { return item.rackId == ui_.deleting; };
+  const auto fills = [&](const InventoryItem& item) {
+    const auto held = heldSlots(item);
+    return any_of(held.begin(), held.end(), [&](const ExtraSlot& slot) { return slot.rackId == ui_.deleting; });
+  };
   if (ui_.mode == PageState::Mode::Deleting && page_ == Page::Racks &&
       any_of(store_.items().begin(), store_.items().end(), fills)) {
     ui_.mode = PageState::Mode::Browse;
@@ -289,6 +287,11 @@ void App::goToPage(int number) {
   }
   static constexpr Page kPages[] = {Page::Stock, Page::Racks, Page::Projects, Page::History};
   const auto next = kPages[clamp(number, 0, 3)];
+  // The key of the page you are on leads back to its list.
+  if (next == Page::Projects && page_ == Page::Projects) {
+    closeBomPartPicker();
+    projects_.view = BomView::List;
+  }
   ui_.mode = PageState::Mode::Browse;
   ui_.cameFromRacks = false;
   changePage(next);
@@ -362,7 +365,8 @@ void App::handlePageKey(const KeyEvent& key) {
   }
   if (handleModeKey(key)) return;
   if (page_ == Page::Import) {
-    if (retry && !import_.commitPending && !importSyncRunning_) retrySaveState();
+    // On the review of an order, R asks the stores again about the parts left without details.
+    if (retry && !import_.commitPending && import_.notFound.empty()) retrySaveState();
     else handleImportKey(key);
     return;
   }
@@ -405,6 +409,7 @@ bool App::handleModeKey(const KeyEvent& key) {
     case Mode::Buying: handleBuyingAnswer(key); return true;
     case Mode::TakingBack: handleTakeBackKey(key); return true;
     case Mode::Naming: handleCheckpointKey(key); return true;
+    case Mode::Receiving: handleReceiveKey(key); return true;
     default: return false;
   }
 }
@@ -529,7 +534,7 @@ void App::moveCursor(int delta) {
   }
   if (ui_.mode == PageState::Mode::Amount || ui_.mode == PageState::Mode::Adding || ui_.mode == PageState::Mode::Form ||
       ui_.mode == PageState::Mode::Storage || ui_.mode == PageState::Mode::Deleting ||
-      ui_.mode == PageState::Mode::Naming) {
+      ui_.mode == PageState::Mode::Naming || ui_.mode == PageState::Mode::Receiving) {
     return;
   }
   const auto step = [delta](size_t current, size_t count) {
@@ -627,6 +632,8 @@ void App::addPartActions(vector<PageAction>& actions, const InventoryItem& item)
   const auto name = look::fit(trim(facts.name() + " " + facts.rating), 18);
   actions.push_back({name, "Take", "t", pressing("t")});
   actions.push_back({name, "Set count", "a", pressing("a")});
+  if (item.onTheWay > 0)
+    actions.push_back({name, "Receive the " + to_string(item.onTheWay) + " on the way", "r", pressing("r")});
   actions.push_back({name, "Move it somewhere else", "m", pressing("m")});
   actions.push_back({name, "Print a label", "p", pressing("p")});
   actions.push_back({name, "Edit", "e", pressing("e")});
@@ -684,9 +691,8 @@ void App::addProjectActions(vector<PageAction>& actions) const {
                          self->dirty_ = true;
                        }});
     actions.push_back({group, "Save the shopping list as a file", {}, [self] { self->exportBomShortages(); }});
-  } else {
-    actions.push_back({group, "Add a project", "n", pressing("n")});
   }
+  actions.push_back({group, "Add a project", "n", pressing("n")});
   if (const auto* project = open ? activeBomProject() : chosenProject()) {
     actions.push_back({group, "Delete " + look::fit(project->name, 30), {}, [self, id = project->id] {
                          self->askProjectDelete(id);

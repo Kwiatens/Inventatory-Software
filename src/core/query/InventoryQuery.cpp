@@ -41,7 +41,7 @@ bool matchesQuery(const InventoryItem& item, const string& query, int lowStockTh
 
 bool matchesQuery(const InventoryItem& item, const string& query, const vector<InventatoryRack>& racks,
                   int lowStockThreshold) {
-  return matchesQueryWithRack(item, query, rackLocation(item, racks), lowStockThreshold);
+  return matchesQueryWithRack(item, query, rackLocations(item, racks), lowStockThreshold);
 }
 
 vector<size_t> filterItems(const vector<InventoryItem>& items, const string& query, int lowStockThreshold) {
@@ -74,7 +74,7 @@ vector<InventorySearchMatch> rankedFilterItems(const vector<InventoryItem>& item
     return matches;
   }
   for (size_t index = 0; index < items.size(); ++index) {
-    const auto result = evaluateQueryWithRack(items[index], query, rackLocation(items[index], racks),
+    const auto result = evaluateQueryWithRack(items[index], query, rackLocations(items[index], racks),
                                               lowStockThreshold);
     if (!result.matched) continue;
     InventorySearchMatch match;

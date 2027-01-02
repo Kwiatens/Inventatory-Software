@@ -58,7 +58,20 @@ struct InventatoryRack {
   int rows = 5;
   int columns = 5;
   time_t createdAt = 0;
+  // Inside of one slot of an organizer in mm. 0 when nobody typed it.
+  int slotWidth = 0;
+  int slotDepth = 0;
+  int slotHeight = 0;
 };
+
+// A slot that a part has besides the one in rackId and rackSlot.
+struct ExtraSlot {
+  string rackId;
+  string slot;
+};
+inline bool operator==(const ExtraSlot& lhs, const ExtraSlot& rhs) {
+  return lhs.rackId == rhs.rackId && lhs.slot == rhs.slot;
+}
 
 struct InventoryItem {
   string id;
@@ -88,6 +101,12 @@ struct InventoryItem {
   VendorProductMetadata vendorMetadata;
   // Records from other providers. The selected source stays in vendorMetadata.
   vector<VendorProductMetadata> vendorSources;
+  // Ordered and on backorder. They are not in stock until the user says they arrived.
+  int onTheWay = 0;
+  // The user's own limit for how many fit into one slot. 0 uses the estimate.
+  int perSlot = 0;
+  // Filled when the count doesn't fit into one slot. Pieces are taken from the last one.
+  vector<ExtraSlot> moreSlots;
 
   bool hasMissingMetadata() const;
   string searchableText() const;
@@ -329,13 +348,30 @@ string rackAssignmentModeName(RackAssignmentMode mode);
 RackAssignmentMode parseRackAssignmentMode(const string& value);
 string rackLocation(const InventoryItem& item, const vector<InventatoryRack>& racks);
 bool isValidRackSlot(const string& slot);
+// Gives a part its first slot. Later ones follow when the change is saved.
 bool reconcileRackAssignment(InventoryStore& store, InventoryItem& item);
-bool reconcileRackAssignments(InventoryStore& store);
+// The later slots of one part, for a change that isn't saved through reconcileRackAssignments().
+bool reconcileExtraSlots(InventoryStore& store, InventoryItem& item, const InventoryItem& before);
+// With `before`, the inventory as it was, only a part with more pieces than then, another limit or its first slot can
+// get more slots.
+bool reconcileRackAssignments(InventoryStore& store, const InventoryStore* before = nullptr);
 int rackNumberFromCode(const string& code);
+// True when the slot is the item's first one or one of its extra ones.
+bool holdsSlot(const InventoryItem& item, const string& rackId, const string& slot);
+// Every slot of the item, the first one first. Empty when it has none.
+vector<ExtraSlot> heldSlots(const InventoryItem& item);
+// The slot that pieces are taken from and put into: the last one. Empty when the item has none.
+string handSlotLocation(const InventoryItem& item, const vector<InventatoryRack>& racks);
+// All of them, as "R1-A1, R1-A3".
+string rackLocations(const InventoryItem& item, const vector<InventatoryRack>& racks);
+// Like rackLocation(), for the slot with this number in heldSlots().
+string rackLocationAt(const InventoryItem& item, const vector<InventatoryRack>& racks, size_t index);
 string rackSlotLabel(int row, int column);
 size_t rackOccupiedSlotCount(const InventoryStore& store, const InventatoryRack& rack);
 InventoryItem* itemAtRackSlot(InventoryStore& store, const string& rackId, const string& slot);
 const InventoryItem* itemAtRackSlot(const InventoryStore& store, const string& rackId, const string& slot);
+// False when the app can't tell what kind the part is, or the storage takes all kinds.
+bool rackIsForAnotherKind(const InventatoryRack& rack, const InventoryItem& item);
 bool moveItemToRackSlot(InventoryStore& store, InventoryItem& item, const InventatoryRack& rack, const string& slot,
                         string& error);
 bool unassignItemFromRack(InventoryItem& item);
@@ -452,6 +488,9 @@ bool sameRackRecord(const InventatoryRack& lhs, const InventatoryRack& rhs);
 // malformed values. Records written before vendor sources existed read as having none.
 bool deserializeItemStrict(const string& line, InventoryItem& item);
 string serializeVendorSourcesForStorage(const vector<VendorProductMetadata>& sources);
+string serializeExtraSlotsForStorage(const vector<ExtraSlot>& slots);
+// False, and `slots` is left as it was, when the text is damaged.
+bool deserializeExtraSlotsFromStorage(const string& value, vector<ExtraSlot>& slots);
 vector<VendorProductMetadata> deserializeVendorSourcesFromStorage(const string& value);
 bool deserializeVendorSourcesFromStorageStrict(const string& value, vector<VendorProductMetadata>& sources);
 string serializeTagsForStorage(const vector<string>& tags);

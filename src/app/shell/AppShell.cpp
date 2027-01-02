@@ -4,6 +4,7 @@
 // Start, main loop and shutdown.
 
 #include "App.h"
+#include "import/csv/CsvFormat.h"
 
 #include "platform/digikey/DigiKeyApi.h"
 #include "platform/security/CredentialStore.h"
@@ -190,10 +191,11 @@ void App::processBackgroundWork() {
   processMouserRefresh();
   processOfferRefresh();
   processVendorNotices();
-  processImportSync();
+  processImportLookup();
   processVendorLookup();
   processBomPartPicker();
   processPrinterWork();
+  showSlotNews();
 }
 
 void App::runBackgroundLoop() {
@@ -236,6 +238,11 @@ void App::runInteractiveLoop() {
     chrono::steady_clock::time_point last;
   } held;
   const auto kBurstGap = chrono::milliseconds(40);
+#ifdef _WIN32
+  constexpr bool kWindows = true;
+#else
+  constexpr bool kWindows = false;
+#endif
   const auto flushHeld = [this, &held] {
     if (held.keys.empty()) return;
     auto keys = move(held.keys);
@@ -243,6 +250,12 @@ void App::runInteractiveLoop() {
     held.keys.clear();
     held.text.clear();
     if (keys.size() >= 3 && importDroppedText(text)) return;
+    // A path with a drive letter is never a row of shortcuts, also when there is no file there.
+    const auto path = parseDroppedPath(text);
+    if (keys.size() >= 4 && path && isWindowsPath(path->u8string())) {
+      setMessage("Can't find that file", 6, UiMessageSeverity::Warning);
+      return;
+    }
     for (const auto& key : keys) handleKey(key);
   };
   auto component = ftxui::CatchEvent(renderer, [this, &screen, &held, &flushHeld, kBurstGap](ftxui::Event event) {
@@ -254,19 +267,22 @@ void App::runInteractiveLoop() {
     }
     if (!event.is_mouse()) {
       const auto typed = translateEvent(event);
-      const bool character = typed.type == KeyType::Character && typed.ch != '\0';
+      // The whole UTF-8 text, so that a folder name with other letters doesn't break the path apart.
+      const bool character = typed.type == KeyType::Character && !typed.text.empty();
       const bool enter = typed.type == KeyType::Enter;
       if (!held.keys.empty() && (character || enter)) {
         held.keys.push_back(typed);
-        held.text.push_back(enter ? '\n' : typed.ch);
+        held.text += enter ? string("\n") : typed.text;
         held.last = now;
+        // A shortcut that started with a drive letter's key goes on as soon as the next key shows what it is.
+        if (!enter && !mayBeDroppedPath(held.text, kWindows)) flushHeld();
         return true;
       }
       if (!held.keys.empty()) flushHeld();
       if (held.keys.empty() && character && inputMode_ == InputMode::None && !formOpen() && droppingInput_ == 0 &&
-          (typed.ch == '/' || typed.ch == '\'' || typed.ch == '"')) {
+          mayBeDroppedPath(typed.text, kWindows)) {
         held.keys.push_back(typed);
-        held.text.push_back(typed.ch);
+        held.text += typed.text;
         held.last = now;
         return true;
       }

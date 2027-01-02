@@ -38,7 +38,7 @@ BomColumns mapBomColumns(const vector<string>& headers) {
 
 // Reference prefixes that never map to a purchasable part.
 bool nonOrderablePrefix(const string& designator) {
-  static const initializer_list<const char*> kPrefixes = {"tp", "h", "mh", "fid", "nt", "logo", "mk"};
+  static const initializer_list<const char*> kPrefixes = {"tp", "h", "mh", "fid", "nt", "logo"};
   const auto lowered = toLower(trim(designator));
   if (lowered.empty()) {
     return false;
@@ -99,6 +99,7 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
     columns.quantity = layout.quantity;
   }
 
+  const auto shared = findBomPartColumns(rows.front());
   unordered_map<string, size_t> designatorRows;
   for (size_t rowIndex = 1; rowIndex < rows.size(); ++rowIndex) {
     const auto& row = rows[rowIndex];
@@ -124,6 +125,12 @@ KicadBomFile parseKicadBomText(const string& text, const string& projectName) {
     line.quantityPerBoard = parsedQuantity.value_or(static_cast<int>(line.designators.size()));
 
     if (line.designators.empty()) {
+      continue;
+    }
+
+    line.ratings = bomRatingCells(row, shared);
+    if (isNotFitted(row, shared, line.designation)) {
+      bom.notBought.push_back("Row " + to_string(sourceRow) + ": " + join(line.designators, ',') + " is marked DNP");
       continue;
     }
 

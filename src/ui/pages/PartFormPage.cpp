@@ -25,9 +25,10 @@ using look::Ink;
 
 namespace {
 
-constexpr const char* kNoPlace = "No slot yet";
+constexpr const char* kNoPlace = "No location";
 constexpr int kNarrowField = 20;
-constexpr int kWideField = 34;
+constexpr int kWideField = 30;
+constexpr int kFieldColumn = 29;  // room for the longest label, "Low stock warning"
 constexpr size_t kSuggestions = 8;
 
 bool sameText(const string& lhs, const string& rhs) { return toLower(trim(lhs)) == toLower(trim(rhs)); }
@@ -60,8 +61,8 @@ vector<App::FieldOption> App::formOptions() const {
     wanted.insert(wanted.end(), {EditField::Manufacturer, EditField::PartNumber});
     if (anyStoreConnected() && originProvider(workingCopy_.item).empty()) wanted.push_back(EditField::VendorSource);
     wanted.insert(wanted.end(), {EditField::ReorderThreshold, EditField::Notes, EditField::Parameters, EditField::Tags,
-                                 EditField::LabelOverride, EditField::DigiKeyPart, EditField::TmeSymbol,
-                                 EditField::DatasheetUrl, EditField::ProductUrl, EditField::Sku});
+                                 EditField::LabelOverride, EditField::PerSlot, EditField::DigiKeyPart,
+                                 EditField::TmeSymbol, EditField::DatasheetUrl, EditField::ProductUrl, EditField::Sku});
   }
   const auto all = fieldOptions();
   vector<FieldOption> options;
@@ -84,7 +85,7 @@ PageState::Form::Field App::formField(size_t option) const {
     case EditField::Notes:
     case EditField::Tags:
     case EditField::LabelOverride: field.wide = true; break;
-    case EditField::Category: field.label = "Kind"; break;
+    case EditField::Category: field.label = "Type"; break;
     case EditField::TypeParameter:
       if (isMainValue(choice.parameterNames)) field.label = "Value";
       break;
@@ -95,7 +96,7 @@ PageState::Form::Field App::formField(size_t option) const {
     case EditField::Storage:
       field.label = "Location";
       if (value == "AUTO") value.clear();
-      else if (value.empty()) value = store_.racks().empty() ? string() : string(kNoPlace);
+      else if (value.empty()) value = kNoPlace;
       break;
     case EditField::Manufacturer: field.label = "Maker"; break;
     case EditField::VendorSource:
@@ -105,9 +106,10 @@ PageState::Form::Field App::formField(size_t option) const {
       value = "Fill in the rest from a store";
       break;
     case EditField::ReorderThreshold:
-      field.label = "Low at";
+      field.label = "Low stock warning";
       if (value == "0") value.clear();
       break;
+    case EditField::PerSlot: field.label = "Pieces per slot"; break;
     case EditField::Parameters:
       field.label = "All specs";
       field.wide = true;
@@ -408,9 +410,9 @@ bool App::leaveField() {
   string error;
   string notice;
   if (!setPartField(item, option, text, error, notice)) {
-    field.problem = option.field == EditField::Quantity || option.field == EditField::ReorderThreshold
-                        ? "Only digits, like 12"
-                        : error;
+    const bool counts = option.field == EditField::Quantity || option.field == EditField::ReorderThreshold ||
+                        option.field == EditField::PerSlot;
+    field.problem = counts ? "Only digits, like 12" : error;
     return false;
   }
   if (option.field == EditField::Quantity) form.counted = true;
@@ -434,8 +436,8 @@ void App::enterField(size_t index) {
   bool replace = false;
   if (!field.button && field.option != PageState::Form::kSlots) {
     const auto kind = menuOptions_[field.option].field;
-    replace = kind == EditField::Quantity || kind == EditField::ReorderThreshold || kind == EditField::Category ||
-              kind == EditField::Storage;
+    replace = kind == EditField::Quantity || kind == EditField::ReorderThreshold || kind == EditField::PerSlot ||
+              kind == EditField::Category || kind == EditField::Storage;
   }
   field.edit.set(field.edit.text, replace);
   dirty_ = true;
@@ -684,7 +686,7 @@ void App::drawFormSide(look::PageCanvas& page, int top, int bottom, const Invent
 
   if (suggestions.empty()) return;
   const bool places = menuOptions_[ui_.form.fields[ui_.form.active].option].field == EditField::Storage;
-  canvas.put(left + 1, y, places ? "Your locations" : "Kinds", Ink::Muted);
+  canvas.put(left + 1, y, places ? "Your locations" : "Types", Ink::Muted);
   y += page.small ? 1 : 2;
   for (size_t index = 0; index < suggestions.size() && y <= bottom; ++index, ++y) {
     const bool chosen = static_cast<int>(index) == ui_.form.suggestion;
@@ -770,14 +772,24 @@ App::FieldHint App::fieldHint(const PageState::Form::Field& field, bool here, co
     if (other != items.end()) return {"You have this one already: " + piecesAndPlace(*other), Ink::Warn};
   }
   const auto was = partFieldValue(workingCopy_.original, option);
+  if (option.field == EditField::Storage && (isNew || now != was)) {
+    // A typed slot is not asked about again, so say it while the form is still open.
+    StorageChoice choice;
+    string error;
+    if (resolveStorageInput(store_, workingCopy_.item, field.edit.text, choice, error) &&
+        choice.kind == StorageChoice::Kind::Slot) {
+      for (const auto& rack : store_.racks())
+        if (rack.id == choice.rackId && rackIsForAnotherKind(rack, item))
+          return {rackTitle(rack) + " is for " + toLower(rack.componentType), Ink::Warn};
+    }
+  }
   if (!isNew && now != was && option.field != EditField::Parameters)
     return {was.empty() ? "was empty" : "was " + was, Ink::Warn};
 
   if (!here) return {};
   switch (option.field) {
     case EditField::Storage: {
-      if (trim(field.edit.text).empty())
-        return {store_.racks().empty() ? "" : "Empty: the app finds a slot", Ink::Muted};
+      if (trim(field.edit.text).empty()) return {"Leave empty for a free slot", Ink::Muted};
       StorageChoice choice;
       string error;
       if (sameText(field.edit.text, kNoPlace) ||
@@ -786,6 +798,7 @@ App::FieldHint App::fieldHint(const PageState::Form::Field& field, bool here, co
       return {error, Ink::Warn};
     }
     case EditField::ReorderThreshold: return {"Yellow at this count", Ink::Muted};
+    case EditField::PerSlot: return {"Leave empty for an estimate", Ink::Muted};
     case EditField::Tags: return {"Put commas between them", Ink::Muted};
     case EditField::Parameters: return {"Like Height=2 mm; Color=red", Ink::Muted};
     default: return {};
@@ -812,7 +825,7 @@ void App::drawFormField(look::PageCanvas& page, int y, size_t index, const Inven
   const auto& field = ui_.form.fields[index];
   const bool here = index == ui_.form.active;
   const int label = page.text + 11;
-  const int fieldAt = page.text + 24;
+  const int fieldAt = page.text + kFieldColumn;
   const int columns = field.wide ? kWideField : kNarrowField;
   const string id = "field." + to_string(index);
   if (field.button) {
@@ -825,7 +838,7 @@ void App::drawFormField(look::PageCanvas& page, int y, size_t index, const Inven
     canvas.put(label, y, field.label, here ? Ink::Text : canvas.hovered(id) ? Ink::Second : Ink::Muted, here);
     page.editField(fieldAt, y, columns, field.edit, here && !ui_.form.asking);
   }
-  canvas.click(label, y, columns + 13, 1, id, [self, index] { self->clickField(index); });
+  canvas.click(label, y, columns + kFieldColumn - 11, 1, id, [self, index] { self->clickField(index); });
 
   const auto hint = fieldHint(field, here, item);
   if (hint.words.empty()) return;
@@ -854,7 +867,7 @@ void App::drawForm(look::PageCanvas& page, look::FrameText& about) const {
 
   constexpr int kLabelRows = 13;  // beside the fields
   const int details = page.text + 11;
-  const int lastColumn = page.text + 24 + kWideField - 1;
+  const int lastColumn = page.text + kFieldColumn + kWideField - 1;
   const int first = page.top + (page.small ? 0 : 1);
   const int firstField = first + (page.small ? 2 : 3);
   // Two rows for each field, and at the end the buttons with an empty row above them.

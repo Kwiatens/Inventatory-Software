@@ -34,9 +34,15 @@ bool rackHasSlot(const InventatoryRack& rack, const string& value) {
 
 }  // namespace
 
-string rackSlotKey(const InventoryItem& item) {
-  const auto rackId = toLower(trim(item.rackId));
-  return rackId.empty() ? string() : rackId + "\x1f" + toLower(trim(item.rackSlot));
+vector<string> rackSlotKeys(const InventoryItem& item) {
+  vector<string> keys;
+  const auto add = [&](const string& rackId, const string& slot) {
+    const auto rack = toLower(trim(rackId));
+    if (!rack.empty()) keys.push_back(rack + "\x1f" + toLower(trim(slot)));
+  };
+  add(item.rackId, item.rackSlot);
+  for (const auto& held : item.moreSlots) add(held.rackId, held.slot);
+  return keys;
 }
 
 const char* snapshotItemProblem(const InventoryItem& item, const RacksByKey& racks) {
@@ -44,9 +50,13 @@ const char* snapshotItemProblem(const InventoryItem& item, const RacksByKey& rac
   const bool hasRackId = !trim(item.rackId).empty();
   const bool hasRackSlot = !trim(item.rackSlot).empty();
   if (hasRackId != hasRackSlot) return "Inventory commit snapshot has a partial rack assignment";
-  if (!hasRackId) return nullptr;
-  const auto rack = racks.find(toLower(trim(item.rackId)));
-  if (rack == racks.end() || !rackHasSlot(*rack->second, item.rackSlot)) {
+  const auto exists = [&](const string& rackId, const string& slot) {
+    const auto rack = racks.find(toLower(trim(rackId)));
+    return rack != racks.end() && rackHasSlot(*rack->second, slot);
+  };
+  const bool extrasValid = all_of(item.moreSlots.begin(), item.moreSlots.end(),
+                                  [&](const ExtraSlot& held) { return hasRackId && exists(held.rackId, held.slot); });
+  if (!extrasValid || (hasRackId && !exists(item.rackId, item.rackSlot))) {
     return "Inventory commit snapshot has an invalid rack assignment";
   }
   return nullptr;
@@ -69,9 +79,8 @@ bool validateSnapshotSemantics(const InventoryStore& snapshot, string* error) {
   unordered_set<string> occupiedSlots;
   for (const auto& item : snapshot.items()) {
     if (const char* problem = snapshotItemProblem(item, racksByKey)) return fail(problem);
-    const auto slot = rackSlotKey(item);
-    if (!slot.empty() && !occupiedSlots.insert(slot).second) {
-      return fail("Inventory commit snapshot has an occupied rack slot twice");
+    for (const auto& slot : rackSlotKeys(item)) {
+      if (!occupiedSlots.insert(slot).second) return fail("Inventory commit snapshot has an occupied rack slot twice");
     }
   }
   return true;

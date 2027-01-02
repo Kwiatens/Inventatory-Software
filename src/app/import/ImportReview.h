@@ -3,20 +3,23 @@
 
 #pragma once
 
-// One CSV import, from the opened file to the closing DigiKey sync question.
+// One CSV import, from the opened file to the screen that says where everything went.
 //
 // Only the main loop reads or writes it. The next file and a cancelled or finished import reset it in
 // AppImportActions.cpp. It names items of the open inventory and holds copies of it, so it also starts
 // over when another inventory is loaded, in App::startPagesOver().
-// The sync that is running is work, not review state: its future, cancel flag and generation stay in App.
+// The lookup that is running is work, not review state: its future and its answers stay in App.
 
 #include "app/persistence/InventorySaver.h"
 #include "core/inventory/Inventory.h"
 #include "import/digikey/DigiKeyCsvImport.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,8 +36,8 @@ struct ImportReview {
   // What that import did not bring: pieces that were on backorder then, and rows that were skipped.
   std::vector<CsvImportCandidate> notImportedThen;
   int piecesNotImportedThen = 0;
-  std::vector<std::string> onBackorder;  // left out, nothing of them has arrived
   std::vector<std::string> unreadRows;   // why each row that could not be read is not here
+  bool supplierOrder = false;  // a supplier's order file, not a list of your own
   bool stageActive = false;
   std::vector<CsvImportCandidate> candidates;
   std::size_t selection = 0;
@@ -53,15 +56,21 @@ struct ImportReview {
   int createdCount = 0;
   int mergedCount = 0;
   int skippedCount = 0;
+  int piecesOnTheWay = 0;  // on backorder and left that way
+  std::vector<std::string> newRackIds;  // racks that the added parts are the first in
 
-  // The DigiKey sync question and the last sync's result
-  bool syncPrompt = false;
-  bool syncHasRun = false;
-  std::size_t syncTotal = 0;
-  std::size_t syncCompleted = 0;
-  int syncedCount = 0;
-  int syncFailedCount = 0;
-  std::vector<std::string> syncFailedItemIds;
+  bool showArrivals = false;  // everything is added, and the screen says where it went
+
+  // Asking the stores about the rows, before anything is added
+  enum class Lookup { Waiting, Asking, Done };
+  Lookup lookup = Lookup::Waiting;
+  std::uint64_t number = 0;  // tells the answers for this order from those for an earlier one
+  std::size_t asked = 0;
+  std::vector<std::size_t> waitingFor;  // source rows that are asked about and have no answer yet
+  std::vector<std::size_t> notFound;    // source rows left without details, which R asks about again
+  bool unanswered = false;              // for some of those no store answered, so they may still be known
+  // What a store said, by source row. Adding a row to a part you already have puts it into that part too.
+  std::map<std::size_t, std::function<bool(InventoryItem&)>> found;
 };
 
 }  // namespace inventatory

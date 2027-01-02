@@ -38,6 +38,7 @@ enum class StockCsvField {
   ProductUrl,
   ReorderAt,
   InventatoryId,
+  OnTheWay,
 };
 
 // Every field in the order the mapping list offers them, Skip first.

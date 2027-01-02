@@ -34,4 +34,8 @@ void App::openCurrentUrl(const string& url, const string& label) {
   else setMessage("The " + label + " couldn't be opened. Your browser didn't answer", 4, UiMessageSeverity::Warning);
 }
 
+void App::openHelp(const string& topic) {
+  openCurrentUrl("https://inventatory.kwiatens.com/help/" + topic, "help page");
+}
+
 }  // namespace inventatory

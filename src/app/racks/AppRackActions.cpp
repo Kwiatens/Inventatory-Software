@@ -117,13 +117,17 @@ bool App::addPrintedRack(const string& type) {
   return true;
 }
 
-bool App::addOrganizer(const string& name, int across, int down, const string& type) {
+bool App::addOrganizer(const string& name, int across, int down, const string& type, const array<int, 3>& slotSize) {
   string error;
   if (!createOrganizer(store_, name, across, down, error, type)) {
     setMessage(error, 4, UiMessageSeverity::Warning);
     return false;
   }
-  selectRackById(store_.racks().back().id);
+  auto& organizer = store_.racks().back();
+  organizer.slotWidth = slotSize[0];
+  organizer.slotDepth = slotSize[1];
+  organizer.slotHeight = slotSize[2];
+  selectRackById(organizer.id);
   logActivity("rack", name + " organizer created, " + to_string(down) + "x" + to_string(across));
   saveState();
   return true;

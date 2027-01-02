@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "core/bom/BomRatings.h"
 #include "core/inventory/Inventory.h"
 #include "import/kicad/KicadBom.h"
 
@@ -44,8 +45,11 @@ optional<double> parseElectricalValue(const string& text, ValueKind& kind);
 // True when a designation reads as a part number rather than a component value.
 bool looksLikePartNumber(const string& designation);
 
-// Key that identifies a BOM line across re-analysis.
+// Key that identifies a BOM line across re-analysis, and the same line in another project.
 string bomLineKey(const BomLine& line);
+// The key as earlier versions built it, to bring the saved answers along. It dropped the decimal point and the
+// rating columns, so "4.7k" and "47k" shared one.
+string earlierBomLineKey(const BomLine& line);
 
 struct BomMatchCandidate {
   string itemId;
@@ -60,6 +64,8 @@ struct BomMatchCandidate {
   bool matched = true;
   // The two part numbers differ only in their endings, like 1N4148W and 1N4148W-7-F.
   bool similarNumber = false;
+  // For a value match only: what is left to check about its ratings. Never VoltageTooLow, as that part isn't listed.
+  RatingFit ratings = RatingFit::Fits;
 };
 
 // Why a line with candidates needs the user to confirm it.
@@ -70,8 +76,9 @@ enum class BomCheckReason {
   SimilarNumber,       // as above, but one in stock has the same number with another ending
   QuantityConflict,    // the Quantity column disagrees with the designators on the row
   NearValue,           // the closest value in stock is not the one the BOM asks for
-  Unverified,          // only part with the right value, but package unknown or different
+  Unverified,          // only part with the right value, but package or a rating could not be checked
   OverrideLost,        // a saved confirmation no longer applies: the item changed or is gone
+  OtherRefused,        // the user said no to another part of this line
 };
 
 struct BomMatch {
@@ -111,9 +118,11 @@ struct BomConfirmation {
   string fingerprint;
 };
 
-// Confirmation value for a line the user said stock does not have: it is bought, as if no stock part
-// matched it.
+// Saved by versions that took one no for every part of a line. The line is bought.
 inline constexpr const char* kBomNotInStock = "@not-in-stock";
+// The value kept in the confirmation map once the user said no to `itemId`: the parts refused so far, with this
+// one. Other parts are still offered, also ones bought later.
+string refuseBomItem(const string& saved, const string& itemId);
 
 // Fingerprint of the item fields the matcher reads. 16 lowercase hex digits, stable across builds.
 string bomItemFingerprint(const InventoryItem& item);

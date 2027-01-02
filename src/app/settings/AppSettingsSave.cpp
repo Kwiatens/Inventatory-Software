@@ -244,9 +244,6 @@ bool App::canOpenFolderOfDraft(bool labelsChanged) {
     settingsDraft_.quickLabelRevision = labelRevision;
   }
 
-  // The answers for an order belong to the inventory that asked for them.
-  if (importSyncRunning_)
-    return refuse("DigiKey is still filling in an order. Wait for it before you open another folder", 5);
   // Scans the R1 still holds belong to this inventory, and the ones in the inbox stay behind in it.
   return outstandingScansText().empty() || saidYes("switch-with-scans");
 }
@@ -299,6 +296,15 @@ bool App::openFolderOfDraft(bool labelsChanged) {
 // Tells the parts of the app that keep a copy of a setting.
 void App::useSavedSettings() {
   settings_ = settingsDraft_;
+  // Labels that still wait to print by themselves are dropped with the setting.
+  if (!settings_.autoPrintScannedLabels) {
+    waitingLabels_.erase(remove_if(waitingLabels_.begin(), waitingLabels_.end(),
+                                   [](const WaitingLabel& label) { return label.byItself; }),
+                         waitingLabels_.end());
+    waitingRackLabels_.erase(remove_if(waitingRackLabels_.begin(), waitingRackLabels_.end(),
+                                       [](const auto& each) { return each.second; }),
+                             waitingRackLabels_.end());
+  }
   // A store that was turned off gets no more requests, also not for what already waits.
   const auto stopAsking = [this](auto& queue) {
     for (const auto& waiting : queue) finishScanAutoPrint(waiting.first, false);
@@ -307,10 +313,7 @@ void App::useSavedSettings() {
   if (!settings_.digiKeyEnabled) {
     stopAsking(digiKeyRefresh_.queue);
     stopAsking(scanDigiKeyEnrichmentQueue_);
-    if (importSyncCancelFlag_ != nullptr) {
-      importSyncCancelFlag_->store(true);
-      importSyncCancelRequested_ = true;
-    }
+    stopImportLookup();
   }
   if (!settings_.tmeEnabled) stopAsking(tmeRefresh_.queue);
   if (!settings_.mouserEnabled) {

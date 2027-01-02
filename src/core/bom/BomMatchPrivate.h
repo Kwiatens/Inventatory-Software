@@ -36,6 +36,7 @@ struct ItemValueCache {
   std::optional<double> resistance;
   std::optional<double> inductance;
   std::optional<double> frequency;
+  PartRatings ratings;
 
   std::optional<double> valueFor(ValueKind kind) const {
     switch (kind) {
@@ -64,9 +65,11 @@ struct CandidateScore {
   bool identity = false;
   double valueDifference = 0.0;  // see BomMatchCandidate
   bool similarNumber = false;
+  RatingFit ratings = RatingFit::Fits;
 };
 CandidateScore scoreItem(const InventoryItem& item, const BomLine& line, const std::string& bomPackage,
-                         std::optional<double> bomValue, ValueKind bomKind, const ItemValueCache& cache);
+                         std::optional<double> bomValue, ValueKind bomKind, const PartRatings& asked,
+                         const ItemValueCache& cache);
 int saturatingAdd(int lhs, int rhs);
 int saturatingMultiplyNonNegative(int lhs, int rhs);
 

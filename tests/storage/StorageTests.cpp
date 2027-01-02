@@ -320,11 +320,11 @@ void testSqliteRejectsIncompleteLegacyDatabase() {
   {
     SqliteConnection connection;
     assert(openDatabase(path, connection));
-    assert(execSql(connection, "PRAGMA user_version = 4"));
+    assert(execSql(connection, "PRAGMA user_version = 5"));  // from a newer app
     string error;
     assert(!ensureInventoryDatabaseSchema(connection, &error));
     assert(!validateInventoryDatabase(connection, &error));
-    assert(readUserVersion(connection) == 4);
+    assert(readUserVersion(connection) == 5);
   }
   filesystem::remove(path, cleanupError);
 }

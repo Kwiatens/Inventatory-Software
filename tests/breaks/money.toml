@@ -4,10 +4,10 @@ decision = "A parts list with a designator column is never read as a supplier or
 loss = "Stock appears for parts that were never bought"
 file = "src/import/csv/CsvFormat.cpp"
 old = '''
-  return !designator && (manufacturer || backorder);
+  return !designator && (backorder || (manufacturer && hasDigiKeyPartColumn(headers)));
 '''
 new = '''
-  return manufacturer || backorder;
+  return backorder || manufacturer;
 '''
 run = "import,bom"
 
@@ -595,10 +595,10 @@ decision = "The update does not start while something is not saved"
 loss = "Unsaved stock is lost when the app closes"
 file = "src/app/AppUpdate.cpp"
 old = '''
-  if (importSyncRunning_ || hasPendingPersistence() || !ui_.counting.counts.empty()) {
+  if (hasPendingPersistence() || !ui_.counting.counts.empty()) {
 '''
 new = '''
-  if (importSyncRunning_ || !ui_.counting.counts.empty()) {
+  if (!ui_.counting.counts.empty()) {
 '''
 run = "app"
 accepted = "The save a few lines below stops the update for stock, projects and settings. Only a scanner token that the keyring refused is checked here alone. Without it the scanner has to be paired again, and nothing else is lost."
@@ -624,8 +624,8 @@ id = "import-keeps-rack-slot"
 decision = "An imported order row does not move a known part out of its slot"
 loss = "The part loses the place the user gave it"
 file = "src/app/import/AppImportActions.cpp"
-old = "      if (row.item.rackAssignment != RackAssignmentMode::Automatic) {"
-new = "      if (row.item.rackAssignment == RackAssignmentMode::Automatic) {"
+old = "if (!placed && row.item.rackAssignment != RackAssignmentMode::Automatic) {"
+new = "if (row.item.rackAssignment != RackAssignmentMode::Automatic) {"
 run = "app"
 
 [[break]]
@@ -732,9 +732,9 @@ run = "app"
 id = "store-off-import"
 decision = "An import does not ask DigiKey while DigiKey is off"
 loss = "The app asks a store that the user has turned off"
-file = "src/ui/pages/ImportPage.cpp"
-old = "    } else if (key.type == KeyType::Enter && digiKeyReady() && !import_.syncHasRun) {"
-new = "    } else if (key.type == KeyType::Enter && !import_.syncHasRun) {"
+file = "src/app/import/AppImportLookup.cpp"
+old = "(origin.empty() || origin == kVendorProviderDigiKey) && storeConnected(kVendorProviderDigiKey)"
+new = "(origin.empty() || origin == kVendorProviderDigiKey)"
 run = "app"
 
 [[break]]
@@ -853,11 +853,11 @@ run = "app"
 
 [[break]]
 id = "import-only-the-rest"
-decision = "When a backorder arrives only the missing pieces are added"
+decision = "An order added again brings only the pieces that are not there or on the way"
 loss = "The pieces of the first delivery are counted twice"
 file = "src/app/import/AppImportActions.cpp"
 old = '''
-        row.item.quantity -= known;
+        row.item.quantity -= inBag;
 '''
 new = ""
 run = "app"
@@ -920,3 +920,48 @@ old = '''  if (bomLineOrder(enrichment, lineKey).has_value()) return BomLineStat
 new = '''  if (!match.needsConfirmation() && bomLineOrder(enrichment, lineKey).has_value()) return BomLineState::Ordered;
   // A part'''
 run = "bom"
+
+[[break]]
+id = "on-the-way-counts-as-brought"
+decision = "Pieces on the way are not brought again by a later download of the same order"
+loss = "The backordered pieces are counted twice"
+file = "src/app/import/AppImportActions.cpp"
+old = "const int pieces = item.quantity + item.onTheWay - before[item.id];"
+new = "const int pieces = item.quantity - before[item.id];"
+run = "app"
+
+[[break]]
+id = "receiving-asks-for-a-yes"
+decision = "Pieces on the way are added only on a yes"
+loss = "Stock that never arrived is counted"
+file = "src/ui/pages/PartsPage.cpp"
+old = "if (ch != 'y' && !gone) return;"
+new = "if (ch != 'y' && ch != 'x' && !gone) return;"
+run = "app"
+
+[[break]]
+id = "backorder-is-not-in-stock"
+decision = "Backordered pieces are not counted as stock unless the user says so"
+loss = "Stock that has not arrived is counted"
+file = "src/import/digikey/DigiKeyCsvImport.cpp"
+old = "const auto quantity = ordered - candidate.backordered;"
+new = "const auto quantity = ordered;"
+run = "import"
+
+[[break]]
+id = "a-typed-count-comes-off-the-backorder"
+decision = "Pieces typed into a review row are no longer expected"
+loss = "The same pieces are counted again when they are received"
+file = "src/app/inventory/AppPartForm.cpp"
+old = "workingCopy_.item.onTheWay = max(0, workingCopy_.item.onTheWay - max(0, added));"
+new = ""
+run = "app"
+
+[[break]]
+id = "the-rest-counts-what-is-on-the-way"
+decision = "A row of which everything is on backorder can still be added later"
+loss = "Only adding the whole order again is offered, which counts everything twice"
+file = "src/app/import/AppImportActions.cpp"
+old = "return sum + row.item.quantity + row.item.onTheWay;"
+new = "return sum + row.item.quantity;"
+run = "app"

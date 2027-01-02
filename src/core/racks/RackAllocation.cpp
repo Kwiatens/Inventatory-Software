@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "core/inventory/Inventory.h"
+#include "core/racks/SlotFit.h"
 #include "core/text/AsciiText.h"
 
 #include <algorithm>
@@ -29,6 +30,9 @@ int storageGridColumns(const InventatoryRack& rack) {
 }
 
 namespace {
+
+// A part with more than fits into this many slots is hardly kept loose in them, and gets no more.
+constexpr long long kMaxSlotsPerPart = 5;
 
 bool containsAny(const string& text, initializer_list<const char*> values) {
   return any_of(values.begin(), values.end(), [&](const char* value) { return containsInsensitive(text, value); });
@@ -126,7 +130,8 @@ bool hasPlaceholderCategory(const InventoryItem& item) {
   return category.empty() || category == "unsorted" || category == "unknown" || category == "scanned digikey item";
 }
 
-optional<string> componentTypeFor(const InventoryItem& item) {
+// `smdOnly` leaves out through-hole passives, LEDs, diodes and crystals, which don't go into a rack by themselves.
+optional<string> componentTypeFor(const InventoryItem& item, bool smdOnly = true) {
   const auto text = classificationText(item);
   if (containsAny(text, {"fuse", "fuses"})) return "Fuses";
   if (containsAny(text, {"connector", "connectors"})) return "Connectors";
@@ -138,7 +143,7 @@ optional<string> componentTypeFor(const InventoryItem& item) {
                          "switching regulator", "buck", "boost", "step-down", "step-up", "pmic"})) {
     return "Integrated Circuits";
   }
-  if (!isSmdRackEligible(text)) return nullopt;
+  if (smdOnly && !isSmdRackEligible(text)) return nullopt;
   if (containsAny(text, {"resistor", "resistors"})) return "Resistors";
   if (containsAny(text, {"capacitor", "capacitors"})) return "Capacitors";
   if (containsAny(text, {"inductor", "inductors", "choke", "coil"})) return "Inductors";
@@ -168,10 +173,9 @@ int rackNumber(const string& code) {
 }
 
 bool slotOccupied(const InventoryStore& store, const string& rackId, const string& slot, const InventoryItem* except) {
-  const auto normalizedSlot = toUpper(trim(slot));
   return any_of(store.items().begin(), store.items().end(), [&](const InventoryItem& candidate) {
-    return &candidate != except && (except == nullptr || candidate.id != except->id) && candidate.rackId == rackId &&
-           toUpper(trim(candidate.rackSlot)) == normalizedSlot;
+    return &candidate != except && (except == nullptr || candidate.id != except->id) &&
+           holdsSlot(candidate, rackId, slot);
   });
 }
 
@@ -184,27 +188,24 @@ class SlotIndex {
   }
 
   void add(const InventoryItem& item) {
-    if (item.rackId.empty()) return;
-    ++counts_[key(item.rackId, item.rackSlot)];
+    if (!item.rackId.empty()) add(item.rackId, item.rackSlot);
+    for (const auto& held : item.moreSlots) add(held.rackId, held.slot);
   }
 
-  // Must be called before the item's rackId/rackSlot change.
+  void add(const string& rackId, const string& slot) { ++counts_[key(rackId, slot)]; }
+
+  // Must be called before the item's slots change.
   void remove(const InventoryItem& item) {
-    if (item.rackId.empty()) return;
-    const auto found = counts_.find(key(item.rackId, item.rackSlot));
-    if (found != counts_.end() && --found->second <= 0) counts_.erase(found);
-    hints_.erase(item.rackId);  // a slot may have become free
+    if (!item.rackId.empty()) remove(item.rackId, item.rackSlot);
+    for (const auto& held : item.moreSlots) remove(held.rackId, held.slot);
   }
 
   // True when a different item holds the slot; `except` is the item being placed.
   bool occupied(const string& rackId, const string& slot, const InventoryItem* except) const {
     const auto found = counts_.find(key(rackId, slot));
     if (found == counts_.end()) return false;
-    int holders = found->second;
-    if (except != nullptr && !except->rackId.empty() && key(except->rackId, except->rackSlot) == found->first) {
-      --holders;
-    }
-    return holders > 0;
+    const bool own = except != nullptr && holdsSlot(*except, rackId, slot);
+    return found->second > (own ? 1 : 0);
   }
 
   int hint(const string& rackId) const {
@@ -215,6 +216,12 @@ class SlotIndex {
 
  private:
   static string key(const string& rackId, const string& slot) { return rackId + '\x1f' + toUpper(trim(slot)); }
+
+  void remove(const string& rackId, const string& slot) {
+    const auto found = counts_.find(key(rackId, slot));
+    if (found != counts_.end() && --found->second <= 0) counts_.erase(found);
+    hints_.erase(rackId);  // a slot may have become free
+  }
 
   unordered_map<string, int> counts_;
   unordered_map<string, int> hints_;
@@ -286,6 +293,32 @@ string rackLocation(const InventoryItem& item, const vector<InventatoryRack>& ra
   return it == racks.end() ? string() : it->code + "-" + item.rackSlot;
 }
 
+vector<ExtraSlot> heldSlots(const InventoryItem& item) {
+  vector<ExtraSlot> slots;
+  if (item.rackId.empty()) return slots;
+  slots.push_back({item.rackId, item.rackSlot});
+  slots.insert(slots.end(), item.moreSlots.begin(), item.moreSlots.end());
+  return slots;
+}
+
+string rackLocationAt(const InventoryItem& item, const vector<InventatoryRack>& racks, size_t index) {
+  const auto slots = heldSlots(item);
+  if (index >= slots.size()) return {};
+  const auto it = find_if(racks.begin(), racks.end(),
+                          [&](const InventatoryRack& rack) { return rack.id == slots[index].rackId; });
+  return it == racks.end() ? string() : it->code + "-" + slots[index].slot;
+}
+
+string rackLocations(const InventoryItem& item, const vector<InventatoryRack>& racks) {
+  string all = rackLocation(item, racks);
+  for (size_t index = 1; index <= item.moreSlots.size(); ++index) all += ", " + rackLocationAt(item, racks, index);
+  return all;
+}
+
+string handSlotLocation(const InventoryItem& item, const vector<InventatoryRack>& racks) {
+  return rackLocationAt(item, racks, item.moreSlots.size());
+}
+
 bool isValidRackSlot(const string& value) {
   int row = 0;
   int column = 0;
@@ -294,25 +327,78 @@ bool isValidRackSlot(const string& value) {
 
 namespace {
 
+// The kind of rack a part goes to by itself. Through-hole parts of which the size is known count as well, as long as
+// they get into a tube or into an organizer of their kind.
+optional<string> autoRackType(const InventoryStore& store, const InventoryItem& item) {
+  auto kind = componentTypeFor(item);
+  if (!kind && partSize(item)) kind = componentTypeFor(item, false);
+  if (!kind) return nullopt;
+  InventatoryRack printed;
+  printed.code = "R1";
+  const bool fits = fitsInSlot(item, printed) ||
+                    any_of(store.racks().begin(), store.racks().end(), [&](const InventatoryRack& rack) {
+                      return isOrganizer(rack) && sameRackType(rack.componentType, *kind) && fitsInSlot(item, rack);
+                    });
+  return fits ? kind : nullopt;
+}
+
+// The first free slot of this kind that the part gets into, in a new rack when all are full. Nothing when no rack
+// code is left or the part gets into no tube.
+optional<ExtraSlot> takeFreeSlot(InventoryStore& store, const InventoryItem& item, const string& componentType,
+                                 SlotIndex& slots) {
+  vector<InventatoryRack*> compatible;
+  for (auto& rack : store.racks())
+    if (sameRackType(rack.componentType, componentType) && fitsInSlot(item, rack)) compatible.push_back(&rack);
+  // An organizer the user gave this part type is filled before the numbered racks.
+  stable_sort(compatible.begin(), compatible.end(), [](const InventatoryRack* lhs, const InventatoryRack* rhs) {
+    const bool lhsOrganizer = isOrganizer(*lhs);
+    if (lhsOrganizer != isOrganizer(*rhs)) return lhsOrganizer;
+    return rackNumber(lhs->code) < rackNumber(rhs->code);
+  });
+  for (auto* rack : compatible) {
+    const auto slot = firstFreeSlot(slots, *rack);
+    if (!slot.empty()) return ExtraSlot{rack->id, slot};
+  }
+
+  int nextNumber = 1;
+  for (const auto& rack : store.racks()) {
+    const int number = rackNumber(rack.code);
+    if (number < nextNumber) continue;
+    // No rack code follows R2147483647; stay pending rather than wrap into a duplicate.
+    if (number == numeric_limits<int>::max()) return nullopt;
+    nextNumber = number + 1;
+  }
+  InventatoryRack rack;
+  rack.id = makeId();
+  rack.code = "R" + to_string(nextNumber);
+  rack.componentType = componentType;
+  rack.createdAt = time(nullptr);
+  if (!fitsInSlot(item, rack)) return nullopt;
+  store.racks().push_back(rack);
+  return ExtraSlot{rack.id, "A1"};
+}
+
 bool reconcileRackAssignmentWithIndex(InventoryStore& store, InventoryItem& item, SlotIndex& slots) {
   if (item.rackAssignment != RackAssignmentMode::Automatic) return false;
-  const auto componentType = componentTypeFor(item);
+  const auto componentType = autoRackType(store, item);
   auto* currentRack = findRack(store, item.rackId);
+  const auto release = [&] {
+    slots.remove(item);
+    item.rackId.clear();
+    item.rackSlot.clear();
+    item.moreSlots.clear();
+  };
   if (!componentType) {
     if (hasPlaceholderCategory(item)) {
       // Not classifiable yet: stay Automatic with no slot, so a later reconcile places it once
       // enrichment adds a category. Unassigned is for parts that cannot be racked or opted out.
       const bool pending = !item.rackId.empty() || !item.rackSlot.empty();
-      slots.remove(item);
-      item.rackId.clear();
-      item.rackSlot.clear();
+      release();
       return pending;
     }
     const bool changed = item.rackAssignment != RackAssignmentMode::Unassigned || !item.rackId.empty() ||
                          !item.rackSlot.empty();
-    slots.remove(item);
-    item.rackId.clear();
-    item.rackSlot.clear();
+    release();
     item.rackAssignment = RackAssignmentMode::Unassigned;
     return changed;
   }
@@ -324,65 +410,95 @@ bool reconcileRackAssignmentWithIndex(InventoryStore& store, InventoryItem& item
     return changed;
   }
 
-  slots.remove(item);
-  item.rackId.clear();
-  item.rackSlot.clear();
-  vector<InventatoryRack*> compatible;
-  for (auto& rack : store.racks())
-    if (sameRackType(rack.componentType, *componentType)) compatible.push_back(&rack);
-  // An organizer the user gave this part type is filled before the numbered racks.
-  stable_sort(compatible.begin(), compatible.end(), [](const InventatoryRack* lhs, const InventatoryRack* rhs) {
-    const bool lhsOrganizer = isOrganizer(*lhs);
-    if (lhsOrganizer != isOrganizer(*rhs)) return lhsOrganizer;
-    return rackNumber(lhs->code) < rackNumber(rhs->code);
-  });
-  for (auto* rack : compatible) {
-    const auto slot = firstFreeSlot(slots, *rack);
-    if (!slot.empty()) {
-      item.rackId = rack->id;
-      item.rackSlot = slot;
-      item.rackAssignment = RackAssignmentMode::Manual;
-      slots.add(item);
-      return true;
-    }
-  }
-
-  int nextNumber = 1;
-  for (const auto& rack : store.racks()) {
-    const int number = rackNumber(rack.code);
-    if (number < nextNumber) continue;
-    if (number == numeric_limits<int>::max()) {
-      // No rack code follows R2147483647; stay pending rather than wrap into a duplicate.
-      return false;
-    }
-    nextNumber = number + 1;
-  }
-  InventatoryRack rack;
-  rack.id = makeId();
-  rack.code = "R" + to_string(nextNumber);
-  rack.componentType = *componentType;
-  rack.createdAt = time(nullptr);
-  store.racks().push_back(rack);
-  item.rackId = rack.id;
-  item.rackSlot = "A1";
+  release();
+  const auto free = takeFreeSlot(store, item, *componentType, slots);
+  if (!free) return false;
+  item.rackId = free->rackId;
+  item.rackSlot = free->slot;
   item.rackAssignment = RackAssignmentMode::Manual;
-  slots.add(item);
+  slots.add(item.rackId, item.rackSlot);
   return true;
+}
+
+// How many slots the count needs, as far as the estimate says.
+size_t slotsWanted(const InventoryItem& item) {
+  const long long each = piecesPerTube(item);
+  if (each <= 0 || item.quantity <= 0) return 1;
+  return static_cast<size_t>(min(kMaxSlotsPerPart, (item.quantity - 1) / each + 1));
+}
+
+// How many slots after the first one the part gets. Only more pieces, another limit or a first slot add any. Fewer
+// pieces only free them, and otherwise they stay, so that opening an old file invents no tubes. An organizer only
+// gets the note, but tubes the part has in printed racks are still where they were.
+size_t laterSlotsWanted(const InventoryItem& item, const InventatoryRack* first, const InventoryItem* before) {
+  if (first == nullptr) return 0;
+  const size_t held = item.moreSlots.size();
+  const size_t needed = slotsWanted(item) - 1;
+  if (!isOrganizer(*first)) {
+    if (before == nullptr || before->rackId.empty() || before->perSlot != item.perSlot) return needed;
+    if (item.quantity > before->quantity) return max(needed, held);
+  }
+  if (before == nullptr || item.quantity < before->quantity) return min(needed, held);
+  return held;
+}
+
+// Gives a part with a slot as many later ones as laterSlotsWanted() says. Pieces are taken from the last one, so
+// that one is freed first. `before` is the part as it was saved, nullptr for a new one.
+bool fitExtraSlots(InventoryStore& store, InventoryItem& item, const InventoryItem* before, SlotIndex& slots) {
+  const auto* first = findRack(store, item.rackId);
+  if (first == nullptr && item.moreSlots.empty()) return false;
+  const size_t wanted = laterSlotsWanted(item, first, before);
+  // Copied, because a new rack moves the list of racks. New tubes are only for the kind of the first one's rack.
+  const string componentType = first == nullptr ? string() : first->componentType;
+
+  const auto held = item.moreSlots;
+  slots.remove(item);
+  item.moreSlots.clear();
+  slots.add(item);
+  const auto take = [&](const ExtraSlot& held) {
+    item.moreSlots.push_back(held);
+    slots.add(held.rackId, held.slot);
+  };
+  for (const auto& slot : held) {
+    const auto* rack = findRack(store, slot.rackId);
+    if (item.moreSlots.size() < wanted && rack != nullptr && rackSupportsSlot(*rack, slot.slot) &&
+        !slots.occupied(slot.rackId, slot.slot, nullptr))
+      take(slot);
+  }
+  while (item.moreSlots.size() < wanted) {
+    const auto free = takeFreeSlot(store, item, componentType, slots);
+    if (!free) break;
+    take(*free);
+  }
+  return item.moreSlots != held;
 }
 
 }  // namespace
 
 bool reconcileRackAssignment(InventoryStore& store, InventoryItem& item) {
-  if (item.rackAssignment != RackAssignmentMode::Automatic) return false;
   SlotIndex slots(store);
   return reconcileRackAssignmentWithIndex(store, item, slots);
 }
 
-bool reconcileRackAssignments(InventoryStore& store) {
+bool reconcileExtraSlots(InventoryStore& store, InventoryItem& item, const InventoryItem& before) {
+  SlotIndex slots(store);
+  return fitExtraSlots(store, item, &before, slots);
+}
+
+bool reconcileRackAssignments(InventoryStore& store, const InventoryStore* before) {
   // One index for the whole pass; a per-part index made large imports cubic.
   SlotIndex slots(store);
   bool changed = false;
   for (auto& item : store.items()) changed = reconcileRackAssignmentWithIndex(store, item, slots) || changed;
+  unordered_map<string, const InventoryItem*> saved;
+  if (before != nullptr) {
+    for (const auto& item : before->items()) saved.emplace(item.id, &item);
+  }
+  // After every part has its first slot, so that an extra one never takes a part's first.
+  for (auto& item : store.items()) {
+    const auto old = saved.find(item.id);
+    changed = fitExtraSlots(store, item, old == saved.end() ? nullptr : old->second, slots) || changed;
+  }
   return changed;
 }
 
@@ -395,26 +511,41 @@ string rackSlotLabel(int row, int column) {
   return string(1, static_cast<char>('A' + row)) + to_string(column + 1);
 }
 
+bool holdsSlot(const InventoryItem& item, const string& rackId, const string& slot) {
+  const auto wanted = toUpper(trim(slot));
+  const auto is = [&](const string& heldRack, const string& held) {
+    return heldRack == rackId && toUpper(trim(held)) == wanted;
+  };
+  return is(item.rackId, item.rackSlot) || any_of(item.moreSlots.begin(), item.moreSlots.end(),
+                                                  [&](const ExtraSlot& held) { return is(held.rackId, held.slot); });
+}
+
 size_t rackOccupiedSlotCount(const InventoryStore& store, const InventatoryRack& rack) {
-  return static_cast<size_t>(count_if(store.items().begin(), store.items().end(), [&](const InventoryItem& item) {
-    return item.rackId == rack.id && rackSupportsSlot(rack, item.rackSlot);
-  }));
+  size_t count = 0;
+  for (const auto& item : store.items()) {
+    if (item.rackId == rack.id && rackSupportsSlot(rack, item.rackSlot)) ++count;
+    count += static_cast<size_t>(count_if(item.moreSlots.begin(), item.moreSlots.end(), [&](const ExtraSlot& held) {
+      return held.rackId == rack.id && rackSupportsSlot(rack, held.slot);
+    }));
+  }
+  return count;
 }
 
 InventoryItem* itemAtRackSlot(InventoryStore& store, const string& rackId, const string& slot) {
-  const auto normalizedSlot = trim(slot);
-  const auto it = find_if(store.items().begin(), store.items().end(), [&](const InventoryItem& item) {
-    return item.rackId == rackId && toUpper(trim(item.rackSlot)) == toUpper(normalizedSlot);
-  });
+  const auto it = find_if(store.items().begin(), store.items().end(),
+                          [&](const InventoryItem& item) { return holdsSlot(item, rackId, slot); });
   return it == store.items().end() ? nullptr : &*it;
 }
 
 const InventoryItem* itemAtRackSlot(const InventoryStore& store, const string& rackId, const string& slot) {
-  const auto normalizedSlot = trim(slot);
-  const auto it = find_if(store.items().begin(), store.items().end(), [&](const InventoryItem& item) {
-    return item.rackId == rackId && toUpper(trim(item.rackSlot)) == toUpper(normalizedSlot);
-  });
+  const auto it = find_if(store.items().begin(), store.items().end(),
+                          [&](const InventoryItem& item) { return holdsSlot(item, rackId, slot); });
   return it == store.items().end() ? nullptr : &*it;
+}
+
+bool rackIsForAnotherKind(const InventatoryRack& rack, const InventoryItem& item) {
+  const auto kind = componentTypeFor(item, false);
+  return kind && !trim(rack.componentType).empty() && !sameRackType(rack.componentType, *kind);
 }
 
 bool moveItemToRackSlot(InventoryStore& store, InventoryItem& item, const InventatoryRack& rack, const string& slot,
@@ -434,6 +565,12 @@ bool moveItemToRackSlot(InventoryStore& store, InventoryItem& item, const Invent
   }
   item.rackId = rack.id;
   item.rackSlot = toUpper(trim(slot));
+  // Moved onto one of its own extra slots, that one is the first now.
+  item.moreSlots.erase(remove_if(item.moreSlots.begin(), item.moreSlots.end(),
+                                 [&](const ExtraSlot& held) {
+                                   return held.rackId == rack.id && toUpper(trim(held.slot)) == item.rackSlot;
+                                 }),
+                       item.moreSlots.end());
   item.rackAssignment = RackAssignmentMode::Manual;
   return true;
 }
@@ -443,6 +580,7 @@ bool unassignItemFromRack(InventoryItem& item) {
                        !item.rackSlot.empty();
   item.rackId.clear();
   item.rackSlot.clear();
+  item.moreSlots.clear();
   item.rackAssignment = RackAssignmentMode::Unassigned;
   return changed;
 }

@@ -57,6 +57,20 @@ struct BomLayout {
 // False unless both a designator and a value column were found.
 bool inferBomLayout(const vector<vector<string>>& rows, BomLayout& layout);
 
+// The columns that every dialect reads the same way. -1 when the file has none.
+struct BomPartColumns {
+  int notFitted = -1;  // "DNP": anything in it but a no leaves the part off
+  int fitted = -1;     // "Fitted": a no in it leaves the part off
+  int voltage = -1;
+  int tolerance = -1;
+  int dielectric = -1;
+};
+BomPartColumns findBomPartColumns(const vector<string>& headers);
+// True for a row marked DNP, in such a column or as a word of its value.
+bool isNotFitted(const vector<string>& row, const BomPartColumns& columns, const string& designation);
+// The row's rating columns as one text, "25V 1% X7R". Empty when it has none.
+string bomRatingCells(const vector<string>& row, const BomPartColumns& columns);
+
 // Marks the BOM ok, or fails it when no orderable line was found.
 void finishBom(KicadBomFile& bom);
 

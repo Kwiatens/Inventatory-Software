@@ -148,7 +148,9 @@ void App::processDeviceSyncEvents() {
   if (created && (!followUp.digiKeyProductNumber.empty() || tmeLookupQueued || mouserLookupQueued)) {
     queueScanAutoPrint(affectedItemId);
   }
+  const auto slotsBefore = slotStates();
   store_ = move(step.committed);
+  noteSlotChanges(slotsBefore);
   inventorySaver_.markSaved(store_);
   refreshInventoryMovements();
   // Skip the full history check: validating it per scanned event would grow with each scan.

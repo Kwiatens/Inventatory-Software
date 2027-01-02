@@ -85,6 +85,7 @@ string App::contentStamp() const {
     mix(stamp, hashed(item.partName));
     mix(stamp, hashed(item.rackId));
     mix(stamp, hashed(item.rackSlot));
+    for (const auto& held : item.moreSlots) mix(stamp, hashed(held.rackId + held.slot));
     mix(stamp, hashed(item.location));
     mix(stamp, item.parameters.size());
   }
@@ -278,6 +279,11 @@ void App::drawOpenPart(look::PageCanvas& page, int y, const InventoryItem& item)
   look::partHead(page, first, facts);
   page.pieces(first, item.quantity, countInk(item, settings_.lowStockThreshold));
   canvas.put(details, first + 1, look::fit(makerAndNumber(facts), 56), Ink::Muted);
+  if (item.onTheWay > 0) {
+    const int at = canvas.put(details, first + 2, to_string(item.onTheWay) + " on the way", Ink::Second) + 2;
+    // Beside the number, because the row of buttons below has no room left in a small window.
+    if (ui_.mode == PageState::Mode::Browse) page.buttons(at, first + 2, {{"Receive", "r"}});
+  }
 
   const int tabRow = first + 3;
   drawPartTabs(page, tabRow);
@@ -302,6 +308,11 @@ void App::drawOpenPart(look::PageCanvas& page, int y, const InventoryItem& item)
     page.buttons(at, buttonRow, {{"Delete", "Enter", look::ButtonKind::Main}, {"Keep it", "Esc"}});
   } else if (ui_.mode == PageState::Mode::Amount) {
     drawAmount(page, details, buttonRow, false);
+  } else if (ui_.mode == PageState::Mode::Receiving) {
+    const int at = canvas.put(page.small ? page.text : details, buttonRow,
+                              "Did all " + to_string(item.onTheWay) + " arrive?", Ink::Text, true) +
+                   2;
+    page.buttons(at, buttonRow, {{"Yes", "y", look::ButtonKind::Main}, {"Not yet", "x"}, {"Not coming", "Del"}});
   } else {
     page.buttons(
         details, buttonRow,
@@ -447,8 +458,13 @@ optional<look::StoreFace> App::rackOf(const InventoryItem& item) const {
   face.across = storageGridRows(*rack);
   face.down = storageGridColumns(*rack);
   for (const auto& other : store_.items()) {
-    if (other.rackId != rack->id) continue;
-    if (const auto slot = look::slotAt(other.rackSlot)) face.slots[*slot] = {};
+    for (const auto& held : heldSlots(other)) {
+      if (held.rackId != rack->id) continue;
+      const auto slot = look::slotAt(held.slot);
+      if (!slot) continue;
+      face.slots[*slot] = {};
+      if (other.id == item.id) face.lit.insert(*slot);
+    }
   }
   return face;
 }
@@ -469,7 +485,7 @@ void App::drawPartPlace(look::PageCanvas& page, int y, const InventoryItem& item
     face.name = look::placeText(item, store_.racks());
     look::placePicture(page, y, face, {});
   } else {
-    page.canvas.put(page.text + 67, y, "No slot yet", Ink::Dim);
+    page.canvas.put(page.text + 67, y, "No location", Ink::Dim);
   }
 }
 
@@ -478,6 +494,7 @@ vector<look::KeyHint> App::partsKeys(const InventoryItem* chosen) const {
   const auto& found = searchResult();
   const bool searched = !trim(ui_.query).empty();
   if (ui_.mode == Mode::Deleting) return {{"Enter", "delete it"}, {"Esc", "keep it"}};
+  if (ui_.mode == Mode::Receiving) return {{"y", "add them"}, {"x", "not yet"}, {"Del", "not coming"}};
   if (ui_.mode == Mode::Amount) {
     return {{"Up/Down", "more or less"},
             {"Enter", ui_.amountKind == PageState::Amount::Take ? "take" : "set"},
@@ -678,8 +695,15 @@ bool App::handlePartKey(const KeyEvent& key) {
     case 'A': beginAmount(PageState::Amount::Count); return true;
     case 'm':
     case 'M': beginMove(page_ == Page::Stock); return true;
+    case 'r':
+      if (item->onTheWay == 0) return false;
+      if (page_ != Page::Stock) changePage(Page::Stock);
+      selectPart(itemId, true);
+      ui_.mode = PageState::Mode::Receiving;
+      ui_.amountFor = itemId;
+      return true;
     case 'p':
-    case 'P': printLabelForItem(*item, "Printed label for ", true); return true;
+    case 'P': printAllLabels(*item, true); return true;
     case 'e':
     case 'E': {
       const bool fromRacks = page_ == Page::Racks;
@@ -709,15 +733,24 @@ void App::beginAmount(PageState::Amount kind) {
   message_.clear();
 }
 
+namespace {
+
+// "+20" and "-10" in the count box change the count, a plain number replaces it.
+bool isChange(const string& typed) { return !typed.empty() && (typed.front() == '+' || typed.front() == '-'); }
+
+}  // namespace
+
 int App::amountResult(bool& valid) const {
   const auto* item = chosenPart();
   valid = false;
   if (item == nullptr || ui_.amountText.empty()) return 0;
   const long long typed = atoll(ui_.amountText.c_str());
-  // The user has counted what was there. What a scan has added or taken since then is not in that number.
+  // A plain number is a count of what was there. What a scan has added or taken since then is not in it.
   const long long result = ui_.amountKind == PageState::Amount::Take ? item->quantity - typed
+                           : isChange(ui_.amountText)                ? item->quantity + typed
                                                                      : typed + item->quantity - ui_.amountFrom;
-  valid = result >= 0 && result <= numeric_limits<int>::max() &&
+  const bool digits = ui_.amountText.find_first_of("0123456789") != string::npos;
+  valid = digits && result >= 0 && result <= numeric_limits<int>::max() &&
           (ui_.amountKind == PageState::Amount::Count || typed > 0);
   return valid ? static_cast<int>(result) : 0;
 }
@@ -729,20 +762,22 @@ void App::drawAmount(look::PageCanvas& page, int x, int y, bool buttonRight) con
   const bool take = ui_.amountKind == PageState::Amount::Take;
   bool valid = false;
   const int result = amountResult(valid);
-  int at = canvas.put(x, y, take ? "Take" : "You count", Ink::Text, true) + 1;
+  int at = canvas.put(x, y, take ? "Take" : "Count", Ink::Text, true) + 1;
   page.field(at, y, 9, ui_.amountText, true);
   at += 11;
   if (!valid) {
-    const bool tooMany = take && atoll(ui_.amountText.c_str()) > item->quantity;
+    const long long typed = atoll(ui_.amountText.c_str());
+    const bool tooMany = take ? typed > item->quantity : -typed > item->quantity;
     canvas.put(at, y, tooMany ? "There are only " + to_string(item->quantity) : string("Type how many"), Ink::Warn);
     return;
   }
-  if (result != item->quantity) {
-    at = canvas.put(at, y, to_string(item->quantity) + " to ", Ink::Muted);
-    at = canvas.put(at, y, to_string(result), Ink::Accent, true);
-  } else {
-    at = canvas.put(at, y, "same as before", Ink::Muted);
+  // With nothing to set there is no button, which also leaves the room for the hint.
+  if (result == item->quantity) {
+    canvas.put(at, y, ui_.amountUntouched ? "Type +5 to add or -5 to take out" : "same as before", Ink::Muted);
+    return;
   }
+  at = canvas.put(at, y, to_string(item->quantity) + " to ", Ink::Muted);
+  at = canvas.put(at, y, to_string(result), Ink::Accent, true);
   const vector<look::Button> done{
       {take ? "Take " + ui_.amountText : "Set to " + to_string(result), "Enter", look::ButtonKind::Main}};
   if (buttonRight) page.buttonsRight(y, done);
@@ -761,10 +796,20 @@ void App::handleAmountKey(const KeyEvent& key) {
     return;
   }
   auto& typed = ui_.amountText;
+  const bool take = ui_.amountKind == PageState::Amount::Take;
   if (key.type == KeyType::Up || key.type == KeyType::Down) {
-    const bool take = ui_.amountKind == PageState::Amount::Take;
-    const long long most = take ? item->quantity : numeric_limits<int>::max();
-    typed = to_string(clamp<long long>(atoll(typed.c_str()) + (key.type == KeyType::Up ? 1 : -1), take ? 1 : 0, most));
+    const long long next = atoll(typed.c_str()) + (key.type == KeyType::Up ? 1 : -1);
+    if (isChange(typed)) {
+      typed = (next < 0 ? "" : "+") + to_string(next);
+    } else {
+      const long long most = take ? item->quantity : numeric_limits<int>::max();
+      typed = to_string(clamp<long long>(next, take ? 1 : 0, most));
+    }
+    ui_.amountUntouched = false;
+  } else if (!take && key.type == KeyType::Character && (key.ch == '+' || key.ch == '-')) {
+    // A sign starts the number over, or swaps the sign that is there.
+    if (ui_.amountUntouched || !isChange(typed)) typed = string(1, key.ch);
+    else typed.front() = key.ch;
     ui_.amountUntouched = false;
   } else if (key.type == KeyType::Backspace) {
     eraseLastCharacter(typed);
@@ -773,7 +818,7 @@ void App::handleAmountKey(const KeyEvent& key) {
     if (ui_.amountUntouched) typed.clear();
     ui_.amountUntouched = false;
     if (typed == "0") typed.clear();
-    if (typed.size() < 7) typed += key.ch;
+    if (typed.size() < (isChange(typed) ? 8u : 7u)) typed += key.ch;
   } else if (key.type == KeyType::Enter) {
     bool valid = false;
     const int result = amountResult(valid);
@@ -791,6 +836,38 @@ void App::handleAmountKey(const KeyEvent& key) {
                   "Set " + name + " from " + from + " to " + to_string(result));
     }
   }
+}
+
+// The backordered pieces of one part: they have come, they are still to come, or they never will.
+void App::handleReceiveKey(const KeyEvent& key) {
+  const char ch = key.type == KeyType::Character ? static_cast<char>(asciiToLower(static_cast<unsigned char>(key.ch)))
+                                                 : '\0';
+  const bool gone = key.type == KeyType::Delete;
+  if (ch != 'y' && ch != 'x' && !gone && key.type != KeyType::Escape) return;
+  ui_.mode = PageState::Mode::Browse;
+  dirty_ = true;
+  if (ch != 'y' && !gone) return;
+  auto* item = store_.findById(ui_.amountFor);
+  if (item == nullptr || item->onTheWay == 0) {
+    setMessage("Nothing is on the way for this part any more", 5, UiMessageSeverity::Warning);
+    return;
+  }
+  const auto name = look::partFacts(*item).name();
+  const auto pieces = to_string(item->onTheWay);
+  const bool hadNone = item->quantity <= 0;
+  const int arrived = gone ? 0 : item->onTheWay;
+  item->onTheWay = 0;
+  const auto count = static_cast<int>(
+      min<long long>(static_cast<long long>(item->quantity) + arrived, numeric_limits<int>::max()));
+  const auto itemId = item->id;
+  const bool saved = saveCountOf(itemId, count,
+                                 gone ? name + " isn't on the way any more"
+                                      : "Added " + pieces + " of " + name + ", you have " + to_string(count) + " now",
+                                 gone ? pieces + " of " + name + " aren't coming"
+                                      : "Received " + pieces + " of " + name);
+  // With none before, the part has no label yet.
+  if (saved && !gone && hadNone && settings_.autoPrintScannedLabels && printerService_.hasConfiguredPrinter())
+    waitingLabels_.push_back({itemId});
 }
 
 bool App::saveCountOf(const string& itemId, int count, const string& said, const string& forHistory) {

@@ -657,8 +657,8 @@ id = "print-auto-label-own-part"
 decision = "The automatic label shows the part that was just scanned"
 loss = "The new bag gets another part's label"
 file = "src/app/labels/AppPrinting.cpp"
-old = "if (const auto* item = store_.findById(itemId); item != nullptr && settings_.autoPrintScannedLabels) {"
-new = "if (const auto* item = chosenPart(); item != nullptr && settings_.autoPrintScannedLabels) {"
+old = "const auto* item = store_.findById(next.partId);"
+new = "const auto* item = chosenPart();"
 run = "app"
 
 [[break]]
@@ -931,10 +931,10 @@ decision = "A label waits until the printer is free"
 loss = "One of two bags gets no label"
 file = "src/app/labels/AppPrinting.cpp"
 old = '''
-  if (scanLabels_.empty() || printerJobs_.running()) return;
+  if (printerJobs_.running()) return;
 '''
 new = '''
-  if (scanLabels_.empty()) return;
+  
 '''
 run = "app"
 

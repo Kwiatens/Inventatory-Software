@@ -6,6 +6,7 @@
 #include "App.h"
 
 #include "core/parts/DecimalParse.h"
+#include "core/racks/SlotFit.h"
 #include "core/text/Voice.h"
 #include "import/bom/BomImport.h"
 #include "ui/shared/AppUiShared.h"
@@ -32,9 +33,13 @@ string joinedDesignators(const vector<string>& designators) {
 string firstWord(const string& text) { return text.substr(0, text.find(' ')); }
 
 // "499k 1% 0603"
-string shortWords(const look::PartFacts& facts) {
+string shortWords(const look::PartFacts& facts, int columns) {
   if (!facts.measured) return look::shortNumber(facts.number.empty() ? facts.value : facts.number, 15);
-  return trim(trim(facts.value + " " + firstWord(facts.rating)) + " " + facts.package);
+  auto rating = firstWord(facts.rating);
+  if (facts.rating.rfind(rating + " V", 0) == 0) rating += "V";
+  const auto words = trim(facts.value + " " + rating);
+  const auto all = trim(words + " " + facts.package);
+  return displayWidth(all) > static_cast<size_t>(columns) ? words : all;
 }
 
 string parts(int count) { return voiceCount(count, "part", "parts"); }
@@ -63,10 +68,40 @@ void lineHead(look::PageCanvas& page, int y, const BomLine& line) {
   page.canvas.put(page.text + 11, y, look::shortNumber(packageFromFootprint(line.footprint), 13), Ink::Second);
 }
 
+// The words with a number in them are the values, like "25V" and "X7R".
+void putBoldValues(look::Canvas& canvas, int x, int y, const string& words, Ink ink) {
+  istringstream in(words);
+  for (string word; in >> word;) {
+    const bool value = word.find_first_of("0123456789") != string::npos;
+    x = canvas.put(x, y, word, ink, value) + 1;
+  }
+}
+
+string ratingWhy(const BomLine& line, const InventoryItem& item, RatingFit fit) {
+  const auto asked = bomLineRatings(line);
+  const auto has = itemRatings(item);
+  const auto percent = [](double value) { return formatClassicDecimal(value, 4) + "%"; };
+  switch (fit) {
+    case RatingFit::VoltageUnknown:
+      return "The design says part should be " + formatClassicDecimal(asked.volts.value_or(0), 4) +
+             "V rated, but this one doesn't have that parameter. Please verify";
+    case RatingFit::WorseTolerance:
+      return "The design says part should be " + percent(asked.tolerance.value_or(0)) + " and this one is " +
+             percent(has.tolerance.value_or(0));
+    case RatingFit::OtherDielectric:
+      return "The design says part should be " + asked.dielectric + " and this one is " + has.dielectric;
+    case RatingFit::Fits:
+    case RatingFit::VoltageTooLow: break;
+  }
+  return {};
+}
+
 string whyAsk(const BomMatch& match, const BomLine& line, const BomMatchCandidate& candidate,
-              const look::PartFacts& facts) {
+              const look::PartFacts& facts, const InventoryItem& item) {
+  // A rating left to check matters more than a value a little off.
+  if (candidate.ratings != RatingFit::Fits) return ratingWhy(line, item, candidate.ratings);
   ValueKind kind = ValueKind::None;
-  const auto wanted = parseElectricalValue(line.designation, kind);
+  const auto wanted = parseElectricalValue(splitRatings(line.designation).value, kind);
   if (facts.measured && wanted.has_value() && *wanted > 0.0) {
     const double difference = facts.size / *wanted - 1.0;
     if (abs(difference) >= 0.0005) {
@@ -83,6 +118,7 @@ string whyAsk(const BomMatch& match, const BomLine& line, const BomMatchCandidat
     case BomCheckReason::NearValue: return "Not exactly the value the board asks for";
     case BomCheckReason::Unverified: return "Same value, but check the package";
     case BomCheckReason::OverrideLost: return "You said yes to a part here, but it has changed since";
+    case BomCheckReason::OtherRefused: return "This one fits too, but you said no to a similar part";
     case BomCheckReason::None: break;
   }
   return {};
@@ -410,7 +446,8 @@ void App::addOpenLines(look::PageCanvas& page, look::Flow& flow, const vector<st
       continue;
     }
     const bool underHeading = index == 0 || index == toConfirm;
-    const int height = confirm ? (page.small ? 4 : 6) : (page.small ? 2 : 5);
+    const int whyRows = confirm ? max(1, static_cast<int>(whyToConfirm(match).size())) : 0;
+    const int height = confirm ? (page.small ? 3 : 5) + whyRows : (page.small ? 2 : 5);
     if (!underHeading) flow.gap(lead);
     flow.cursorInNext(underHeading ? -(lead + 1) : 0, height - 1);
     flow.add(height, [this, &page, &match, height, confirm](int y) {
@@ -433,7 +470,8 @@ void App::drawClosedLine(look::PageCanvas& page, int y, const BomMatch& match, c
   if (confirm && match.chosenCandidate() != nullptr) {
     const auto* item = store_.findById(match.chosenItemId());
     canvas.put(page.text + 34, y, "You have", Ink::Muted);
-    if (item != nullptr) canvas.put(page.text + 43, y, look::fit(shortWords(look::partFacts(*item)), 24), Ink::Second);
+    if (item != nullptr)
+      canvas.put(page.text + 43, y, look::fit(shortWords(look::partFacts(*item), 24), 24), Ink::Second);
   }
   page.pieces(y, match.needed, Ink::Text);
   canvas.click(page.left, y, look::kColumnWidth, 1, id, [self, key] {
@@ -453,6 +491,20 @@ void App::drawLineToChoose(look::PageCanvas& page, int y, int height, const BomM
                {{"Choose a part to buy", "Enter", look::ButtonKind::Main}, {"I have this one", "i"}, {"Later", "s"}});
 }
 
+// Why this line asks about the part that is shown, in rows that fit below it.
+vector<string> App::whyToConfirm(const BomMatch& match) const {
+  if (match.candidates.empty()) return {};
+  const auto& candidate = match.candidates[candidateAt(match)];
+  const auto* item = store_.findById(candidate.itemId);
+  if (item == nullptr) return {};
+  auto why = whyAsk(match, projects_.analysis.lines[match.lineIndex], candidate, look::partFacts(*item), *item);
+  if (item->quantity < match.needed) {
+    if (!why.empty()) why += ". ";
+    why += "The board needs " + to_string(match.needed);
+  }
+  return wrapText(why, 76);
+}
+
 void App::drawLineToConfirm(look::PageCanvas& page, int y, int height, const BomMatch& match) const {
   auto& canvas = page.canvas;
   const auto& line = projects_.analysis.lines[match.lineIndex];
@@ -466,13 +518,16 @@ void App::drawLineToConfirm(look::PageCanvas& page, int y, int height, const Bom
   if (item != nullptr) {
     const auto facts = look::partFacts(*item);
     canvas.put(page.text + 34, first, "You have", Ink::Muted);
-    canvas.put(page.text + 43, first, look::fit(shortWords(facts), 15), Ink::Text, true);
+    canvas.put(page.text + 43, first, look::fit(shortWords(facts, 15), 15), Ink::Text, true);
     canvas.put(page.text + 59, first, look::fitPlace(look::placeText(*item, store_.racks()), 18));
     page.pieces(first, item->quantity, item->quantity < match.needed ? Ink::Warn : Ink::Text, false);
-    auto why = whyAsk(match, line, match.candidates[at], facts);
-    if (item->quantity < match.needed)
-      why += string(why.empty() ? "" : ". ") + "The board needs " + to_string(match.needed);
-    canvas.put(page.text + 11, first + 1, look::fit(why, 76), Ink::Muted);
+    const auto ink = match.candidates[at].ratings == RatingFit::Fits ? Ink::Muted : Ink::Warn;
+    int row = first;
+    for (const auto& words : whyToConfirm(match)) {
+      ++row;
+      if (ink == Ink::Warn) putBoldValues(canvas, page.text + 11, row, words, ink);
+      else canvas.put(page.text + 11, row, words, ink);
+    }
   }
   const int end = page.buttons(page.text + 11, last,
                                {{"Use it", "Enter", look::ButtonKind::Main}, {"No", "x"}, {"Later", "s"}});
@@ -571,6 +626,8 @@ void App::handleProjectKey(const KeyEvent& key) {
   }
   if (key.type != KeyType::Character) return;
   switch (key.ch) {
+    case 'n':
+    case 'N': beginCsvImport(); return;
     case 'x':
     case 'X':
       if (confirming) answerLine(false);
@@ -620,12 +677,16 @@ void App::answerLine(bool useIt) {
   openBomStep(0, key);
   projects_.confirmSelection = candidate;
   if (useIt) useBomConfirmCandidate();
-  else markBomLineNotInStock();
+  else refuseBomCandidate();
   openBomOverview();
-  ui_.lineKey = at + 1 < open.size() ? open[at + 1] : open.front();
+  // After a no the line stays while it still has a part to ask about.
+  const auto left = bomMatchIndex(key);
+  const bool another = !useIt && left != string::npos && projects_.analysis.matches[left].needsConfirmation();
+  ui_.lineKey = another ? key : at + 1 < open.size() ? open[at + 1] : open.front();
   ui_.candidateId.clear();
   if (messageSeverity_ == UiMessageSeverity::Error) return;
-  sayDone(useIt ? name + " is used for " + line : line + " is a part to buy now", false);
+  if (useIt) sayDone(name + " is used for " + line, false);
+  else sayDone(another ? string("Here's another part that could fit") : line + " is a part to buy now", false);
 }
 
 void App::beginCollect() {
@@ -748,8 +809,24 @@ void App::drawSlotToCollect(look::PageCanvas& page, const BomPickStop& stop, con
         if (look::slotAt(pick.slot) == slot) below += (below.empty() ? "" : " ") + joinedDesignators(pick.designators);
       }
     }
+    // A part in several slots has only its share in each of them.
+    int there = item->quantity;
+    const auto held = heldSlots(*item);
+    for (size_t index = 0; index < held.size(); ++index) {
+      if (held[index].rackId != stop.rackId || held[index].slot != look::slotName(slot)) continue;
+      there = piecesInSlot(*item, index);
+      // What this tube doesn't cover comes from the ones before it.
+      string rest;
+      int missing = take - there;
+      for (size_t earlier = index; earlier > 0 && missing > 0; --earlier) {
+        const int from = min(missing, piecesInSlot(*item, earlier - 1));
+        rest += "Then " + to_string(from) + " from " + rackLocationAt(*item, store_.racks(), earlier - 1) + ", ";
+        missing -= from;
+      }
+      below = rest + below;
+    }
     canvas.put(at, y, look::fit(take > 0 ? "Take " + to_string(take) + " of " + words : words, 66), Ink::Text, true);
-    canvas.putRight(page.right, y, to_string(item->quantity) + " pcs there", Ink::Muted);
+    canvas.putRight(page.right, y, to_string(there) + " pcs there", Ink::Muted);
     canvas.put(at, y + 1, look::fit(below, 64), Ink::Muted);
   } else {
     canvas.put(at, y, "Empty slot", Ink::Text, true);
@@ -777,12 +854,20 @@ void App::drawCollected(look::PageCanvas& page, look::FrameText& about) const {
                 {"Bksp", "back"}, {"Esc", "stop"}};
 
   const int lead = page.small ? 0 : 1;
-  const int height = 4 + lead * 2;
-  page.opened(page.top, height);
+  // A second board is collected the same way as the first, so say when the parts were taken out last.
+  const auto last = project == nullptr ? nullopt : lastCollectedFor(inventoryCommits_, project->id);
+  const bool built = last.has_value();
+  const int height = 4 + lead * 2 + (built ? 1 : 0);
+  page.opened(page.top, height, built ? Ink::Warn : Ink::Accent);
   canvas.put(page.text, page.top + lead, "Take these " + voiceCount(pieces, "piece", "pieces") + " out of your stock?",
              Ink::Text, true);
   canvas.put(page.text, page.top + lead + 1, "If you took fewer of something, change its number below.", Ink::Muted);
-  page.buttons(page.text, page.top + lead + 3,
+  if (built) {
+    const auto day = dayText(*last);
+    canvas.put(page.text, page.top + lead + 2,
+               "You already collected this board " + (day == "Today" ? string("today") : "on " + day) + ".", Ink::Warn);
+  }
+  page.buttons(page.text, page.top + lead + 3 + (built ? 1 : 0),
                {{"Yes, take them out", "y", look::ButtonKind::Main}, {"No, leave my stock", "x"}});
 
   // Two lines of a board can use the same part, so its count goes down in steps.

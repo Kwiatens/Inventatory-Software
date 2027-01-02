@@ -12,6 +12,7 @@
 #include <limits>
 #include <locale>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -265,8 +266,28 @@ std::optional<PhysicalValue> parseRkmValue(const string& text) {
 
 }  // namespace
 
+std::optional<std::string> readDecimalComma(const std::string& body) {
+  if (body.find(',') == string::npos) return body;
+  // No value is this long, and std::regex needs stack for every character.
+  if (body.size() > 128) return std::nullopt;
+  static const std::regex thousands(R"(^([1-9]\d{0,2})((?:,\d{3})+)([^\d,].*)?$)");
+  static const std::regex decimal(R"(^(\d*),(\d+)([^\d,].*)?$)");
+  std::smatch m;
+  if (std::regex_match(body, m, thousands)) {
+    string digits = m[1];
+    for (const char ch : string(m[2])) {
+      if (ch != ',') digits.push_back(ch);
+    }
+    return digits + string(m[3]);
+  }
+  if (!std::regex_match(body, m, decimal)) return std::nullopt;
+  return (m[1].length() == 0 ? string("0") : string(m[1])) + "." + string(m[2]) + string(m[3]);
+}
+
 std::optional<PhysicalValue> parsePhysicalValue(const std::string& text) {
   auto trimmed = trimValue(text);
+  // "10 Ohm, 1%" has its comma behind the value, so it stays as it is.
+  if (const auto number = readDecimalComma(trimmed)) trimmed = *number;
   if (trimmed.empty()) {
     return std::nullopt;
   }

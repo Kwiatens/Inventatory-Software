@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 
 using namespace inventatory;
 using namespace inventatory_test;
@@ -268,6 +269,79 @@ void testUsesAPartThatTheUserHas() {
   assert(projectsOnDisk(folder).front().overrides.count(lineKey("100nF")) == 0);
 }
 
+// A no is for the part on screen, and the next one is asked about.
+void testANoToOnePartOffersTheNext() {
+  AppFolder folder("look-refuse");
+  folder.save({resistor("r10", "10k", 20), resistor("r11", "10k", 7)});
+  Project project;
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("3");
+  app.press(KeyType::Enter);
+  app.press("x");
+  assert(app.shows("Here's another part that could fit"));
+  assert(app.shows("you said no to a similar part"));
+  app.press("x");
+  assert(app.shows("is a part to buy now"));
+  const auto answer = projectsOnDisk(folder).front().overrides.at(lineKey("10K"));
+  assert(answer.find("r10") != string::npos && answer.find("r11") != string::npos);
+}
+
+void testALineToConfirmNamesTheVoltageWithItsUnit() {
+  AppFolder folder("look-confirm-volts");
+  auto cap = mergeTestItem("cap", "CAP CER 10UF 25V X5R 0805", 30);
+  cap.category = "Capacitors";
+  cap.parameters = {{"Capacitance", "10 µF"},
+                    {"Voltage - Rated", "25V"},
+                    {"Temperature Coefficient", "X5R"},
+                    {"Package / Case", "0805"}};
+  folder.save({cap});
+  Project project;
+  project.saved.bomText = "Reference,Value,Footprint,Quantity\nC1,10uF 25V X7R,C_0805_2012Metric,1\n";
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("3");
+  app.press(KeyType::Enter);
+  assert(app.shows("10 µF 25V 0805"));
+  assert(app.shows("The design says part should be X7R and this one is X5R"));
+}
+
+// Its reason needs two rows, and the buttons stay below both.
+void testALineWithoutAVoltageSaysItAll() {
+  AppFolder folder("look-confirm-no-volts");
+  auto cap = mergeTestItem("cap", "CAP CER 100NF X7R 0603", 30);
+  cap.category = "Capacitors";
+  cap.parameters = {{"Capacitance", "0.1 µF"}, {"Package / Case", "0603"}};
+  folder.save({cap});
+  Project project;
+  project.saved.bomText = "Reference,Value,Footprint,Quantity\nC1,100nF 25V,C_0603_1608Metric,1\n";
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("3");
+  app.press(KeyType::Enter);
+  assert(app.shows("The design says part should be 25V rated, but this one doesn't have that"));
+  assert(app.shows("parameter. Please verify"));
+  assert(app.shows("Use it"));
+}
+
+// "I have this one" with a part that is rated too low is refused, with the reason.
+void testAnOwnPartWithALowerVoltageIsRefused() {
+  AppFolder folder("look-have-low");
+  auto low = mergeTestItem("odd", "Odd bag", 30);
+  low.parameters = {{"Voltage - Rated", "10V"}};
+  folder.save({low});
+  Project project;
+  project.saved.bomText = "Reference,Value,Footprint,Quantity\nC1,100nF 25V,C_0603_1608Metric,1\n";
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("3");
+  app.press(KeyType::Enter);
+  app.press("i");
+  app.press(KeyType::Enter);
+  assert(app.shows("The design says part should be 25V rated, but this one is 10V"));
+  assert(projectsOnDisk(folder).front().overrides.empty());
+}
+
 void testChoosesAPartToBuy() {
   AppFolder folder("look-choose");
   folder.save({mergeTestItem("led", "Red LED", 5), resistor("r10", "10k", 20)});
@@ -290,6 +364,49 @@ void testChoosesAPartToBuy() {
   assert(app.shows("Order for psu"));
   app.press("x");
   assert(projectsOnDisk(folder).front().enrichment.count(lineKey("100nF")) == 0);
+}
+
+// "I ordered them" was a mistake: x takes one back, and the part is chosen again.
+void testAnOrderCanBeTakenBack() {
+  AppFolder folder("look-order-back");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  Project project;
+  project.choose(folder, "10K", "RES-10K", 10);
+  project.order("10K", "RES-10K", 10);
+  project.save(folder);
+  AppDriver app(folder);
+  app.press("3");
+  app.press(KeyType::Enter);
+  app.press("r");
+  app.press("x");
+  assert(app.shows("You didn't order 10K?"));
+  app.press("x");
+  assert(orderOnDisk(folder, "10K").has_value());
+  app.press("xy");
+  assert(app.shows("is back in the parts to order"));
+  assert(!orderOnDisk(folder, "10K").has_value());
+  assert(projectsOnDisk(folder).front().enrichment.count(lineKey("10K")) == 1);
+}
+
+// Collecting the same project again says when its parts were taken out. 3 leads back to the list.
+void testASecondCollectSaysWhenTheFirstWas() {
+  AppFolder folder("look-collect-twice");
+  folder.save({resistor("r10", "10k", 20)});
+  Project project;
+  project.confirm(folder, "10K", "r10");
+  project.save(folder);
+  AppDriver app(folder);
+  walkToTheEndOfTheBuild(app);
+  assert(!app.shows("already"));
+  app.press("y");
+  assert(folder.count("r10") == 17);
+  walkToTheEndOfTheBuild(app);
+  assert(app.shows("You already collected this board today."));
+  app.press("x");
+  assert(folder.count("r10") == 17);
+  assert(!app.shows("add a project"));
+  app.press("3");
+  assert(app.shows("add a project"));
 }
 
 void testOrdersAndReceives() {
@@ -696,6 +813,20 @@ void testReadsTheNameOfANewPart() {
 }
 
 // "Cabinet" is new, so the form asks if it has slots, and then the part goes into the first one.
+// The addresses are inside every released app, and the website has to keep answering them.
+void testTheHelpButtonsOpenTheirPages() {
+  AppFolder folder("help-buttons");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  app.openSetting("printer");
+  app.click("Help");
+  assert(desktop().openedPages.back() == "https://inventatory.kwiatens.com/help/printer");
+  app.press(KeyType::Escape);
+  app.openSetting("digikey");
+  app.press("h");
+  assert(desktop().openedPages.back() == "https://inventatory.kwiatens.com/help/vendors");
+}
+
 void testMakesAnOrganizerFromTheForm() {
   AppFolder folder("look-form-organizer");
   folder.save({resistor("r10", "10k", 20)});
@@ -867,7 +998,7 @@ void testAddsAnOrder() {
   AppDriver app(folder);
   app.openFile(orderFile(folder));
   assert(app.shows("order.csv"));
-  assert(app.shows("You have these"));
+  assert(app.shows("Already in stock"));
   assert(app.shows("+ 50 pcs"));
   // The other pages wait, and nothing has changed yet.
   app.press("2");
@@ -880,6 +1011,20 @@ void testAddsAnOrder() {
   assert(app.shows("Added 2 parts"));
   app.press("u");
   assert(folder.count("cap") == 7 && otherPieces(folder) == 0);
+}
+
+// With a printer set up, an order prints its labels by itself, and one for each rack it starts.
+void testAnOrderPrintsItsLabels() {
+  AppFolder folder("look-order-labels");
+  folder.save({orderedCapacitor()});
+  ofstream(folder.data() / "printer.conf") << quoted(string(kTestPrinterName)) << '\n';
+  AppDriver app(folder);
+  app.openFile(orderFile(folder));
+  app.press(KeyType::Enter);
+  // Two parts, and the LEDs start a rack.
+  assert(app.waitUntil([&] { return printedLabels().size() == 3; }));
+  app.press("f");
+  assert(app.waitUntil([&] { return printedLabels().size() == 4; }));
 }
 
 void testOrderRowsCanBeChanged() {
@@ -954,7 +1099,7 @@ void testAddsAnOwnPartsList() {
   for (int step = 0; step < 20 && !app.shows("See the parts"); ++step) app.press(KeyType::Right);
   assert(app.shows("Count"));
   app.press(KeyType::Enter);
-  assert(app.shows("You have these"));
+  assert(app.shows("Already in stock"));
   assert(app.shows("Skipped row 3"));
   assert(folder.count("cap") == 7);
   app.press(KeyType::Enter);
@@ -962,6 +1107,56 @@ void testAddsAnOwnPartsList() {
   const auto store = folder.load();
   const auto* added = partNamed(store, "10k 0603 resistor");
   assert(added != nullptr && added->quantity == 120 && added->location == "Drawer 4");
+}
+
+void testTheFirstPartAddedByHandGetsARack() {
+  AppFolder folder("look-first-rack");
+  folder.save({});
+  AppDriver app(folder);
+  app.press("/BC547");
+  app.press(KeyType::Enter);
+  assert(app.shows("New part"));
+  app.press("Transistors");
+  app.press(KeyType::Enter);
+  app.press("20");
+  app.press(KeyType::Enter);
+  const auto store = folder.load();
+  assert(store.items().size() == 1 && store.racks().size() == 1);
+  assert(!store.items().front().rackSlot.empty());
+}
+
+// A list adds pieces to parts you have. It moves only those that have no location.
+void testAListKeepsTheLocationOfAPartYouHave() {
+  AppFolder folder("look-list-location");
+  auto drawn = mergeTestItem("drawn", "10k resistor", 5);
+  drawn.vendorMetadata.manufacturerPartNumber = "RC0603FR-0710KL";
+  drawn.location = "Drawer 2";
+  auto loose = mergeTestItem("loose", "100nF capacitor", 5);
+  loose.vendorMetadata.manufacturerPartNumber = "CL10B104KB8NNNC";
+  loose.location.clear();
+  loose.rackAssignment = RackAssignmentMode::Unassigned;
+  auto racked = resistor("r10", "10k", 20);
+  racked.vendorMetadata.manufacturerPartNumber = "ERJ-3EKF1002V";
+  folder.save({drawn, loose, racked});
+  const auto before = folder.load();
+  assert(!before.findById("r10")->rackSlot.empty());
+  AppDriver app(folder);
+  const auto path = folder.root() / "more.csv";
+  ofstream(path, ios::binary) << "Name,Anzahl,MPN,Place\n"
+                                 "10k resistor,10,RC0603FR-0710KL,Drawer 9\n"
+                                 "Reel in a rack,10,ERJ-3EKF1002V,\n"
+                                 "100nF capacitor,10,CL10B104KB8NNNC,Drawer 7\n";
+  app.openFile(path);
+  app.press(KeyType::Enter);
+  app.press(KeyType::Down);
+  for (int step = 0; step < 20 && !app.shows("See the parts"); ++step) app.press(KeyType::Right);
+  app.press(KeyType::Enter);
+  assert(app.shows("Already in stock"));
+  app.press(KeyType::Enter);
+  const auto after = folder.load();
+  assert(after.findById("drawn")->quantity == 15 && after.findById("drawn")->location == "Drawer 2");
+  assert(after.findById("loose")->quantity == 15 && after.findById("loose")->location == "Drawer 7");
+  assert(after.findById("r10")->quantity == 30 && after.findById("r10")->rackSlot == before.findById("r10")->rackSlot);
 }
 
 void testEditsAndDeletesTheShownPart() {
@@ -1080,8 +1275,14 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "CollectingCanEndWithoutTaking", testCollectingCanEndWithoutTaking);
   tests.add("app", "AnswersAProject", testAnswersAProject);
   tests.add("app", "UsesAPartThatTheUserHas", testUsesAPartThatTheUserHas);
+  tests.add("app", "ANoToOnePartOffersTheNext", testANoToOnePartOffersTheNext);
+  tests.add("app", "ALineWithoutAVoltageSaysItAll", testALineWithoutAVoltageSaysItAll);
+  tests.add("app", "ALineToConfirmNamesTheVoltageWithItsUnit", testALineToConfirmNamesTheVoltageWithItsUnit);
+  tests.add("app", "AnOwnPartWithALowerVoltageIsRefused", testAnOwnPartWithALowerVoltageIsRefused);
   tests.add("app", "ChoosesAPartToBuy", testChoosesAPartToBuy);
   tests.add("app", "OrdersAndReceives", testOrdersAndReceives);
+  tests.add("app", "AnOrderCanBeTakenBack", testAnOrderCanBeTakenBack);
+  tests.add("app", "ASecondCollectSaysWhenTheFirstWas", testASecondCollectSaysWhenTheFirstWas);
   tests.add("app", "OpensSettingsLikeAPage", testOpensSettingsLikeAPage);
   tests.add("app", "ChangesSettings", testChangesSettings);
   tests.add("app", "KeepsQuickLabels", testKeepsQuickLabels);
@@ -1094,7 +1295,9 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "FormAsksBeforeItDropsWork", testFormAsksBeforeItDropsWork);
   tests.add("app", "FormKeepsAWrongNumberInItsField", testFormKeepsAWrongNumberInItsField);
   tests.add("app", "AddsANewPartByHand", testAddsANewPartByHand);
+  tests.add("app", "TheFirstPartAddedByHandGetsARack", testTheFirstPartAddedByHandGetsARack);
   tests.add("app", "ReadsTheNameOfANewPart", testReadsTheNameOfANewPart);
+  tests.add("app", "TheHelpButtonsOpenTheirPages", testTheHelpButtonsOpenTheirPages);
   tests.add("app", "MakesAnOrganizerFromTheForm", testMakesAnOrganizerFromTheForm);
   tests.add("app", "FormRefusesATakenSlot", testFormRefusesATakenSlot);
   tests.add("app", "CountsARack", testCountsARack);
@@ -1103,10 +1306,12 @@ void inventatory_test::registerAppPageTests(TestList& tests) {
   tests.add("app", "CountAndAScan", testCountAndAScan);
   tests.add("app", "CountsPartsOutsideRacks", testCountsPartsOutsideRacks);
   tests.add("app", "AddsAnOrder", testAddsAnOrder);
+  tests.add("app", "AnOrderPrintsItsLabels", testAnOrderPrintsItsLabels);
   tests.add("app", "OrderRowsCanBeChanged", testOrderRowsCanBeChanged);
   tests.add("app", "LeavesAnOrderOut", testLeavesAnOrderOut);
   tests.add("app", "OrderIsNotAddedTwice", testOrderIsNotAddedTwice);
   tests.add("app", "AddsAnOwnPartsList", testAddsAnOwnPartsList);
+  tests.add("app", "AListKeepsTheLocationOfAPartYouHave", testAListKeepsTheLocationOfAPartYouHave);
   tests.add("app", "EditsAndDeletesTheShownPart", testEditsAndDeletesTheShownPart);
   tests.add("app", "AddsChangesAndDeletesStorage", testAddsChangesAndDeletesStorage);
   tests.add("app", "KeepsARackWithParts", testKeepsARackWithParts);

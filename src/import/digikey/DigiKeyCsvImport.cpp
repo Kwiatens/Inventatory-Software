@@ -275,6 +275,7 @@ CsvImportCandidate candidateFromRow(const vector<string>& row, const ColumnMap& 
   candidate.item.manufacturer = csvCell(row, columns.manufacturer);
   candidate.item.category = inferCategory(description);
   candidate.item.quantity = quantity;
+  candidate.item.onTheWay = candidate.backordered;
   candidate.item.location = "Import Inbox";
   candidate.item.tags = {"digikey", "csv-import"};
   candidate.item.notes = "Imported from DigiKey CSV row " + to_string(sourceRow) + ".";
@@ -291,7 +292,6 @@ CsvImportCandidate candidateFromRow(const vector<string>& row, const ColumnMap& 
   candidate.item.createdAt = candidate.item.lastUpdated;
 
   addOptionalParameter(candidate.item.parameters, "Customer Reference", csvCell(row, columns.customerReference));
-  addOptionalParameter(candidate.item.parameters, "Backorder Quantity", csvCell(row, columns.backorderQuantity));
   addOptionalParameter(candidate.item.parameters, "Unit Price", csvCell(row, columns.unitPrice));
   addOptionalParameter(candidate.item.parameters, "Line Value", csvCell(row, columns.lineValue));
   addOptionalParameter(candidate.item.parameters, "Source Row", to_string(sourceRow));
@@ -342,22 +342,18 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
     if (orderLine && !unreadableCount(csvCell(row, columns.backorderQuantity))) {
       ++compatibleRows;
       auto candidate = candidateFromRow(row, columns, rowIndex + 1, index);
-      if (candidate.item.quantity > 0) result.candidates.push_back(move(candidate));
-      else result.onBackorder.push_back(candidate.item.partName);
+      if (candidate.item.quantity > 0 || candidate.backordered > 0) result.candidates.push_back(move(candidate));
+      else result.warnings.push_back("Skipped row " + to_string(rowIndex + 1) + " because it has no quantity");
     } else if (!isTotalRow(row, columns)) {
       result.warnings.push_back("Skipped row " + to_string(rowIndex + 1) + ": it's no part of an order");
     }
   }
 
-  if (compatibleRows == 0) {
+  if (compatibleRows == 0 || result.candidates.empty()) {
     result.error = "it looks like a DigiKey order, but there are no parts in it";
     return result;
   }
 
-  if (result.candidates.empty()) {
-    result.error = "nothing of this order has arrived yet, all of it is on backorder";
-    return result;
-  }
   sort(orderLines.begin(), orderLines.end());
   result.fingerprint = orderFingerprint(orderLines);
 
@@ -379,6 +375,7 @@ CsvImportResult parseDigiKeyCsvText(const string& text, const vector<InventoryIt
     auto& merged = consolidated[existing->second];
     merged.item.quantity = addQuantities(merged.item.quantity, candidate.item.quantity);
     merged.backordered = addQuantities(merged.backordered, candidate.backordered);
+    merged.item.onTheWay = merged.backordered;
     merged.item.lastUpdated = time(nullptr);
     merged.item.notes += " Also received on CSV row " + to_string(candidate.sourceRow) + ".";
     merged.warnings.push_back("Merged duplicate part from row " + to_string(candidate.sourceRow));

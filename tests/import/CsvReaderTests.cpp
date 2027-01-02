@@ -197,6 +197,15 @@ void testDroppedPathParsing() {
   assert(parseDroppedPath("file:///home/a/My%20BOM.csv\r\n").value() == filesystem::path("/home/a/My BOM.csv"));
   assert(!parseDroppedPath("BOM.csv"));
   assert(!parseDroppedPath("/"));
+  // Windows: a backslash separates folders, and a terminal quotes a path with spaces.
+  const auto dropped = [](const char* text) { return parseDroppedPath(text).value().u8string(); };
+  assert(dropped("C:\\Orders\\order.csv") == "C:\\Orders\\order.csv");
+  assert(dropped("\"D:\\My Orders\\\xC5\xBC.csv\" ") == "D:\\My Orders\\\xC5\xBC.csv");
+  assert(dropped("\\\\nas\\parts\\order.csv") == "\\\\nas\\parts\\order.csv");
+  assert(dropped("file:///C:/My%20Orders/a.csv") == "C:/My Orders/a.csv");
+  assert(mayBeDroppedPath("/", false) && mayBeDroppedPath("\"", false) && !mayBeDroppedPath("c", false));
+  assert(mayBeDroppedPath("c", true) && mayBeDroppedPath("C:", true) && mayBeDroppedPath("C:\\x", true));
+  assert(!mayBeDroppedPath("cx", true) && !mayBeDroppedPath("5", true));
 }
 
 // Lenient inch-mark recovery must fail loudly: a quote followed by text must not swallow the file.

@@ -4,6 +4,7 @@
 #include "import/bom/BomRows.h"
 
 #include "core/inventory/Inventory.h"
+#include "core/text/AsciiText.h"
 #include "import/csv/CsvReader.h"
 
 #include <algorithm>
@@ -143,7 +144,54 @@ bool looksLikeFiller(const string& cell) {
   return cell == "~" || cell.rfind("http", 0) == 0 || cell.rfind("www.", 0) == 0;
 }
 
+bool isDnpMark(const string& word) { return word == "dnp" || word == "dnf"; }
+
 }  // namespace
+
+BomPartColumns findBomPartColumns(const vector<string>& headers) {
+  BomPartColumns columns;
+  columns.voltage = findColumn(headers, {"Voltage", "Voltage Rating", "Rated Voltage", "Voltage - Rated"});
+  columns.tolerance = findColumn(headers, {"Tolerance"});
+  columns.dielectric = findColumn(headers, {"Dielectric", "Temperature Coefficient"});
+  columns.notFitted = findColumn(headers, {"DNP", "Do Not Populate", "Do Not Place", "Do Not Mount", "DNF", "DNM"});
+  columns.fitted = findColumn(headers, {"Fitted", "Populate", "Populated"});
+  return columns;
+}
+
+string bomRatingCells(const vector<string>& row, const BomPartColumns& columns) {
+  string text;
+  const auto add = [&](int column, const char* unit) {
+    auto cell = trim(csvCell(row, column));
+    if (cell.empty() || cell == "-") return;
+    // A "Voltage" column often holds the number alone. "6V3" has its unit inside.
+    if (cell.find_first_not_of("0123456789.,") == string::npos) cell += unit;
+    text += (text.empty() ? "" : " ") + cell;
+  };
+  add(columns.voltage, "V");
+  add(columns.tolerance, "%");
+  add(columns.dielectric, "");
+  return text;
+}
+
+bool isNotFitted(const vector<string>& row, const BomPartColumns& columns, const string& designation) {
+  const auto cell = [&](int column) { return toLower(trim(csvCell(row, column))); };
+  const auto isNo = [](const string& value) {
+    return value == "no" || value == "n" || value == "false" || value == "0" || value == "not fitted";
+  };
+  if (const auto mark = cell(columns.notFitted); !mark.empty() && mark != "-" && !isNo(mark) && mark != "fitted")
+    return true;
+  if (const auto mark = cell(columns.fitted); isNo(mark) || isDnpMark(mark)) return true;
+  string word;
+  for (const char ch : toLower(designation) + ' ') {
+    if (isalnum(static_cast<unsigned char>(ch))) {
+      word.push_back(ch);
+    } else {
+      if (isDnpMark(word)) return true;
+      word.clear();
+    }
+  }
+  return false;
+}
 
 bool inferBomLayout(const vector<vector<string>>& rows, BomLayout& layout) {
   if (rows.size() < 2) return false;

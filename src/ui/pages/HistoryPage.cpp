@@ -25,32 +25,6 @@ constexpr size_t kMovements = 2000;
 // A change and its history entry are written by the same save, but not always in the same second.
 constexpr time_t kSameSave = 2;
 
-tm localTime(time_t when) {
-  tm local{};
-#ifdef _WIN32
-  localtime_s(&local, &when);
-#else
-  localtime_r(&when, &local);
-#endif
-  return local;
-}
-
-int dayNumber(time_t when) {
-  const auto local = localTime(when);
-  return local.tm_year * 400 + local.tm_yday;
-}
-
-string dayText(time_t when) {
-  static constexpr const char* kMonths[] = {"January", "February", "March",     "April",   "May",      "June",
-                                            "July",    "August",   "September", "October", "November", "December"};
-  const auto now = time(nullptr);
-  const auto local = localTime(when);
-  if (dayNumber(when) == dayNumber(now)) return "Today";
-  string text = to_string(local.tm_mday) + " " + kMonths[clamp(local.tm_mon, 0, 11)];
-  if (local.tm_year != localTime(now).tm_year) text += " " + to_string(local.tm_year + 1900);
-  return text;
-}
-
 string clockText(time_t when);
 
 string momentText(time_t when) {

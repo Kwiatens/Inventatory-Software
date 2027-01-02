@@ -44,6 +44,8 @@ const FieldRule kFieldRules[] = {
     INVENTATORY_MERGE_FIELD("manufacturer", manufacturer),
     INVENTATORY_MERGE_FIELD("category", category),
     INVENTATORY_MERGE_FIELD("reorder threshold", reorderThreshold),
+    INVENTATORY_MERGE_FIELD("on the way", onTheWay),
+    INVENTATORY_MERGE_FIELD("per slot", perSlot),
     INVENTATORY_MERGE_FIELD("location", location),
     INVENTATORY_MERGE_FIELD("tags", tags),
     INVENTATORY_MERGE_FIELD("parameters", parameters),
@@ -119,6 +121,9 @@ InventoryItem mergeEditedItem(const InventoryItem& base, const InventoryItem& ed
     }
   }
 
+  // The extra slots follow the count, so a change to them elsewhere is nothing to tell the user about.
+  if (edited.moreSlots == base.moreSlots) merged.moreSlots = current.moreSlots;
+
   if (edited.quantity == base.quantity) {
     merged.quantity = current.quantity;
   } else if (quantity == QuantityMerge::ApplyDelta) {
@@ -148,14 +153,14 @@ bool releaseConflictingRackPlacement(const InventoryStore& store, InventoryItem&
   const auto slot = toUpper(trim(item.rackSlot));
   const bool slotTaken = rackExists && !slot.empty() &&
                          any_of(store.items().begin(), store.items().end(), [&](const InventoryItem& other) {
-                           return other.id != item.id && other.rackId == item.rackId &&
-                                  toUpper(trim(other.rackSlot)) == slot;
+                           return other.id != item.id && holdsSlot(other, item.rackId, slot);
                          });
   if (rackExists && !slot.empty() && !slotTaken) return false;
   addNotice(notices, displayName(item) + ": rack slot " + (slot.empty() ? string("(none)") : slot) +
                          " is no longer available; the part will be placed again");
   item.rackId.clear();
   item.rackSlot.clear();
+  item.moreSlots.clear();
   item.rackAssignment = RackAssignmentMode::Automatic;
   return true;
 }
@@ -240,18 +245,28 @@ InventoryStore mergeInventoryChanges(const InventoryStore& base, const Inventory
   // Parts pointing at a missing rack or a slot the live inventory filled are placed again.
   unordered_set<string> rackIds;
   for (const auto& rack : merged.racks()) rackIds.insert(rack.id);
-  const auto slotKey = [](const InventoryItem& item) { return item.rackId + '\x1f' + toUpper(trim(item.rackSlot)); };
+  const auto slotKey = [](const string& rackId, const string& slot) { return rackId + '\x1f' + toUpper(trim(slot)); };
   unordered_set<string> occupiedSlots;
   for (const auto& item : merged.items()) {
-    if (touchedItemIds.count(item.id) == 0 && !item.rackId.empty() && !item.rackSlot.empty()) {
-      occupiedSlots.insert(slotKey(item));
+    if (touchedItemIds.count(item.id) != 0) continue;
+    for (const auto& held : heldSlots(item)) {
+      if (!held.slot.empty()) occupiedSlots.insert(slotKey(held.rackId, held.slot));
     }
   }
   for (auto& item : merged.items()) {
     if (touchedItemIds.count(item.id) == 0 || item.rackId.empty()) continue;
     const bool missingRack = rackIds.count(item.rackId) == 0;
-    const bool sharedSlot = !missingRack && !item.rackSlot.empty() && !occupiedSlots.insert(slotKey(item)).second;
-    if (!missingRack && !sharedSlot) continue;
+    const bool sharedSlot = !missingRack && !item.rackSlot.empty() &&
+                            !occupiedSlots.insert(slotKey(item.rackId, item.rackSlot)).second;
+    if (!missingRack && !sharedSlot) {
+      // A later slot that is gone or taken is given up, and the save picks another.
+      const auto gone = [&](const ExtraSlot& held) {
+        return rackIds.count(held.rackId) == 0 || !occupiedSlots.insert(slotKey(held.rackId, held.slot)).second;
+      };
+      item.moreSlots.erase(remove_if(item.moreSlots.begin(), item.moreSlots.end(), gone), item.moreSlots.end());
+      continue;
+    }
+    item.moreSlots.clear();
     item.rackId.clear();
     item.rackSlot.clear();
     item.rackAssignment = RackAssignmentMode::Automatic;

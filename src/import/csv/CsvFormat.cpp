@@ -45,14 +45,17 @@ bool hasBomHeadersWithoutValue(const vector<string>& headers) {
   return designator && footprint && !hasEasyEdaHeaders(headers);
 }
 
+bool hasDigiKeyPartColumn(const vector<string>& headers) {
+  return findColumn(headers, {"Digi-Key Part Number", "DigiKey Part Number", "DigiKey Part", "Nr kat. DigiKey",
+                              "Digi-Key Part #"}) >= 0;
+}
+
 bool hasDigiKeyHeaders(const vector<string>& headers) {
-  const bool digikeyPart = findColumn(headers, {"Digi-Key Part Number", "DigiKey Part Number", "DigiKey Part",
-                                                "Nr kat. DigiKey", "Digi-Key Part #"}) >= 0;
   const bool manufacturerPart = findColumn(headers, {"Manufacturer Part Number", "Mfr Part Number",
                                                      "Manufacturer Part #", "Nr producenta"}) >= 0;
   const bool description = findColumn(headers, {"Description", "Opis", "Product Description"}) >= 0;
   const bool quantity = findColumn(headers, {"Quantity", "Qty", "Ilość", "Ilosc"}) >= 0;
-  return digikeyPart && manufacturerPart && description && quantity && canBeSupplierOrder(headers);
+  return hasDigiKeyPartColumn(headers) && manufacturerPart && description && quantity && canBeSupplierOrder(headers);
 }
 
 }  // namespace
@@ -67,7 +70,7 @@ bool canBeSupplierOrder(const vector<string>& headers) {
   const bool manufacturer = findColumn(headers, {"Manufacturer", "Producent", "Mfr"}) >= 0;
   const bool backorder = findColumn(headers, {"Backorder", "Backorder Quantity", "Niezrealizowana pozycja zamówienia",
                                               "Niezrealizowana pozycja zamowienia"}) >= 0;
-  return !designator && (manufacturer || backorder);
+  return !designator && (backorder || (manufacturer && hasDigiKeyPartColumn(headers)));
 }
 
 // Altium BOM headers overlap KiCad's, so a file is Altium only with a header KiCad does not
@@ -109,6 +112,9 @@ optional<filesystem::path> parseDroppedPath(const string& text) {
   }
   const bool url = value.rfind("file://", 0) == 0;
   if (url) value.erase(0, 7);
+  // "file:///C:/parts.csv"
+  if (url && value.size() > 1 && value.front() == '/' && isWindowsPath(value.substr(1))) value.erase(0, 1);
+  const bool windows = isWindowsPath(value);
   string path;
   for (size_t index = 0; index < value.size(); ++index) {
     const char ch = value[index];
@@ -116,14 +122,29 @@ optional<filesystem::path> parseDroppedPath(const string& text) {
         isxdigit(static_cast<unsigned char>(value[index + 2]))) {
       path.push_back(static_cast<char>(stoi(value.substr(index + 1, 2), nullptr, 16)));
       index += 2;
-    } else if (!url && ch == '\\' && index + 1 < value.size()) {
+    } else if (!url && !windows && ch == '\\' && index + 1 < value.size()) {
       path.push_back(value[++index]);
     } else {
       path.push_back(ch);
     }
   }
-  if (path.size() < 2 || path.front() != '/') return nullopt;
-  return filesystem::path(path);
+  if (path.size() < 2 || (path.front() != '/' && !windows)) return nullopt;
+  return filesystem::u8path(path);
+}
+
+bool isWindowsPath(const string& path) {
+  const bool drive = path.size() > 2 && isalpha(static_cast<unsigned char>(path[0])) != 0 && path[1] == ':' &&
+                     (path[2] == '\\' || path[2] == '/');
+  return drive || (path.size() > 2 && path.rfind("\\\\", 0) == 0);
+}
+
+bool mayBeDroppedPath(const string& typed, bool windows) {
+  if (typed.empty()) return false;
+  const char first = typed.front();
+  if (first == '/' || first == '\'' || first == '"') return true;
+  if (!windows) return false;
+  if (first == '\\') return true;
+  return isalpha(static_cast<unsigned char>(first)) != 0 && (typed.size() == 1 || typed[1] == ':');
 }
 
 optional<filesystem::path> parseTypedPath(const string& text, const filesystem::path& home) {

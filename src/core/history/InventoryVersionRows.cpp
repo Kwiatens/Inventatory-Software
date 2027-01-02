@@ -24,6 +24,9 @@ bool parseRack(const string& line, InventatoryRack& rack) {
         rack.createdAt))
     return false;
   input >> ws;
+  // Only a rack with a typed slot size has more.
+  if (!input.eof() && !(input >> rack.slotWidth >> rack.slotDepth >> rack.slotHeight)) return false;
+  input >> ws;
   return input.eof();
 }
 
@@ -279,8 +282,7 @@ vector<string> itemClaims(const InventoryItem& item) {
   if (!inventatoryId.empty()) claims.push_back("inventatory\x1f" + inventatoryId);
   const auto machineCode = normalizeMachineCode(item.machineCode);
   if (!machineCode.empty()) claims.push_back("code\x1f" + machineCode);
-  const auto slot = rackSlotKey(item);
-  if (!slot.empty()) claims.push_back("slot\x1f" + slot);
+  for (const auto& slot : rackSlotKeys(item)) claims.push_back("slot\x1f" + slot);
   return claims;
 }
 

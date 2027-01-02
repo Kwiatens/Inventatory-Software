@@ -245,6 +245,7 @@ class App {
     Storage,
     PartNumber,
     TypeParameter,  // a parameter the category asks for, such as Resistance
+    PerSlot,        // the user's own limit for one slot
   };
 
   struct FieldOption {
@@ -315,11 +316,29 @@ class App {
     WorkspaceGeneration workspaceGeneration = 0;
   };
 
-  struct ImportSyncBatchResult {
-    std::vector<std::pair<std::string, std::optional<DigiKeyProductDetails>>> results;
-    std::vector<std::string> failedItemIds;
+  // What to ask about one row of an order. Exactly one of the three is set.
+  struct ImportLookupRequest {
+    std::size_t sourceRow = 0;
+    std::string digiKeyNumber;
+    TmeIdentifier tme;
+    MouserRefreshRequest mouser;
+  };
+
+  struct ImportLookupAnswer {
+    std::size_t sourceRow = 0;
+    std::optional<DigiKeyProductDetails> digiKey;
+    std::optional<TmeProductDetails> tme;
+    std::optional<MouserProductDetails> mouser;
+    bool failed = true;  // the store didn't answer, or couldn't be asked
+  };
+
+  // Shared with the worker thread, which adds each answer as it comes.
+  struct ImportLookupFeed {
+    std::mutex lock;
+    std::vector<ImportLookupAnswer> answers;  // not taken by the main loop yet
+    std::atomic<bool> cancel{false};
+    std::uint64_t review = 0;
     WorkspaceGeneration workspaceGeneration = 0;
-    std::string unavailableReason;  // set when the worker could not start (no DigiKey credentials)
   };
 
   // Vendor answers for a hand-added part; the user picks one as its origin.
@@ -361,6 +380,13 @@ class App {
   bool saveState(const std::string& movementSource = "manual", const std::string& movementReference = {},
                  const std::string& commitMessage = {});
   bool saveInventoryState(const InventoryCommitDraft& draft);
+  struct SlotState {
+    int quantity = 0;
+    std::vector<ExtraSlot> slots;
+  };
+  std::unordered_map<std::string, SlotState> slotStates() const;
+  void noteSlotChanges(const std::unordered_map<std::string, SlotState>& before);
+  void showSlotNews();
   // Saves what is not on disk yet, before the app quits, updates, or opens or restores an inventory. A change
   // that waits keeps its kind: an undo saved as an ordinary edit would be undone by the next Ctrl+Z.
   bool saveWhatWaits();
@@ -475,6 +501,7 @@ class App {
   void beginAmount(PageState::Amount kind);
   int amountResult(bool& valid) const;
   void handleAmountKey(const KeyEvent& key);
+  void handleReceiveKey(const KeyEvent& key);
   bool saveCountOf(const std::string& itemId, int count, const std::string& said, const std::string& forHistory);
   void beginAdd();
   const InventoryItem* partToAddTo() const;
@@ -573,6 +600,7 @@ class App {
   void receiveOrder();
   void sayReceived(const std::string& what, const std::string& where);
   void dropChoice();
+  void dropOrder(const std::string& lineKey);
   void handleBuyingAnswer(const KeyEvent& key);
   void handleBuyingKey(const KeyEvent& key);
   void handleLinesKey(const KeyEvent& key);
@@ -585,6 +613,8 @@ class App {
   void drawWaysOut(look::PageCanvas& page, int y, std::vector<look::Button> first) const;
   void drawOwnPart(look::PageCanvas& page, look::FrameText& about) const;
   void drawOrder(look::PageCanvas& page, look::FrameText& about) const;
+  int drawYesNo(look::PageCanvas& page, int top, const std::string& question, const std::string& more,
+                const std::string& yes) const;
   void drawReceive(look::PageCanvas& page, look::FrameText& about) const;
   void drawLines(look::PageCanvas& page, look::FrameText& about) const;
   // The settings, in SettingsPage.cpp, and the list of them in SettingsList.cpp.
@@ -659,6 +689,7 @@ class App {
   void drawColumns(look::PageCanvas& page, look::FrameText& about) const;
   void addImport();
   void endImport();
+  void countBackorder(bool in);
   void handleImportKey(const KeyEvent& key);
   void drawImport(look::PageCanvas& page, look::FrameText& about) const;
   void drawUnsavedImport(look::PageCanvas& page, look::FrameText& about) const;
@@ -675,6 +706,8 @@ class App {
   std::vector<look::StoreFace> storeFaces(bool withHits) const;
   void drawRacks(look::PageCanvas& page, look::FrameText& about) const;
   std::vector<look::KeyHint> racksKeys(bool otherRacks) const;
+  std::string wrongKindOfRack(const InventatoryRack& target, const InventoryItem& moving,
+                              const InventoryItem* other) const;
   void drawMoveHere(look::PageCanvas& page, int y, const InventoryItem& moving) const;
   void drawChosenSlot(look::PageCanvas& page, int y) const;
   bool leaveSlotQuestion();
@@ -703,6 +736,7 @@ class App {
                     std::size_t chosen) const;
   void drawClosedLine(look::PageCanvas& page, int y, const BomMatch& match, const std::string& key, bool confirm) const;
   void drawLineToChoose(look::PageCanvas& page, int y, int height, const BomMatch& match) const;
+  std::vector<std::string> whyToConfirm(const BomMatch& match) const;
   void drawLineToConfirm(look::PageCanvas& page, int y, int height, const BomMatch& match) const;
   void drawCollect(look::PageCanvas& page, look::FrameText& about) const;
   void drawLooseStop(look::PageCanvas& page, const BomPickStop& stop, bool last) const;
@@ -867,12 +901,18 @@ class App {
   bool enqueuePrinterProbe(const std::string& printerName);
   std::optional<PrinterJob> beginPrinterJob(PrinterJobKind kind);
   bool queuePrinterJob(PrinterJob job);
+  bool keepsWarning(const PrinterJob& job) const;
   void refreshInventoryMovements();
   // afterOwnSave: skip re-validating history; only the newest commit is checked.
   void refreshInventoryCommits(bool afterOwnSave = false);
   void openPrinterSetup();
   bool printWireLabel(const std::string& text);
-  bool printLabelForItem(const InventoryItem& item, const std::string& successPrefix, bool openSetupOnMissingPrinter);
+  bool printLabelForItem(const InventoryItem& item, const std::string& successPrefix, bool openSetupOnMissingPrinter,
+                         bool byItself = false, std::size_t slot = 0);
+  // The same by itself, for a part that gets its first labels.
+  void queueSlotLabels(const InventoryItem& item);
+  // One label for each slot the part has.
+  void printAllLabels(const InventoryItem& item, bool openSetupOnMissingPrinter);
   // Labels for new parts print after the supplier lookup settles, so they carry merged details.
   void queueScanAutoPrint(const std::string& itemId);
   void finishScanAutoPrint(const std::string& itemId, bool detailsFound);
@@ -963,15 +1003,18 @@ class App {
   void jumpToRackSlot(int letter, int number);
   void selectRackById(const std::string& id);
   bool addPrintedRack(const std::string& type);
-  bool addOrganizer(const std::string& name, int across, int down, const std::string& type);
+  bool addOrganizer(const std::string& name, int across, int down, const std::string& type,
+                    const std::array<int, 3>& slotSize);
   void deleteRack(const std::string& id);
   bool printSelectedRackLabel();
+  bool printRackLabel(const InventatoryRack& rack, bool byItself = false);
   void beginNewPart();
   void beginEditPart(const InventoryItem& item);
   void beginCopyOfPart(const InventoryItem& source);
   void beginNewPartInRack();
   void beginEditImportCandidate();
   void saveWorkingCopy();
+  void saveImportRow(CsvImportCandidate& row);
   void leavePartFormPage(const InventoryItem* shown);
   bool undoLastInventoryChange();
   // True if the change is so old that the first Ctrl+Z only asks.
@@ -1003,20 +1046,26 @@ class App {
   void acceptImportCandidate();
   void skipImportCandidate();
   void finishImportReview();
-  void finishCsvImport(bool syncWithDigiKey);
-  void beginImportSync(bool retryFailed = false);
-  void processImportSync();
+  void queueImportLabels();
+  void printNewRackLabels();
+  void finishCsvImport();
+  std::optional<ImportLookupRequest> lookupFor(const CsvImportCandidate& row) const;
+  void beginImportLookup();
+  static void askStores(const std::vector<ImportLookupRequest>& requests, ImportLookupFeed& feed);
+  void processImportLookup();
+  void takeImportLookup();
+  void finishImportLookup();
+  void askAboutRowAgain(CsvImportCandidate& row);
+  void stopImportLookup();
   void beginVendorLookup();
   std::string storeQuery() const;
   // Shows the answers that are here already, else asks the stores.
   void openStoreAnswers();
   void processVendorLookup();
   void chooseVendorCandidate(size_t index);
-  void retryImportSync();
   CsvImportCandidate* currentImportCandidate();
   const CsvImportCandidate* currentImportCandidate() const;
   std::string importCompletionMessage() const;
-  std::string backorderText() const;
   // On, with its keys saved, so a question to DigiKey can be answered.
   bool digiKeyReady() const;
 
@@ -1068,7 +1117,7 @@ class App {
   void showBomStepLine();
   void advanceBomStep(bool done);
   void useBomConfirmCandidate();
-  void markBomLineNotInStock();
+  void refuseBomCandidate();
   std::string bomProjectStore() const;
   void cycleBomStore();
   std::vector<const BomPurchase*> bomPurchasesIn(BomLineState state) const;
@@ -1094,6 +1143,8 @@ class App {
   const BomProject* activeBomProject() const;
 
   void openCurrentUrl(const std::string& url, const std::string& label);
+  // The website answers these short addresses for every released app, so a topic is never renamed.
+  void openHelp(const std::string& topic);
   std::string currentFieldValue(const FieldOption& option) const;
   std::string partFieldValue(const InventoryItem& item, const FieldOption& option) const;
   bool setPartField(InventoryItem& item, const FieldOption& option, const std::string& value, std::string& error,
@@ -1139,6 +1190,7 @@ class App {
   std::string message_;
   UiMessageSeverity messageSeverity_ = UiMessageSeverity::Info;
   std::string persistenceError_;
+  std::string slotNews_;  // waits for showSlotNews()
   bool discardOnExit_ = false;
   bool inventoryRecoveryRequired_ = false;
   std::string inventoryRecoveryDetail_;
@@ -1191,7 +1243,9 @@ class App {
   ScannerRetryState deviceSyncRetry_;
   bool dirty_ = true;  // UI thread only: something on screen changed, draw it on the next tick
   WorkingCopy workingCopy_;
-  std::future<ImportSyncBatchResult> importSyncFuture_;
+  std::future<void> importLookupFuture_;
+  std::shared_ptr<ImportLookupFeed> importLookupFeed_;
+  std::uint64_t importReviews_ = 0;  // how many orders were opened
   std::future<VendorLookupBatch> vendorLookupFuture_;
   std::future<OfferRefreshResult> offerRefreshFuture_;
   // Saved offers of the opened part, read when another one is opened or a check finishes. UI thread only.
@@ -1203,10 +1257,6 @@ class App {
   std::vector<std::string> vendorLookupNotes_;
   std::string vendorLookupQuery_;
   size_t vendorCandidateIndex_ = 0;
-  std::shared_ptr<std::atomic<bool>> importSyncCancelFlag_;
-  bool importSyncRunning_ = false;
-  bool importSyncCancelRequested_ = false;
-  WorkspaceGeneration importSyncGeneration_ = 0;
   // The saved projects, loaded with the inventory. What the page shows of them is in projects_.
   std::vector<BomProject> bomProjects_;
   std::set<std::string> unsavedBomProjects_;  // ids whose last save failed; R saves them again
@@ -1216,7 +1266,14 @@ class App {
   std::future<ScanDigiKeyEnrichmentResult> scanDigiKeyEnrichmentFuture_;
   // UI thread only: scans whose automatic label waits for their supplier lookup.
   std::vector<std::string> scanAutoPrintPending_;
-  std::vector<std::string> scanLabels_;  // parts whose label is printed as soon as the printer is free
+  // Labels that wait for the printer: bags can be scanned, and an order added, faster than it prints.
+  struct WaitingLabel {
+    std::string partId;
+    std::size_t slot = 0;  // which of the part's slots the label names, 0 being the first
+    bool byItself = true;  // dropped when labels no longer print by themselves
+  };
+  std::vector<WaitingLabel> waitingLabels_;
+  std::vector<std::pair<std::string, bool>> waitingRackLabels_;  // rack id, and whether it prints by itself
   // Inventory-wide supplier refreshes. A DigiKey refresh never changes stock counts; it counts each
   // failed lookup as an error.
   SupplierRefresh<DigiKeyApiClient, std::string, DigiKeyRefreshResult> digiKeyRefresh_;

@@ -37,6 +37,10 @@ struct PhysicalValueComparison {
   PhysicalValueMatchBand band = PhysicalValueMatchBand::None;
 };
 
+// A comma is the decimal point in a value written the European way ("0,33uF", "4,7k", ",33"). It groups
+// thousands only in the form "1,000" or "4,700,000". Nullopt for any other comma.
+std::optional<std::string> readDecimalComma(const std::string& body);
+
 // Parses a value such as "100nF" or "4R7" into a normalized value; nullopt if it cannot be parsed.
 std::optional<PhysicalValue> parsePhysicalValue(const std::string& text);
 

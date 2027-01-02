@@ -64,13 +64,15 @@ BomPickPlan planBomPicks(const BomAnalysis& analysis, const InventoryStore& stor
                         any_of(store.racks().begin(), store.racks().end(),
                                [&](const InventatoryRack& rack) { return rack.id == item->rackId; });
     if (!racked) {
-      pick.slot = isPlaceholderLocation(item->location) ? string("No slot yet") : trim(item->location);
+      pick.slot = isPlaceholderLocation(item->location) ? string("No location") : trim(item->location);
       loose.picks.push_back(move(pick));
       continue;
     }
-    pick.slot = item->rackSlot;
-    auto& stop = rackStops[item->rackId];
-    stop.rackId = item->rackId;
+    // Pieces are taken from the last slot, so that one is empty first.
+    const auto hand = heldSlots(*item).back();
+    pick.slot = hand.slot;
+    auto& stop = rackStops[hand.rackId];
+    stop.rackId = hand.rackId;
     stop.picks.push_back(move(pick));
   }
 

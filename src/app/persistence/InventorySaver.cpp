@@ -16,7 +16,7 @@ InventorySaveStep saveInventoryChanges(const filesystem::path& inventoryPath, In
                                        const InventoryStore& saved, bool savedValid, const InventoryCommitDraft& draft,
                                        const BomProjectChanges* projects) {
   ensureInventoryIdentifiers(live.items());
-  reconcileRackAssignments(live);
+  reconcileRackAssignments(live, savedValid ? &saved : nullptr);
   InventorySaveStep step;
   step.draft = draft;
   const auto movements = savedValid ? inventoryMovementDiff(saved, live, step.draft.source, step.draft.reference)

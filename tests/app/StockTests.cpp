@@ -40,6 +40,41 @@ void testStockCountIsSavedAtOnce() {
   assert(folder.count("led") == 120);
 }
 
+void testTheCountBoxAddsTakesAndSets() {
+  AppFolder folder("stock-count-box");
+  folder.save({mergeTestItem("led", "Red LED", 5)});
+  AppDriver app(folder);
+  const auto type = [&](const char* text) {
+    app.press("a");
+    app.press(text);
+    app.press(KeyType::Enter);
+  };
+  app.press(KeyType::Enter);
+  app.press("a");
+  assert(app.shows("Type +5 to add or -5 to take out"));
+  app.press(KeyType::Escape);
+  type("+20");
+  assert(folder.count("led") == 25);
+  type("-10");
+  assert(folder.count("led") == 15);
+  type("37");
+  assert(folder.count("led") == 37);
+  // More than there is, and a sign with no number, change nothing.
+  app.press("a-99");
+  assert(app.shows("There are only 37"));
+  app.press(KeyType::Enter);
+  app.press(KeyType::Escape);
+  type("+");
+  app.press(KeyType::Escape);
+  assert(folder.count("led") == 37);
+  // Up and Down go on from a change, and the other sign swaps it.
+  app.press("a+3");
+  app.press(KeyType::Up);
+  app.press("-");
+  app.press(KeyType::Enter);
+  assert(folder.count("led") == 33);
+}
+
 void testStockCountSurvivesAFullDisk() {
   AppFolder folder("stock-full-disk");
   folder.save({mergeTestItem("led", "Red LED", 5)});
@@ -350,6 +385,10 @@ void testAPartMovesToAnotherRack() {
   assert(before.racks().size() == 2);
   app.press("2m]");
   app.press(KeyType::Down);
+  // The other rack is for the other kind of part, so the first Enter only says so.
+  app.press(KeyType::Enter);
+  assert(app.shows(" is for ") && app.shows("Press Enter again if you still want it here."));
+  assert(folder.load().items().front().rackId != folder.load().items().back().rackId);
   app.press(KeyType::Enter);
   const auto after = folder.load();
   const auto* first = after.findById(before.racks().front().componentType == "Resistors" ? "res" : "cap");
@@ -577,6 +616,7 @@ void inventatory_test::registerAppStockTests(TestList& tests) {
   tests.add("app", "ThePartFormDoesNotAskAStoreThatIsOff", testThePartFormDoesNotAskAStoreThatIsOff);
   tests.add("app", "ThePartFormAsksOnlyTheStoreThatIsOn", testThePartFormAsksOnlyTheStoreThatIsOn);
   tests.add("app", "StockCountIsSavedAtOnce", testStockCountIsSavedAtOnce);
+  tests.add("app", "TheCountBoxAddsTakesAndSets", testTheCountBoxAddsTakesAndSets);
   tests.add("app", "StockCountSurvivesAFullDisk", testStockCountSurvivesAFullDisk);
   tests.add("app", "DeleteTakesTheArmedPart", testDeleteTakesTheArmedPart);
   tests.add("app", "APartIsKeptWhenTheUserSaysSo", testAPartIsKeptWhenTheUserSaysSo);

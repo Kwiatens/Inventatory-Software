@@ -46,6 +46,7 @@ struct PrinterJob {
   // Saved setting, captured when the rack label job is queued.
   SymbolStandard symbolStandard = SymbolStandard::Eu;
   std::string successPrefix;
+  bool byItself = false;  // nobody pressed a key for it
   // Set when the Scan R1 asked for a quick label.
   std::optional<QuickLabelPrintCacheIdentity> quickLabel;
 };

@@ -59,10 +59,13 @@ void App::beginCount(bool inRacks) {
     if (!list.empty()) ui_.partId = store_.items()[list.front()].id;
   }
   const auto* rack = inRacks ? selectedRack() : nullptr;
-  const bool nothing = inRacks ? rack == nullptr || none_of(store_.items().begin(), store_.items().end(),
-                                                            [&](const InventoryItem& item) {
-                                                              return item.rackId == rack->id && isInSlot(item);
-                                                            })
+  // Also a rack that only holds later tubes of some part.
+  const auto inThisRack = [&](const InventoryItem& item) {
+    const auto held = heldSlots(item);
+    return isInSlot(item) &&
+           any_of(held.begin(), held.end(), [&](const ExtraSlot& slot) { return slot.rackId == rack->id; });
+  };
+  const bool nothing = inRacks ? rack == nullptr || none_of(store_.items().begin(), store_.items().end(), inThisRack)
                                : countList().empty();
   if (nothing) {
     ui_.mode = PageState::Mode::Browse;
@@ -276,7 +279,10 @@ void App::drawCountLine(look::PageCanvas& page, int x, int y, const InventoryIte
   const int shown = !counting.typed.empty()          ? atoi(counting.typed.c_str())
                     : known != counting.counts.end() ? known->second.result(item.quantity)
                                                      : item.quantity;
-  int at = canvas.put(x, y, "You count", Ink::Text, true) + 1;
+  // The number is for the whole part, wherever its pieces are.
+  const auto words = item.moreSlots.empty() ? string("You count")
+                                            : "Total in " + to_string(item.moreSlots.size() + 1) + " slots";
+  int at = canvas.put(x, y, words, Ink::Text, true) + 1;
   look::TextEdit number;
   number.set(to_string(shown), counting.typed.empty());
   page.editField(at, y, 10, number, true);
@@ -304,7 +310,8 @@ size_t App::markCounted(look::StoreFace& store, const string& rackId) const {
     ++done;
     const int now = count->second.result(item->quantity);
     face.counted = true;
-    face.count = to_string(now);
+    // The count is for the whole part, so a slot of several keeps showing its share.
+    if (item->moreSlots.empty()) face.count = to_string(now);
     face.low = now != item->quantity;
     face.note = face.low ? "was " + to_string(item->quantity) : "counted";
   }

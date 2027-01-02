@@ -6,8 +6,10 @@
 #include "core/inventory/VendorProvider.h"
 #include "core/storage/InventorySqlite.h"
 #include "core/transfer/CsvExport.h"
+#include "import/bom/BomImport.h"
 
 #include <algorithm>
+#include <set>
 
 namespace inventatory {
 
@@ -252,6 +254,37 @@ string serializeBomMap(const map<string, string>& values) {
   return serializeParametersForStorage(parameters);
 }
 
+// Moves what was saved under `from` to `to`: the answer, the chosen part and its orders.
+void moveEntries(map<string, string>& values, const string& from, const string& to) {
+  vector<pair<string, string>> moved;
+  for (auto entry = values.begin(); entry != values.end();) {
+    const auto& name = entry->first;
+    const bool tail = name.size() > from.size() && name.front() == '@' &&
+                      name.compare(name.size() - from.size() - 1, string::npos, ':' + from) == 0;
+    if (name != from && !tail) {
+      ++entry;
+      continue;
+    }
+    moved.emplace_back(name.substr(0, name.size() - from.size()) + to, entry->second);
+    entry = values.erase(entry);
+  }
+  for (auto& [name, value] : moved) values.emplace(move(name), move(value));
+}
+
+// Answers saved under an earlier form of a line's key. One that two lines shared is left, and asked again.
+void bringBomAnswersAlong(BomProject& project) {
+  if (project.overrides.empty() && project.enrichment.empty()) return;
+  map<string, set<string>> now;
+  for (const auto& line : parseBomText(project.bomText, project.name).lines) {
+    now[earlierBomLineKey(line)].insert(bomLineKey(line));
+  }
+  for (const auto& [before, keys] : now) {
+    if (keys.size() != 1 || *keys.begin() == before) continue;
+    moveEntries(project.overrides, before, *keys.begin());
+    moveEntries(project.enrichment, before, *keys.begin());
+  }
+}
+
 bool writeProject(SqliteConnection& connection, const BomProject& project) {
   SqliteStatement statement;
   const char* sql = R"SQL(
@@ -320,6 +353,7 @@ bool loadBomProjects(const filesystem::path& databasePath, vector<BomProject>& p
     if (!deserializeBomMapChecked(sqliteText(statement.stmt, 8), project.overrides) ||
         !deserializeBomMapChecked(sqliteText(statement.stmt, 9), project.enrichment))
       return false;
+    bringBomAnswersAlong(project);
     loadedProjects.push_back(move(project));
   }
   if (stepResult != SQLITE_DONE) return false;

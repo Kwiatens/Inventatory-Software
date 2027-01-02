@@ -71,6 +71,7 @@ KicadBomFile parseEasyEdaBomText(const string& text, const string& projectName) 
   }
 
   // A designator may appear once per export; a repeat would count one part twice.
+  const auto shared = findBomPartColumns(rows.front());
   unordered_map<string, size_t> designatorRows;
   for (size_t rowIndex = 1; rowIndex < rows.size(); ++rowIndex) {
     const auto& row = rows[rowIndex];
@@ -91,6 +92,12 @@ KicadBomFile parseEasyEdaBomText(const string& text, const string& projectName) 
     line.manufacturerPartNumber = csvCell(row, columns.manufacturerPart);
 
     if (!claimBomDesignators(line, designatorRows, bom)) return bom;
+
+    line.ratings = bomRatingCells(row, shared);
+    if (isNotFitted(row, shared, line.designation)) {
+      bom.notBought.push_back(rowLabel + join(line.designators, ',') + " is marked DNP");
+      continue;
+    }
 
     const bool hasPartNumber = !line.supplierPartNumber.empty() || !line.manufacturerPartNumber.empty();
     const bool allNonOrderable = all_of(line.designators.begin(), line.designators.end(), [&](const string& ref) {

@@ -40,6 +40,7 @@ struct PageState {
     Buying,    // text or an answer on one of the pages where a project gets its parts
     TakingBack,  // asking about a change of many parts, with the list of what that would do
     Naming,      // the name of a new checkpoint is being typed
+    Receiving,   // asking whether the pieces on the way of `amountFor` have arrived
   };
   enum class Amount { Take, Count };
 
@@ -113,6 +114,8 @@ struct PageState {
 
   std::string movingId;
   bool movingFromParts = false;
+  size_t movingIndex = 0;  // which of the part's slots moves, 0 being the first
+  std::string movingWarned;  // the slot where Enter moves a part although the rack is for another kind
 
   std::string actionText;
   std::size_t actionCursor = 0;
@@ -139,6 +142,9 @@ struct PageState {
     look::TextEdit across;
     look::TextEdit down;
     look::TextEdit type;
+    look::TextEdit width;  // inside of one slot of an organizer, in mm
+    look::TextEdit depth;
+    look::TextEdit height;
     int active = 0;
     int suggestion = -1;
     std::string suggestedFor;
@@ -193,7 +199,7 @@ struct PageState {
   Settings settings;
 
   struct Buying {
-    enum class Asking { None, Words, Own, Ordered, Arrived, AllArrived };
+    enum class Asking { None, Words, Own, Ordered, Arrived, AllArrived, NotOrdered };
     Asking asking = Asking::None;
     std::string words;    // the search, or how many pieces arrived
     std::string problem;  // with the count that was typed

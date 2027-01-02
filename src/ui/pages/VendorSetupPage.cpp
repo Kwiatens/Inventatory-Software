@@ -74,6 +74,11 @@ void App::handleVendorSetupKey(const KeyEvent& key) {
       return;
     }
   }
+  if (vendorSetupStep_ == 0 && key.type == KeyType::Character && (key.ch == 'h' || key.ch == 'H')) {
+    openHelp("vendors");
+    dirty_ = true;
+    return;
+  }
   if (key.type != KeyType::Enter) return;
 
   if (vendorSetupStep_ == 0) {

@@ -1000,9 +1000,11 @@ loss = "The parts of the wrong file are added"
 file = "src/app/import/AppImportActions.cpp"
 old = '''
   ui_.columns = {};
+  stopImportLookup();
   import_ = {};
 '''
 new = '''
+  stopImportLookup();
   import_ = {};
 '''
 run = "app"
@@ -1030,20 +1032,6 @@ old = '''
 '''
 new = '''
                                      string(),
-'''
-run = "app"
-
-[[break]]
-id = "import-says-it-is-done"
-decision = "When DigiKey has filled in every part, the page says so"
-loss = "The user looks for parts that failed, and there are none"
-file = "src/app/import/AppImportActions.cpp"
-old = '''
-    const auto message = import_.syncFailedItemIds.empty()
-                             ? "DigiKey filled in " + voiceCount(import_.syncedCount, "part", "parts")
-'''
-new = '''
-    const auto message = false       ? string()
 '''
 run = "app"
 
@@ -1083,3 +1071,142 @@ file = "src/ui/pages/VendorSetupPage.cpp"
 old = "    testSavedKey(vendor);"
 new = ""
 run = "app"
+
+[[break]]
+id = "answers-of-a-left-order-are-dropped"
+decision = "What the stores say about an order that was left is not used for the next one"
+loss = "A part gets the specs of another order, and the next one is never asked about"
+file = "src/app/import/AppImportLookup.cpp"
+old = '''
+  if (importLookupFeed_->review != import_.number || !import_.stageActive ||
+      import_.lookup != ImportReview::Lookup::Asking || !workspaceIsCurrent(importLookupFeed_->workspaceGeneration))
+    return;
+'''
+new = ""
+run = "app"
+
+[[break]]
+id = "an-order-waits-for-its-specs"
+decision = "An order is not added while the stores are still being asked"
+loss = "Parts are added before their specs could be checked"
+file = "src/ui/pages/ImportPage.cpp"
+old = "import_.lookup != ImportReview::Lookup::Done && (key.type == KeyType::Enter"
+new = "false && (key.type == KeyType::Enter"
+run = "app"
+
+[[break]]
+id = "import-order-keeps-own-values"
+decision = "Adding an order keeps what a part in stock already says"
+loss = "A rating that was typed in is replaced without a word"
+file = "src/app/import/AppImportActions.cpp"
+old = "for (const auto* values : {&own, &row.typed}) {"
+new = "for (const auto* values : {&row.typed}) {"
+run = "app"
+
+[[break]]
+id = "import-review-typed-value-wins"
+decision = "A value typed in the review reaches the part"
+loss = "What was checked and corrected is thrown away"
+file = "src/app/inventory/AppPartForm.cpp"
+old = "      upsertParameter(row.typed, value.name, value.value);\n"
+new = "          continue;\n"
+run = "app"
+
+[[break]]
+id = "import-lookup-refuses-another-part"
+decision = "A record with another number than the one asked for is not used"
+loss = "A part takes on the specs and numbers of an unrelated one"
+file = "src/app/import/AppImportLookup.cpp"
+old = "      if (!answersFor(item, details)) return false;\n"
+new = ""
+run = "app"
+
+[[break]]
+id = "import-same-rows-keep-on-the-way"
+decision = "Two rows of one part add up what is on the way"
+loss = "Ordered pieces are forgotten and ordered a second time"
+file = "src/import/stock/StockCsvImport.cpp"
+old = "      merged.item.onTheWay = added(merged.item.onTheWay, item.onTheWay);\n"
+new = ""
+run = "import"
+
+[[break]]
+id = "bom-voltage-only-for-passives"
+decision = "A voltage rules out only resistors, capacitors and inductors"
+loss = "A chip in stock never counts and is bought again"
+file = "src/core/bom/BomRatings.cpp"
+old = "  if (kind != ValueKind::Resistance && kind != ValueKind::Capacitance && kind != ValueKind::Inductance) return {};\n"
+new = ""
+run = "bom"
+
+[[break]]
+id = "bom-bare-number-is-no-chip"
+decision = "A bare number is only a resistance on a resistor"
+loss = "A chip such as a 4017 never counts and is bought again"
+file = "src/core/bom/BomRatings.cpp"
+old = "  if (bare && !line.designators.empty() && toUpper(line.designators.front()).rfind('R', 0) != 0) return {};\n"
+new = "  (void)bare;\n"
+run = "bom"
+
+[[break]]
+id = "import-other-product-only-adds"
+decision = "A list that calls another product by a taken SKU only adds pieces"
+loss = "A part takes another product's rating and passes a check it fails"
+file = "src/app/import/AppImportActions.cpp"
+old = "rowNumber.empty() || ownNumber == rowNumber) {"
+new = "rowNumber.empty() || ownNumber == rowNumber || true) {"
+run = "app/AnotherProductByTheSameSkuOnlyAddsPieces"
+
+[[break]]
+id = "import-one-name-for-a-voltage"
+decision = "A part keeps the voltage it states, whatever name the store uses"
+loss = "The store's lower rating is read instead of the part's own"
+file = "src/app/import/AppImportActions.cpp"
+old = "        keepRatingNames(*values, existing->parameters);\n"
+new = ""
+run = "app/AnOrderKeepsWhatThePartSays"
+
+[[break]]
+id = "import-cleared-value-is-not-typed"
+decision = "A value cleared again in the review is not forced onto the part"
+loss = "A value the user took back replaces the part's own"
+file = "src/app/inventory/AppPartForm.cpp"
+old = "  row.typed.erase(remove_if(row.typed.begin(), row.typed.end(), cleared), row.typed.end());\n"
+new = "  (void)cleared;\n"
+run = "app/AnOrderKeepsWhatThePartSays"
+
+[[break]]
+id = "import-corrected-number-drops-answer"
+decision = "Correcting a part number drops what a store said about the old one"
+loss = "The part is saved with another product's datasheet and rating"
+file = "src/app/inventory/AppPartForm.cpp"
+old = "  if (renumbered && row.unanswered) workingCopy_.item = *row.unanswered;\n"
+new = ""
+run = "app/ACorrectedNumberDropsTheAnswer"
+
+[[break]]
+id = "import-maker-number-is-no-digikey-number"
+decision = "A maker's number that was asked is not filed as a DigiKey number"
+loss = "A correction is ignored and any later answer is taken as this part"
+file = "src/app/import/AppImportLookup.cpp"
+old = "      if (!askedByNumber) item.digikeyPartNumber = number;\n"
+new = "      if (!askedByNumber && !number.empty()) item.digikeyPartNumber = number;\n"
+run = "app/ACorrectedNumberDropsTheAnswer"
+
+[[break]]
+id = "import-cleared-value-stays-cleared"
+decision = "A value cleared in the review does not come back with a corrected number"
+loss = "A value the user took back is saved with the part"
+file = "src/app/inventory/AppPartForm.cpp"
+old = "    plain.parameters.erase(remove_if(plain.parameters.begin(), plain.parameters.end(), removed),"
+new = "    plain.parameters.erase(remove_if(plain.parameters.end(), plain.parameters.end(), removed),"
+run = "app/TypedValuesFollowACorrectedNumber"
+
+[[break]]
+id = "import-typed-voltage-beats-a-later-answer"
+decision = "A typed voltage beats a store answer that comes after it"
+loss = "The store's lower rating is read instead of the typed one"
+file = "src/app/import/AppImportLookup.cpp"
+old = "      keepRatingNames(row->typed, row->item.parameters);\n"
+new = ""
+run = "app/TypedValuesFollowACorrectedNumber"
